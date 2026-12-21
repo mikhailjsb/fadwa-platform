@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from nucleo.empresa import Empresa  # noqa: E402
 from nucleo.servicio import Nucleo  # noqa: E402
 
-from . import accesos, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
+from . import accesos, estructura, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
 from .configuracion import Configuracion, cargar_desde_entorno  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
 
@@ -83,6 +83,10 @@ def _preparar_base_de_datos(config: Configuracion, aplicacion: Aplicacion) -> No
             )
             if config.admin_email and config.admin_usuario:
                 seguridad.vincular_email(conexion, config.admin_usuario, config.admin_email)
+            estructura.asegurar_estructura_inicial(
+                conexion, empresa_id=aplicacion.nucleo.empresa.id, nombre=config.empresa_nombre, rut=config.empresa_rut,
+                sucursal_id=config.public_sucursal_id,
+            )
             accesos.asegurar_acceso_super_admin(conexion, aplicacion.nucleo.empresa.id)
             conexion.commit()
     except RuntimeError as error:

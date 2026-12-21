@@ -104,3 +104,31 @@ def test_los_cambios_de_acceso_quedan_en_la_auditoria(clientes):
     with conexion(clientes) as c:
         filas = c.execute("SELECT accion, resultado FROM auditoria WHERE recurso LIKE %s ORDER BY creado_en", (f"{ids['cajera-b']}/auditoria/B",)).fetchall()
     assert [f[0] for f in filas] == ["acceso-concedido", "acceso-retirado"]
+
+
+@pytest.mark.rf("RF-001", "RF-063")
+def test_estructura_inicial_crea_empresa_unidad_y_local_sin_inventar_datos_y_es_idempotente(clientes):
+    from servicio import estructura
+    from servicio.accesos import asegurar_acceso_super_admin
+    nueva = "EMP-ARRANQUE-001"
+    with conexion(clientes) as c:
+        # sin RUT no se inventa nada y el arranque no se rompe
+        assert estructura.asegurar_estructura_inicial(c, empresa_id=nueva, nombre="Cafetería X", rut=None, sucursal_id="CENTRO")["estado"] == "omitida"
+        assert c.execute("SELECT count(*) FROM empresas WHERE id = %s", (nueva,)).fetchone()[0] == 0
+        assert asegurar_acceso_super_admin(c, nueva) == 0                       # antes fallaba con ForeignKeyViolation
+        r = estructura.asegurar_estructura_inicial(c, empresa_id=nueva, nombre="Cafetería X", rut="76111222-3", sucursal_id="CENTRO", sucursal_nombre="Centro")
+        assert r == {"estado": "ok", "empresa_creada": True, "unidad_creada": True, "sucursal_creada": True}
+        assert c.execute("SELECT razon_social FROM empresas WHERE id = %s", (nueva,)).fetchone()[0] == "Cafetería X"
+        assert c.execute("SELECT unidad_id, pos_habilitado FROM sucursales WHERE empresa_id = %s AND id = 'CENTRO'", (nueva,)).fetchone() == ("CAFETERIA", True)
+        # repetir no cambia ni duplica
+        assert estructura.asegurar_estructura_inicial(c, empresa_id=nueva, nombre="OTRO NOMBRE", rut="76111222-3", sucursal_id="CENTRO") == {
+            "estado": "ok", "empresa_creada": False, "unidad_creada": False, "sucursal_creada": False}
+        assert c.execute("SELECT razon_social FROM empresas WHERE id = %s", (nueva,)).fetchone()[0] == "Cafetería X"
+        # un RUT ya usado por otra empresa no se pisa
+        assert estructura.asegurar_estructura_inicial(c, empresa_id="EMP-OTRA", nombre="Y", rut="76111222-3", sucursal_id="CENTRO")["estado"] == "omitida"
+        # una empresa que ya tiene locales no recibe otro por defecto
+        assert estructura.asegurar_estructura_inicial(c, empresa_id=nueva, nombre="X", rut="76111222-3", sucursal_id="OTRO")["sucursal_creada"] is False
+        assert c.execute("SELECT count(*) FROM sucursales WHERE empresa_id = %s", (nueva,)).fetchone()[0] == 1
+        for t in ("ubicaciones", "sucursales", "unidades_negocio"):
+            c.execute(f"DELETE FROM {t} WHERE empresa_id = %s", (nueva,))
+        c.execute("DELETE FROM empresas WHERE id = %s", (nueva,))

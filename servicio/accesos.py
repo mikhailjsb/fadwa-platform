@@ -26,6 +26,8 @@ class NoEncontrado(LookupError):
 def asegurar_acceso_super_admin(conexion: psycopg.Connection, empresa_id: str) -> int:
     """Concede a cada súper administrador activo todos los roles de cafetería en toda la empresa. Idempotente; devuelve cuántos agregó."""
     agregados = 0
+    if conexion.execute("SELECT 1 FROM empresas WHERE id = %s", (empresa_id,)).fetchone() is None:
+        return 0  # sin estructura (ver estructura.py) no hay a qué dar acceso; no se rompe el arranque
     for (usuario_id,) in conexion.execute(
         "SELECT id FROM usuarios WHERE empresa_id = %s AND rol = %s AND activo = true", (empresa_id, roles.SUPER_ADMIN)
     ).fetchall():
