@@ -130,7 +130,7 @@ def main() -> int:
         comprobar("A1b", "Landing: CSP estricta (sin unsafe-inline/eval)", "unsafe" not in h.get("content-security-policy", "x unsafe"))
         capturar(page, "A1-landing")
         ir(page, WEB + "/carta.html", "A2-carta")
-        page.wait_for_function("document.querySelectorAll('.menu-item').length > 0", timeout=20000)
+        page.wait_for_selector(".menu-item", timeout=20000)
         time.sleep(4)  # deja pasar el primer refresco de /api/menu: aquí desaparecían los productos
         n = page.locator(".menu-item").count()
         texto = page.inner_text("body")
@@ -204,9 +204,16 @@ def main() -> int:
             page.get_by_role("button", name="Ingresar").click()
             try:  # si la cuenta ya tiene 2FA, el formulario pide el código: lo escribe la persona en la ventana
                 page.wait_for_selector("input[pattern='[0-9]{6}']", timeout=7000)
-                print(f"  ↳ ESCRIBE el código de tu app de autenticación en la ventana de Firefox ({a.espera_totp}s)…", flush=True)
                 capturar(page, "E1-pide-codigo")
-                page.wait_for_function("location.pathname !== '/' ", timeout=a.espera_totp * 1000)
+                archivo = os.environ.get("FADWA_E2E_TOTP_ARCHIVO")
+                if archivo and Path(archivo).exists():  # cuenta de prueba de staging: el secreto vive en un archivo local, nunca en el repo
+                    sys.path.insert(0, str(RAIZ))
+                    from servicio import totp as _totp
+                    page.locator("input[pattern='[0-9]{6}']").fill(_totp.codigo(Path(archivo).read_text().strip()))
+                    page.get_by_role("button", name="Ingresar").click()
+                else:
+                    print(f"  ↳ ESCRIBE el código de tu app de autenticación en la ventana de Firefox ({a.espera_totp}s)…", flush=True)
+                page.wait_for_url(lambda u: urlsplit(u).path != "/", timeout=a.espera_totp * 1000)
             except PwTimeout:
                 pass
             page.wait_for_load_state("networkidle", timeout=30000)
