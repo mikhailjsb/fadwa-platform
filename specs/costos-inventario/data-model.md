@@ -1,5 +1,7 @@
 # Modelo de datos
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Estado: **E** existe y se reutiliza, **X** existe y se extiende, **N** nuevo. Todas las tablas llevan `empresa_id`; migraciones reversibles; tablas de historia de solo inserción.
 
 ## Entidades

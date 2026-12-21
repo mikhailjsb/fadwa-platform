@@ -32,6 +32,14 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Consecuencias: issues #37 y #40, Project 2 y `REQUIREMENTS_TRACEABILITY_MATRIX.csv` alineados. Otras colisiones D-xx vs SDD-14 (RF-075…RF-080) quedan documentadas en la columna `nota` de la matriz; no se renumeran en bloque hasta acta.
 - Costo: nulo en runtime; solo trazabilidad.
 
+## CR-0003 · Extensión propuesta: costos, recetas, precios e inventario (SDD-C1, versión 0.2)
+
+- Estado: **PROPUESTA** (borrador), pendiente de aprobación de Gerencia junto con el acta v1.1 (B-16) y las preguntas de costos (B-19).
+- Problema: el SDD v1.1 no cubre la gestión de recetas, costos, precios de venta con impuestos y su rentabilidad por producto, que el negocio ya trabaja en planillas (`BASE INVENTARIO.xlsx`, `FINAL costos corregido.xlsx`) y necesita para decidir si cada producto y cada venta gana o pierde.
+- Decisión propuesta: **no modificar el SDD v1.1** (base aprobada). La extensión se versiona aparte en `specs/costos-inventario/` (versión 0.2, con historial), con trazabilidad propia (`trazabilidad.csv`). Los números `RF-xxx` se asignan solo al aprobarse, para no chocar con la matriz canónica ni con la adenda v1.2. La matriz `REQUIREMENTS_TRACEABILITY_MATRIX.csv` no cambia.
+- Alcance implementado (fase 1, versión `0.7.0`): motor de costos y precios, ETL de planillas, auditoría de rentabilidad por producto. Sin persistencia ni panel (fase 2).
+- Consecuencias: ningún requisito pasa a `ACCEPTED` por esto; la fase 2 queda condicionada a las respuestas de Gerencia (IVA en el precio de carta, qué cubren los «costos extra», precio vigente donde difieren las fuentes, margen por categoría).
+
 ## ADR-0003 · Concurrencia e idempotencia del núcleo
 
 - Estado: PROPUESTO con el Incremento 1.
@@ -312,4 +320,4 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Empresa de staging con RUT **sintético** hasta recibir el real (B-17). El 2FA del súper administrador lo enrola la persona (B-18); la automatización usa una cuenta de QA separada.
 - Módulo de costos y precios, fase 1 (motor, ETL, auditoría de rentabilidad) en `specs/costos-inventario/`. Método de la planilla del cliente: costo total = receta + costos extra (170 % de la receta, parámetro), neto = precio con IVA / 1,19. La hoja etiqueta «Margen real» a lo que es un markup, divide la ganancia neta por el precio con IVA, usa dos fórmulas de precio sugerido y no usa su celda de margen objetivo; la auditoría usa las definiciones del motor. Con la lectura «el precio incluye IVA» pierden 18 de 22 productos con datos; con «el IVA se suma al pagar», 15. Las preguntas a Gerencia están en B-19.
 - MER y MR generados del esquema real (152 tablas, 222 FK); 18 tablas con `empresa_id` sin FK.
-- Verificación: harness 565 PASS, front 81, landing 69, Firefox contra staging 46 PASS, ingreso por rol 10 PASS, diseño 16 de 16.
+- Verificación: harness 565 PASS, front 81, landing 72, Firefox contra staging 46 PASS, ingreso por rol 10 PASS, diseño 16 de 16.

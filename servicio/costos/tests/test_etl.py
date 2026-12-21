@@ -263,10 +263,15 @@ def test_csv_con_punto_y_coma_y_coma_decimal():
     assert r.datos["precio_compra"] == D("2500.5") and r.datos["costo_unidad_base"] == D("2.5005")
 
 
-def test_mismo_contenido_misma_huella_y_se_reconoce_como_ya_importado():
-    a, b = informe_tipico(), informe_tipico()
+def test_mismo_archivo_misma_huella_y_se_reconoce_como_ya_importado():
+    # Los MISMOS bytes. (Generar el libro dos veces no sirve: openpyxl escribe la fecha de creación y cambia cada segundo.)
+    contenido = libro({"Inicio": [["FADWA"], ["texto"]], "Insumos": INSUMOS, "Recetas": RECETAS})
+    a, b = etl.analizar("demo.xlsx", contenido), etl.analizar("copia.xlsx", contenido)
     assert a.huella == b.huella and etl.ya_importado(b, [a.huella]) and not etl.ya_importado(b, ["otra"])
     assert etl.analizar("demo.xlsx", libro({"Insumos": INSUMOS[:3]})).huella != a.huella
+    # Guardar de nuevo los mismos datos cambia los bytes (otra huella): por eso la idempotencia tiene un segundo nivel, la clave natural de cada registro.
+    reg = lambda inf: {r.clave_natural for r in inf.reales()}
+    assert reg(a) == reg(etl.analizar("otra.xlsx", libro({"Inicio": [["FADWA"], ["texto"]], "Insumos": INSUMOS, "Recetas": RECETAS})))
 
 
 def test_clave_natural_ignora_mayusculas_acentos_y_envases():

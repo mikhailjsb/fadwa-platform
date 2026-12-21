@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+(sin cambios pendientes)
+
+## [0.7.0] - 2026-12-21
+
+Agrupa lo acumulado desde `0.6.0` (las etiquetas `0.6.1` y `0.6.2` no tuvieron sección propia) y las novedades del 2026-12-21. El contrato público de la API **no cambia** (`0.5.0`).
+
+### Versionado
+- La versión vive en `VERSION` (fuente única); la leen la API (`GET /version`, metadatos de OpenAPI) y el frontend (`package.json`). `tests/test_version.py` impide que el README, el frontend o este archivo se desalineen. `fadwa-landing` adopta versionado propio (`VERSION`, `GET /health`) alineado con esta etapa.
+
 ### Agregado (2026-12-21: staging operable, accesos y costos)
 - **Ingreso con Google en el front** (botón «Entrar con Google», ruta `/login` para el retorno del 302, paso del código de dos pasos) y **alta guiada del 2FA** en `/cuenta`. `POST /sesion` informa `segundo_factor_requerido` y el ingreso lleva directo a activarlo (ADR-0021).
 - **Estructura inicial al arrancar** (`servicio/estructura.py`): empresa, unidad y primer local si faltan, con el RUT de `EMPRESA_RUT` (nunca inventado). **Accesos por local** (`servicio/accesos.py`, `GET/POST /accesos`, `/accesos/retirar`, pantalla `/accesos`) y súper administrador con todos los roles de cafetería (ADR-0022).

@@ -9,3 +9,5 @@ Matriz: `../../fase-0/REQUIREMENTS_TRACEABILITY_MATRIX.csv`.
 
 Decisiones del 2 de diciembre de 2026 (RF-070 a RF-080, D-01 a D-14): `decisiones-2026-12-02.md`.
 Referencias de precios de mercado en Chillán: `referencias/precios-mercado-chillan-2026-12-02.csv`.
+
+Extensión propuesta (no aprobada, versión 0.2): costos, recetas, precios e inventario en `costos-inventario/` (CR-0003 en `../DECISION_LOG.md`). El SDD v1.1 no se modifica; los números `RF-xxx` de la extensión se asignan al aprobarse.

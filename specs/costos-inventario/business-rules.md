@@ -1,5 +1,7 @@
 # Reglas de negocio · costos y precios
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Implementadas en `servicio/costos/motor.py` (funciones puras) y probadas en `servicio/costos/tests/test_motor.py`. Notación: `Δ` = diferencia.
 
 ## Costos

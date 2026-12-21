@@ -1,5 +1,7 @@
 # Calidad de datos
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Códigos que produce `servicio/costos/etl.py` y su tratamiento. Severidad: **error** bloquea esa fila en la confirmación; **advertencia** se confirma
 con revisión humana; **info** solo se registra.
 

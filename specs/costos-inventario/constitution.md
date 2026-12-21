@@ -1,5 +1,7 @@
 # Constitución · Costos, precios e inventario
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Principios que ninguna historia ni tarea puede violar. Aplican a `servicio/costos/` y a todo lo que lo use.
 
 1. **Un dato faltante no es cero.** Una celda vacía, un precio desconocido o una cantidad sin informar se guardan como ausentes (`NULL`/`None`)

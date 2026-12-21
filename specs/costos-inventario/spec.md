@@ -1,5 +1,7 @@
 # Especificación · Costos, precios, recetas e inventario
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Basada en dos archivos reales (`BASE INVENTARIO.xlsx`, `FINAL costos corregido.xlsx`) y en la carta pública vigente. Los datos reales no se copian a este repo (público).
 
 ## Lo que muestran los datos reales (conteos)

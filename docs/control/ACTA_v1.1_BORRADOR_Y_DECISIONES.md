@@ -1,11 +1,11 @@
 # Acta v1.1 (borrador) y hoja de decisiones para Gerencia
 
-Borrador del 2026-12-21 sobre `main` `8e34834`. **No está firmada ni aprobada.** Las opciones marcadas "propuesta" son
+Borrador del 2026-12-21, actualizado al cierre sobre la versión `v0.7.0`. **No está firmada ni aprobada.** Las opciones marcadas "propuesta" son
 sugerencias técnicas; la decisión es de Gerencia. Nada de esto cambia el estado de un requisito hasta que el acta se firme.
 
 Evidencia de respaldo:
-- Harness backend: 458 PASS, 0 FAIL (`evidence/runs/20261221T123552Z_8e34834d.json`).
-- Frontend: 71 PASS y `next build`. E2E de roles: 104/104 (`evidence/runs/e2e_roles_20261221T124058Z.json`).
+- Harness backend: 565 PASS, 0 FAIL (`evidence/runs/20261221T160724Z_ea63ebaa.json`).
+- Frontend: 81 PASS y `next build`. E2E en Firefox contra staging: 46 PASS, 0 FAIL (`evidence/runs/e2e_firefox_20261221T161551Z.json`); ingreso por rol: 10 PASS.
 - Detalle por requisito: [`DOSSIER_ACEPTACION_v1.1.md`](DOSSIER_ACEPTACION_v1.1.md) (34 listos para firma, 20 con reservas, 0 no listos).
 
 ## Parte 1 · Hoja de decisiones
@@ -34,7 +34,7 @@ Fecha: ______  Lugar: ______
 
 Asistentes: ______ (Gerencia), ______ (responsable de desarrollo)
 
-1. **Alcance.** La plataforma de Cafetería Fadwa, versión `v0.6.2`, commit `8e34834` de `fadwa-platform`, con la evidencia
+1. **Alcance.** La plataforma de Cafetería Fadwa, versión `v0.7.0`, commit `8e34834` de `fadwa-platform`, con la evidencia
    listada en el encabezado y en el dossier.
 2. **Requisitos que se aceptan.** Los marcados como `LISTO_PARA_FIRMA` en el dossier, uno por uno:
    ☐ todos ☐ solo los siguientes: ______

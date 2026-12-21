@@ -1,5 +1,7 @@
 # Tareas
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 Estado al cierre de 2026-12-21: la fase 1 está completa y versionada en `main` (motor, ETL, auditoría de rentabilidad, SDD, tipos y sectores de inventario). La fase 2 (persistencia, parámetros editables desde el panel, importación confirmable y revertible, escenarios aplicables y panel analítico) **no está iniciada**; depende de las respuestas de Gerencia (B-19). Lo transversal construido el mismo día (accesos, estructura inicial, mantenedor de carta y mesas, ingreso con Google) está en `docs/bitacora/2026-12-21.md`.
 
 Estado: HECHO (con prueba) · PENDIENTE. P0 primero. Dependencias entre paréntesis.

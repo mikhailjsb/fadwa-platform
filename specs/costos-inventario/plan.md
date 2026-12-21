@@ -1,5 +1,7 @@
 # Plan técnico
 
+**Versión 0.2** · 2026-12-21 · Estado: **borrador de extensión del SDD v1.1, no aprobado por Gerencia** (CR-0003). Historial: [`README.md`](README.md).
+
 ## Arquitectura (sobre lo que ya existe)
 ```
 Excel/CSV ──► servicio/costos/etl.py (valida, lee, normaliza, vista previa; sin base)

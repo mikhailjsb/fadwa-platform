@@ -1,6 +1,6 @@
 # Estado de implementación
 
-Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **565 PASS / 0 FAIL / 0 SKIPPED**; frontend **81 PASS**; landing **69 OK**; E2E en Firefox contra staging **46 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.5.0**.
+Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **565 PASS / 0 FAIL / 0 SKIPPED**; frontend **81 PASS**; landing **72 OK**; E2E en Firefox contra staging **46 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.5.0**.
 
 Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, REVIEW_REQUIRED, ACCEPTED, BLOCKED, más SIMULATED, NOT_VERIFIED y RETIRED. Implementado no es aceptado.
 
@@ -101,7 +101,7 @@ Pendiente del Incremento 3: subtotal Getnet por turno (VT-03).
 
 ## Corte 2026-12-21 · staging operable, accesos y costos (fase 1)
 
-Estado de requisitos: sin cambios (todos `TESTED`; ninguno `ACCEPTED` hasta el acta v1.1). Lo nuevo no abre requisitos del SDD: es soporte operativo y base del módulo de costos (`specs/costos-inventario/`).
+Versión del producto: **`0.7.0`**. SDD v1.1 sin cambios (base aprobada); la extensión de costos e inventario va como **CR-0003** (propuesta, versión 0.2 en `specs/costos-inventario/`). Estado de requisitos: sin cambios (todos `TESTED`; ninguno `ACCEPTED` hasta el acta v1.1). Lo nuevo no abre requisitos del SDD: es soporte operativo y base del módulo de costos (`specs/costos-inventario/`).
 
 | Pieza | Estado | Dónde | Evidencia |
 |---|---|---|---|

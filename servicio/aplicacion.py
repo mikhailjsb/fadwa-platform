@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from nucleo.empresa import Empresa  # noqa: E402
 from nucleo.servicio import Nucleo  # noqa: E402
 
+from .version import VERSION
 from . import accesos, estructura, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
 from .configuracion import Configuracion, cargar_desde_entorno  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
@@ -142,7 +143,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     exponer_docs = not (configuracion and configuracion.cookie_segura)
     app = FastAPI(
         title="fadwa-plataforma-api",
-        version="0.1.0",
+        version=VERSION,
         docs_url="/docs" if exponer_docs else None,
         redoc_url="/redoc" if exponer_docs else None,
         openapi_url="/openapi.json" if exponer_docs else None,
@@ -246,6 +247,10 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         if config is not None and config.cookie_segura:
             respuesta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return respuesta
+
+    @app.get("/version")
+    def version() -> dict:
+        return {"version": VERSION}
 
     @app.get("/salud")
     def salud() -> dict:
