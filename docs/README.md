@@ -31,7 +31,7 @@
 |---|---|
 | [control/BLOCKERS.md](control/BLOCKERS.md) | Bloqueos activos (VT-01..VT-07, permisos, decisiones de Gerencia) |
 | [control/RISK_REGISTER.md](control/RISK_REGISTER.md) | Registro de riesgos y mitigaciones vigentes |
-| [control/TEST_PLAN.md](control/TEST_PLAN.md) | Plan y cobertura de pruebas (565 backend, 81 frontend, 72 landing, E2E en Firefox) |
+| [control/TEST_PLAN.md](control/TEST_PLAN.md) | Plan y cobertura de pruebas (579 backend, 85 frontend, 78 landing, E2E en Firefox) |
 | [control/LEARNING_LOG.md](control/LEARNING_LOG.md) | Aprendizajes operativos y técnicos del equipo |
 | [control/REUSE_MATRIX.csv](control/REUSE_MATRIX.csv) | Matriz de reutilización desde el núcleo base |
 | [auditoria/PROMPT_EXPERTO_VERIFICACION_SDD.md](auditoria/PROMPT_EXPERTO_VERIFICACION_SDD.md) | Checklist experto de verificación SDD ↔ código ↔ evidencia |

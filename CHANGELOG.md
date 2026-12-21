@@ -24,7 +24,7 @@ Agrupa lo acumulado desde `0.6.0` (las etiquetas `0.6.1` y `0.6.2` no tuvieron s
 - **Cabeceras de seguridad** en landing (CSP estricta, HSTS, COOP/CORP…), front (HSTS) y API (CSP por defecto), con favicon real y lista de archivos servibles en la landing (ADR-0023).
 - **Costos y precios, fase 1** (`servicio/costos/`): motor `Decimal` (margen ≠ markup, IVA recuperable, parámetros con vigencia, escenarios sin efecto), ETL de planillas con vista previa, auditoría de rentabilidad por producto y SDD en `specs/costos-inventario/`.
 - **MER y MR** generados del esquema real (`docs/architecture/modelo-relacional.md`), diagramas actualizados (`docs/architecture/diagramas.md`) y runbook de staging (`docs/runbooks/staging-railway.md`).
-- **Verificación en Firefox contra staging:** `scripts/e2e_firefox_staging.py` (46 PASS), `scripts/e2e_roles_firefox.py` (10 PASS), `scripts/capturas_pantallas.py` (16 de 16), más el dossier de aceptación (`scripts/dossier_aceptacion.py`) y el borrador del acta v1.1.
+- **Verificación en Firefox contra staging:** `scripts/e2e_firefox_staging.py` (54 PASS), `scripts/e2e_roles_firefox.py` (10 PASS), `scripts/capturas_pantallas.py` (16 de 16), más el dossier de aceptación (`scripts/dossier_aceptacion.py`) y el borrador del acta v1.1.
 
 ### Cambiado
 - Diseño del front: ancho máximo y márgenes, campos y botones de la misma altura, pestañas en grilla, acciones de mantenedor en tarjetas. La pantalla de fidelización conserva su propia CSP.

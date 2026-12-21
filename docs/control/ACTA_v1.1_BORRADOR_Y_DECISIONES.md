@@ -4,8 +4,8 @@ Borrador del 2026-12-21, actualizado al cierre sobre la versión `v0.7.0`. **No 
 sugerencias técnicas; la decisión es de Gerencia. Nada de esto cambia el estado de un requisito hasta que el acta se firme.
 
 Evidencia de respaldo:
-- Harness backend: 565 PASS, 0 FAIL (`evidence/runs/20261221T160724Z_ea63ebaa.json`).
-- Frontend: 81 PASS y `next build`. E2E en Firefox contra staging: 46 PASS, 0 FAIL (`evidence/runs/e2e_firefox_20261221T161551Z.json`); ingreso por rol: 10 PASS.
+- Harness backend: 579 PASS, 0 FAIL (`evidence/runs/20261221T160724Z_ea63ebaa.json`).
+- Frontend: 85 PASS y `next build`. E2E en Firefox contra staging: 54 PASS, 0 FAIL (`evidence/runs/e2e_firefox_20261221T161551Z.json`); ingreso por rol: 10 PASS.
 - Detalle por requisito: [`DOSSIER_ACEPTACION_v1.1.md`](DOSSIER_ACEPTACION_v1.1.md) (34 listos para firma, 20 con reservas, 0 no listos).
 
 ## Parte 1 · Hoja de decisiones

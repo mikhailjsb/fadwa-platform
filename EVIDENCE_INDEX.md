@@ -4,6 +4,9 @@ Cada ejecución del harness deja `evidence/runs/<fecha>_<sha>.json`. CI la sube 
 
 | Fecha UTC | Commit | Ambiente | Alcance | Resultado | Archivo |
 |---|---|---|---|---|---|
+| 2026-12-21 23:35 | main `50d6e05` | staging Railway, Firefox visible | E2E completo con el pedido por internet: código de retiro de 5 caracteres, QR, recarga con el enlace y búsqueda en la caja | **54 PASS, 0 FAIL**, 407 requests registrados | `evidence/runs/e2e_firefox_20261221T233502Z.json`, `evidence/capturas-firefox/20261221T233502Z/` |
+| 2026-12-21 23:08 | main `4e09bf2`+ | local, PostgreSQL 16 | Harness completo con código de retiro, QR, contrato `0.6.0` y migración `0144` | **579 PASS, 0 FAIL, 0 ERROR** | `evidence/runs/20261221T230805Z_4e09bf28.json` |
+| 2026-12-21 20:04 | main `c611a5b` | local, PostgreSQL 16 | Harness completo de la versión 0.7.0 antes del código de retiro | 571 PASS, 0 FAIL | (reemplazado por la corrida de 579) |
 | 2026-12-21 16:42 | main `23cde96` | staging Railway, Firefox | Diseño de 8 pantallas a 1920 y 390 px (márgenes, desborde, alineación) | **16 de 16 PASS** (antes 14 con problemas) | `evidence/capturas-pantallas/20261221T164233Z/` |
 | 2026-12-21 16:15 | main `eb1d94b`+ | staging Railway, Firefox visible | E2E completo: landing, carta, cabeceras, ingreso, Google hasta su pantalla, cuenta, accesos, 6 pantallas de cafetería, mesas, importar y publicar carta | **46 PASS, 0 FAIL**, 358 requests registrados | `evidence/runs/e2e_firefox_20261221T161551Z.json`, `evidence/capturas-firefox/20261221T161551Z/` |
 | 2026-12-21 16:07 | main `eb1d94b` | local, PostgreSQL 16 | Harness completo (accesos, estructura, carta, mesas, cabeceras, costos) | **565 PASS, 0 FAIL, 0 ERROR** | `evidence/runs/20261221T160724Z_ea63ebaa.json` |

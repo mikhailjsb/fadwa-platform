@@ -6,12 +6,12 @@
 ![python](https://img.shields.io/badge/Python-3.12%2B-1f6f70)
 ![nextjs](https://img.shields.io/badge/Next.js-16-111827)
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
-![tests](https://img.shields.io/badge/pruebas-565%20backend%20%7C%2081%20front%20%7C%2072%20landing%20%7C%2046%20E2E%20Firefox-15803d)
+![tests](https://img.shields.io/badge/pruebas-579%20backend%20%7C%2085%20front%20%7C%2078%20landing%20%7C%2054%20E2E%20Firefox-15803d)
 
 Plataforma integral de operación, control interno, abastecimiento y gestión estratégica para **Cafetería Fadwa**. Unifica el núcleo transaccional (**FastAPI + PostgreSQL 16**), el frontend operativo y administrativo (**Next.js 16**, con caja *offline-first*) y el contrato público versionado (**OpenAPI 0.6.0**) consumido por la landing pública [`fadwa-landing`](https://github.com/cafeteriafadwadev/fadwa-landing).
 
 > **Estado actual (`v0.7.0`, corte 2026-12-21):**
-> - **Código y pruebas:** **565 PASS** en el harness backend (`0 FAIL, 0 SKIPPED`), **81 PASS** + `next build` en el frontend, **72 OK** en `fadwa-landing`, **46 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
+> - **Código y pruebas:** **579 PASS** en el harness backend (`0 FAIL, 0 SKIPPED`), **85 PASS** + `next build` en el frontend, **78 OK** en `fadwa-landing`, **54 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
 > - **Despliegue:** **staging en Railway** con API, front y landing desplegados desde `main` ([`docs/runbooks/staging-railway.md`](docs/runbooks/staging-railway.md)). La landing de staging sirve la carta publicada de la plataforma (137 productos) con pedidos habilitados. `www.cafeteriafadwa.com` sigue sin conectarse (decisión de corte B-14, de Gerencia).
 > - **Ingreso:** usuario y clave, y **Google**; los roles con privilegio exigen verificación en dos pasos y se enrolan guiados desde `/cuenta`.
 > - **Gobernanza SDD v1.1:** todos los RF implementables están en `TESTED` y los 6 RF externos (`RF-014`, `RF-041`–`RF-045`) en `TESTED en simulación` hasta cerrar `VT-01`–`VT-04`. Ningún requisito pasa a `ACCEPTED` hasta la firma del Acta v1.1 de Gerencia ([borrador y hoja de decisiones](docs/control/ACTA_v1.1_BORRADOR_Y_DECISIONES.md)).
@@ -222,7 +222,7 @@ Controles destacados (detalle completo en [`docs/security/README.md`](docs/secur
 flowchart LR
     subgraph GitHub["GitHub (CI/CD)"]
         DEV["dev"] --> QA["qa"] --> MAIN["main"]
-        MAIN --> CI["GitHub Actions: ci/harness (PG16 · 565 PASS) + ci/frontend (81 PASS + next build)"]
+        MAIN --> CI["GitHub Actions: ci/harness (PG16 · 579 PASS) + ci/frontend (85 PASS + next build)"]
     end
 
     subgraph Railway["Railway (faithful-flexibility / production)"]
@@ -247,8 +247,8 @@ flowchart LR
 | Integración / Servicio | Estado actual | Qué falta para producción abierta |
 |---|---|---|
 | **`fadwa-platform` API (Railway)** | **Desplegada y verde en staging** (readiness 67 migraciones); producción (`faithful-flexibility / production`) sin cambios | Verificar variables finales en Railway ([`docs/despliegue-railway.md`](docs/despliegue-railway.md)), importar carta real (`python -m servicio.importar_carta`) y reemitir QR de mesas |
-| **Frontend operativo (`frontend/`)** | **Desplegado en staging y verificado** (`81 PASS` + `next build`; E2E en Firefox 46 PASS) | Desplegarlo en el ambiente productivo con `BACKEND_URL` y `ORIGEN_FRONT` (B-14) |
-| **`fadwa-landing` (contrato `0.6.0`: variantes y código de retiro)** | **Publicada en GitHub (`main`) y desplegada en staging** (`72 OK`; carta de la plataforma con 137 productos, pedidos habilitados, cabeceras de seguridad y favicon) | Conectar `www.cafeteriafadwa.com` y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` en producción (B-14, decisión de Gerencia) |
+| **Frontend operativo (`frontend/`)** | **Desplegado en staging y verificado** (`85 PASS` + `next build`; E2E en Firefox 54 PASS) | Desplegarlo en el ambiente productivo con `BACKEND_URL` y `ORIGEN_FRONT` (B-14) |
+| **`fadwa-landing` (contrato `0.6.0`: variantes y código de retiro)** | **Publicada en GitHub (`main`) y desplegada en staging** (`78 OK`; carta de la plataforma con 137 productos, pedidos habilitados, cabeceras de seguridad y favicon) | Conectar `www.cafeteriafadwa.com` y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` en producción (B-14, decisión de Gerencia) |
 | **Fidelización (`sistema_puntos`)** | **Motor ledger y ensayo listos** (`RF-051` TESTED) | Export real para ejecutar migración productiva (**VT-05**) |
 | **SII, Getnet, Nubox y Previred** | **Implementados y probados en modo simulado** (`RF-014`, `RF-041`–`RF-045` + UI `/gestion`) | Credenciales/contratos reales (**VT-01** a **VT-04**) |
 
@@ -278,7 +278,7 @@ cd frontend && BACKEND_URL=http://127.0.0.1:8000 npm run dev -- -p 3002
 ### Ejecutar suites de verificación
 
 ```bash
-# Harness completo backend (565 pruebas sobre PostgreSQL 16 desechable; guarda evidencia en evidence/runs/)
+# Harness completo backend (579 pruebas sobre PostgreSQL 16 desechable; guarda evidencia en evidence/runs/)
 DATABASE_URL_TEST="postgresql://plataforma:plataforma@127.0.0.1:5433/postgres" python scripts/harness.py
 
 # Pruebas unitarias y compilación de producción del frontend (81 pruebas + next build)
