@@ -1,6 +1,6 @@
 # Estado de implementación
 
-Corte: 2026-12-18 (`main`/`dev`/`qa`, harness **447 PASS / 0 FAIL / 0 SKIPPED**, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend **70 PASS** incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.5.0**.
+Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **565 PASS / 0 FAIL / 0 SKIPPED**; frontend **81 PASS**; landing **69 OK**; E2E en Firefox contra staging **46 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.5.0**.
 
 Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, REVIEW_REQUIRED, ACCEPTED, BLOCKED, más SIMULATED, NOT_VERIFIED y RETIRED. Implementado no es aceptado.
 
@@ -97,3 +97,22 @@ Pendiente del Incremento 2: plazos sanitarios definitivos (VT-07, decisión de G
 - Cuentas por pagar y pagos a proveedores (RF-034, ADR-0013): pestaña «Pagar a proveedores» en `/bodega`; lo que se debe y lo vencido, pagos que cubren una o varias facturas, anticipos, anulación con motivo y planilla para contabilidad. Migración `0115` reversible y probada. Recorrido el 2026-12-10 (`evidence/capturas/20261210_inc3_pagos_proveedores.jpg`).
 
 Pendiente del Incremento 3: subtotal Getnet por turno (VT-03).
+
+
+## Corte 2026-12-21 · staging operable, accesos y costos (fase 1)
+
+Estado de requisitos: sin cambios (todos `TESTED`; ninguno `ACCEPTED` hasta el acta v1.1). Lo nuevo no abre requisitos del SDD: es soporte operativo y base del módulo de costos (`specs/costos-inventario/`).
+
+| Pieza | Estado | Dónde | Evidencia |
+|---|---|---|---|
+| Estructura inicial al arrancar (empresa, unidad, local) | TESTED | `servicio/estructura.py` | `test_accesos.py` |
+| Accesos por local y súper administrador con todos los roles | TESTED | `servicio/accesos.py`, `servicio/rutas/accesos.py`, `/accesos` | `test_accesos.py` (7) |
+| Ingreso con Google (front) y alta guiada del 2FA | TESTED | `frontend/app/ingreso.js`, `/login`, `/cuenta` | `e2e_roles_firefox.py` (10 PASS); Google verificado en Firefox real |
+| Mantenedor de carta (importar) y mesas | TESTED | `servicio/cafeteria/rutas_importar_carta.py`, `rutas_mesas.py` | `e2e_firefox_staging.py` sección J |
+| Cabeceras de seguridad (landing, front, API) y favicon | TESTED | `backend/seguridad.py` (landing), `next.config.mjs`, middleware de la API | `test_seguridad.py`, `test_api.py` |
+| Motor de costos y precios, ETL de planillas, auditoría de rentabilidad | IMPLEMENTADO (fase 1, sin persistencia) | `servicio/costos/` | 97 pruebas; `specs/costos-inventario/` |
+| Parámetros de costos editables desde el panel, importación confirmable y revertible, escenarios aplicables, panel analítico | **PENDIENTE** (fase 2) | `specs/costos-inventario/tasks.md` | — |
+| Diseño de las pantallas (márgenes, ancho máximo, alineación) | TESTED | `frontend/app/globals.css` | `capturas_pantallas.py`: 16/16 |
+
+Despliegue: staging en Railway (API, front y landing desde `main`); producción sin cambios. Ver `docs/runbooks/staging-railway.md`.
+Modelo de datos: 152 tablas y 222 claves foráneas; 18 tablas con `empresa_id` sin FK (10 de negocio) → migración reversible pendiente (`docs/architecture/modelo-relacional.md`).

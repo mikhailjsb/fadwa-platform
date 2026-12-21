@@ -27,6 +27,8 @@ Datos de la empresa (si faltan se usa una empresa sintética `EMP-SINTETICA-001`
 
 Cuando exista el front: `ORIGEN_FRONT`, `FRONT_URL`; para la landing `ORIGEN_LANDING`.
 
+Para que el arranque cree la empresa, la unidad y el primer local: `EMPRESA_RUT` (obligatorio y único en el esquema; no se inventa) y, opcionalmente, `PUBLIC_SUCURSAL_ID` (por defecto `CENTRO`). El súper administrador recibe todos los roles de cafetería al arrancar (`SUPER_ADMIN_USUARIO` + `SUPER_ADMIN_EMAIL` lo promueven si el correo está vinculado). Procedimiento y verificación de staging: [`runbooks/staging-railway.md`](runbooks/staging-railway.md).
+
 Opcionales: `ADMIN_EMAIL`, `SUPER_ADMIN_USUARIO`, `SUPER_ADMIN_EMAIL`, `SESSION_HORAS`, `LOG_NIVEL`, `PERIMETRO_MODO`, `TAREAS_DE_FONDO`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO`, `SMTP_CLAVE`, `SMTP_REMITENTE`, `AVISO_CORREO_DESTINO`, `WHATSAPP_*`, `AVISO_WHATSAPP_*`, `RECAPTCHA_SECRET_KEY`, `MODELO_*`, `GEMINI_*`.
 
 ## Verificación después de desplegar

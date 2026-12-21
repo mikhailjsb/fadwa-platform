@@ -304,3 +304,12 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Fuente abierta `web_publica` (migración `0142`, reversible): páginas comerciales abiertas (carta, promociones, catálogo) por HTTPS, respetando robots.txt; extrae líneas con precio y oferta, sin datos de personas. Misma gobernanza (aprobación por otra persona, licencia comercial, cuotas, deduplicación).
 - Descubrimiento abierto (`POST /cafeteria/mercado/descubrir`): busca competidores y otras tiendas por categoría y zona en OpenStreetMap (Overpass, ODbL), sin límite de país ni región (la zona es texto libre). Registra negocios con nombre comercial y su sitio web como fuente `web_publica` pendiente de aprobación humana; no lee ni guarda teléfonos, correos ni personas.
 
+## Corte 2026-12-21 · staging operable, accesos, seguridad del borde y costos (fase 1)
+
+- **ADR-0021** (ingreso con Google y alta guiada del 2FA), **ADR-0022** (estructura inicial y accesos por local) y **ADR-0023** (cabeceras de seguridad y carta vacía como fallo de la fuente): `docs/adr/`.
+- Modelo de trabajo ratificado: directo en `main`; `dev` y `qa` se avanzan a `main`; sin ramas ni PR por tarea.
+- Staging (Railway) con API, front y landing desde `main`. La landing sirve la carta de la plataforma. Producción y `www` no se tocan (B-14 es de Gerencia).
+- Empresa de staging con RUT **sintético** hasta recibir el real (B-17). El 2FA del súper administrador lo enrola la persona (B-18); la automatización usa una cuenta de QA separada.
+- Módulo de costos y precios, fase 1 (motor, ETL, auditoría de rentabilidad) en `specs/costos-inventario/`. Método de la planilla del cliente: costo total = receta + costos extra (170 % de la receta, parámetro), neto = precio con IVA / 1,19. La hoja etiqueta «Margen real» a lo que es un markup, divide la ganancia neta por el precio con IVA, usa dos fórmulas de precio sugerido y no usa su celda de margen objetivo; la auditoría usa las definiciones del motor. Con la lectura «el precio incluye IVA» pierden 18 de 22 productos con datos; con «el IVA se suma al pagar», 15. Las preguntas a Gerencia están en B-19.
+- MER y MR generados del esquema real (152 tablas, 222 FK); 18 tablas con `empresa_id` sin FK.
+- Verificación: harness 565 PASS, front 81, landing 69, Firefox contra staging 46 PASS, ingreso por rol 10 PASS, diseño 16 de 16.

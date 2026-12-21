@@ -1,6 +1,6 @@
 # Bloqueos vigentes
 
-Corte: 2026-12-18 (`v0.6.2`). Solo se mantienen abiertos los bloqueos que realmente dependen de Gerencia, permisos o terceros.
+Corte: 2026-12-21 (`v0.6.2`). Solo se mantienen abiertos los bloqueos que realmente dependen de Gerencia, permisos o terceros.
 
 | ID | Bloqueo | Afecta | Quién desbloquea | Estado |
 |---|---|---|---|---|
@@ -13,5 +13,8 @@ Corte: 2026-12-18 (`v0.6.2`). Solo se mantienen abiertos los bloqueos que realme
 | B-11 | Conflicto histórico de numeración (`RF-071`/`RF-074`) entre tablero y matriz | Documentación formal | Gerencia | ABIERTO |
 | B-13 | Parámetros definitivos de [ADR-0020](../adr/ADR-0020-qr-mesa-firmado-y-pin.md) (vigencia QR, política de cuenta abierta y PIN rotativo en display) | Paso de ADR-0020 de *propuesto* a *aceptado* | Gerencia | ABIERTO |
 | B-14 | Decisión de corte productivo (`MENU_SOURCE=platform`, `ORDERS_ENABLED=1`, despliegue de `frontend/` y `fadwa-landing` en Railway y conexión a `www.cafeteriafadwa.com`) | Salida a producción pública | Gerencia / Cristóbal | ABIERTO |
-| B-15 | Permiso `push` en `cafeteriafadwadev/fadwa-landing` para `cherrera0001` | Publicación de commits locales `28565c2` y `829727e` (contrato `0.5.0` + variantes) | Titular de `cafeteriafadwadev` | ABIERTO |
+| B-15 | Permiso `push` en `cafeteriafadwadev/fadwa-landing` para `cherrera0001` | Publicación de commits locales `28565c2` y `829727e` (contrato `0.5.0` + variantes) | Titular de `cafeteriafadwadev` | CERRADO (2026-12-21: se publica con el token oficial de `cafeteriafadwadev`; la landing está en `main`) |
 | B-16 | Firma del Acta v1.1 de Gerencia y decisión sobre Adenda v1.2 (`RF-087`, `RF-088`, `RF-090`) | Paso de requisitos `TESTED` a `ACCEPTED` y alcance v1.2 | Gerencia | ABIERTO |
+| B-17 | RUT real de la empresa en `EMPRESA_RUT` (staging usa uno sintético `76000009-7`) | Datos reales de la empresa; el arranque no crea la empresa sin RUT | Gerencia / responsable | ABIERTO |
+| B-18 | Enrolar el 2FA real del súper administrador con su Google Authenticator (acción de la persona, desde `/cuenta`) | Ingreso con Google y operación del súper administrador | Persona titular de la cuenta | ABIERTO |
+| B-19 | Preguntas de Gerencia del módulo de costos: ¿el precio de carta incluye IVA?, ¿qué cubren los «costos extra» (170 % de la receta)?, ¿precio vigente donde difieren las fuentes?, ¿margen por categoría? | Fase 2 de costos (parámetros por defecto y reglas) | Gerencia | ABIERTO (ver `specs/costos-inventario/spec.md`) |

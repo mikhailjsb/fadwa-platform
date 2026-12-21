@@ -11,14 +11,18 @@
 | [runbooks/integracion-ecosistema.md](runbooks/integracion-ecosistema.md) | Integración de `fadwa-platform`, `fadwa-landing`, `frontend/` y `sistema_puntos` |
 | [runbooks/respaldo-restauracion.md](runbooks/respaldo-restauracion.md) | Procedimiento verificado `pg_dump` → `psql` (RF-062, CP-06.05) |
 | [runbooks/operabilidad-integraciones.md](runbooks/operabilidad-integraciones.md) | Gestión de fallos de bandeja de salida y reintentos auditados (RF-063) |
+| [runbooks/staging-railway.md](runbooks/staging-railway.md) | **Staging en Railway**: servicios, despliegue desde `main`, variables, cuentas, reset del 2FA y verificación |
 | [despliegue-railway.md](despliegue-railway.md) | Variables de entorno, migraciones y verificación de despliegue en Railway |
 
 ## 2. Arquitectura, seguridad y diseño
 | Documento | Qué contiene |
 |---|---|
 | [architecture/README.md](architecture/README.md) | Arquitectura modular por capas, mapa de dominio y reglas invariantes |
+| [architecture/diagramas.md](architecture/diagramas.md) | Diagramas actualizados: despliegue, ingreso y Google, alta del 2FA, accesos, carta, costos, cabeceras y verificación |
+| [architecture/modelo-relacional.md](architecture/modelo-relacional.md) | MER y MR generados del esquema real (152 tablas, 222 FK) y verificación de integridad |
+| [../specs/costos-inventario/](../specs/costos-inventario/) | SDD de costos, recetas, precios e inventario: constitución, spec, plan, tareas, modelo, reglas y calidad de datos |
 | [security/README.md](security/README.md) | Modelo de seguridad, 2FA, QR opaco, rate limit directo IP y alertas |
-| [adr/README.md](adr/README.md) | Decisiones de arquitectura (ADR-0019 API pública, ADR-0020 QR opaco y PIN) |
+| [adr/README.md](adr/README.md) | Decisiones de arquitectura (ADR-0019 a ADR-0023: API pública, QR y PIN, ingreso con Google y 2FA, accesos, cabeceras) |
 | [diseno/RF-001-perimetro.md](diseno/RF-001-perimetro.md), [diseno/RF-002-aislamiento.md](diseno/RF-002-aislamiento.md), [diseno/RF-001-004-nucleo.md](diseno/RF-001-004-nucleo.md) | Diseño de perímetro, aislamiento multiempresa y núcleo transaccional |
 | [diseno/RF-070-fixtures.md](diseno/RF-070-fixtures.md), [diseno/RF-085-gobernanza.md](diseno/RF-085-gobernanza.md) | Fixtures sintéticos de compras/XML y gobernanza de inteligencia/IA |
 
@@ -27,7 +31,7 @@
 |---|---|
 | [control/BLOCKERS.md](control/BLOCKERS.md) | Bloqueos activos (VT-01..VT-07, permisos, decisiones de Gerencia) |
 | [control/RISK_REGISTER.md](control/RISK_REGISTER.md) | Registro de riesgos y mitigaciones vigentes |
-| [control/TEST_PLAN.md](control/TEST_PLAN.md) | Plan y cobertura de pruebas (447 backend, 70 frontend, 51 landing, E2E) |
+| [control/TEST_PLAN.md](control/TEST_PLAN.md) | Plan y cobertura de pruebas (565 backend, 81 frontend, 69 landing, E2E en Firefox) |
 | [control/LEARNING_LOG.md](control/LEARNING_LOG.md) | Aprendizajes operativos y técnicos del equipo |
 | [control/REUSE_MATRIX.csv](control/REUSE_MATRIX.csv) | Matriz de reutilización desde el núcleo base |
 | [auditoria/PROMPT_EXPERTO_VERIFICACION_SDD.md](auditoria/PROMPT_EXPERTO_VERIFICACION_SDD.md) | Checklist experto de verificación SDD ↔ código ↔ evidencia |

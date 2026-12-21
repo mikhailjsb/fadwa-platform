@@ -1,6 +1,6 @@
 # Arquitectura técnica de Fadwa Platform
 
-Documento de referencia de la arquitectura implementada en `v0.6.2` (monolito modular en FastAPI + PostgreSQL 16 + frontend Next.js 16 + borde público sin estado en `fadwa-landing`). Complementa los ADRs de [`docs/adr/`](../adr/README.md) y el diagnóstico histórico de [`docs/fase-0/ARCHITECTURE_TO_BE.md`](../fase-0/ARCHITECTURE_TO_BE.md).
+Documento de referencia de la arquitectura implementada en `v0.6.2` (corte 2026-12-21; diagramas actualizados en [`diagramas.md`](diagramas.md) y modelo de datos en [`modelo-relacional.md`](modelo-relacional.md)) (monolito modular en FastAPI + PostgreSQL 16 + frontend Next.js 16 + borde público sin estado en `fadwa-landing`). Complementa los ADRs de [`docs/adr/`](../adr/README.md) y el diagnóstico histórico de [`docs/fase-0/ARCHITECTURE_TO_BE.md`](../fase-0/ARCHITECTURE_TO_BE.md).
 
 ## 1. Vista por capas
 
@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph Datos["Persistencia y Externos"]
-        PG[("PostgreSQL 16 · 41 migraciones reversibles 0101..0141")]
+        PG[("PostgreSQL 16 · 44 migraciones del núcleo 0101..0143 · 152 tablas")]
         EXT["Integraciones externas (modo simulado hasta VT-01..VT-05): SII, Getnet, Nubox, Previred, sistema_puntos"]
     end
 
@@ -63,4 +63,4 @@ flowchart TB
 1. **Idempotencia estricta**: todo comando de escritura exige `Idempotency-Key`; misma clave y mismo cuerpo retorna la respuesta previa sin duplicar; misma clave con otro cuerpo devuelve `409`.
 2. **Solo inserción en evidencia crítica**: `kardex`, `auditoria_operaciones`, `producto_versiones`, `reversas_pago`, `temperaturas` y `lote_eventos` prohíben `UPDATE`/`DELETE` mediante triggers SQL.
 3. **La publicación desacopla operación de clientes**: editar precios o importar carta (`python -m servicio.importar_carta`) nunca cambia lo que ve el público hasta publicar una revisión explícita (`RF-010`).
-4. **Migraciones reversibles**: cada migración `0101`–`0141` en `servicio/migraciones/` tiene su script espejo en `servicio/migraciones/reversiones/` verificado por pruebas automatizadas.
+4. **Migraciones reversibles**: cada migración `0101`–`0143` en `servicio/migraciones/` tiene su script espejo en `servicio/migraciones/reversiones/` verificado por pruebas automatizadas.

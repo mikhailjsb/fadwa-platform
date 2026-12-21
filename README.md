@@ -6,14 +6,16 @@
 ![python](https://img.shields.io/badge/Python-3.12%2B-1f6f70)
 ![nextjs](https://img.shields.io/badge/Next.js-16-111827)
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
-![tests](https://img.shields.io/badge/pruebas-447%20backend%20%7C%2070%20front%20%7C%20104%2F104%20E2E-15803d)
+![tests](https://img.shields.io/badge/pruebas-565%20backend%20%7C%2081%20front%20%7C%2069%20landing%20%7C%2046%20E2E%20Firefox-15803d)
 
 Plataforma integral de operación, control interno, abastecimiento y gestión estratégica para **Cafetería Fadwa**. Unifica el núcleo transaccional (**FastAPI + PostgreSQL 16**), el frontend operativo y administrativo (**Next.js 16**, con caja *offline-first*) y el contrato público versionado (**OpenAPI 0.5.0**) consumido por la landing pública [`fadwa-landing`](https://github.com/cafeteriafadwadev/fadwa-landing).
 
-> **Estado actual (`v0.6.2`):**
-> - **Código y pruebas:** **447 PASS** en harness backend (`0 FAIL, 0 SKIPPED`), **70 PASS** + `next build` en frontend, **51 PASS** en `fadwa-landing`, E2E público **14/14** y E2E de roles **104/104**.
-> - **Despliegue:** API desplegada en Railway (`faithful-flexibility / production`, estado `success`). Aún sin conectar a `www.cafeteriafadwa.com`.
-> - **Gobernanza SDD v1.1:** todos los RF implementables están en estado `TESTED` (con revisión técnica registrada) y los 6 RF externos (`RF-014`, `RF-041`–`RF-045`) en `TESTED en simulación` hasta cerrar `VT-01`–`VT-04`. Ningún requisito pasa a `ACCEPTED` hasta la firma del Acta v1.1 de Gerencia.
+> **Estado actual (`v0.6.2`, corte 2026-12-21):**
+> - **Código y pruebas:** **565 PASS** en el harness backend (`0 FAIL, 0 SKIPPED`), **81 PASS** + `next build` en el frontend, **69 OK** en `fadwa-landing`, **46 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
+> - **Despliegue:** **staging en Railway** con API, front y landing desplegados desde `main` ([`docs/runbooks/staging-railway.md`](docs/runbooks/staging-railway.md)). La landing de staging sirve la carta publicada de la plataforma (137 productos) con pedidos habilitados. `www.cafeteriafadwa.com` sigue sin conectarse (decisión de corte B-14, de Gerencia).
+> - **Ingreso:** usuario y clave, y **Google**; los roles con privilegio exigen verificación en dos pasos y se enrolan guiados desde `/cuenta`.
+> - **Gobernanza SDD v1.1:** todos los RF implementables están en `TESTED` y los 6 RF externos (`RF-014`, `RF-041`–`RF-045`) en `TESTED en simulación` hasta cerrar `VT-01`–`VT-04`. Ningún requisito pasa a `ACCEPTED` hasta la firma del Acta v1.1 de Gerencia ([borrador y hoja de decisiones](docs/control/ACTA_v1.1_BORRADOR_Y_DECISIONES.md)).
+> - **Novedades de esta etapa:** estructura inicial al arrancar, accesos por local, mantenedor de carta y mesas, cabeceras de seguridad en los tres servicios, motor de costos y precios con auditoría de rentabilidad, y MER/MR generados del esquema real ([`docs/architecture/diagramas.md`](docs/architecture/diagramas.md), [`docs/architecture/modelo-relacional.md`](docs/architecture/modelo-relacional.md)).
 
 ---
 
@@ -61,7 +63,7 @@ flowchart TB
     end
 
     subgraph Persistencia["Persistencia y Externos"]
-        PG[("PostgreSQL 16 · 41 migraciones reversibles (0101..0141) · Append-only + Outbox")]
+        PG[("PostgreSQL 16 · 44 migraciones del núcleo (0101..0143) · 152 tablas · Append-only + Outbox")]
         EXT["Terceros (Simulados hasta VT-01..VT-05): SII · Getnet · Nubox · Previred · sistema_puntos · Web Push"]
     end
 
@@ -135,7 +137,13 @@ flowchart LR
     subgraph Operacion["Operación diaria"]
         M1["/caja · Mesas, cobros, comprobante interno, turnos y cola offline 72h (RF-010..015, RF-040, RF-062)"]
         M2["/cocina · Monitor KDS por estación barra/cocina/vitrina + salida FEFO (RF-020)"]
-        M3["/carta · Precios versionados, publicación, QR/PIN, ciclo de vida RF-073, simulación RF-081 y promociones RF-082"]
+        M3["/carta · Precios versionados, publicación, QR/PIN, importar carta, crear mesas, ciclo de vida RF-073, simulación RF-081 y promociones RF-082"]
+    end
+
+    subgraph Cuenta["Cuenta y administración de accesos"]
+        C1["/login · usuario y clave, Entrar con Google y retorno del 302"]
+        C2["/cuenta · alta guiada de la verificación en dos pasos (QR + código)"]
+        C3["/accesos · roles por local para cada cuenta (administración de plataforma)"]
     end
 
     subgraph Abastecimiento["Abastecimiento y Tesorería"]
@@ -154,15 +162,24 @@ flowchart LR
         G8["Salud de integraciones y reintentos (RF-063)"]
     end
 
+    Cuenta --> Operacion
     Operacion --> Abastecimiento
     Abastecimiento --> Gestion
 ```
+
+### 3.1.1 Ingreso, accesos y mantenedores (novedad)
+
+- **Ingreso:** usuario y clave, o **Google** (solo entra un correo ya vinculado a una cuenta). Si el rol exige 2FA y aún no está activo, el ingreso lleva directo a `/cuenta` con la explicación; sin 2FA el servicio solo deja ver la sesión y la cuenta. El botón «Ingresar» queda desactivado hasta que la página carga, para que una clave nunca viaje en la URL.
+- **Accesos por local:** `GET/POST /accesos` y `/accesos/retirar` (administración de plataforma). Un acceso es un rol en un local, o en todos. Nadie administra cuentas de rango igual o superior ni sus propios accesos; el súper administrador recibe todos los roles de cafetería al arrancar. Todo cambio queda auditado.
+- **Estructura inicial:** al arrancar se crean la empresa, la unidad de negocio y el primer local si faltan (el RUT viene de `EMPRESA_RUT`; nunca se inventa). Antes ningún arranque lo hacía y el núcleo de la cafetería quedaba vacío.
+- **Mantenedor de la carta y las mesas:** importar la carta vigente a un local (idempotente, sin publicarla) y crear Mesa 1…N sin tocar las existentes. Publicar sigue siendo un paso aparte.
+- **Costos y precios (fase 1):** motor de reglas (margen distinto de markup, IVA recuperable, parámetros con vigencia), ETL de planillas con vista previa y auditoría de rentabilidad por producto. Aún sin persistencia ni panel (fase 2): [`specs/costos-inventario/`](specs/costos-inventario/).
 
 ### 3.2 Roles, pantallas y exigencia de 2FA (TOTP)
 
 | Rol | 2FA TOTP | Pantallas habilitadas | Responsabilidades principales |
 |---|---|---|---|
-| **Caja** (`caja`) | No | `/caja`, `/efectivo` | Abrir/cobrar cuentas, comprobante interno, turnos (incluso sin internet), cerrar/abrir canal QR de mesas y entregar retiros |
+| **Caja** (`caja`) | No | `/caja`, `/bodega` | Abrir/cobrar cuentas, comprobante interno, turnos (incluso sin internet), cerrar/abrir canal QR de mesas y entregar retiros |
 | **Producción** (`produccion`) | No | `/cocina`, `/bodega` | Operar KDS por estación (`?estacion=cocina\|barra\|vitrina&pantalla=1`), solicitar compras y descongelar porciones |
 | **Bodega** (`bodega`) | No | `/bodega` | Recepciones con cuarentena, traslados bodega↔cocina, conteos, temperaturas sanitarias y descongelación |
 | **Compras** (`compras`) | **Sí** | `/bodega`, `/efectivo` | Recibir encargos autorizados (sin auto-aprobar), gestionar custodia de retiros y registrar depósitos |
@@ -204,11 +221,11 @@ Controles destacados (detalle completo en [`docs/security/README.md`](docs/secur
 flowchart LR
     subgraph GitHub["GitHub (CI/CD)"]
         DEV["dev"] --> QA["qa"] --> MAIN["main"]
-        MAIN --> CI["GitHub Actions: ci/harness (PG16 · 447 PASS) + ci/frontend (70 PASS + next build)"]
+        MAIN --> CI["GitHub Actions: ci/harness (PG16 · 565 PASS) + ci/frontend (81 PASS + next build)"]
     end
 
     subgraph Railway["Railway (faithful-flexibility / production)"]
-        PRE["preDeployCommand: python -m servicio.migrar (41 migraciones)"] --> API["fadwa-platform API (:PORT · /readiness)"]
+        PRE["preDeployCommand: python -m servicio.migrar (67 migraciones en total)"] --> API["fadwa-platform API (:PORT · /readiness)"]
         API <--> PG[("PostgreSQL 16")]
     end
 
@@ -228,9 +245,9 @@ flowchart LR
 
 | Integración / Servicio | Estado actual | Qué falta para producción abierta |
 |---|---|---|
-| **`fadwa-platform` API (Railway)** | **Desplegado y verde** (`faithful-flexibility / production`, `91f32e1`) | Verificar variables finales en Railway ([`docs/despliegue-railway.md`](docs/despliegue-railway.md)), importar carta real (`python -m servicio.importar_carta`) y reemitir QR de mesas |
-| **Frontend operativo (`frontend/`)** | **Construido y verificado** (`70 PASS` + `next build` en CI) | Desplegar servicio Next.js apuntando `BACKEND_URL` al API y fijar `ORIGEN_FRONT` |
-| **`fadwa-landing` (contrato `0.5.0` + variantes)** | **Listo y probado en local** (`829727e`, `51 PASS`) | Habilitar permiso `push` en `cafeteriafadwadev/fadwa-landing` (B-15), subir, desplegar y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` (B-14) |
+| **`fadwa-platform` API (Railway)** | **Desplegada y verde en staging** (readiness 67 migraciones); producción (`faithful-flexibility / production`) sin cambios | Verificar variables finales en Railway ([`docs/despliegue-railway.md`](docs/despliegue-railway.md)), importar carta real (`python -m servicio.importar_carta`) y reemitir QR de mesas |
+| **Frontend operativo (`frontend/`)** | **Desplegado en staging y verificado** (`81 PASS` + `next build`; E2E en Firefox 46 PASS) | Desplegarlo en el ambiente productivo con `BACKEND_URL` y `ORIGEN_FRONT` (B-14) |
+| **`fadwa-landing` (contrato `0.5.0` + variantes)** | **Publicada en GitHub (`main`) y desplegada en staging** (`69 OK`; carta de la plataforma con 137 productos, pedidos habilitados, cabeceras de seguridad y favicon) | Conectar `www.cafeteriafadwa.com` y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` en producción (B-14, decisión de Gerencia) |
 | **Fidelización (`sistema_puntos`)** | **Motor ledger y ensayo listos** (`RF-051` TESTED) | Export real para ejecutar migración productiva (**VT-05**) |
 | **SII, Getnet, Nubox y Previred** | **Implementados y probados en modo simulado** (`RF-014`, `RF-041`–`RF-045` + UI `/gestion`) | Credenciales/contratos reales (**VT-01** a **VT-04**) |
 
@@ -260,15 +277,27 @@ cd frontend && BACKEND_URL=http://127.0.0.1:8000 npm run dev -- -p 3002
 ### Ejecutar suites de verificación
 
 ```bash
-# Harness completo backend (447 pruebas sobre PostgreSQL 16 desechable; guarda evidencia en evidence/runs/)
+# Harness completo backend (565 pruebas sobre PostgreSQL 16 desechable; guarda evidencia en evidence/runs/)
 DATABASE_URL_TEST="postgresql://plataforma:plataforma@127.0.0.1:5433/postgres" python scripts/harness.py
 
-# Pruebas unitarias y compilación de producción del frontend (70 pruebas + next build)
+# Pruebas unitarias y compilación de producción del frontend (81 pruebas + next build)
 cd frontend && npm test && npx next build
 
-# E2E real contra fadwa-landing (14/14 público + 104/104 roles)
+# E2E real contra fadwa-landing (público + 104/104 roles)
 DATABASE_URL_TEST="postgresql://plataforma:plataforma@127.0.0.1:5433/postgres" python scripts/e2e_public.py --landing ../repos/fadwa-landing
 DATABASE_URL_TEST="postgresql://plataforma:plataforma@127.0.0.1:5433/postgres" python scripts/e2e_roles.py --landing ../repos/fadwa-landing
+```
+
+### Verificación visual en Firefox contra staging
+
+```bash
+# Recorrido completo en una ventana visible: landing, carta, ingreso, Google (hasta su pantalla), cuenta, accesos y cafetería.
+# Registra cada request y respuesta en evidence/runs/e2e_firefox_<fecha>.json. Variables: ver el docstring del script.
+python scripts/e2e_firefox_staging.py
+python scripts/e2e_roles_firefox.py          # ingreso simple por rol (caja, cocina, bodega) y primer ingreso de un administrador
+python scripts/capturas_pantallas.py         # 8 pantallas × 2 anchos: márgenes, desborde y alineación
+python scripts/generar_modelo_relacional.py  # MER y MR desde el esquema real
+python scripts/dossier_aceptacion.py         # estado de aceptación por requisito
 ```
 
 Usuarios de demo, TOTP y hoja imprimible de QR: [`docs/runbooks/demo-local.md`](docs/runbooks/demo-local.md) y **[Manual de usuario (PDF)](docs/manual/Manual-de-usuario-Fadwa.pdf)**.
@@ -279,17 +308,17 @@ Usuarios de demo, TOTP y hoja imprimible de QR: [`docs/runbooks/demo-local.md`](
 
 ```text
 fadwa-platform/
-├── servicio/                  # API FastAPI real: core/, cafeteria/, public/, migraciones/ (0101..0141 + reversiones/)
-├── frontend/                  # App Next.js 16 (/caja, /cocina, /carta, /bodega, /efectivo, /gestion) + tests/
+├── servicio/                  # API FastAPI: core/, cafeteria/, public/, costos/ (motor, ETL, auditoría), accesos.py, estructura.py, migraciones/ (0101..0143 + reversiones/)
+├── frontend/                  # App Next.js 16 (/caja, /cocina, /carta, /bodega, /efectivo, /gestion, /accesos, /cuenta, /login) + tests/
 ├── contracts/                 # Contrato OpenAPI canónico público (public-api.yaml · 0.5.0)
 ├── database/seeds/carta/      # Snapshot versionado de carta real para importador idempotente
-├── scripts/                   # harness.py, demo_local.py, e2e_*.py, qr_mesas.py, regenerar_contrato_landing.py
+├── scripts/                   # harness.py, demo_local.py, e2e_*.py (incl. Firefox), capturas_pantallas.py, generar_modelo_relacional.py, dossier_aceptacion.py, qr_mesas.py
 ├── tests/ y backend/          # Pruebas unitarias puras sin BD y verificación de forma de contrato
 ├── evidence/                  # Corridas JSON del harness y E2E + capturas verificadas
 ├── docs/
-│   ├── architecture/          # Arquitectura técnica detallada y módulos
+│   ├── architecture/          # Arquitectura, diagramas (despliegue, ingreso, accesos, carta, costos) y MER/MR
 │   ├── security/              # Seguridad, anti-abuso, 2FA y QR opaco
-│   ├── adr/                   # Registros de decisiones de arquitectura (ADR-0019, ADR-0020)
+│   ├── adr/                   # Registros de decisiones de arquitectura (ADR-0019 a ADR-0023)
 │   ├── runbooks/              # Demo local, integración ecosistema, respaldo/restauración, operabilidad
 │   ├── control/               # BLOCKERS, RISK_REGISTER, TEST_PLAN, LEARNING_LOG, REUSE_MATRIX
 │   ├── diseno/                # Documentos de diseño por requisito (RF-001, RF-002, RF-070, RF-085)
@@ -297,7 +326,7 @@ fadwa-platform/
 │   ├── manual/                # Manual de usuario (PDF y HTML)
 │   ├── bitacora/ y fase-0/    # Historial diario y diagnóstico inicial
 │   └── despliegue-railway.md  # Variables y procedimiento de despliegue en Railway
-└── specs/                     # Registro de decisiones de negocio (D-01..D-14) y referencias
+└── specs/                     # Decisiones de negocio (D-01..D-14), referencias y SDD de costos e inventario (specs/costos-inventario/)
 ```
 
 ### Documentos canónicos en la raíz
@@ -312,3 +341,8 @@ fadwa-platform/
 | [`SECURITY.md`](SECURITY.md) | Política de divulgación de seguridad |
 | [`AGENTS.md`](AGENTS.md) | Reglas de gobernanza y límites del repositorio |
 | [`docs/README.md`](docs/README.md) | Índice completo de toda la carpeta `docs/` |
+| [`docs/architecture/diagramas.md`](docs/architecture/diagramas.md) | Diagramas actualizados: despliegue, ingreso, 2FA, accesos, carta, costos y verificación |
+| [`docs/architecture/modelo-relacional.md`](docs/architecture/modelo-relacional.md) | MER y MR generados del esquema real, con verificación de integridad |
+| [`docs/runbooks/staging-railway.md`](docs/runbooks/staging-railway.md) | Despliegue, variables, cuentas y verificación de staging |
+| [`specs/costos-inventario/`](specs/costos-inventario/) | SDD de costos, recetas, precios e inventario (constitución, spec, plan, tareas, modelo, reglas, calidad) |
+| [`docs/bitacora/2026-12-21.md`](docs/bitacora/2026-12-21.md) | Cierre de jornada: estado, pendientes y cómo retomar |
