@@ -162,3 +162,13 @@ def test_toda_respuesta_de_la_api_lleva_las_cabeceras_de_seguridad(clientes):
         assert "default-src 'none'" in r.headers["content-security-policy"] and "frame-ancestors 'none'" in r.headers["content-security-policy"], (metodo, ruta)
         assert "camera=()" in r.headers["permissions-policy"] and r.headers["cross-origin-opener-policy"] == "same-origin", (metodo, ruta)
         assert r.headers["cache-control"] == "no-store" or r.status_code in (200,), (metodo, ruta)
+
+
+@pytest.mark.rf("RF-063", "SEC-A04")
+def test_una_pantalla_con_su_propia_csp_la_conserva_y_la_api_json_lleva_la_restrictiva(clientes):
+    pantalla = clientes["cajera-a"].get("/admin/fidelizacion/")
+    assert pantalla.status_code == 200
+    csp = pantalla.headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "script-src 'self'" in csp and "default-src 'none'" not in csp   # no se pisa la política de la pantalla
+    api = clientes["cajera-a"].get("/salud").headers["content-security-policy"]
+    assert api.startswith("default-src 'none'")
