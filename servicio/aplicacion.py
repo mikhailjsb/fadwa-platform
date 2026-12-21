@@ -229,7 +229,8 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         respuesta.headers["X-Frame-Options"] = "DENY"
         respuesta.headers["Referrer-Policy"] = "no-referrer"
         # La API solo habla JSON: no carga nada, no se incrusta y no deja cambiar la base de enlaces.
-        respuesta.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        # Solo por defecto: una pantalla que el servicio sirve con su propia CSP (p. ej. /admin/fidelizacion/) la conserva.
+        respuesta.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         respuesta.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
         respuesta.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         if "cache-control" not in respuesta.headers:
