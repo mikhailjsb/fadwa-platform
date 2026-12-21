@@ -149,3 +149,16 @@ def test_cola_sin_conexion_reenviada_dos_veces_deja_una_comanda(clientes):
         unidades = c.execute("SELECT count(*) FROM unidades_consumo WHERE cuenta_id = %s", (primera,)).fetchone()[0]
         cuentas = c.execute("SELECT count(*) FROM cuentas WHERE responsable = 'offline'").fetchone()[0]
     assert (cuentas, comandas, unidades) == (1, 1, 2)
+
+
+@pytest.mark.rf("RF-063", "SEC-A04")
+def test_toda_respuesta_de_la_api_lleva_las_cabeceras_de_seguridad(clientes):
+    """Éxito, 401, 404, 405 y 422: ninguna ruta sale sin cabeceras (middleware único)."""
+    c = clientes["cajera-a"]
+    for metodo, ruta in (("GET", "/salud"), ("GET", "/cafeteria/yo"), ("GET", "/no-existe"), ("POST", "/salud"), ("POST", "/sesion"), ("GET", "/cafeteria/carta/A")):
+        r = c.request(metodo, ruta)
+        assert r.headers["x-content-type-options"] == "nosniff", (metodo, ruta, r.status_code)
+        assert r.headers["x-frame-options"] == "DENY" and r.headers["referrer-policy"] == "no-referrer", (metodo, ruta)
+        assert "default-src 'none'" in r.headers["content-security-policy"] and "frame-ancestors 'none'" in r.headers["content-security-policy"], (metodo, ruta)
+        assert "camera=()" in r.headers["permissions-policy"] and r.headers["cross-origin-opener-policy"] == "same-origin", (metodo, ruta)
+        assert r.headers["cache-control"] == "no-store" or r.status_code in (200,), (metodo, ruta)

@@ -228,11 +228,15 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         respuesta.headers["X-Content-Type-Options"] = "nosniff"
         respuesta.headers["X-Frame-Options"] = "DENY"
         respuesta.headers["Referrer-Policy"] = "no-referrer"
+        # La API solo habla JSON: no carga nada, no se incrusta y no deja cambiar la base de enlaces.
+        respuesta.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        respuesta.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        respuesta.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         if "cache-control" not in respuesta.headers:
             respuesta.headers["Cache-Control"] = "no-store"
         config = app.state.configuracion
         if config is not None and config.cookie_segura:
-            respuesta.headers["Strict-Transport-Security"] = "max-age=31536000"
+            respuesta.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return respuesta
 
     @app.get("/salud")
