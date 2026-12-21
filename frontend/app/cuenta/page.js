@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { api, ApiCaida, urlApi } from '../../lib/api.js'
-import { codigoValido } from '../../lib/cuenta.js'
+import { AVISO_2FA_REQUERIDO, codigoValido } from '../../lib/cuenta.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 // Verificación en dos pasos (TOTP). Los roles con privilegio (administración, gerencia, finanzas…) no operan sin ella.
@@ -15,6 +15,8 @@ export default function Cuenta() {
   const [listo, setListo] = useState(false)
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [requerido, setRequerido] = useState(false)
+  useEffect(() => { setRequerido(new URLSearchParams(window.location.search).get('requerido') === '1') }, [])
 
   async function ejecutar(fn) {
     setOcupado(true)
@@ -52,6 +54,7 @@ export default function Cuenta() {
     <main className="ingreso panel">
       <h1>Mi cuenta</h1>
       <p className="chico">Verificación en dos pasos</p>
+      {requerido && !listo && <div className="aviso" role="status" data-testid="aviso-2fa-requerido">{AVISO_2FA_REQUERIDO}</div>}
       {aviso && <div className="aviso error" role="alert">{aviso}</div>}
       {listo && <div className="aviso" role="status">Listo: la verificación en dos pasos quedó activa. Ya puedes operar con tus roles.</div>}
       {!alta && !listo && (

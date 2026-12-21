@@ -26,3 +26,13 @@ test('Accesos aparece solo para administración', () => {
   assert.ok(!pantallasPara(['caja']).some((p) => p.ruta === '/accesos'))
   assert.ok(pantallasPara(['administracion']).some((p) => p.ruta === '/accesos'))
 })
+
+import { destinoTrasIngreso, AVISO_2FA_REQUERIDO } from '../lib/cuenta.js'
+
+test('quien necesita el segundo factor va directo a activarlo; el resto, a su pantalla', () => {
+  assert.equal(destinoTrasIngreso({ segundo_factor_requerido: true }, '/caja'), '/cuenta?requerido=1')
+  assert.equal(destinoTrasIngreso({ segundo_factor_requerido: false }, '/caja'), '/caja')
+  assert.equal(destinoTrasIngreso({}, '/bodega'), '/bodega')
+  assert.equal(destinoTrasIngreso(undefined, '/bodega'), '/bodega')
+  assert.match(AVISO_2FA_REQUERIDO, /dos pasos/)
+})

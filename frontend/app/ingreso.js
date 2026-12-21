@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { api, ApiCaida, urlApi } from '../lib/api.js'
 import { mensajeError } from '../lib/mensajes.js'
 import { leerRetornoGoogle } from '../lib/google.js'
+import { destinoTrasIngreso } from '../lib/cuenta.js'
 import { pantallaInicial } from '../lib/roles.js'
 
 export default function Ingreso() {
@@ -18,9 +19,9 @@ export default function Ingreso() {
   const [error, setError] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
-  async function irAlInicio() {
+  async function irAlInicio(sesion) {
     const yo = await api('/cafeteria/yo')
-    router.push(pantallaInicial(yo.estado === 200 ? yo.datos.roles : []))
+    router.push(destinoTrasIngreso(sesion, pantallaInicial(yo.estado === 200 ? yo.datos.roles : [])))
   }
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function Ingreso() {
       const cuerpo = { usuario, clave }
       if (pideCodigo) cuerpo.totp = totp
       const r = await api('/sesion', { metodo: 'POST', cuerpo })
-      if (r.estado === 200) return await irAlInicio()
+      if (r.estado === 200) return await irAlInicio(r.datos)
       if (r.estado === 401 && r.datos.detail === 'codigo_totp_requerido') {
         setPideCodigo(true)
         setError('')

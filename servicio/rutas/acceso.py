@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .. import roles
+from ..core.permisos import cargar_actor
 from .. import cambios_rol, google_oidc, idempotencia, observabilidad, seguridad, totp, totp_qr
 from . import comun
 from .comun import ip_visible
@@ -89,6 +90,8 @@ def abrir_sesion(
         "rol": rol,
         "empresa_id": empresa_id,
         "totp_activado": totp_activado,
+        # Sin segundo factor, estos roles solo alcanzan su sesión y /cuenta (comun.py): el front lleva directo a activarlo.
+        "segundo_factor_requerido": (not totp_activado) and (roles.exige_doble_factor(rol) or cargar_actor(conexion, usuario_id).privilegiado),
     }
 
 

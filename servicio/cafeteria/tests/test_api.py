@@ -172,3 +172,26 @@ def test_una_pantalla_con_su_propia_csp_la_conserva_y_la_api_json_lleva_la_restr
     assert "default-src 'self'" in csp and "script-src 'self'" in csp and "default-src 'none'" not in csp   # no se pisa la política de la pantalla
     api = clientes["cajera-a"].get("/salud").headers["content-security-policy"]
     assert api.startswith("default-src 'none'")
+
+
+@pytest.mark.rf("RF-060")
+def test_el_ingreso_avisa_si_el_rol_exige_activar_el_segundo_factor(clientes):
+    """El front usa esto para llevar directo a /cuenta en vez de mostrar «no permitido» sin explicación."""
+    from fastapi.testclient import TestClient
+    from servicio import seguridad
+    from servicio.aplicacion import crear_app
+    from servicio.configuracion import cargar_desde_entorno
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        nuevo = seguridad.crear_usuario(c, EMP, "gerente-sin-2fa", "caja", "clave-de-prueba-larga-2")
+        c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES (%s, %s, NULL, 'gerencia')", (nuevo, EMP))
+    try:
+        app = crear_app(configuracion=cargar_desde_entorno())
+        gerente = TestClient(app).post("/sesion", json={"usuario": "gerente-sin-2fa", "clave": "clave-de-prueba-larga-2"}).json()  # membresía gerencia, sin TOTP
+        cajera = TestClient(app).post("/sesion", json={"usuario": "cajera-a", "clave": "clave-de-prueba-larga-2"}).json()           # caja no lo exige
+        assert gerente["segundo_factor_requerido"] is True and gerente["totp_activado"] is False
+        assert cajera["segundo_factor_requerido"] is False
+    finally:
+        with psycopg.connect(clientes["url"], autocommit=True) as c:
+            c.execute("DELETE FROM membresias WHERE usuario_id = %s", (nuevo,))
+            c.execute("DELETE FROM sesiones WHERE usuario_id = %s", (nuevo,))
+            c.execute("DELETE FROM usuarios WHERE id = %s", (nuevo,))
