@@ -344,10 +344,15 @@ def main() -> int:
         comprobar("K4", "Al recargar con el enlace del pedido, el código y el QR reaparecen", cliente.locator("#pedido-codigo").inner_text().replace(" ", "").strip() == codigo)
         cliente.close()
         ir(page, FRONT + "/caja", "K5-caja")
-        page.wait_for_selector("[data-testid=codigo-retiro]", timeout=20000)
-        page.fill("[data-testid=codigo-retiro]", codigo.lower())                   # el personal puede escribirlo en minúsculas
-        page.click("[data-testid=buscar-retiro]")
-        page.wait_for_selector("[data-testid=pedido-web]", timeout=20000)
+        try:
+            page.wait_for_selector("[data-testid=codigo-retiro]:enabled", timeout=20000)   # se activa cuando la caja ya conoce su local
+            page.fill("[data-testid=codigo-retiro]", codigo.lower())               # el personal puede escribirlo en minúsculas
+            page.click("[data-testid=buscar-retiro]")
+            page.wait_for_selector("[data-testid=pedido-web]", timeout=20000)
+        except PwTimeout:
+            capturar(page, "K5-fallo")
+            comprobar("K5", "La caja encuentra el pedido por su código", False, f"url={limpiar_url(page.url)} | " + page.inner_text("body").replace("\n", " ")[:300])
+            raise SystemExit(1)
         resumen = page.locator(".aviso").first.inner_text()
         comprobar("K5", "La caja encuentra el pedido por su código y muestra el resumen", codigo in resumen and "Prueba E2E" in resumen, resumen)
         comprobar("K6", "La cuenta del pedido queda abierta para entregar y cobrar", page.locator("[data-testid=pedido-web] li").count() >= 1)

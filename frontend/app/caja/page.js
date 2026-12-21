@@ -190,6 +190,7 @@ export default function Caja() {
 
   async function buscarRetiro(e) {
     e.preventDefault()
+    if (!sucursal) return // el local se conoce al cargar el ámbito: sin él la ruta sería /sucursales//pedidos-web/…
     setPedidoWeb(null)
     const codigo = limpiarCodigoRetiro(codigoRetiro)
     if (!codigo) return setAviso({ tipo: 'error', texto: mensajeRetiro(422) })
@@ -301,10 +302,10 @@ export default function Caja() {
           <section className="panel">
             <form onSubmit={buscarRetiro} className="retiro-busqueda" aria-label="Retiro de pedidos por internet">
               <label>Retiro de pedido web
-                <input value={codigoRetiro} onChange={(e) => setCodigoRetiro(e.target.value)} placeholder="Escanea el QR o escribe el código" autoComplete="off"
+                <input value={codigoRetiro} onChange={(e) => setCodigoRetiro(e.target.value)} placeholder="Escanea el QR o escribe el código" autoComplete="off" disabled={!sucursal}
                   autoCapitalize="characters" spellCheck={false} maxLength={14} data-testid="codigo-retiro" />
               </label>
-              <button className="primario" disabled={ocupado || !codigoRetiro.trim()} data-testid="buscar-retiro">Buscar pedido</button>
+              <button className="primario" disabled={ocupado || !sucursal || !codigoRetiro.trim()} data-testid="buscar-retiro">Buscar pedido</button>
             </form>
             {pedidoWeb && <ul className="lista" data-testid="pedido-web">{pedidoWeb.items.map((i, k) => <li key={k}><span>{i.quantity} × {i.title}</span></li>)}</ul>}
             <h2>Mesas</h2>
