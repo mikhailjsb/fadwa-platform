@@ -14,10 +14,14 @@ PANTALLAS = ["/caja", "/cocina", "/bodega", "/efectivo", "/carta", "/gestion", "
 JS = """() => {
   const w = document.documentElement.clientWidth, sw = document.documentElement.scrollWidth;
   const raiz = document.querySelector('main, .pagina') || document.body;
-  const r = raiz.getBoundingClientRect();
+  // Margen del CONTENIDO: el hijo visible más cercano a cada borde (la caja externa ocupa todo el ancho por diseño).
+  const hijos = [...raiz.children].filter(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0);
+  const caja = hijos.length && !raiz.classList.contains('panel') ? hijos : [raiz];
+  const r = { left: Math.min(...caja.map(e => e.getBoundingClientRect().left)), right: Math.max(...caja.map(e => e.getBoundingClientRect().right)) };
   const filas = [...document.querySelectorAll('.fila')].filter(f => f.querySelector('label') && f.querySelector('input,select') && f.querySelector('button')).map(f => {
     const h = [...f.querySelectorAll('input,select,button')].filter(e => e.offsetParent);
-    const b = h.map(e => Math.round(e.getBoundingClientRect().bottom));
+    const t = h.map(e => Math.round(e.getBoundingClientRect().top)), b = h.map(e => Math.round(e.getBoundingClientRect().bottom));
+    if (Math.max(...t) - Math.min(...t) > 60) return 0;   // la fila se partió en varias líneas (celular): no aplica comparar
     return Math.max(...b) - Math.min(...b);
   });
   return { ancho: w, desborde: sw - w, izq: Math.round(r.left), der: Math.round(w - r.right), filasDesalineadas: filas.filter(d => d > 3).length, filasConCampos: filas.length };
