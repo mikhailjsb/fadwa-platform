@@ -1,16 +1,16 @@
 {
-  "commit": "c611a5be60ea2646be7b0501ec8717e1a0410723",
+  "commit": "4e09bf281d7e83401034be66e5605606af54eaba",
   "arbol_modificado": true,
   "rama": "main",
   "ambiente": "local",
-  "fecha_utc": "2026-12-21T20:04:05+00:00",
-  "duracion_s": 9722.474,
+  "fecha_utc": "2026-12-21T23:08:05+00:00",
+  "duracion_s": 584.839,
   "python": "3.12.3",
   "postgres": "configurado",
-  "comando": "-m pytest -q --junitxml=/mnt/c/Users/herre/OneDrive/Documentos/Fadwa/fadwa-platform/evidence/runs/20261221T200405Z_c611a5be.xml -o junit_family=xunit1",
+  "comando": "-m pytest -q --junitxml=/mnt/c/Users/herre/OneDrive/Documentos/Fadwa/fadwa-platform/evidence/runs/20261221T230805Z_4e09bf28.xml -o junit_family=xunit1",
   "codigo_salida": 0,
   "resumen": {
-    "PASS": 571,
+    "PASS": 579,
     "FAIL": 0,
     "ERROR": 0,
     "SKIPPED": 0
@@ -21,7 +21,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.01,
+      "duracion_s": 0.015,
       "hallazgo": ""
     },
     {
@@ -29,7 +29,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.005,
+      "duracion_s": 0.016,
       "hallazgo": ""
     },
     {
@@ -37,7 +37,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -45,7 +45,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -53,7 +53,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -69,7 +69,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -77,7 +77,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -85,7 +85,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -93,7 +93,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -125,7 +125,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -133,7 +133,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -141,7 +141,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -149,7 +149,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -157,7 +157,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -165,7 +165,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -189,7 +189,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -197,7 +197,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -205,7 +205,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -213,7 +213,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -221,7 +221,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -229,7 +229,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -237,7 +237,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -245,7 +245,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.005,
+      "duracion_s": 0.004,
       "hallazgo": ""
     },
     {
@@ -261,7 +261,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -269,7 +269,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -277,7 +277,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -285,7 +285,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -293,7 +293,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -365,7 +365,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -381,7 +381,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -397,7 +397,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -413,7 +413,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -445,7 +445,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.008,
       "hallazgo": ""
     },
     {
@@ -453,7 +453,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.01,
       "hallazgo": ""
     },
     {
@@ -461,7 +461,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.009,
       "hallazgo": ""
     },
     {
@@ -469,7 +469,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.009,
       "hallazgo": ""
     },
     {
@@ -477,7 +477,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -485,7 +485,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.02,
+      "duracion_s": 0.037,
       "hallazgo": ""
     },
     {
@@ -493,7 +493,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.02,
+      "duracion_s": 0.082,
       "hallazgo": ""
     },
     {
@@ -501,7 +501,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -509,7 +509,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -525,7 +525,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -533,7 +533,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -541,7 +541,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -549,7 +549,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.016,
+      "duracion_s": 0.084,
       "hallazgo": ""
     },
     {
@@ -565,7 +565,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.03,
       "hallazgo": ""
     },
     {
@@ -573,7 +573,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.014,
+      "duracion_s": 0.027,
       "hallazgo": ""
     },
     {
@@ -581,7 +581,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.012,
       "hallazgo": ""
     },
     {
@@ -589,7 +589,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.023,
       "hallazgo": ""
     },
     {
@@ -597,7 +597,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.017,
+      "duracion_s": 0.026,
       "hallazgo": ""
     },
     {
@@ -605,7 +605,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.02,
+      "duracion_s": 0.024,
       "hallazgo": ""
     },
     {
@@ -613,7 +613,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.012,
       "hallazgo": ""
     },
     {
@@ -621,7 +621,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.023,
       "hallazgo": ""
     },
     {
@@ -629,7 +629,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.027,
       "hallazgo": ""
     },
     {
@@ -637,7 +637,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.014,
+      "duracion_s": 0.025,
       "hallazgo": ""
     },
     {
@@ -645,7 +645,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.007,
+      "duracion_s": 0.012,
       "hallazgo": ""
     },
     {
@@ -653,7 +653,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.048,
+      "duracion_s": 0.011,
       "hallazgo": ""
     },
     {
@@ -661,7 +661,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.015,
+      "duracion_s": 0.022,
       "hallazgo": ""
     },
     {
@@ -669,7 +669,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.025,
       "hallazgo": ""
     },
     {
@@ -677,7 +677,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.008,
+      "duracion_s": 0.015,
       "hallazgo": ""
     },
     {
@@ -685,7 +685,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.011,
       "hallazgo": ""
     },
     {
@@ -693,7 +693,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.013,
       "hallazgo": ""
     },
     {
@@ -701,7 +701,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -749,7 +749,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.008,
+      "duracion_s": 0.021,
       "hallazgo": ""
     },
     {
@@ -757,7 +757,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.218,
+      "duracion_s": 0.308,
       "hallazgo": ""
     },
     {
@@ -773,7 +773,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.043,
       "hallazgo": ""
     },
     {
@@ -813,7 +813,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -829,7 +829,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -837,7 +837,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.013,
+      "duracion_s": 0.019,
       "hallazgo": ""
     },
     {
@@ -845,7 +845,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.001,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -853,7 +853,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.028,
+      "duracion_s": 0.055,
       "hallazgo": ""
     },
     {
@@ -861,7 +861,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -869,7 +869,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.007,
+      "duracion_s": 0.012,
       "hallazgo": ""
     },
     {
@@ -885,7 +885,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.014,
+      "duracion_s": 0.024,
       "hallazgo": ""
     },
     {
@@ -893,7 +893,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.16,
+      "duracion_s": 0.219,
       "hallazgo": ""
     },
     {
@@ -909,7 +909,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -917,7 +917,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -925,7 +925,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -933,7 +933,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -941,7 +941,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -1221,7 +1221,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.001,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -1269,7 +1269,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.038,
+      "duracion_s": 1.624,
       "hallazgo": ""
     },
     {
@@ -1277,7 +1277,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 8.063,
+      "duracion_s": 10.789,
       "hallazgo": ""
     },
     {
@@ -1285,7 +1285,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.217,
+      "duracion_s": 0.392,
       "hallazgo": ""
     },
     {
@@ -1293,7 +1293,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.139,
+      "duracion_s": 0.212,
       "hallazgo": ""
     },
     {
@@ -1301,7 +1301,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.725,
+      "duracion_s": 3.133,
       "hallazgo": ""
     },
     {
@@ -1309,7 +1309,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.064,
+      "duracion_s": 6.451,
       "hallazgo": ""
     },
     {
@@ -1317,7 +1317,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.636,
+      "duracion_s": 3.291,
       "hallazgo": ""
     },
     {
@@ -1325,7 +1325,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.159,
+      "duracion_s": 0.104,
       "hallazgo": ""
     },
     {
@@ -1333,7 +1333,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.407,
+      "duracion_s": 0.289,
       "hallazgo": ""
     },
     {
@@ -1341,7 +1341,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.286,
+      "duracion_s": 0.184,
       "hallazgo": ""
     },
     {
@@ -1349,7 +1349,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.941,
+      "duracion_s": 3.03,
       "hallazgo": ""
     },
     {
@@ -1373,7 +1373,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.004,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -1389,7 +1389,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.003,
       "hallazgo": ""
     },
     {
@@ -1405,7 +1405,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.003,
       "hallazgo": ""
     },
     {
@@ -1413,7 +1413,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.003,
       "hallazgo": ""
     },
     {
@@ -1421,7 +1421,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.001,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -1477,7 +1477,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.001,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -1501,7 +1501,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.007,
+      "duracion_s": 0.008,
       "hallazgo": ""
     },
     {
@@ -1541,7 +1541,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.898,
+      "duracion_s": 4.884,
       "hallazgo": ""
     },
     {
@@ -1549,7 +1549,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.022,
+      "duracion_s": 0.037,
       "hallazgo": ""
     },
     {
@@ -1557,7 +1557,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.042,
+      "duracion_s": 0.059,
       "hallazgo": ""
     },
     {
@@ -1565,7 +1565,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.13,
+      "duracion_s": 0.228,
       "hallazgo": ""
     },
     {
@@ -1573,7 +1573,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.044,
+      "duracion_s": 0.08,
       "hallazgo": ""
     },
     {
@@ -1581,7 +1581,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.334,
+      "duracion_s": 0.291,
       "hallazgo": ""
     },
     {
@@ -1589,7 +1589,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.02,
+      "duracion_s": 0.03,
       "hallazgo": ""
     },
     {
@@ -1597,7 +1597,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.06,
+      "duracion_s": 0.061,
       "hallazgo": ""
     },
     {
@@ -1605,7 +1605,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.163,
+      "duracion_s": 0.161,
       "hallazgo": ""
     },
     {
@@ -1613,7 +1613,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.126,
+      "duracion_s": 0.106,
       "hallazgo": ""
     },
     {
@@ -1621,7 +1621,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.215,
+      "duracion_s": 0.157,
       "hallazgo": ""
     },
     {
@@ -1661,7 +1661,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.004,
       "hallazgo": ""
     },
     {
@@ -1717,7 +1717,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.004,
+      "duracion_s": 0.005,
       "hallazgo": ""
     },
     {
@@ -1725,7 +1725,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.002,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -1733,7 +1733,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.332,
+      "duracion_s": 5.331,
       "hallazgo": ""
     },
     {
@@ -1741,7 +1741,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.933,
+      "duracion_s": 1.205,
       "hallazgo": ""
     },
     {
@@ -1749,7 +1749,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.808,
+      "duracion_s": 1.162,
       "hallazgo": ""
     },
     {
@@ -1757,7 +1757,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.755,
+      "duracion_s": 1.04,
       "hallazgo": ""
     },
     {
@@ -1765,7 +1765,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.12,
+      "duracion_s": 1.192,
       "hallazgo": ""
     },
     {
@@ -1773,7 +1773,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.013,
+      "duracion_s": 1.162,
       "hallazgo": ""
     },
     {
@@ -1781,7 +1781,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.141,
+      "duracion_s": 1.076,
       "hallazgo": ""
     },
     {
@@ -1789,7 +1789,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.135,
+      "duracion_s": 1.055,
       "hallazgo": ""
     },
     {
@@ -1797,7 +1797,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.035,
+      "duracion_s": 1.02,
       "hallazgo": ""
     },
     {
@@ -1805,7 +1805,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.803,
+      "duracion_s": 1.014,
       "hallazgo": ""
     },
     {
@@ -1813,7 +1813,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.749,
+      "duracion_s": 0.909,
       "hallazgo": ""
     },
     {
@@ -1821,7 +1821,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.305,
+      "duracion_s": 1.166,
       "hallazgo": ""
     },
     {
@@ -1829,7 +1829,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.915,
+      "duracion_s": 0.92,
       "hallazgo": ""
     },
     {
@@ -1837,7 +1837,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.029,
+      "duracion_s": 0.023,
       "hallazgo": ""
     },
     {
@@ -1845,7 +1845,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.023,
+      "duracion_s": 0.015,
       "hallazgo": ""
     },
     {
@@ -1853,7 +1853,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.387,
+      "duracion_s": 0.48,
       "hallazgo": ""
     },
     {
@@ -1861,7 +1861,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.169,
+      "duracion_s": 0.185,
       "hallazgo": ""
     },
     {
@@ -1869,7 +1869,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.006,
+      "duracion_s": 0.017,
       "hallazgo": ""
     },
     {
@@ -1877,7 +1877,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.005,
+      "duracion_s": 0.01,
       "hallazgo": ""
     },
     {
@@ -1885,7 +1885,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.06,
+      "duracion_s": 0.211,
       "hallazgo": ""
     },
     {
@@ -1909,7 +1909,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.0,
+      "duracion_s": 0.001,
       "hallazgo": ""
     },
     {
@@ -1917,7 +1917,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.15,
+      "duracion_s": 4.529,
       "hallazgo": ""
     },
     {
@@ -1925,7 +1925,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.084,
+      "duracion_s": 0.052,
       "hallazgo": ""
     },
     {
@@ -1933,7 +1933,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.022,
+      "duracion_s": 0.024,
       "hallazgo": ""
     },
     {
@@ -1941,7 +1941,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.094,
+      "duracion_s": 0.055,
       "hallazgo": ""
     },
     {
@@ -1949,7 +1949,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.299,
+      "duracion_s": 0.132,
       "hallazgo": ""
     },
     {
@@ -1957,7 +1957,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.169,
+      "duracion_s": 0.163,
       "hallazgo": ""
     },
     {
@@ -1965,7 +1965,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.017,
+      "duracion_s": 0.012,
       "hallazgo": ""
     },
     {
@@ -1973,7 +1973,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.173,
+      "duracion_s": 0.184,
       "hallazgo": ""
     },
     {
@@ -1981,7 +1981,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.089,
+      "duracion_s": 0.082,
       "hallazgo": ""
     },
     {
@@ -1989,7 +1989,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.181,
+      "duracion_s": 0.209,
       "hallazgo": ""
     },
     {
@@ -1997,7 +1997,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.348,
+      "duracion_s": 5.184,
       "hallazgo": ""
     },
     {
@@ -2005,7 +2005,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.73,
+      "duracion_s": 0.825,
       "hallazgo": ""
     },
     {
@@ -2013,7 +2013,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.831,
+      "duracion_s": 0.764,
       "hallazgo": ""
     },
     {
@@ -2021,7 +2021,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.8,
+      "duracion_s": 0.641,
       "hallazgo": ""
     },
     {
@@ -2029,7 +2029,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.499,
+      "duracion_s": 4.928,
       "hallazgo": ""
     },
     {
@@ -2041,7 +2041,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.658,
+      "duracion_s": 4.183,
       "hallazgo": ""
     },
     {
@@ -2053,7 +2053,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.172,
+      "duracion_s": 0.103,
       "hallazgo": ""
     },
     {
@@ -2064,7 +2064,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.33,
+      "duracion_s": 0.22,
       "hallazgo": ""
     },
     {
@@ -2074,7 +2074,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.119,
+      "duracion_s": 0.069,
       "hallazgo": ""
     },
     {
@@ -2085,7 +2085,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.311,
+      "duracion_s": 0.189,
       "hallazgo": ""
     },
     {
@@ -2096,7 +2096,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.117,
+      "duracion_s": 0.135,
       "hallazgo": ""
     },
     {
@@ -2107,7 +2107,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.152,
+      "duracion_s": 0.088,
       "hallazgo": ""
     },
     {
@@ -2117,7 +2117,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.218,
+      "duracion_s": 0.135,
       "hallazgo": ""
     },
     {
@@ -2127,7 +2127,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.058,
+      "duracion_s": 0.06,
       "hallazgo": ""
     },
     {
@@ -2137,7 +2137,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.062,
+      "duracion_s": 0.061,
       "hallazgo": ""
     },
     {
@@ -2148,7 +2148,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.045,
+      "duracion_s": 0.048,
       "hallazgo": ""
     },
     {
@@ -2159,7 +2159,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.087,
+      "duracion_s": 0.107,
       "hallazgo": ""
     },
     {
@@ -2171,7 +2171,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.103,
+      "duracion_s": 0.115,
       "hallazgo": ""
     },
     {
@@ -2193,7 +2193,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.133,
+      "duracion_s": 0.122,
       "hallazgo": ""
     },
     {
@@ -2203,7 +2203,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.067,
+      "duracion_s": 0.116,
       "hallazgo": ""
     },
     {
@@ -2213,7 +2213,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.285,
+      "duracion_s": 5.611,
       "hallazgo": ""
     },
     {
@@ -2223,7 +2223,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.1,
+      "duracion_s": 0.099,
       "hallazgo": ""
     },
     {
@@ -2235,7 +2235,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.165,
+      "duracion_s": 0.111,
       "hallazgo": ""
     },
     {
@@ -2246,7 +2246,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.101,
+      "duracion_s": 4.064,
       "hallazgo": ""
     },
     {
@@ -2257,7 +2257,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.193,
+      "duracion_s": 0.134,
       "hallazgo": ""
     },
     {
@@ -2267,7 +2267,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.823,
+      "duracion_s": 4.298,
       "hallazgo": ""
     },
     {
@@ -2278,7 +2278,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.191,
+      "duracion_s": 0.119,
       "hallazgo": ""
     },
     {
@@ -2288,7 +2288,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.373,
+      "duracion_s": 4.148,
       "hallazgo": ""
     },
     {
@@ -2300,7 +2300,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.16,
+      "duracion_s": 0.165,
       "hallazgo": ""
     },
     {
@@ -2311,7 +2311,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.115,
+      "duracion_s": 0.124,
       "hallazgo": ""
     },
     {
@@ -2332,7 +2332,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.666,
+      "duracion_s": 4.096,
       "hallazgo": ""
     },
     {
@@ -2342,7 +2342,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.062,
+      "duracion_s": 0.126,
       "hallazgo": ""
     },
     {
@@ -2352,7 +2352,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.065,
+      "duracion_s": 0.118,
       "hallazgo": ""
     },
     {
@@ -2363,7 +2363,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.034,
+      "duracion_s": 0.066,
       "hallazgo": ""
     },
     {
@@ -2375,7 +2375,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.151,
+      "duracion_s": 0.325,
       "hallazgo": ""
     },
     {
@@ -2385,7 +2385,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.072,
+      "duracion_s": 4.262,
       "hallazgo": ""
     },
     {
@@ -2396,7 +2396,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.589,
+      "duracion_s": 5.083,
       "hallazgo": ""
     },
     {
@@ -2406,7 +2406,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.496,
+      "duracion_s": 0.412,
       "hallazgo": ""
     },
     {
@@ -2416,7 +2416,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.59,
+      "duracion_s": 0.595,
       "hallazgo": ""
     },
     {
@@ -2426,7 +2426,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.22,
+      "duracion_s": 0.208,
       "hallazgo": ""
     },
     {
@@ -2437,7 +2437,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.041,
+      "duracion_s": 0.047,
       "hallazgo": ""
     },
     {
@@ -2448,7 +2448,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.373,
+      "duracion_s": 0.819,
       "hallazgo": ""
     },
     {
@@ -2458,7 +2458,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.334,
+      "duracion_s": 0.436,
       "hallazgo": ""
     },
     {
@@ -2472,7 +2472,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.272,
+      "duracion_s": 5.214,
       "hallazgo": ""
     },
     {
@@ -2483,7 +2483,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.188,
+      "duracion_s": 0.162,
       "hallazgo": ""
     },
     {
@@ -2493,7 +2493,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.172,
+      "duracion_s": 0.112,
       "hallazgo": ""
     },
     {
@@ -2504,7 +2504,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.38,
+      "duracion_s": 0.242,
       "hallazgo": ""
     },
     {
@@ -2514,7 +2514,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.338,
+      "duracion_s": 0.343,
       "hallazgo": ""
     },
     {
@@ -2524,7 +2524,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.023,
+      "duracion_s": 0.033,
       "hallazgo": ""
     },
     {
@@ -2534,7 +2534,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.945,
+      "duracion_s": 0.607,
       "hallazgo": ""
     },
     {
@@ -2547,7 +2547,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.301,
+      "duracion_s": 5.624,
       "hallazgo": ""
     },
     {
@@ -2558,7 +2558,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.076,
+      "duracion_s": 0.058,
       "hallazgo": ""
     },
     {
@@ -2569,7 +2569,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.234,
+      "duracion_s": 0.214,
       "hallazgo": ""
     },
     {
@@ -2579,7 +2579,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.064,
+      "duracion_s": 0.062,
       "hallazgo": ""
     },
     {
@@ -2589,7 +2589,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.254,
+      "duracion_s": 0.262,
       "hallazgo": ""
     },
     {
@@ -2601,7 +2601,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.629,
+      "duracion_s": 0.281,
       "hallazgo": ""
     },
     {
@@ -2613,7 +2613,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.436,
+      "duracion_s": 0.248,
       "hallazgo": ""
     },
     {
@@ -2624,7 +2624,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.61,
+      "duracion_s": 0.807,
       "hallazgo": ""
     },
     {
@@ -2635,7 +2635,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.821,
+      "duracion_s": 0.865,
       "hallazgo": ""
     },
     {
@@ -2646,7 +2646,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.775,
+      "duracion_s": 0.719,
       "hallazgo": ""
     },
     {
@@ -2658,7 +2658,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.231,
+      "duracion_s": 0.263,
       "hallazgo": ""
     },
     {
@@ -2670,7 +2670,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.727,
+      "duracion_s": 0.709,
       "hallazgo": ""
     },
     {
@@ -2682,7 +2682,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.345,
+      "duracion_s": 0.585,
       "hallazgo": ""
     },
     {
@@ -2694,7 +2694,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.212,
+      "duracion_s": 4.99,
       "hallazgo": ""
     },
     {
@@ -2705,7 +2705,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.115,
+      "duracion_s": 0.106,
       "hallazgo": ""
     },
     {
@@ -2715,7 +2715,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.371,
+      "duracion_s": 0.404,
       "hallazgo": ""
     },
     {
@@ -2726,7 +2726,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.135,
+      "duracion_s": 0.225,
       "hallazgo": ""
     },
     {
@@ -2737,7 +2737,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.113,
+      "duracion_s": 0.192,
       "hallazgo": ""
     },
     {
@@ -2747,7 +2747,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.047,
+      "duracion_s": 0.076,
       "hallazgo": ""
     },
     {
@@ -2757,7 +2757,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.097,
+      "duracion_s": 0.146,
       "hallazgo": ""
     },
     {
@@ -2769,7 +2769,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.642,
+      "duracion_s": 0.522,
       "hallazgo": ""
     },
     {
@@ -2780,7 +2780,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.08,
+      "duracion_s": 6.242,
       "hallazgo": ""
     },
     {
@@ -2792,7 +2792,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.856,
+      "duracion_s": 5.842,
       "hallazgo": ""
     },
     {
@@ -2803,7 +2803,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.855,
+      "duracion_s": 5.85,
       "hallazgo": ""
     },
     {
@@ -2814,7 +2814,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.597,
+      "duracion_s": 0.954,
       "hallazgo": ""
     },
     {
@@ -2828,7 +2828,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.263,
+      "duracion_s": 6.367,
       "hallazgo": ""
     },
     {
@@ -2840,7 +2840,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.774,
+      "duracion_s": 5.739,
       "hallazgo": ""
     },
     {
@@ -2852,7 +2852,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.362,
+      "duracion_s": 5.307,
       "hallazgo": ""
     },
     {
@@ -2864,7 +2864,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.708,
+      "duracion_s": 6.134,
       "hallazgo": ""
     },
     {
@@ -2875,7 +2875,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.15,
+      "duracion_s": 5.631,
       "hallazgo": ""
     },
     {
@@ -2886,7 +2886,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.632,
+      "duracion_s": 5.376,
       "hallazgo": ""
     },
     {
@@ -2898,7 +2898,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.88,
+      "duracion_s": 5.03,
       "hallazgo": ""
     },
     {
@@ -2914,7 +2914,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.937,
+      "duracion_s": 5.498,
       "hallazgo": ""
     },
     {
@@ -2926,7 +2926,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.59,
+      "duracion_s": 5.88,
       "hallazgo": ""
     },
     {
@@ -2937,7 +2937,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.518,
+      "duracion_s": 0.772,
       "hallazgo": ""
     },
     {
@@ -2948,7 +2948,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.691,
+      "duracion_s": 5.53,
       "hallazgo": ""
     },
     {
@@ -2959,7 +2959,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.953,
+      "duracion_s": 7.156,
       "hallazgo": ""
     },
     {
@@ -2970,7 +2970,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.789,
+      "duracion_s": 6.164,
       "hallazgo": ""
     },
     {
@@ -2982,7 +2982,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.319,
+      "duracion_s": 0.529,
       "hallazgo": ""
     },
     {
@@ -2994,7 +2994,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.27,
+      "duracion_s": 4.044,
       "hallazgo": ""
     },
     {
@@ -3005,7 +3005,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.05,
+      "duracion_s": 0.115,
       "hallazgo": ""
     },
     {
@@ -3016,7 +3016,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.042,
+      "duracion_s": 0.121,
       "hallazgo": ""
     },
     {
@@ -3028,7 +3028,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.091,
+      "duracion_s": 0.238,
       "hallazgo": ""
     },
     {
@@ -3039,7 +3039,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.061,
+      "duracion_s": 0.177,
       "hallazgo": ""
     },
     {
@@ -3051,7 +3051,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.141,
+      "duracion_s": 0.346,
       "hallazgo": ""
     },
     {
@@ -3061,7 +3061,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.065,
+      "duracion_s": 0.143,
       "hallazgo": ""
     },
     {
@@ -3072,7 +3072,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.045,
+      "duracion_s": 0.081,
       "hallazgo": ""
     },
     {
@@ -3082,7 +3082,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.045,
+      "duracion_s": 0.071,
       "hallazgo": ""
     },
     {
@@ -3093,7 +3093,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.057,
+      "duracion_s": 0.109,
       "hallazgo": ""
     },
     {
@@ -3103,7 +3103,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.769,
+      "duracion_s": 5.306,
       "hallazgo": ""
     },
     {
@@ -3114,7 +3114,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.485,
+      "duracion_s": 0.645,
       "hallazgo": ""
     },
     {
@@ -3126,7 +3126,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.124,
+      "duracion_s": 0.203,
       "hallazgo": ""
     },
     {
@@ -3137,7 +3137,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.064,
+      "duracion_s": 0.106,
       "hallazgo": ""
     },
     {
@@ -3147,7 +3147,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.507,
+      "duracion_s": 4.56,
       "hallazgo": ""
     },
     {
@@ -3158,7 +3158,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.017,
+      "duracion_s": 4.855,
       "hallazgo": ""
     },
     {
@@ -3169,7 +3169,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.147,
+      "duracion_s": 0.153,
       "hallazgo": ""
     },
     {
@@ -3180,7 +3180,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.068,
+      "duracion_s": 0.152,
       "hallazgo": ""
     },
     {
@@ -3191,7 +3191,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.644,
+      "duracion_s": 5.039,
       "hallazgo": ""
     },
     {
@@ -3218,7 +3218,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.198,
+      "duracion_s": 5.548,
       "hallazgo": ""
     },
     {
@@ -3238,7 +3238,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.253,
+      "duracion_s": 0.392,
       "hallazgo": ""
     },
     {
@@ -3250,7 +3250,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.774,
+      "duracion_s": 5.418,
       "hallazgo": ""
     },
     {
@@ -3262,7 +3262,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.193,
+      "duracion_s": 0.17,
       "hallazgo": ""
     },
     {
@@ -3273,7 +3273,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.187,
+      "duracion_s": 0.152,
       "hallazgo": ""
     },
     {
@@ -3285,7 +3285,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.23,
+      "duracion_s": 0.228,
       "hallazgo": ""
     },
     {
@@ -3297,7 +3297,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.069,
+      "duracion_s": 0.079,
       "hallazgo": ""
     },
     {
@@ -3305,7 +3305,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.885,
+      "duracion_s": 4.827,
       "hallazgo": ""
     },
     {
@@ -3316,7 +3316,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.254,
+      "duracion_s": 4.206,
       "hallazgo": ""
     },
     {
@@ -3327,7 +3327,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.076,
+      "duracion_s": 0.118,
       "hallazgo": ""
     },
     {
@@ -3339,7 +3339,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.16,
+      "duracion_s": 0.13,
       "hallazgo": ""
     },
     {
@@ -3350,7 +3350,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.065,
+      "duracion_s": 0.116,
       "hallazgo": ""
     },
     {
@@ -3358,7 +3358,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.728,
+      "duracion_s": 6.634,
       "hallazgo": ""
     },
     {
@@ -3370,7 +3370,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.009,
+      "duracion_s": 4.207,
       "hallazgo": ""
     },
     {
@@ -3380,7 +3380,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.106,
+      "duracion_s": 0.138,
       "hallazgo": ""
     },
     {
@@ -3391,7 +3391,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.125,
+      "duracion_s": 0.133,
       "hallazgo": ""
     },
     {
@@ -3402,7 +3402,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.087,
+      "duracion_s": 0.162,
       "hallazgo": ""
     },
     {
@@ -3413,7 +3413,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.081,
+      "duracion_s": 0.16,
       "hallazgo": ""
     },
     {
@@ -3421,7 +3421,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.826,
+      "duracion_s": 5.469,
       "hallazgo": ""
     },
     {
@@ -3434,7 +3434,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.042,
+      "duracion_s": 5.072,
       "hallazgo": ""
     },
     {
@@ -3447,7 +3447,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.133,
+      "duracion_s": 0.169,
       "hallazgo": ""
     },
     {
@@ -3460,7 +3460,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.106,
+      "duracion_s": 0.124,
       "hallazgo": ""
     },
     {
@@ -3472,7 +3472,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.079,
+      "duracion_s": 0.095,
       "hallazgo": ""
     },
     {
@@ -3483,7 +3483,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.123,
+      "duracion_s": 0.199,
       "hallazgo": ""
     },
     {
@@ -3494,7 +3494,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.074,
+      "duracion_s": 0.122,
       "hallazgo": ""
     },
     {
@@ -3502,7 +3502,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.1,
+      "duracion_s": 5.432,
       "hallazgo": ""
     },
     {
@@ -3513,7 +3513,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.054,
+      "duracion_s": 4.674,
       "hallazgo": ""
     },
     {
@@ -3523,7 +3523,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.472,
+      "duracion_s": 5.415,
       "hallazgo": ""
     },
     {
@@ -3533,7 +3533,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.117,
+      "duracion_s": 0.091,
       "hallazgo": ""
     },
     {
@@ -3543,7 +3543,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.179,
+      "duracion_s": 0.139,
       "hallazgo": ""
     },
     {
@@ -3554,7 +3554,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.138,
+      "duracion_s": 0.119,
       "hallazgo": ""
     },
     {
@@ -3565,7 +3565,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.752,
+      "duracion_s": 4.485,
       "hallazgo": ""
     },
     {
@@ -3576,7 +3576,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.155,
+      "duracion_s": 4.083,
       "hallazgo": ""
     },
     {
@@ -3587,7 +3587,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.084,
+      "duracion_s": 0.078,
       "hallazgo": ""
     },
     {
@@ -3598,7 +3598,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.102,
+      "duracion_s": 0.09,
       "hallazgo": ""
     },
     {
@@ -3609,7 +3609,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.076,
+      "duracion_s": 0.07,
       "hallazgo": ""
     },
     {
@@ -3620,7 +3620,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.107,
+      "duracion_s": 0.111,
       "hallazgo": ""
     },
     {
@@ -3631,7 +3631,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.132,
+      "duracion_s": 0.127,
       "hallazgo": ""
     },
     {
@@ -3643,7 +3643,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.108,
+      "duracion_s": 0.093,
       "hallazgo": ""
     },
     {
@@ -3651,7 +3651,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.958,
+      "duracion_s": 5.762,
       "hallazgo": ""
     },
     {
@@ -3678,7 +3678,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.005,
+      "duracion_s": 5.443,
       "hallazgo": ""
     },
     {
@@ -3690,7 +3690,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.886,
+      "duracion_s": 4.049,
       "hallazgo": ""
     },
     {
@@ -3715,7 +3715,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.111,
+      "duracion_s": 0.127,
       "hallazgo": ""
     },
     {
@@ -3727,7 +3727,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.199,
+      "duracion_s": 0.174,
       "hallazgo": ""
     },
     {
@@ -3738,7 +3738,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.112,
+      "duracion_s": 0.105,
       "hallazgo": ""
     },
     {
@@ -3750,7 +3750,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.153,
+      "duracion_s": 0.151,
       "hallazgo": ""
     },
     {
@@ -3762,7 +3762,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.142,
+      "duracion_s": 0.138,
       "hallazgo": ""
     },
     {
@@ -3770,7 +3770,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.13,
+      "duracion_s": 5.319,
       "hallazgo": ""
     },
     {
@@ -3781,7 +3781,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.341,
+      "duracion_s": 4.747,
       "hallazgo": ""
     },
     {
@@ -3791,7 +3791,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.156,
+      "duracion_s": 5.879,
       "hallazgo": ""
     },
     {
@@ -3801,7 +3801,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.057,
+      "duracion_s": 0.113,
       "hallazgo": ""
     },
     {
@@ -3809,7 +3809,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.799,
+      "duracion_s": 4.697,
       "hallazgo": ""
     },
     {
@@ -3820,7 +3820,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.162,
+      "duracion_s": 4.538,
       "hallazgo": ""
     },
     {
@@ -3832,7 +3832,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.111,
+      "duracion_s": 0.079,
       "hallazgo": ""
     },
     {
@@ -3843,7 +3843,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 1.769,
+      "duracion_s": 1.896,
       "hallazgo": ""
     },
     {
@@ -3854,7 +3854,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.382,
+      "duracion_s": 1.878,
       "hallazgo": ""
     },
     {
@@ -3865,7 +3865,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.625,
+      "duracion_s": 2.207,
       "hallazgo": ""
     },
     {
@@ -3876,7 +3876,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.434,
+      "duracion_s": 0.12,
       "hallazgo": ""
     },
     {
@@ -3884,7 +3884,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 38.437,
+      "duracion_s": 5.612,
       "hallazgo": ""
     },
     {
@@ -3895,7 +3895,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 8.67,
+      "duracion_s": 4.044,
       "hallazgo": ""
     },
     {
@@ -3906,7 +3906,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.051,
+      "duracion_s": 0.083,
       "hallazgo": ""
     },
     {
@@ -3917,7 +3917,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.288,
+      "duracion_s": 5.664,
       "hallazgo": ""
     },
     {
@@ -3928,7 +3928,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.171,
+      "duracion_s": 3.933,
       "hallazgo": ""
     },
     {
@@ -3941,7 +3941,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.11,
+      "duracion_s": 0.075,
       "hallazgo": ""
     },
     {
@@ -3952,7 +3952,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.113,
+      "duracion_s": 0.09,
       "hallazgo": ""
     },
     {
@@ -3964,7 +3964,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.104,
+      "duracion_s": 0.078,
       "hallazgo": ""
     },
     {
@@ -3980,7 +3980,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.136,
+      "duracion_s": 5.525,
       "hallazgo": ""
     },
     {
@@ -3988,7 +3988,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.032,
+      "duracion_s": 0.021,
       "hallazgo": ""
     },
     {
@@ -3998,7 +3998,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 10.413,
+      "duracion_s": 4.42,
       "hallazgo": ""
     },
     {
@@ -4006,7 +4006,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 9.585,
+      "duracion_s": 4.067,
       "hallazgo": ""
     },
     {
@@ -4016,7 +4016,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.006,
+      "duracion_s": 4.194,
       "hallazgo": ""
     },
     {
@@ -4028,7 +4028,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.061,
+      "duracion_s": 4.374,
       "hallazgo": ""
     },
     {
@@ -4041,7 +4041,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.562,
+      "duracion_s": 3.901,
       "hallazgo": ""
     },
     {
@@ -4053,7 +4053,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.093,
+      "duracion_s": 0.101,
       "hallazgo": ""
     },
     {
@@ -4064,7 +4064,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.036,
+      "duracion_s": 0.08,
       "hallazgo": ""
     },
     {
@@ -4076,7 +4076,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.943,
+      "duracion_s": 5.166,
       "hallazgo": ""
     },
     {
@@ -4087,7 +4087,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.809,
+      "duracion_s": 3.879,
       "hallazgo": ""
     },
     {
@@ -4098,7 +4098,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.156,
+      "duracion_s": 0.175,
       "hallazgo": ""
     },
     {
@@ -4109,7 +4109,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.289,
+      "duracion_s": 0.347,
       "hallazgo": ""
     },
     {
@@ -4120,7 +4120,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.139,
+      "duracion_s": 0.153,
       "hallazgo": ""
     },
     {
@@ -4131,7 +4131,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.118,
+      "duracion_s": 0.147,
       "hallazgo": ""
     },
     {
@@ -4142,7 +4142,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.254,
+      "duracion_s": 0.336,
       "hallazgo": ""
     },
     {
@@ -4153,7 +4153,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.099,
+      "duracion_s": 0.12,
       "hallazgo": ""
     },
     {
@@ -4163,7 +4163,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.192,
+      "duracion_s": 0.224,
       "hallazgo": ""
     },
     {
@@ -4173,7 +4173,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.106,
+      "duracion_s": 0.11,
       "hallazgo": ""
     },
     {
@@ -4184,7 +4184,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.123,
+      "duracion_s": 0.161,
       "hallazgo": ""
     },
     {
@@ -4194,7 +4194,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.124,
+      "duracion_s": 0.117,
       "hallazgo": ""
     },
     {
@@ -4202,7 +4202,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.071,
+      "duracion_s": 0.099,
       "hallazgo": ""
     },
     {
@@ -4210,7 +4210,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 7.173,
+      "duracion_s": 5.706,
       "hallazgo": ""
     },
     {
@@ -4221,7 +4221,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.163,
+      "duracion_s": 3.959,
       "hallazgo": ""
     },
     {
@@ -4232,7 +4232,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.049,
+      "duracion_s": 0.052,
       "hallazgo": ""
     },
     {
@@ -4244,7 +4244,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.059,
+      "duracion_s": 0.07,
       "hallazgo": ""
     },
     {
@@ -4255,7 +4255,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.05,
+      "duracion_s": 0.069,
       "hallazgo": ""
     },
     {
@@ -4266,7 +4266,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.032,
+      "duracion_s": 0.039,
       "hallazgo": ""
     },
     {
@@ -4277,7 +4277,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.024,
+      "duracion_s": 0.029,
       "hallazgo": ""
     },
     {
@@ -4285,7 +4285,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.783,
+      "duracion_s": 5.509,
       "hallazgo": ""
     },
     {
@@ -4296,7 +4296,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.704,
+      "duracion_s": 4.288,
       "hallazgo": ""
     },
     {
@@ -4307,7 +4307,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.095,
+      "duracion_s": 0.111,
       "hallazgo": ""
     },
     {
@@ -4315,7 +4315,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 7.007,
+      "duracion_s": 5.334,
       "hallazgo": ""
     },
     {
@@ -4325,7 +4325,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.953,
+      "duracion_s": 4.378,
       "hallazgo": ""
     },
     {
@@ -4337,7 +4337,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.025,
+      "duracion_s": 0.052,
       "hallazgo": ""
     },
     {
@@ -4348,7 +4348,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.079,
+      "duracion_s": 0.121,
       "hallazgo": ""
     },
     {
@@ -4359,7 +4359,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.035,
+      "duracion_s": 0.04,
       "hallazgo": ""
     },
     {
@@ -4370,7 +4370,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.039,
+      "duracion_s": 0.056,
       "hallazgo": ""
     },
     {
@@ -4381,7 +4381,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.051,
+      "duracion_s": 0.062,
       "hallazgo": ""
     },
     {
@@ -4392,7 +4392,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.071,
+      "duracion_s": 0.079,
       "hallazgo": ""
     },
     {
@@ -4404,7 +4404,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.097,
+      "duracion_s": 0.106,
       "hallazgo": ""
     },
     {
@@ -4416,7 +4416,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.059,
+      "duracion_s": 0.072,
       "hallazgo": ""
     },
     {
@@ -4428,7 +4428,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.119,
+      "duracion_s": 0.129,
       "hallazgo": ""
     },
     {
@@ -4438,7 +4438,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.055,
+      "duracion_s": 0.071,
       "hallazgo": ""
     },
     {
@@ -4449,7 +4449,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.054,
+      "duracion_s": 0.057,
       "hallazgo": ""
     },
     {
@@ -4461,7 +4461,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.119,
+      "duracion_s": 0.109,
       "hallazgo": ""
     },
     {
@@ -4473,7 +4473,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.073,
+      "duracion_s": 0.086,
       "hallazgo": ""
     },
     {
@@ -4497,7 +4497,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.102,
+      "duracion_s": 0.12,
       "hallazgo": ""
     },
     {
@@ -4508,7 +4508,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.12,
+      "duracion_s": 0.145,
       "hallazgo": ""
     },
     {
@@ -4519,7 +4519,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.047,
+      "duracion_s": 0.102,
       "hallazgo": ""
     },
     {
@@ -4529,7 +4529,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.052,
+      "duracion_s": 0.079,
       "hallazgo": ""
     },
     {
@@ -4540,7 +4540,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.059,
+      "duracion_s": 0.079,
       "hallazgo": ""
     },
     {
@@ -4551,7 +4551,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.1,
+      "duracion_s": 0.228,
       "hallazgo": ""
     },
     {
@@ -4561,7 +4561,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.031,
+      "duracion_s": 0.059,
       "hallazgo": ""
     },
     {
@@ -4573,7 +4573,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.096,
+      "duracion_s": 0.143,
       "hallazgo": ""
     },
     {
@@ -4583,7 +4583,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.034,
+      "duracion_s": 0.073,
       "hallazgo": ""
     },
     {
@@ -4595,7 +4595,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.103,
+      "duracion_s": 0.234,
       "hallazgo": ""
     },
     {
@@ -4606,7 +4606,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.071,
+      "duracion_s": 4.569,
       "hallazgo": ""
     },
     {
@@ -4618,7 +4618,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.06,
+      "duracion_s": 0.072,
       "hallazgo": ""
     },
     {
@@ -4629,7 +4629,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.103,
+      "duracion_s": 0.144,
       "hallazgo": ""
     },
     {
@@ -4648,7 +4648,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 5.105,
+      "duracion_s": 3.838,
       "hallazgo": ""
     },
     {
@@ -4659,7 +4659,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.053,
+      "duracion_s": 0.069,
       "hallazgo": ""
     },
     {
@@ -4669,7 +4669,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.051,
+      "duracion_s": 0.063,
       "hallazgo": ""
     },
     {
@@ -4677,7 +4677,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.825,
+      "duracion_s": 5.302,
       "hallazgo": ""
     },
     {
@@ -4687,7 +4687,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.12,
+      "duracion_s": 0.155,
       "hallazgo": ""
     },
     {
@@ -4698,7 +4698,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.061,
+      "duracion_s": 4.354,
       "hallazgo": ""
     },
     {
@@ -4709,7 +4709,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.082,
+      "duracion_s": 0.091,
       "hallazgo": ""
     },
     {
@@ -4720,7 +4720,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.1,
+      "duracion_s": 0.136,
       "hallazgo": ""
     },
     {
@@ -4731,7 +4731,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.114,
+      "duracion_s": 0.175,
       "hallazgo": ""
     },
     {
@@ -4742,7 +4742,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.118,
+      "duracion_s": 0.138,
       "hallazgo": ""
     },
     {
@@ -4753,7 +4753,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.115,
+      "duracion_s": 0.165,
       "hallazgo": ""
     },
     {
@@ -4764,7 +4764,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.091,
+      "duracion_s": 0.102,
       "hallazgo": ""
     },
     {
@@ -4776,7 +4776,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.1,
+      "duracion_s": 0.113,
       "hallazgo": ""
     },
     {
@@ -4784,7 +4784,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 4.3,
+      "duracion_s": 5.27,
       "hallazgo": ""
     },
     {
@@ -4794,7 +4794,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.003,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -4812,7 +4812,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.001,
+      "duracion_s": 0.002,
       "hallazgo": ""
     },
     {
@@ -4823,7 +4823,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.32,
+      "duracion_s": 11.462,
       "hallazgo": ""
     },
     {
@@ -4842,7 +4842,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 6.6,
+      "duracion_s": 10.258,
       "hallazgo": ""
     },
     {
@@ -4853,7 +4853,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.552,
+      "duracion_s": 4.088,
       "hallazgo": ""
     },
     {
@@ -4864,7 +4864,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.059,
+      "duracion_s": 0.071,
       "hallazgo": ""
     },
     {
@@ -4875,7 +4875,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.05,
+      "duracion_s": 0.077,
       "hallazgo": ""
     },
     {
@@ -4886,7 +4886,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.061,
+      "duracion_s": 0.107,
       "hallazgo": ""
     },
     {
@@ -4897,7 +4897,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.06,
+      "duracion_s": 0.094,
       "hallazgo": ""
     },
     {
@@ -4908,7 +4908,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.074,
+      "duracion_s": 0.113,
       "hallazgo": ""
     },
     {
@@ -4920,7 +4920,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.083,
+      "duracion_s": 0.093,
       "hallazgo": ""
     },
     {
@@ -4932,7 +4932,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.061,
+      "duracion_s": 0.078,
       "hallazgo": ""
     },
     {
@@ -4943,7 +4943,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.057,
+      "duracion_s": 0.064,
       "hallazgo": ""
     },
     {
@@ -4951,7 +4951,7 @@
       "requisitos": [],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.445,
+      "duracion_s": 7.087,
       "hallazgo": ""
     },
     {
@@ -4961,7 +4961,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 2.875,
+      "duracion_s": 5.49,
       "hallazgo": ""
     },
     {
@@ -4972,7 +4972,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.052,
+      "duracion_s": 0.062,
       "hallazgo": ""
     },
     {
@@ -4983,7 +4983,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.106,
+      "duracion_s": 0.137,
       "hallazgo": ""
     },
     {
@@ -4994,7 +4994,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.031,
+      "duracion_s": 0.035,
       "hallazgo": ""
     },
     {
@@ -5004,7 +5004,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.056,
+      "duracion_s": 0.072,
       "hallazgo": ""
     },
     {
@@ -5015,7 +5015,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.111,
+      "duracion_s": 0.159,
       "hallazgo": ""
     },
     {
@@ -5025,7 +5025,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.015,
+      "duracion_s": 0.02,
       "hallazgo": ""
     },
     {
@@ -5035,7 +5035,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.189,
+      "duracion_s": 0.271,
       "hallazgo": ""
     },
     {
@@ -5045,7 +5045,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.188,
+      "duracion_s": 6.28,
       "hallazgo": ""
     },
     {
@@ -5055,7 +5055,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.033,
+      "duracion_s": 0.053,
       "hallazgo": ""
     },
     {
@@ -5066,7 +5066,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.085,
+      "duracion_s": 0.106,
       "hallazgo": ""
     },
     {
@@ -5076,7 +5076,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.166,
+      "duracion_s": 0.233,
       "hallazgo": ""
     },
     {
@@ -5086,7 +5086,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.074,
+      "duracion_s": 5.246,
       "hallazgo": ""
     },
     {
@@ -5097,7 +5097,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.126,
+      "duracion_s": 0.158,
       "hallazgo": ""
     },
     {
@@ -5107,7 +5107,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.026,
+      "duracion_s": 0.027,
       "hallazgo": ""
     },
     {
@@ -5117,7 +5117,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.027,
+      "duracion_s": 0.023,
       "hallazgo": ""
     },
     {
@@ -5137,7 +5137,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.029,
+      "duracion_s": 0.026,
       "hallazgo": ""
     },
     {
@@ -5147,7 +5147,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.024,
+      "duracion_s": 0.028,
       "hallazgo": ""
     },
     {
@@ -5157,7 +5157,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.022,
+      "duracion_s": 0.036,
       "hallazgo": ""
     },
     {
@@ -5167,7 +5167,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.163,
+      "duracion_s": 0.333,
       "hallazgo": ""
     },
     {
@@ -5177,7 +5177,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.358,
+      "duracion_s": 0.704,
       "hallazgo": ""
     },
     {
@@ -5212,7 +5212,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.51,
+      "duracion_s": 5.015,
       "hallazgo": ""
     },
     {
@@ -5223,7 +5223,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.275,
+      "duracion_s": 4.495,
       "hallazgo": ""
     },
     {
@@ -5245,7 +5245,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.434,
+      "duracion_s": 0.951,
       "hallazgo": ""
     },
     {
@@ -5256,7 +5256,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.174,
+      "duracion_s": 0.209,
       "hallazgo": ""
     },
     {
@@ -5267,7 +5267,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.122,
+      "duracion_s": 0.211,
       "hallazgo": ""
     },
     {
@@ -5278,7 +5278,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.165,
+      "duracion_s": 0.289,
       "hallazgo": ""
     },
     {
@@ -5289,7 +5289,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.303,
+      "duracion_s": 0.425,
       "hallazgo": ""
     },
     {
@@ -5300,7 +5300,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.338,
+      "duracion_s": 0.581,
       "hallazgo": ""
     },
     {
@@ -5311,7 +5311,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.117,
+      "duracion_s": 0.272,
       "hallazgo": ""
     },
     {
@@ -5322,7 +5322,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.14,
+      "duracion_s": 0.281,
       "hallazgo": ""
     },
     {
@@ -5332,7 +5332,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.044,
+      "duracion_s": 0.06,
       "hallazgo": ""
     },
     {
@@ -5342,7 +5342,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.014,
+      "duracion_s": 0.017,
       "hallazgo": ""
     },
     {
@@ -5354,7 +5354,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.241,
+      "duracion_s": 0.486,
       "hallazgo": ""
     },
     {
@@ -5365,7 +5365,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 3.607,
+      "duracion_s": 5.005,
       "hallazgo": ""
     },
     {
@@ -5376,7 +5376,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.097,
+      "duracion_s": 0.121,
       "hallazgo": ""
     },
     {
@@ -5387,7 +5387,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.161,
+      "duracion_s": 0.248,
       "hallazgo": ""
     },
     {
@@ -5397,7 +5397,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.133,
+      "duracion_s": 0.148,
       "hallazgo": ""
     },
     {
@@ -5408,7 +5408,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.035,
+      "duracion_s": 0.058,
       "hallazgo": ""
     },
     {
@@ -5418,7 +5418,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.163,
+      "duracion_s": 0.176,
       "hallazgo": ""
     },
     {
@@ -5428,7 +5428,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.066,
+      "duracion_s": 0.088,
       "hallazgo": ""
     },
     {
@@ -5439,7 +5439,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.026,
+      "duracion_s": 0.03,
       "hallazgo": ""
     },
     {
@@ -5449,7 +5449,7 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.075,
+      "duracion_s": 0.088,
       "hallazgo": ""
     },
     {
@@ -5460,7 +5460,89 @@
       ],
       "esperado": "PASS",
       "observado": "PASS",
-      "duracion_s": 0.256,
+      "duracion_s": 0.5,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_el_pedido_trae_un_codigo_de_retiro_corto_sin_letras_ambiguas_y_distinto_del_token",
+      "requisitos": [
+        "RF-004",
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.07,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_los_codigos_de_un_local_no_se_repiten_y_el_mismo_pedido_no_cambia_de_codigo",
+      "requisitos": [
+        "RF-004",
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 1.463,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_una_colision_de_codigo_se_resuelve_con_otro_codigo",
+      "requisitos": [
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.1,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_el_qr_del_retiro_solo_lo_entrega_a_quien_tiene_el_token_y_es_un_svg",
+      "requisitos": [
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.12,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_el_mostrador_encuentra_el_pedido_por_codigo_en_su_local_y_acepta_como_se_escribe_o_escanea",
+      "requisitos": [
+        "RF-002",
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.394,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_busqueda_por_codigo_validaciones_permisos_y_aislamiento",
+      "requisitos": [
+        "RF-002",
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.52,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_la_migracion_0144_se_revierte_y_se_vuelve_a_aplicar",
+      "requisitos": [
+        "RF-050"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 5.509,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.public.tests.test_pedidos_publicos::test_normalizar_codigo_de_retiro_unidad",
+      "requisitos": [],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.086,
       "hallazgo": ""
     }
   ]

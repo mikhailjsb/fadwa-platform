@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/mikhailjsb/fadwa-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/mikhailjsb/fadwa-platform/actions/workflows/ci.yml)
 ![versión](https://img.shields.io/badge/versi%C3%B3n-0.7.0%20pre--release-b69143)
-![contrato](https://img.shields.io/badge/OpenAPI%20p%C3%BAblico-0.5.0-0f766e)
+![contrato](https://img.shields.io/badge/OpenAPI%20p%C3%BAblico-0.6.0-0f766e)
 ![python](https://img.shields.io/badge/Python-3.12%2B-1f6f70)
 ![nextjs](https://img.shields.io/badge/Next.js-16-111827)
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
 ![tests](https://img.shields.io/badge/pruebas-565%20backend%20%7C%2081%20front%20%7C%2072%20landing%20%7C%2046%20E2E%20Firefox-15803d)
 
-Plataforma integral de operación, control interno, abastecimiento y gestión estratégica para **Cafetería Fadwa**. Unifica el núcleo transaccional (**FastAPI + PostgreSQL 16**), el frontend operativo y administrativo (**Next.js 16**, con caja *offline-first*) y el contrato público versionado (**OpenAPI 0.5.0**) consumido por la landing pública [`fadwa-landing`](https://github.com/cafeteriafadwadev/fadwa-landing).
+Plataforma integral de operación, control interno, abastecimiento y gestión estratégica para **Cafetería Fadwa**. Unifica el núcleo transaccional (**FastAPI + PostgreSQL 16**), el frontend operativo y administrativo (**Next.js 16**, con caja *offline-first*) y el contrato público versionado (**OpenAPI 0.6.0**) consumido por la landing pública [`fadwa-landing`](https://github.com/cafeteriafadwadev/fadwa-landing).
 
 > **Estado actual (`v0.7.0`, corte 2026-12-21):**
 > - **Código y pruebas:** **565 PASS** en el harness backend (`0 FAIL, 0 SKIPPED`), **81 PASS** + `next build` en el frontend, **72 OK** en `fadwa-landing`, **46 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
@@ -44,7 +44,7 @@ flowchart TB
     end
 
     subgraph Canales["Capa de Presentación y Borde"]
-        LAND["fadwa-landing (Borde público sin estado · OpenAPI 0.5.0 · Rate limit borde)"]
+        LAND["fadwa-landing (Borde público sin estado · OpenAPI 0.6.0 · Rate limit borde)"]
         FRONT["frontend/ Next.js 16 (/caja offline-first · /cocina KDS · /carta · /bodega · /efectivo · /gestion)"]
     end
 
@@ -107,7 +107,7 @@ sequenceDiagram
 
     Cliente->>Landing: Escanea QR (?m=...) y elige productos/variantes
     Landing->>API: GET /api/v1/public/catalog?branch=CENTRO (Bearer + ETag)
-    API-->>Landing: Carta publicada 0.5.0 (sin costo, stock, receta ni PII)
+    API-->>Landing: Carta publicada 0.6.0 (sin costo, stock, receta ni PII)
 
     Cliente->>Landing: Confirma pedido + PIN de 4 dígitos
     Landing->>API: POST /api/v1/public/orders (Bearer + Idempotency-Key + mesaToken + mesaPin)
@@ -173,6 +173,7 @@ flowchart LR
 - **Accesos por local:** `GET/POST /accesos` y `/accesos/retirar` (administración de plataforma). Un acceso es un rol en un local, o en todos. Nadie administra cuentas de rango igual o superior ni sus propios accesos; el súper administrador recibe todos los roles de cafetería al arrancar. Todo cambio queda auditado.
 - **Estructura inicial:** al arrancar se crean la empresa, la unidad de negocio y el primer local si faltan (el RUT viene de `EMPRESA_RUT`; nunca se inventa). Antes ningún arranque lo hacía y el núcleo de la cafetería quedaba vacío.
 - **Mantenedor de la carta y las mesas:** importar la carta vigente a un local (idempotente, sin publicarla) y crear Mesa 1…N sin tocar las existentes. Publicar sigue siendo un paso aparte.
+- **Pedido por internet con código de retiro y QR:** cada pedido recibe un código corto de 5 caracteres sin letras ambiguas (p. ej. `K7QM2`) y un QR de ese código; la landing los muestra en grande en lugar del token largo, y la caja tiene un campo para escanear (lector USB) o teclear el código y abrir el pedido para entregarlo y cobrarlo. El token largo sigue siendo el enlace privado de seguimiento (ADR-0024, contrato `0.6.0`).
 - **Costos y precios (fase 1):** motor de reglas (margen distinto de markup, IVA recuperable, parámetros con vigencia), ETL de planillas con vista previa y auditoría de rentabilidad por producto. Aún sin persistencia ni panel (fase 2): [`specs/costos-inventario/`](specs/costos-inventario/).
 
 ### 3.2 Roles, pantallas y exigencia de 2FA (TOTP)
@@ -230,7 +231,7 @@ flowchart LR
     end
 
     subgraph Ecosistema["Servicios conectados"]
-        LAND["fadwa-landing (contrato 0.5.0 · MENU_SOURCE=platform · ORDERS_ENABLED=1)"]
+        LAND["fadwa-landing (contrato 0.6.0 · MENU_SOURCE=platform · ORDERS_ENABLED=1)"]
         FE["Frontend Operativo Next.js (BACKEND_URL -> API)"]
         PTS["sistema_puntos / legado (migración reconciliada RF-051 · VT-05)"]
     end
@@ -247,7 +248,7 @@ flowchart LR
 |---|---|---|
 | **`fadwa-platform` API (Railway)** | **Desplegada y verde en staging** (readiness 67 migraciones); producción (`faithful-flexibility / production`) sin cambios | Verificar variables finales en Railway ([`docs/despliegue-railway.md`](docs/despliegue-railway.md)), importar carta real (`python -m servicio.importar_carta`) y reemitir QR de mesas |
 | **Frontend operativo (`frontend/`)** | **Desplegado en staging y verificado** (`81 PASS` + `next build`; E2E en Firefox 46 PASS) | Desplegarlo en el ambiente productivo con `BACKEND_URL` y `ORIGEN_FRONT` (B-14) |
-| **`fadwa-landing` (contrato `0.5.0` + variantes)** | **Publicada en GitHub (`main`) y desplegada en staging** (`72 OK`; carta de la plataforma con 137 productos, pedidos habilitados, cabeceras de seguridad y favicon) | Conectar `www.cafeteriafadwa.com` y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` en producción (B-14, decisión de Gerencia) |
+| **`fadwa-landing` (contrato `0.6.0`: variantes y código de retiro)** | **Publicada en GitHub (`main`) y desplegada en staging** (`72 OK`; carta de la plataforma con 137 productos, pedidos habilitados, cabeceras de seguridad y favicon) | Conectar `www.cafeteriafadwa.com` y activar `MENU_SOURCE=platform` + `ORDERS_ENABLED=1` en producción (B-14, decisión de Gerencia) |
 | **Fidelización (`sistema_puntos`)** | **Motor ledger y ensayo listos** (`RF-051` TESTED) | Export real para ejecutar migración productiva (**VT-05**) |
 | **SII, Getnet, Nubox y Previred** | **Implementados y probados en modo simulado** (`RF-014`, `RF-041`–`RF-045` + UI `/gestion`) | Credenciales/contratos reales (**VT-01** a **VT-04**) |
 
@@ -310,7 +311,7 @@ Usuarios de demo, TOTP y hoja imprimible de QR: [`docs/runbooks/demo-local.md`](
 fadwa-platform/
 ├── servicio/                  # API FastAPI: core/, cafeteria/, public/, costos/ (motor, ETL, auditoría), accesos.py, estructura.py, migraciones/ (0101..0143 + reversiones/)
 ├── frontend/                  # App Next.js 16 (/caja, /cocina, /carta, /bodega, /efectivo, /gestion, /accesos, /cuenta, /login) + tests/
-├── contracts/                 # Contrato OpenAPI canónico público (public-api.yaml · 0.5.0)
+├── contracts/                 # Contrato OpenAPI canónico público (public-api.yaml · 0.6.0)
 ├── database/seeds/carta/      # Snapshot versionado de carta real para importador idempotente
 ├── scripts/                   # harness.py, demo_local.py, e2e_*.py (incl. Firefox), capturas_pantallas.py, generar_modelo_relacional.py, dossier_aceptacion.py, qr_mesas.py
 ├── tests/ y backend/          # Pruebas unitarias puras sin BD y verificación de forma de contrato
@@ -318,7 +319,7 @@ fadwa-platform/
 ├── docs/
 │   ├── architecture/          # Arquitectura, diagramas (despliegue, ingreso, accesos, carta, costos) y MER/MR
 │   ├── security/              # Seguridad, anti-abuso, 2FA y QR opaco
-│   ├── adr/                   # Registros de decisiones de arquitectura (ADR-0019 a ADR-0023)
+│   ├── adr/                   # Registros de decisiones de arquitectura (ADR-0019 a ADR-0024)
 │   ├── runbooks/              # Demo local, integración ecosistema, respaldo/restauración, operabilidad
 │   ├── control/               # BLOCKERS, RISK_REGISTER, TEST_PLAN, LEARNING_LOG, REUSE_MATRIX
 │   ├── diseno/                # Documentos de diseño por requisito (RF-001, RF-002, RF-070, RF-085)

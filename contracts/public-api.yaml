@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Fadwa public contract
-  version: 0.5.0
+  version: 0.6.0
   description: >
     Lectura publica de catalogo y disponibilidad. Platform es la duena. Solo sale la ultima revision publicada (RF-010).
     Auth de servicio Bearer. Solo datos comerciales publicos: sin datos operativos internos ni PII.
+    0.6.0: codigo de retiro corto (pickupCode, 5 caracteres sin letras ambiguas) en la respuesta del pedido y en el seguimiento, y QR del
+    codigo (GET /orders/{token}/pickup-qr) para retirar o hacer check-in en el mostrador. Cambio aditivo: el token sigue siendo el enlace privado.
     0.5.0: categorias comerciales (title/subtitle/note/extra/position), description/note/variants por item,
     station (estacion de preparacion) y variantId opcional en pedidos. Compatible con clientes 0.4.1 si ignoran
     campos nuevos; categoryId pasa de estacion a categoria comercial cuando hay carta comercial.
@@ -147,6 +149,26 @@ paths:
           description: Token desconocido
         "429":
           description: Limite de tasa por IP excedido (limite_tasa)
+  /api/v1/public/orders/{token}/pickup-qr:
+    get:
+      summary: QR (SVG) del codigo de retiro del pedido
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Imagen SVG con el codigo de retiro; la escanea el mostrador
+          content:
+            image/svg+xml:
+              schema: {type: string}
+        "401":
+          description: Servicio no autenticado
+        "404":
+          description: Token desconocido o pedido sin codigo de retiro
+        "429":
+          description: Limite de tasa por IP excedido (limite_tasa)
 components:
   securitySchemes:
     bearerAuth:
@@ -279,9 +301,10 @@ components:
       additionalProperties: false
     OrderAccepted:
       type: object
-      required: [orderToken, status, total, currency, catalogRevision]
+      required: [orderToken, pickupCode, status, total, currency, catalogRevision]
       properties:
         orderToken: {type: string}
+        pickupCode: {type: string, pattern: '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}$', description: "Codigo corto de retiro: se muestra, se dicta o se escanea en el mostrador. No da acceso al seguimiento."}
         status: {type: string, enum: [recibido]}
         total: {type: integer, description: "CLP calculado por platform con la revision publicada"}
         currency: {type: string, enum: [CLP]}
@@ -289,8 +312,9 @@ components:
       additionalProperties: false
     OrderStatus:
       type: object
-      required: [status, items, catalogRevision, createdAt]
+      required: [status, pickupCode, items, catalogRevision, createdAt]
       properties:
+        pickupCode: {type: string, nullable: true, description: "Nulo en pedidos anteriores a 0.6.0"}
         status: {type: string, enum: [en_preparacion, listo, entregado, cancelado]}
         items:
           type: array

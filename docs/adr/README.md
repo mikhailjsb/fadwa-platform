@@ -7,3 +7,4 @@ Los ADR propuestos de fase 0 estan en `../../docs/fase-0/ADR-00*.md`.
 | [ADR-0021](ADR-0021-ingreso-2fa-guiado-y-google.md) | Ingreso con usuario y clave, Google y alta guiada del 2FA |
 | [ADR-0022](ADR-0022-estructura-inicial-y-accesos.md) | Estructura inicial al arrancar y accesos por local |
 | [ADR-0023](ADR-0023-cabeceras-de-seguridad-y-carta-vacia.md) | Cabeceras de seguridad centralizadas y carta vacía como fallo de la fuente |
+| [ADR-0024](ADR-0024-codigo-de-retiro-y-qr-del-pedido.md) | Código de retiro corto y QR del pedido por internet |

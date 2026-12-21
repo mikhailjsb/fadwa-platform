@@ -5,6 +5,7 @@
 ## 1. Landing pública (`repos/fadwa-landing` → `fadwa-platform`)
 
 - **Endpoints**: `GET /api/v1/public/catalog|categories|availability` y `POST/GET /api/v1/public/orders` (contrato `0.5.0`, admite `?branch=<sucursal_id>` para multisucursal RF-052).
+- **0.6.0**: código de retiro corto (`pickupCode`) en la respuesta del pedido y en el seguimiento, y `GET /orders/{token}/pickup-qr` (SVG) para retirar o hacer check-in en el mostrador. Aditivo.
 - **0.5.0**: categorías comerciales (`subtitle`/`note`/`extra`/`position`), `description`/`note`/`variants`/`station` por ítem; pedidos admiten `variantId`. Landing debe consumir estos campos (PR complementario en `fadwa-landing`).
 - **Activación en staging/producción (Railway)** (requiere decisión explícita B-14):
   1. En `fadwa-platform`: definir `PUBLIC_API_TOKEN`, `MESA_QR_SECRET` (≥32 caracteres) y `ORIGEN_LANDING`; aplicar migraciones `0101`–`0137`; importar snapshot de carta (`python -m servicio.importar_carta`, borrador) y **publicar** desde `/carta` tras revisión; **reemitir los QR de todas las mesas** (token opaco `0124`).

@@ -6,6 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { agregar, aItems, porEstacion, quitar, totalReferencia } from '../../lib/carrito.js'
 import { nombreEstacion, nombreEstado, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, NOMBRE_ACCION, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { Turno } from './turno.js'
 import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
@@ -23,6 +24,8 @@ export default function Caja() {
   const [carrito, setCarrito] = useState([])
   const [aviso, setAviso] = useState(null)
   const [mesaQr, setMesaQr] = useState('')
+  const [codigoRetiro, setCodigoRetiro] = useState('')
+  const [pedidoWeb, setPedidoWeb] = useState(null)
   const [ocupado, setOcupado] = useState(false)
   const [sinRed, setSinRed] = useState(false)
   const [cola, setCola] = useState(null)
@@ -185,6 +188,23 @@ export default function Caja() {
       total_clp: null, pagado_clp: null, saldo_clp: null }
   }
 
+  async function buscarRetiro(e) {
+    e.preventDefault()
+    setPedidoWeb(null)
+    const codigo = limpiarCodigoRetiro(codigoRetiro)
+    if (!codigo) return setAviso({ tipo: 'error', texto: mensajeRetiro(422) })
+    try {
+      const r = await api(`/cafeteria/sucursales/${sucursal}/pedidos-web/${codigo}`)
+      if (r.estado !== 200) return setAviso({ tipo: 'error', texto: mensajeRetiro(r.estado) })
+      setPedidoWeb(r.datos)
+      setCuentaId(r.datos.cuenta_id) // la cuenta del pedido queda abierta a la derecha para entregar y cobrar
+      setCodigoRetiro('')
+      setAviso({ tipo: 'ok', texto: resumenPedidoWeb(r.datos, pesos) })
+    } catch (err) {
+      setAviso({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : mensajeRetiro(0) })
+    }
+  }
+
   async function abrirCuenta(modalidad, mesaId, responsable) {
     const cuerpo = { sucursal_id: sucursal, modalidad, mesa_id: mesaId || null, responsable: responsable || null }
     let ref = null
@@ -279,6 +299,14 @@ export default function Caja() {
         {pestana === 'turno' && ambito && <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola} />}
         {pestana === 'venta' && <div className="columnas">
           <section className="panel">
+            <form onSubmit={buscarRetiro} className="retiro-busqueda" aria-label="Retiro de pedidos por internet">
+              <label>Retiro de pedido web
+                <input value={codigoRetiro} onChange={(e) => setCodigoRetiro(e.target.value)} placeholder="Escanea el QR o escribe el código" autoComplete="off"
+                  autoCapitalize="characters" spellCheck={false} maxLength={14} data-testid="codigo-retiro" />
+              </label>
+              <button className="primario" disabled={ocupado || !codigoRetiro.trim()} data-testid="buscar-retiro">Buscar pedido</button>
+            </form>
+            {pedidoWeb && <ul className="lista" data-testid="pedido-web">{pedidoWeb.items.map((i, k) => <li key={k}><span>{i.quantity} × {i.title}</span></li>)}</ul>}
             <h2>Mesas</h2>
             <div className="grilla">
               {mesas.map((m) => (

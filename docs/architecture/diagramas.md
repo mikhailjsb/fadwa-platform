@@ -129,6 +129,30 @@ flowchart LR
 
 La importación no publica. Un cambio de precio rige en caja al instante y en la web solo al publicar. La landing nunca reemplaza una carta visible por una vacía.
 
+## 5.1 Pedido por internet: código de retiro y QR
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Cliente
+    participant L as Landing
+    participant A as API
+    participant M as Mostrador (caja)
+    C->>L: Confirma el pedido
+    L->>A: POST /api/v1/public/orders (Bearer, Idempotency-Key)
+    A-->>L: orderToken (enlace privado) + pickupCode (5 caracteres)
+    L-->>C: Código K 7 Q M 2 en grande + QR + estado del pedido
+    L->>A: GET /orders/{token}/pickup-qr
+    A-->>L: SVG del código
+    C->>M: Muestra el QR o dicta el código
+    M->>A: GET /cafeteria/sucursales/{local}/pedidos-web/{codigo}
+    A-->>M: Pedido de ese local (sin token) · por cobrar · productos
+    Note over M: La caja abre la cuenta del pedido para entregar y cobrar
+```
+
+- El **token largo** es el único secreto del cliente (seguimiento); el **código corto** solo lo usa el personal autenticado de ese local.
+- Alfabeto del código: sin I, L, O, 0 ni 1; único por local.
+
 ## 6. Costos y precios: lo implementado y lo planificado
 
 ```mermaid

@@ -22,7 +22,7 @@
 | [architecture/modelo-relacional.md](architecture/modelo-relacional.md) | MER y MR generados del esquema real (152 tablas, 222 FK) y verificación de integridad |
 | [../specs/costos-inventario/](../specs/costos-inventario/) | SDD de costos, recetas, precios e inventario: constitución, spec, plan, tareas, modelo, reglas y calidad de datos |
 | [security/README.md](security/README.md) | Modelo de seguridad, 2FA, QR opaco, rate limit directo IP y alertas |
-| [adr/README.md](adr/README.md) | Decisiones de arquitectura (ADR-0019 a ADR-0023: API pública, QR y PIN, ingreso con Google y 2FA, accesos, cabeceras) |
+| [adr/README.md](adr/README.md) | Decisiones de arquitectura (ADR-0019 a ADR-0024: API pública, QR y PIN, ingreso con Google y 2FA, accesos, cabeceras) |
 | [diseno/RF-001-perimetro.md](diseno/RF-001-perimetro.md), [diseno/RF-002-aislamiento.md](diseno/RF-002-aislamiento.md), [diseno/RF-001-004-nucleo.md](diseno/RF-001-004-nucleo.md) | Diseño de perímetro, aislamiento multiempresa y núcleo transaccional |
 | [diseno/RF-070-fixtures.md](diseno/RF-070-fixtures.md), [diseno/RF-085-gobernanza.md](diseno/RF-085-gobernanza.md) | Fixtures sintéticos de compras/XML y gobernanza de inteligencia/IA |
 

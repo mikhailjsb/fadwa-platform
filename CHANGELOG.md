@@ -8,7 +8,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [0.7.0] - 2026-12-21
 
-Agrupa lo acumulado desde `0.6.0` (las etiquetas `0.6.1` y `0.6.2` no tuvieron sección propia) y las novedades del 2026-12-21. El contrato público de la API **no cambia** (`0.5.0`).
+Agrupa lo acumulado desde `0.6.0` (las etiquetas `0.6.1` y `0.6.2` no tuvieron sección propia) y las novedades del 2026-12-21. El contrato público de la API sube a **`0.6.0`** (aditivo: código de retiro y QR del pedido).
+
+### Agregado (pedido por internet: código de retiro y QR)
+- **Código de retiro corto** (5 caracteres sin I, L, O, 0 ni 1, único por local) en cada pedido hecho por internet (`pedidos_publicos.codigo_retiro`, migración `0144`, reversible) y **QR** del código (`GET /api/v1/public/orders/{token}/pickup-qr`). El token largo sigue siendo el enlace privado de seguimiento. Contrato público `0.6.0`.
+- **Caja:** campo «Retiro de pedido web» para escanear (lector USB) o teclear el código; abre la cuenta del pedido para entregarlo y cobrarlo (`GET /cafeteria/sucursales/{id}/pedidos-web/{codigo}`, solo de ese local; no expone el token).
 
 ### Versionado
 - La versión vive en `VERSION` (fuente única); la leen la API (`GET /version`, metadatos de OpenAPI) y el frontend (`package.json`). `tests/test_version.py` impide que el README, el frontend o este archivo se desalineen. `fadwa-landing` adopta versionado propio (`VERSION`, `GET /health`) alineado con esta etapa.

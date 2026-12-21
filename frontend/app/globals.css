@@ -103,3 +103,8 @@ label { display: grid; gap: .25rem; font-size: .9rem; color: var(--muted); }
 .accion p { margin: 0; }
 .accion label { max-width: 10rem; }
 .accion button { justify-self: start; }
+
+/* Retiro de pedidos por internet (caja): campo del código y botón en una fila alineada. */
+.retiro-busqueda { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.retiro-busqueda label { max-width: none; }
+@media (max-width: 600px) { .retiro-busqueda { grid-template-columns: 1fr; } }

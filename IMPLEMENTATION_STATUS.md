@@ -1,6 +1,6 @@
 # Estado de implementación
 
-Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **565 PASS / 0 FAIL / 0 SKIPPED**; frontend **81 PASS**; landing **72 OK**; E2E en Firefox contra staging **46 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.5.0**.
+Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **565 PASS / 0 FAIL / 0 SKIPPED**; frontend **81 PASS**; landing **72 OK**; E2E en Firefox contra staging **46 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.6.0**.
 
 Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, REVIEW_REQUIRED, ACCEPTED, BLOCKED, más SIMULATED, NOT_VERIFIED y RETIRED. Implementado no es aceptado.
 
@@ -17,7 +17,7 @@ Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, RE
 | Repo | main | Ramas / PRs activos | CI | Despliegue |
 |---|---|---|---|---|
 | fadwa-platform | `main` sincronizada con `dev` y `qa` | 0 PRs abiertos; 13 issues abiertos (10 integraciones reales VT-01..04 + 3 Adenda v1.2) | CI verde (`harness` + `frontend`) | Railway `faithful-flexibility / production` en verde (API); `www` sin conectar |
-| fadwa-landing | `ff9652f` en GitHub (`28565c2`+variantes listo en local pendiente permiso `push`) | contrato `0.5.0` y variantes listos en local | 51 PASS / 1 SKIPPED local | pendiente despliegue con `MENU_SOURCE=platform` y `ORDERS_ENABLED=1` cuando Gerencia autorice |
+| fadwa-landing | `main` (publicada en GitHub; versión 0.7.0) | contrato `0.6.0`: variantes y código de retiro | 72+ OK local | desplegada en staging con `MENU_SOURCE=platform` y `ORDERS_ENABLED=1`; producción pendiente de Gerencia (B-14) |
 
 Dos líneas de trabajo divergentes en platform:
 
@@ -112,6 +112,7 @@ Versión del producto: **`0.7.0`**. SDD v1.1 sin cambios (base aprobada); la ext
 | Cabeceras de seguridad (landing, front, API) y favicon | TESTED | `backend/seguridad.py` (landing), `next.config.mjs`, middleware de la API | `test_seguridad.py`, `test_api.py` |
 | Motor de costos y precios, ETL de planillas, auditoría de rentabilidad | IMPLEMENTADO (fase 1, sin persistencia) | `servicio/costos/` | 97 pruebas; `specs/costos-inventario/` |
 | Parámetros de costos editables desde el panel, importación confirmable y revertible, escenarios aplicables, panel analítico | **PENDIENTE** (fase 2) | `specs/costos-inventario/tasks.md` | — |
+| Pedido por internet: código de retiro corto, QR y búsqueda en caja (contrato `0.6.0`, migración `0144`) | TESTED | `servicio/public/pedidos.py`, `servicio/cafeteria/rutas_pedidos_web.py`, `frontend/app/caja`, landing `/api/pedidos/<token>/qr` | `test_pedidos_publicos.py` (7), `retiro.test.mjs`, landing `test_orders.py` |
 | Diseño de las pantallas (márgenes, ancho máximo, alineación) | TESTED | `frontend/app/globals.css` | `capturas_pantallas.py`: 16/16 |
 
 Despliegue: staging en Railway (API, front y landing desde `main`); producción sin cambios. Ver `docs/runbooks/staging-railway.md`.

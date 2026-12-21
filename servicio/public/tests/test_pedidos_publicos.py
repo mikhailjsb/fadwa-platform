@@ -190,3 +190,111 @@ def test_ca_17_02_dos_sucursales_con_carta_distinta_enrutan_y_concilian_en_su_lo
         assert row == ("NORTE", "NORTE", 9600)
     # Producto exclusivo de NORTE se rechaza al pedirlo en CENTRO.
     assert _post(clientes, {"items": [{"id": "matcha-norte", "quantity": 1}]}).status_code == 422
+
+
+# ---------------------------------------------------------------- código de retiro y QR (contrato 0.6.0)
+def _caja(clientes, usuario="cajera"):
+    from fastapi.testclient import TestClient
+    c = TestClient(clientes["app"])
+    assert c.post("/sesion", json={"usuario": usuario, "clave": "clave-de-prueba-larga-2"}).status_code == 200
+    return c
+
+
+@pytest.mark.rf("RF-050", "RF-004")
+def test_el_pedido_trae_un_codigo_de_retiro_corto_sin_letras_ambiguas_y_distinto_del_token(clientes):
+    import re
+    r = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]})
+    cuerpo = r.json()
+    assert re.fullmatch(r"[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}", cuerpo["pickupCode"]), cuerpo["pickupCode"]
+    assert len(cuerpo["pickupCode"]) == 5 and len(cuerpo["orderToken"]) >= 32 and cuerpo["pickupCode"] != cuerpo["orderToken"]   # el código se teclea; el token no
+    seg = clientes["cliente"].get(f"/api/v1/public/orders/{cuerpo['orderToken']}", headers=_auth()).json()
+    assert seg["pickupCode"] == cuerpo["pickupCode"]
+
+
+@pytest.mark.rf("RF-050", "RF-004")
+def test_los_codigos_de_un_local_no_se_repiten_y_el_mismo_pedido_no_cambia_de_codigo(clientes):
+    clave = uuid.uuid4().hex
+    a = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}, clave=clave).json()
+    b = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}, clave=clave).json()
+    assert a == b                                                   # reintento idempotente: mismo token y mismo código
+    codigos = {_post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"] for _ in range(25)}
+    assert len(codigos) == 25
+    with psycopg.connect(clientes["url"]) as c:
+        assert c.execute("SELECT count(*) - count(DISTINCT codigo_retiro) FROM pedidos_publicos WHERE codigo_retiro IS NOT NULL").fetchone()[0] == 0
+
+
+@pytest.mark.rf("RF-050")
+def test_una_colision_de_codigo_se_resuelve_con_otro_codigo(clientes, monkeypatch):
+    from servicio.public import pedidos
+    primero = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"]
+    secuencia = iter([primero, primero, "ZZZZ2"])                   # dos choques seguidos y luego uno libre
+    monkeypatch.setattr(pedidos, "nuevo_codigo_retiro", lambda: next(secuencia))
+    assert _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"] == "ZZZZ2"
+
+
+@pytest.mark.rf("RF-050")
+def test_el_qr_del_retiro_solo_lo_entrega_a_quien_tiene_el_token_y_es_un_svg(clientes):
+    token = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"]
+    cl = clientes["cliente"]
+    r = cl.get(f"/api/v1/public/orders/{token}/pickup-qr", headers=_auth())
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and r.text.lstrip().startswith(("<?xml", "<svg"))
+    assert r.headers["cache-control"] == "no-store"
+    assert cl.get(f"/api/v1/public/orders/{token}/pickup-qr").status_code == 401                    # sin credencial de servicio
+    assert cl.get("/api/v1/public/orders/token-que-no-existe/pickup-qr", headers=_auth()).status_code == 404
+
+
+@pytest.mark.rf("RF-050", "RF-002")
+def test_el_mostrador_encuentra_el_pedido_por_codigo_en_su_local_y_acepta_como_se_escribe_o_escanea(clientes):
+    pedido = _post(clientes, {"items": [{"id": "espresso", "quantity": 2}], "name": "Ana"}).json()
+    codigo = pedido["pickupCode"]
+    caja = _caja(clientes)
+    for escrito in (codigo, codigo.lower(), f" {codigo[:2]}-{codigo[2:]} ", f"FADWA:{codigo}"):
+        r = caja.get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{escrito}")
+        assert r.status_code == 200, (escrito, r.text)
+    d = r.json()
+    assert d["codigo"] == codigo and d["items"] == [{"title": "Espresso", "quantity": 2}] and d["total_clp"] == pedido["total"] == d["por_cobrar_clp"]
+    assert d["estado"] == "en_preparacion" and d["nombre"].startswith("Pedido web") and d["cuenta_id"].startswith("CTA")
+    assert pedido["orderToken"] not in json.dumps(d)                                                 # nunca el token de seguimiento
+
+
+@pytest.mark.rf("RF-050", "RF-002")
+def test_busqueda_por_codigo_validaciones_permisos_y_aislamiento(clientes):
+    codigo = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"]
+    caja = _caja(clientes)
+    assert caja.get("/cafeteria/sucursales/CENTRO/pedidos-web/ZZZZ9").status_code == 404                # no existe
+    for mal in ("ABC", "ABCDEF1", "OI01L", "%20%20"):
+        assert caja.get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{mal}").status_code == 422, mal      # no tiene forma de código
+    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web/" + codigo).status_code == 404            # local fuera de su ámbito
+    from fastapi.testclient import TestClient
+    assert TestClient(clientes["app"]).get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{codigo}").status_code == 401   # sin sesión
+
+
+@pytest.mark.rf("RF-050")
+def test_la_migracion_0144_se_revierte_y_se_vuelve_a_aplicar():
+    import os
+    from pathlib import Path
+    from servicio.migracion import DIRECTORIO_MIGRACIONES, aplicar_migraciones
+    from servicio.public.tests.test_api_publica import URL_SERVIDOR, _url
+    if not URL_SERVIDOR:
+        pytest.skip("define DATABASE_URL_TEST (servidor PostgreSQL)")
+    nombre = f"fadwa_rev44_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        aplicar_migraciones(_url(nombre))
+        with psycopg.connect(_url(nombre)) as c:
+            assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'pedidos_publicos' AND column_name = 'codigo_retiro'").fetchone() == (1,)
+            c.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0144_pedidos_publicos_codigo_retiro.sql").read_text(encoding="utf-8"))
+            c.commit()
+            assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'pedidos_publicos' AND column_name = 'codigo_retiro'").fetchone() == (0,)
+        assert aplicar_migraciones(_url(nombre)) == ["0144_pedidos_publicos_codigo_retiro"]
+    finally:
+        with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_normalizar_codigo_de_retiro_unidad():
+    from servicio.public.pedidos import normalizar_codigo_retiro as n
+    assert n("k7qm2") == "K7QM2" and n(" k7-qm2 ") == "K7QM2" and n("FADWA:K7QM2") == "K7QM2" and n("fadwa k7qm2") == "K7QM2"
+    for malo in ("", "K7QM", "K7QM22", "K7QMO", "K7QM1", "K7QML", "K7QMI", None, 12345, "K7Q M!"):
+        assert n(malo) is None, malo

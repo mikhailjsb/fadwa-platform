@@ -315,6 +315,7 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 ## Corte 2026-12-21 · staging operable, accesos, seguridad del borde y costos (fase 1)
 
 - **ADR-0021** (ingreso con Google y alta guiada del 2FA), **ADR-0022** (estructura inicial y accesos por local) y **ADR-0023** (cabeceras de seguridad y carta vacía como fallo de la fuente): `docs/adr/`.
+- **ADR-0024** (código de retiro corto y QR del pedido por internet; contrato público `0.6.0`, migración `0144`).
 - Modelo de trabajo ratificado: directo en `main`; `dev` y `qa` se avanzan a `main`; sin ramas ni PR por tarea.
 - Staging (Railway) con API, front y landing desde `main`. La landing sirve la carta de la plataforma. Producción y `www` no se tocan (B-14 es de Gerencia).
 - Empresa de staging con RUT **sintético** hasta recibir el real (B-17). El 2FA del súper administrador lo enrola la persona (B-18); la automatización usa una cuenta de QA separada.

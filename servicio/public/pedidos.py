@@ -70,6 +70,25 @@ def normalizar(cuerpo: dict) -> tuple[list[dict], str, str | None, str | None]:
     return normalizados, nombre, token, pin
 
 
+# Código de retiro: 5 caracteres de un alfabeto de 31 sin I, L, O, 0 ni 1 (no se confunden al leerlos, dictarlos o teclearlos).
+ALFABETO_RETIRO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+LARGO_RETIRO = 5
+_RETIRO = re.compile(r"^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}$")
+
+
+def nuevo_codigo_retiro() -> str:
+    return "".join(secrets.choice(ALFABETO_RETIRO) for _ in range(LARGO_RETIRO))
+
+
+def normalizar_codigo_retiro(texto) -> str | None:
+    """Lo que escribe o escanea el personal: mayúsculas, sin espacios ni guiones ni prefijo. None si no tiene forma de código."""
+    if not isinstance(texto, str):
+        return None
+    limpio = re.sub(r"[\s\-_.]", "", texto.upper())
+    limpio = limpio.removeprefix("FADWA:").removeprefix("FADWA")
+    return limpio if _RETIRO.match(limpio) else None
+
+
 def estado_publico(estados: list[str]) -> str:
     vivos = [e for e in estados if e not in ("cancelada", "baja")]
     if not vivos:
@@ -172,16 +191,22 @@ class PedidosPublicos(Nucleo):
                              {"comanda_id": comanda_id, "estacion": estacion, "unidades": unidades, "revision": 1})
                 comandas[estacion] = {"comanda_id": comanda_id, "unidades": unidades}
             token = secrets.token_urlsafe(24)
-            self.c.execute(
-                "INSERT INTO pedidos_publicos (empresa_id, token, sucursal_id, cuenta_id, catalogo_revision) "
-                "VALUES (%s, %s, %s, %s, %s)", (empresa_id, token, sucursal_id, cuenta_id, revision),
-            )
+            for _ in range(12):  # colisión de código dentro del mismo local: se sortea otro (31^5 ≈ 28 millones)
+                codigo = nuevo_codigo_retiro()
+                if self.c.execute(
+                    "INSERT INTO pedidos_publicos (empresa_id, token, sucursal_id, cuenta_id, catalogo_revision, codigo_retiro) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (empresa_id, sucursal_id, codigo_retiro) WHERE codigo_retiro IS NOT NULL DO NOTHING "
+                    "RETURNING 1", (empresa_id, token, sucursal_id, cuenta_id, revision, codigo),
+                ).fetchone():
+                    break
+            else:
+                raise RuntimeError("no se pudo asignar un código de retiro único")
             self._auditar(actor, empresa_id, sucursal_id, "recibir_pedido_publico", "cuenta", cuenta_id,
                           datos={"items": items, "total": total, "catalogo_revision": revision,
                                  "mesa_id": mesa_id, "comandas": comandas})
             self._evento(empresa_id, "PedidoPublicoRecibido", cuenta_id, cuenta_id,
                          {"cuenta_id": cuenta_id, "sucursal_id": sucursal_id, "total": total, "mesa_id": mesa_id})
-            respuesta = {"orderToken": token, "status": "recibido", "total": total, "currency": "CLP",
+            respuesta = {"orderToken": token, "pickupCode": codigo, "status": "recibido", "total": total, "currency": "CLP",
                          "catalogRevision": revision}
             return respuesta  # la mesa no vuelve al cliente (ADR-0020): ni id ni etiqueta que sirva para operar
 
@@ -192,17 +217,39 @@ class PedidosPublicos(Nucleo):
 
     def ver(self, empresa_id: str, token: str) -> dict:
         fila = self.c.execute(
-            "SELECT cuenta_id, catalogo_revision, creado_en FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
+            "SELECT cuenta_id, catalogo_revision, creado_en, codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
             (empresa_id, token),
         ).fetchone()
         if fila is None:
             raise NoEncontrado("pedido no encontrado")
-        cuenta_id, revision, creado_en = fila
+        cuenta_id, revision, creado_en, codigo = fila
         estados = [e for (e,) in self.c.execute(
             "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
         items = [{"id": p, "title": t, "quantity": int(q)} for p, t, q in self.c.execute(
             "SELECT l.producto_id, p.nombre, l.cantidad FROM lineas_cuenta l "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.producto_id", (empresa_id, cuenta_id)).fetchall()]
-        return {"status": estado_publico(estados), "items": items, "catalogRevision": revision,
+        return {"status": estado_publico(estados), "pickupCode": codigo, "items": items, "catalogRevision": revision,
                 "createdAt": creado_en.isoformat()}
+
+    def codigo_de(self, empresa_id: str, token: str) -> str:
+        fila = self.c.execute("SELECT codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND token = %s", (empresa_id, token)).fetchone()
+        if fila is None or fila[0] is None:
+            raise NoEncontrado("pedido sin código de retiro")
+        return fila[0]
+
+    def buscar_por_codigo(self, empresa_id: str, sucursal_id: str, codigo: str) -> dict:
+        """Para el mostrador: el pedido de ese local con ese código de retiro. No expone el token de seguimiento."""
+        fila = self.c.execute(
+            "SELECT p.cuenta_id, p.creado_en, c.responsable, c.estado, c.total_clp, c.pagado_clp FROM pedidos_publicos p "
+            "JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s AND p.codigo_retiro = %s", (empresa_id, sucursal_id, codigo)).fetchone()
+        if fila is None:
+            raise NoEncontrado("pedido no encontrado")
+        cuenta_id, creado_en, nombre, estado_cuenta, total, pagado = fila
+        estados = [e for (e,) in self.c.execute("SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
+        items = [{"title": t, "quantity": int(q)} for t, q in self.c.execute(
+            "SELECT p.nombre, l.cantidad FROM lineas_cuenta l JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.creado_en, l.id", (empresa_id, cuenta_id)).fetchall()]
+        return {"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "", "estado": estado_publico(estados), "estado_cuenta": estado_cuenta,
+                "total_clp": total, "pagado_clp": pagado, "por_cobrar_clp": max(total - pagado, 0), "items": items, "creado_en": creado_en.isoformat()}

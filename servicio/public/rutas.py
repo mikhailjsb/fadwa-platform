@@ -146,3 +146,15 @@ def ver_pedido(token: str, request: Request, conexion=Depends(comun.conexion)) -
         return _servicio_pedidos(conexion).ver(empresa_id, token)
     except NoEncontrado:
         raise HTTPException(status_code=404, detail="no_encontrado")
+
+
+@router.get("/orders/{token}/pickup-qr", dependencies=[Depends(_limitar_lectura)])
+def qr_de_retiro(token: str, request: Request, conexion=Depends(comun.conexion)) -> Response:
+    """QR (SVG) del código de retiro del pedido: lo escanea el mostrador. Solo quien tiene el token del pedido lo obtiene."""
+    from ..totp_qr import uri_a_svg
+    empresa_id, _ = _ambito(request)
+    try:
+        codigo = _servicio_pedidos(conexion).codigo_de(empresa_id, token)
+    except NoEncontrado:
+        raise HTTPException(status_code=404, detail="no_encontrado")
+    return Response(content=uri_a_svg(codigo), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

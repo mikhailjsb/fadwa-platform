@@ -13,7 +13,7 @@ flowchart TB
     end
 
     subgraph Borde["Borde y Presentación"]
-        LANDING["fadwa-landing (borde público sin estado · contrato 0.5.0)"]
+        LANDING["fadwa-landing (borde público sin estado · contrato 0.6.0)"]
         NEXT["frontend/ (Next.js 16 · /caja offline, /cocina, /carta, /bodega, /efectivo, /gestion)"]
     end
 
