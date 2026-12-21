@@ -95,3 +95,11 @@ label { display: grid; gap: .25rem; font-size: .9rem; color: var(--muted); }
   .tabla { display: block; overflow-x: auto; }
 }
 .bloque > *, .panel { min-width: 0; }
+
+/* Acciones de mantenedor: tarjetas parejas, cada una con su título, campo, botón y ayuda. */
+.acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: .75rem 0 1.25rem; }
+.accion { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; display: grid; gap: .6rem; align-content: start; background: #fff; margin: 0; }
+.accion h3 { margin: 0; font-size: 1.05rem; }
+.accion p { margin: 0; }
+.accion label { max-width: 10rem; }
+.accion button { justify-self: start; }

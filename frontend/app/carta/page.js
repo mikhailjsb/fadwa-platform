@@ -165,13 +165,20 @@ export default function Carta() {
             {pestana === 'carta' && <>
             <section className="panel">
               <h2>Carta y precios</h2>
-              <form onSubmit={crearMesas} className="fila" style={{ marginBottom: '.6rem' }}>
-                <label>Mesas del local <input type="number" min="1" max="100" value={cantMesas} onChange={(e) => setCantMesas(e.target.value)} style={{ width: '5rem' }} data-testid="cantidad-mesas" /></label>
-                <button disabled={ocupado || !sucursal} data-testid="crear-mesas">Crear las que falten</button>
-                <span className="chico">Crea Mesa 1…N; no renombra ni borra las existentes.</span>
-              </form>
-              <p><button onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta publicada</button>
-                <span className="chico"> Carga categorías, productos, precios y variantes de la carta vigente en este local. No la publica y repetirla no duplica.</span></p>
+              <div className="acciones">
+                <form onSubmit={crearMesas} className="accion">
+                  <h3>Mesas del local</h3>
+                  <label>Cantidad de mesas <input type="number" min="1" max="100" value={cantMesas} onChange={(e) => setCantMesas(e.target.value)} data-testid="cantidad-mesas" /></label>
+                  <button disabled={ocupado || !sucursal} data-testid="crear-mesas">Crear las que falten</button>
+                  <p className="chico">Crea Mesa 1…N. No renombra ni borra las existentes.</p>
+                </form>
+                <div className="accion">
+                  <h3>Carta vigente</h3>
+                  <p className="chico">Carga categorías, productos, precios y variantes de la carta publicada en este local.</p>
+                  <button onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta publicada</button>
+                  <p className="chico">No la publica y repetirla no duplica.</p>
+                </div>
+              </div>
               <p className="chico">Un precio nuevo rige de inmediato en caja y cocina, solo en este local; las cuentas abiertas conservan el que tenían. El público lo ve cuando publicas la carta.</p>
               {estado && <p className={estado.pendientes ? 'alerta' : 'chico'}>{resumenPendiente(estado)}{estado.retirados ? ` (${estado.retirados} retirados de la carta de caja)` : ''}</p>}
               {estado && estado.revision && (
