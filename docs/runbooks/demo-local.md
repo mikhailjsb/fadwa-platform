@@ -4,6 +4,9 @@ Solo para la máquina de desarrollo, con datos sintéticos. No es un runbook de 
 
 ## Requisitos
 - PostgreSQL local (el del workspace corre en `127.0.0.1:5433`) y `DEMO_PG` en el `.env` universal de la raíz del workspace.
+- Si nada escucha en `5433` (el contenedor de Docker está apagado), cualquier PostgreSQL 16 sirve: exporta
+  `DATABASE_URL_TEST=postgresql://<usuario>:<clave>@127.0.0.1:5432/postgres` y `FADWA_SIN_ENV=1` al correr `scripts/harness.py`
+  y los E2E (verificado el 2026-12-21: 458 PASS). Sin una base alcanzable el harness no avisa del puerto: da decenas de ERROR.
 - Python con `requirements-dev.txt`, Node para el frontend, Chrome y Playwright para el E2E en vivo.
 - El `.env` raíz lo leen platform y landing solos (`servicio/entorno.py`, `backend/entorno.py`). Claves usadas: `DEMO_PG`,
   `DEMO_CLAVE`, `DEMO_TOTP`, `PUBLIC_API_TOKEN`, `PUBLIC_SUCURSAL_ID`, `BACKEND_URL`; opcional `MESA_QR_SECRET`
