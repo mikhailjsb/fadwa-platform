@@ -27,3 +27,15 @@ test('canal QR: sin emitir, abierto, cerrado o bloqueado', () => {
   assert.equal(textoCanalQr({ emitido: true, canal: 'cerrado', bloqueada: false }), 'Cerrado')
   assert.match(textoCanalQr({ emitido: true, canal: 'abierto', bloqueada: true }), /Bloqueada/)
 })
+
+import { resumenImportacion } from '../lib/carta.js'
+
+test('el resumen de importar carta distingue carta nueva, con cambios y ya al día', () => {
+  const nueva = { items_activos: 95, creados: { productos: 95, variantes: 12, categorias: 6 }, actualizados: { productos: 0, variantes: 0, categorias: 0 } }
+  assert.match(resumenImportacion(nueva), /95 productos nuevos.*12 variantes.*6 categorías.*borrador/)
+  const cambios = { items_activos: 95, creados: { productos: 0, variantes: 0, categorias: 0 }, actualizados: { productos: 3, variantes: 0, categorias: 0 } }
+  assert.match(resumenImportacion(cambios), /0 productos nuevos, 3 actualizados/)
+  const alDia = { items_activos: 95, creados: { productos: 0, variantes: 0, categorias: 0 }, actualizados: { productos: 0, variantes: 0, categorias: 0 } }
+  assert.match(resumenImportacion(alDia), /ya estaba al día: 95/)
+  assert.equal(resumenImportacion(undefined), '')
+})

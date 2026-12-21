@@ -29,3 +29,14 @@ export function textoCanalQr(mesa) {
   if (mesa.bloqueada) return 'Bloqueada por PIN incorrecto'
   return mesa.canal === 'cerrado' ? 'Cerrado' : 'Abierto'
 }
+
+/** Resumen legible del informe de «Importar carta publicada». */
+export function resumenImportacion(informe) {
+  if (!informe || !informe.creados) return ''
+  const c = informe.creados
+  const u = informe.actualizados || {}
+  const nuevos = (c.productos || 0) + (c.variantes || 0) + (c.categorias || 0)
+  const cambios = (u.productos || 0) + (u.variantes || 0) + (u.categorias || 0)
+  if (!nuevos && !cambios) return `La carta ya estaba al día: ${informe.items_activos} productos sin cambios.`
+  return `Carta importada: ${c.productos} productos nuevos, ${u.productos || 0} actualizados, ${c.variantes} variantes y ${c.categorias} categorías. Quedó en borrador: se publica al público con «Publicar».`
+}

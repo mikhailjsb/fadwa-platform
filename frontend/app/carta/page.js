@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { precioDeTexto, problemaPrecio, resumenPendiente, textoCanalQr } from '../../lib/carta.js'
+import { precioDeTexto, problemaPrecio, resumenImportacion, resumenPendiente, textoCanalQr } from '../../lib/carta.js'
 import { nombreEstacion, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { CicloVida } from './ciclo_vida.js'
@@ -21,6 +21,7 @@ export default function Carta() {
   const [qr, setQr] = useState(null) // QR recién emitido: solo vive aquí, el servicio no lo vuelve a mostrar
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [ocupado, setOcupado] = useState(false)
+  const [cantMesas, setCantMesas] = useState('10')
   const [sinRed, setSinRed] = useState(false)
   const cambiaPrecios = !!ambito && ambito.roles.includes('gerencia')
   const gestiona = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
@@ -94,6 +95,41 @@ export default function Carta() {
     }
   }
 
+  async function importarCarta() {
+    setOcupado(true)
+    setAviso({ tipo: '', texto: '' })
+    try {
+      const r = await api(`/cafeteria/sucursales/${sucursal}/carta/importar`, { metodo: 'POST' })
+      if (r.estado === 200) {
+        setAviso({ tipo: 'ok', texto: resumenImportacion(r.datos) })
+        await cargar()
+      } else setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function crearMesas(e) {
+    e.preventDefault()
+    const n = Number(cantMesas)
+    if (!Number.isInteger(n) || n < 1 || n > 100) return setAviso({ tipo: 'error', texto: 'Indica un número de mesas entre 1 y 100.' })
+    setOcupado(true)
+    setAviso({ tipo: '', texto: '' })
+    try {
+      const r = await api(`/cafeteria/sucursales/${sucursal}/mesas/asegurar`, { metodo: 'POST', cuerpo: { cantidad: n } })
+      if (r.estado === 200) {
+        setAviso({ tipo: 'ok', texto: r.datos.creadas.length ? `Mesas creadas: ${r.datos.creadas.length}. El local tiene ${r.datos.total}.` : `El local ya tenía ${r.datos.total} mesas: no se cambió nada.` })
+        await cargar()
+      } else setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+    } catch (err) {
+      setAviso({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   async function canal(m, abrir) {
     const r = await api(`/cafeteria/mesas/${encodeURIComponent(m.mesa_id)}/qr`,
       { metodo: 'POST', cuerpo: { sucursal_id: sucursal, accion: abrir ? 'abrir' : 'cerrar' } }).catch(() => null)
@@ -129,6 +165,13 @@ export default function Carta() {
             {pestana === 'carta' && <>
             <section className="panel">
               <h2>Carta y precios</h2>
+              <form onSubmit={crearMesas} className="fila" style={{ marginBottom: '.6rem' }}>
+                <label>Mesas del local <input type="number" min="1" max="100" value={cantMesas} onChange={(e) => setCantMesas(e.target.value)} style={{ width: '5rem' }} data-testid="cantidad-mesas" /></label>
+                <button disabled={ocupado || !sucursal} data-testid="crear-mesas">Crear las que falten</button>
+                <span className="chico">Crea Mesa 1…N; no renombra ni borra las existentes.</span>
+              </form>
+              <p><button onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta publicada</button>
+                <span className="chico"> Carga categorías, productos, precios y variantes de la carta vigente en este local. No la publica y repetirla no duplica.</span></p>
               <p className="chico">Un precio nuevo rige de inmediato en caja y cocina, solo en este local; las cuentas abiertas conservan el que tenían. El público lo ve cuando publicas la carta.</p>
               {estado && <p className={estado.pendientes ? 'alerta' : 'chico'}>{resumenPendiente(estado)}{estado.retirados ? ` (${estado.retirados} retirados de la carta de caja)` : ''}</p>}
               {estado && estado.revision && (

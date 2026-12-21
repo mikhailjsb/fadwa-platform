@@ -132,3 +132,44 @@ def test_estructura_inicial_crea_empresa_unidad_y_local_sin_inventar_datos_y_es_
         for t in ("ubicaciones", "sucursales", "unidades_negocio"):
             c.execute(f"DELETE FROM {t} WHERE empresa_id = %s", (nueva,))
         c.execute("DELETE FROM empresas WHERE id = %s", (nueva,))
+
+
+@pytest.mark.rf("RF-010", "RF-050")
+def test_importar_carta_desde_el_mantenedor_carga_la_carta_operativa_sin_publicar_y_respeta_permisos(clientes):
+    gerente, cajera = clientes["gerente"], clientes["cajera-a"]
+    with conexion(clientes) as c:  # el rol gerencia solo opera con segundo factor activo
+        c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
+    # la caja no administra la carta
+    assert cajera.post("/cafeteria/sucursales/A/carta/importar").status_code == 403
+    # un local ajeno al ámbito no existe para quien no lo tiene
+    assert clientes["cajera-b"].post("/cafeteria/sucursales/A/carta/importar").status_code == 404
+    r = gerente.post("/cafeteria/sucursales/A/carta/importar")
+    assert r.status_code == 200, r.text
+    inf = r.json()
+    assert inf["publicado"] is False and inf["categorias"] >= 6 and inf["items_activos"] >= 90
+    assert inf["creados"]["productos"] == inf["items_activos"] and inf["creados"]["categorias"] == inf["categorias"]
+    # la caja del local ya ve los productos con su precio
+    carta = cajera.get("/cafeteria/sucursales/A/carta").json()
+    assert len(carta) >= inf["items_activos"] and all(p["precio_clp"] > 0 for p in carta)
+    # idempotente: repetir no duplica ni cambia nada
+    otra = gerente.post("/cafeteria/sucursales/A/carta/importar").json()
+    assert otra["creados"] == {"categorias": 0, "productos": 0, "variantes": 0} and otra["sin_cambio"]["productos"] == inf["items_activos"]
+    assert len(cajera.get("/cafeteria/sucursales/A/carta").json()) == len(carta)
+
+
+@pytest.mark.rf("RF-050")
+def test_mesas_se_crean_desde_el_mantenedor_sin_tocar_las_existentes(clientes):
+    gerente, cajera = clientes["gerente"], clientes["cajera-a"]
+    with conexion(clientes) as c:
+        c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
+        c.execute("UPDATE mesas SET nombre = 'Terraza' WHERE sucursal_id = 'A' AND id = 'A1'")       # una mesa previa con su propio id y nombre
+    assert cajera.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 3}).status_code == 403
+    assert clientes["cajera-b"].post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 3}).status_code == 404
+    for malo in ({"cantidad": 0}, {"cantidad": 101}, {"cantidad": "3"}, {"cantidad": 3, "x": 1}, {}):
+        assert gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json=malo).status_code == 422, malo
+    r = gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 4})
+    assert r.status_code == 200 and r.json()["creadas"] == ["M1", "M2", "M3", "M4"] and r.json()["total"] == 5   # A1 previa + 4
+    assert gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 4}).json()["creadas"] == []   # idempotente
+    nombres = {m["mesa_id"]: m["nombre"] for m in cajera.get("/cafeteria/sucursales/A/mesas").json()}
+    assert nombres["A1"] == "Terraza" and nombres["M3"] == "Mesa 3"                                                  # no renombra ni pisa
+    assert gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 6}).json()["creadas"] == ["M5", "M6"]
