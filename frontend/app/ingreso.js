@@ -1,0 +1,95 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { api, ApiCaida, urlApi } from '../lib/api.js'
+import { mensajeError } from '../lib/mensajes.js'
+import { leerRetornoGoogle } from '../lib/google.js'
+import { pantallaInicial } from '../lib/roles.js'
+
+export default function Ingreso() {
+  const router = useRouter()
+  const [usuario, setUsuario] = useState('')
+  const [clave, setClave] = useState('')
+  const [totp, setTotp] = useState('')
+  const [pideCodigo, setPideCodigo] = useState(false)
+  const [pasoGoogle, setPasoGoogle] = useState(false)
+  const [googleListo, setGoogleListo] = useState(false)
+  const [error, setError] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+
+  async function irAlInicio() {
+    const yo = await api('/cafeteria/yo')
+    router.push(pantallaInicial(yo.estado === 200 ? yo.datos.roles : []))
+  }
+
+  useEffect(() => {
+    const retorno = leerRetornoGoogle(window.location.search)
+    setPasoGoogle(retorno.pideTotp)
+    if (retorno.aviso) setError(retorno.aviso)
+    api('/auth/google/estado').then((r) => setGoogleListo(r.estado === 200 && r.datos.configurado === true)).catch(() => {})
+    // Al volver de Google con sesión ya abierta, se entra directo a la pantalla del rol.
+    if (!retorno.aviso && !retorno.pideTotp) {
+      api('/cafeteria/yo').then((r) => { if (r.estado === 200) router.push(pantallaInicial(r.datos.roles)) }).catch(() => {})
+    }
+  }, [router])
+
+  async function entrar(e) {
+    e.preventDefault()
+    setOcupado(true)
+    setError('')
+    try {
+      if (pasoGoogle) {
+        const r = await api('/auth/google/totp', { metodo: 'POST', cuerpo: { codigo: totp } })
+        if (r.estado === 200) return await irAlInicio()
+        setError(r.estado === 401 && r.datos.detail === 'login_google_expirado' ? 'El intento venció. Vuelve a entrar con Google.' : mensajeError(r.estado, r.datos))
+        return
+      }
+      const cuerpo = { usuario, clave }
+      if (pideCodigo) cuerpo.totp = totp
+      const r = await api('/sesion', { metodo: 'POST', cuerpo })
+      if (r.estado === 200) return await irAlInicio()
+      if (r.estado === 401 && r.datos.detail === 'codigo_totp_requerido') {
+        setPideCodigo(true)
+        setError('')
+        return
+      }
+      setError(mensajeError(r.estado, r.datos))
+    } catch (err) {
+      setError(err instanceof ApiCaida ? 'No hay conexión con el sistema.' : 'Error inesperado.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  return (
+    <main className="ingreso panel">
+      <h1>Fadwa</h1>
+      <p className="chico">Caja y cocina</p>
+      {error && <div className="aviso error" role="alert">{error}</div>}
+      <form onSubmit={entrar} style={{ display: 'grid', gap: '.8rem' }}>
+        {pasoGoogle ? (
+          <label>Código de verificación (6 dígitos) para tu cuenta de Google
+            <input value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required autoFocus />
+          </label>
+        ) : (
+          <>
+            <label>Usuario<input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" required /></label>
+            <label>Clave<input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" required /></label>
+            {pideCodigo && (
+              <label>Código de verificación (6 dígitos)
+                <input value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required autoFocus />
+              </label>
+            )}
+          </>
+        )}
+        <button className="primario" disabled={ocupado}>{ocupado ? 'Ingresando…' : 'Ingresar'}</button>
+      </form>
+      {googleListo && !pasoGoogle && (
+        <p style={{ marginTop: '1rem', textAlign: 'center' }}>
+          <a href={urlApi('/auth/google')} data-testid="entrar-con-google">Entrar con Google</a>
+        </p>
+      )}
+    </main>
+  )
+}
