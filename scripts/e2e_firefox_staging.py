@@ -279,6 +279,45 @@ def main() -> int:
                 comprobar(f"H{ruta}", f"{ruta} carga con datos de la cafetería", ok, f"/yo={yo[-1]['estado'] if yo else 'sin llamada'} | {cuerpo}")
                 capturar(page, f"H-{ruta.strip('/')}")
 
+        if usuario and clave:
+            print("\n== J. Mantenedor: mesas, carta importada y publicada, caja con datos")
+            ir(page, FRONT + "/carta", "J1-carta")
+            page.wait_for_selector("[data-testid=crear-mesas]", timeout=20000)
+            time.sleep(1.5)
+            capturar(page, "J1-carta-antes")
+            paso_actual["id"] = "J2-mesas"
+            page.locator("[data-testid=crear-mesas]").click()
+            page.wait_for_selector("text=/Mesas creadas|ya tenía/", timeout=20000)
+            msg = page.locator(".aviso").first.inner_text()
+            comprobar("J1", "Crear mesas desde el panel: la API responde y la pantalla confirma", "Mesas creadas" in msg or "ya tenía" in msg, msg)
+            paso_actual["id"] = "J3-carta"
+            page.locator("[data-testid=importar-carta]").click()
+            page.wait_for_selector("text=/Carta importada|ya estaba al día/", timeout=40000)
+            msg = page.locator(".aviso").first.inner_text()
+            comprobar("J2", "Importar carta publicada desde el panel", "Carta importada" in msg or "ya estaba al día" in msg, msg)
+            page.wait_for_load_state("networkidle", timeout=20000)
+            time.sleep(1.5)
+            filas = page.locator("table tbody tr").count()
+            comprobar("J3", "La tabla de la carta lista los productos importados", filas >= 90, f"filas={filas}")
+            capturar(page, "J3-carta-importada")
+            paso_actual["id"] = "J4-publicar"
+            page.get_by_placeholder("alza del café").fill("Primera publicación de la carta en staging")
+            page.get_by_role("button", name="Publicar carta").click()
+            page.wait_for_selector("text=/Última publicación/", timeout=30000)
+            comprobar("J4", "Publicar la carta: queda la revisión publicada", True, page.locator("text=/Última publicación/").first.inner_text()[:100])
+            ir(page, FRONT + "/caja", "J5-caja")
+            page.wait_for_load_state("networkidle", timeout=20000)
+            time.sleep(2)
+            cuerpo = page.inner_text("body")
+            comprobar("J5", "La caja muestra las mesas del local", "Mesa 1" in cuerpo or page.locator("button:has-text('Mesa 1')").count() > 0 or page.locator("option:has-text('Mesa 1')").count() > 0, cuerpo[:140].replace("\n", " "))
+            capturar(page, "J5-caja-con-mesas")
+            yo = page.request.get(FRONT + "/api/cafeteria/yo").json()
+            suc = yo["sucursales"][0]["sucursal_id"] if yo.get("sucursales") else ""
+            carta = page.request.get(f"{FRONT}/api/cafeteria/sucursales/{suc}/carta").json() if suc else []
+            comprobar("J6", "La carta operativa del local tiene los productos con precio", len(carta) >= 90 and all(x.get("precio_clp", 0) > 0 for x in carta), f"local={suc} productos={len(carta)}")
+            pub = page.request.get(f"{API}/api/v1/public/catalog")
+            comprobar("J7", "El catálogo público de la API exige credencial (401 sin Bearer)", pub.status == 401, f"estado={pub.status}")
+
         print("\n== I. API: pantalla estática con su propia CSP")
         r = ir(page, API + "/admin/fidelizacion/", "I1-fidelizacion")
         csp = r.headers.get("content-security-policy", "")
