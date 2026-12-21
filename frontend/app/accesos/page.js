@@ -45,7 +45,7 @@ export default function Accesos() {
   const advertencia = datos ? avisoSegundoFactor(cuentaElegida, form.rol, datos.roles) : ''
 
   return (
-    <main className="panel" style={{ maxWidth: '60rem', margin: '1rem auto' }}>
+    <main className="pagina"><div className="panel">
       <header className="fila" style={{ justifyContent: 'space-between' }}>
         <h1>Accesos</h1>
         <span className="fila"><a href="/cuenta">Mi cuenta</a><a href="/caja">Volver</a></span>
@@ -99,6 +99,6 @@ export default function Accesos() {
           </table>
         </>
       )}
-    </main>
+    </div></main>
   )
 }

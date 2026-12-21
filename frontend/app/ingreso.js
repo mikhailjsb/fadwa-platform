@@ -18,6 +18,8 @@ export default function Ingreso() {
   const [googleListo, setGoogleListo] = useState(false)
   const [error, setError] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  // Hasta que la página termina de cargar el botón está desactivado: un envío antes de tiempo sería un GET nativo con la clave en la URL.
+  const [lista, setLista] = useState(false)
 
   async function irAlInicio(sesion) {
     const yo = await api('/cafeteria/yo')
@@ -25,6 +27,7 @@ export default function Ingreso() {
   }
 
   useEffect(() => {
+    setLista(true)
     const retorno = leerRetornoGoogle(window.location.search)
     setPasoGoogle(retorno.pideTotp)
     if (retorno.aviso) setError(retorno.aviso)
@@ -84,7 +87,7 @@ export default function Ingreso() {
             )}
           </>
         )}
-        <button className="primario" disabled={ocupado}>{ocupado ? 'Ingresando…' : 'Ingresar'}</button>
+        <button className="primario" disabled={ocupado || !lista}>{ocupado ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
       {googleListo && !pasoGoogle && (
         <p style={{ marginTop: '1rem', textAlign: 'center' }}>
