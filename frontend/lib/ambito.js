@@ -64,7 +64,7 @@ export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }
       {children}
       <span className="esp" />
       {ambito && <Avisos />}
-      {ambito && <span className="chico">{ambito.usuario}</span>}
+      {ambito && <a href="/cuenta" className="enlace chico" title="Verificación en dos pasos">{ambito.usuario} · Mi cuenta</a>}
       <button onClick={salir}>Salir</button>
     </header>
   )

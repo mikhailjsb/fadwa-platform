@@ -8,6 +8,7 @@ const PANTALLAS = [
   { ruta: '/efectivo', nombre: 'Efectivo', roles: ['compras', 'administracion', 'finanzas', 'gerencia', 'auditoria'] },
   { ruta: '/carta', nombre: 'Carta y QR', roles: ['administracion', 'gerencia'] },
   { ruta: '/gestion', nombre: 'Gestión', roles: ['administracion', 'finanzas', 'gerencia', 'auditoria'] },
+  { ruta: '/accesos', nombre: 'Accesos', roles: ['administracion'] },
 ]
 
 export function pantallaInicial(roles = []) {

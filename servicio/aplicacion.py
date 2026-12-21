@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from nucleo.empresa import Empresa  # noqa: E402
 from nucleo.servicio import Nucleo  # noqa: E402
 
-from . import core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
+from . import accesos, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
 from .configuracion import Configuracion, cargar_desde_entorno  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
 
@@ -83,6 +83,7 @@ def _preparar_base_de_datos(config: Configuracion, aplicacion: Aplicacion) -> No
             )
             if config.admin_email and config.admin_usuario:
                 seguridad.vincular_email(conexion, config.admin_usuario, config.admin_email)
+            accesos.asegurar_acceso_super_admin(conexion, aplicacion.nucleo.empresa.id)
             conexion.commit()
     except RuntimeError as error:
         raise ErrorArranque(str(error))
@@ -94,6 +95,7 @@ from .rutas import acceso  # noqa: E402
 from .rutas import facturas_proveedor as rutas_facturas  # noqa: E402
 from .rutas import estaticos as rutas_estaticos  # noqa: E402
 from .rutas import fidelizacion as rutas_fidelizacion  # noqa: E402
+from .rutas import accesos as rutas_accesos  # noqa: E402
 from .cafeteria import rutas as rutas_cafeteria  # noqa: E402
 from .cafeteria import rutas_abastecimiento  # noqa: E402
 from .cafeteria import rutas_caja  # noqa: E402
@@ -261,6 +263,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_facturas.router)
     app.include_router(rutas_productos.router)
     app.include_router(rutas_fidelizacion.router)
+    app.include_router(rutas_accesos.router)
     app.include_router(rutas_cafeteria.router)
     app.include_router(rutas_abastecimiento.router)
     app.include_router(rutas_caja.router)
