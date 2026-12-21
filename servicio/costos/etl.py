@@ -105,6 +105,41 @@ def unidad_normal(texto: Any) -> tuple[str | None, str | None]:
     return None, "unidad_desconocida"
 
 
+# ------------------------------------------------------------------ tipos de producto del inventario
+# Los sectores del inventario (hojas de BASE INVENTARIO) son la clasificación de bodega. El *tipo* distingue cómo se costea y se repone cada ítem.
+TIPOS = {
+    "materia_prima": "Insumo que se transforma en una receta",
+    "producto_terminado": "Producto comprado que se vende tal cual (reventa)",
+    "preparacion_propia": "Preparación hecha en el local (masa, salsa, relleno)",
+    "desechable_embalaje": "Vasos, tapas, bolsas y embalaje",
+}
+SECTORES = {  # nombre en la planilla (normalizado) -> (código, nombre canónico)
+    "frutas y verduras": ("frutas_verduras", "Frutas y verduras"), "dulces y pasteleria": ("dulces_pasteleria", "Dulces y pastelería"),
+    "lacteos y refrigerados": ("lacteos_refrigerados", "Lácteos y refrigerados"), "carnes y proteinas": ("carnes_proteinas", "Carnes y proteínas"),
+    "panes y masas": ("panes_masas", "Panes y masas"), "cafes, te y bebidas": ("cafes_te_bebidas", "Cafés, té y bebidas"),
+    "desechables y embalaje": ("desechables_embalaje", "Desechables y embalaje"),
+    "toppings y salsas dulces": ("toppings_salsas_dulces", "Toppings y salsas dulces"), "helados y toppings": ("toppings_salsas_dulces", "Toppings y salsas dulces"),
+    "despensa y especias-salsas": ("despensa_especias", "Despensa y especias-salsas"), "despensa y salsas": ("despensa_especias", "Despensa y especias-salsas"),
+}
+
+
+def sector_canonico(nombre: str | None) -> tuple[str, str] | None:
+    return SECTORES.get(" ".join(sin_acentos(str(nombre or "")).casefold().split()))
+
+
+def clasificar_tipo(nombre: str | None, sector: str | None = None) -> tuple[str, str]:
+    """(tipo, base). Se infiere solo por señales explícitas de la planilla; lo demás es `materia_prima` por defecto y se marca para confirmar."""
+    n = sin_acentos(str(nombre or "").casefold())
+    sec = sector_canonico(sector)
+    if sec and sec[0] == "desechables_embalaje":
+        return "desechable_embalaje", "sector"
+    if "producto terminado" in n:
+        return "producto_terminado", "nombre"
+    if re.search(r"\b(preparad[oa]s?|fabrica aqui|masa de waffle)\b", n):
+        return "preparacion_propia", "nombre"
+    return "materia_prima", "por_defecto"
+
+
 # ------------------------------------------------------------------ modelo
 @dataclass
 class Hallazgo:
@@ -308,6 +343,7 @@ def _insumos_costos(base, hoja, n_enc, cols, filas):
             continue
         reg = Registro("insumo_costo", *base, hoja, n, {})
         reg.datos["insumo"] = _texto(reg, row, cols, "insumo", "insumo")
+        reg.datos["tipo_item"], reg.datos["tipo_base"] = clasificar_tipo(nombre_crudo)
         if _es_ejemplo(nombre_crudo):
             reg.excluido = "ejemplo"
         reg.datos["presentacion"] = _texto(reg, row, cols, "cantidad comprada mensual", "presentación")
@@ -389,7 +425,8 @@ def _precios(base, hoja, n_enc, cols, filas):
         if _es_ejemplo(nombre):
             reg.excluido = "ejemplo"
         for col, campo in (("costo receta", "costo_receta"), ("costos extra", "costos_extra"), ("costo total", "costo_total"),
-                           ("porcentaje ganancia", "porcentaje_ganancia"), ("precio actual", "precio_actual")):
+                           ("porcentaje ganancia", "porcentaje_ganancia"), ("precio actual", "precio_actual"),
+                           ("ganancia por unidad", "ganancia_planilla"), ("margen real", "margen_real_planilla"), ("% ganancia/precio venta", "pct_sobre_precio_planilla")):
             reg.datos[campo], _ = _num(reg, row, cols, col, campo.replace("_", " "))
         cr, ce = reg.datos["costo_receta"], reg.datos["costos_extra"]
         if cr and ce is not None:
@@ -414,6 +451,13 @@ def _inventario(base, hoja, n_enc, cols, filas):
             continue
         reg = Registro("inventario", *base, hoja, n, {"sector": hoja.strip()})
         reg.datos["insumo"] = _texto(reg, row, cols, "insumo", "insumo")
+        sec = sector_canonico(hoja)
+        reg.datos["sector_codigo"] = sec[0] if sec else None
+        if sec is None:
+            reg.avisa("sector_desconocido", ADVERTENCIA, f"la hoja «{hoja.strip()}» no es un sector conocido del inventario")
+        reg.datos["tipo_item"], reg.datos["tipo_base"] = clasificar_tipo(nombre, hoja)
+        if reg.datos["tipo_base"] == "por_defecto":
+            reg.avisa("tipo_por_confirmar", INFO, "tipo de producto asumido como materia prima; confirmar si es reventa, preparación propia o desechable")
         if _es_ejemplo(nombre):
             reg.excluido = "ejemplo"
         u_crudo = _celda(row, cols, "unidad")

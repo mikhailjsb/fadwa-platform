@@ -229,6 +229,33 @@ def test_las_formulas_no_se_evaluan_se_lee_el_valor_guardado():
     assert etl.analizar("x.xlsx", b.getvalue()).reales("insumo_costo")[0].datos["precio_compra"] is None
 
 
+# ---------------------------------------------------------------- tipos de producto y sectores
+@pytest.mark.parametrize("nombre,sector,tipo,base", [
+    ("Vaso 12 oz 50 u.", "Desechables y embalaje", "desechable_embalaje", "sector"),
+    ("Torta de zanahoria y nuez (producto terminado) 16 u.", "Dulces y pastelería", "producto_terminado", "nombre"),
+    ("Masa de waffle", "Dulces y pastelería", "preparacion_propia", "nombre"),
+    ("Salsa tahini preparada", "Despensa", "preparacion_propia", "nombre"),
+    ("Leche", "Lácteos y refrigerados", "materia_prima", "por_defecto"),
+    (None, None, "materia_prima", "por_defecto")])
+def test_tipo_de_producto_solo_se_infiere_de_senales_explicitas(nombre, sector, tipo, base):
+    assert etl.clasificar_tipo(nombre, sector) == (tipo, base)
+
+
+def test_sectores_con_variantes_de_nombre_quedan_en_un_codigo_canonico():
+    assert etl.sector_canonico("Despensa y especias-salsas ") == etl.sector_canonico("Despensa y salsas") == ("despensa_especias", "Despensa y especias-salsas")
+    assert etl.sector_canonico("Helados y toppings")[0] == etl.sector_canonico("Toppings y salsas dulces")[0]
+    assert etl.sector_canonico("Cafés, té y bebidas")[0] == "cafes_te_bebidas" and etl.sector_canonico("Otro") is None and etl.sector_canonico(None) is None
+
+
+def test_el_inventario_lleva_sector_y_tipo_y_avisa_lo_que_falta_confirmar():
+    wb = libro({"Desechables y embalaje": [INVENTARIO[0], ["Vaso 8 oz", "un", None, 20, "SIN CONTAR", 100, None, None]],
+                "Hoja rara": [INVENTARIO[0], ["Leche", "unidad", None, 12, "SIN CONTAR", 25, 25, None]]})
+    inf = etl.analizar("x.xlsx", wb)
+    vaso, leche = por(inf, "inventario", "Vaso 8 oz"), por(inf, "inventario", "Leche")
+    assert (vaso.datos["sector_codigo"], vaso.datos["tipo_item"]) == ("desechables_embalaje", "desechable_embalaje") and "tipo_por_confirmar" not in codigos(vaso)
+    assert leche.datos["sector_codigo"] is None and {"sector_desconocido", "tipo_por_confirmar"} <= codigos(leche)
+
+
 # ---------------------------------------------------------------- CSV, idempotencia, cambios, plantillas
 def test_csv_con_punto_y_coma_y_coma_decimal():
     csv_ = "Insumo;Cantidad comprada mensual;Unidad base;Cantidad comprada en unidad base;Precio compra\nHarina;Saco;g;1000;2500,5\n".encode()

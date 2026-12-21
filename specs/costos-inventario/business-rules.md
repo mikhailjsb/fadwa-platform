@@ -6,7 +6,7 @@ Implementadas en `servicio/costos/motor.py` (funciones puras) y probadas en `ser
 | ID | Regla | Fórmula / comportamiento |
 |---|---|---|
 | BR-01 | Costo unitario de un insumo | `precio de adquisición / cantidad adquirida en unidad base`. Cantidad ≤ 0 o precio < 0: error. Faltante: `None` |
-| BR-02 | Impuesto en la compra | Si el precio incluye IVA **y es recuperable**: costo efectivo = `precio / (1 + tasa)` (neto). Si **no** es recuperable, forma parte del costo: se conserva el bruto, o se suma al neto. Se guarda cuál aplica |
+| BR-02 | Impuesto en la compra (los precios de compra del Excel son **netos**; el IVA se aplica al pagar) | Si el precio incluye IVA **y es recuperable**: costo efectivo = `precio / (1 + tasa)` (neto). Si **no** es recuperable, forma parte del costo: se conserva el bruto, o se suma al neto. Se guarda cuál aplica |
 | BR-03 | Costo de ingrediente | `cantidad usada × costo unitario`. Si falta cualquiera: `None` |
 | BR-04 | Costo de receta | Suma de ingredientes. Si alguno es `None`: receta **incompleta**, con la lista de faltantes. Receta sin líneas: no utilizable |
 | BR-05 | Costos adicionales | `fijo` (pesos por unidad: embalaje, preparación) o `porcentaje_receta` (fracción del costo de receta). No se admite un adicional como % del precio (haría el cálculo circular) |
@@ -57,3 +57,20 @@ Implementadas en `servicio/costos/motor.py` (funciones puras) y probadas en `ser
 Estadística descriptiva (media, mediana, cuartiles), atípicos por regla IQR 1,5×, correlación de Pearson/Spearman, ABC por Pareto (80/15/5) sobre ventas o
 consumo valorizado, comparación de proveedores por precio normalizado a unidad base y sin IVA, sensibilidad ±x % sobre costos. Los análisis que necesitan
 ventas, series de precios o consumo histórico indican qué datos faltan cuando no existen; no se proyectan utilidades como resultados.
+
+## Auditoría de rentabilidad (`servicio/costos/auditoria.py`)
+| ID | Regla |
+|---|---|
+| BR-60 | Método de la hoja «Costos y Precios»: costo total = costo de receta + costos extra (170 % del costo de receta, parámetro) |
+| BR-61 | Si el precio de carta **incluye IVA**: neto = precio / 1,19. Si es **neto**: el IVA se suma al pagar (precio con IVA = neto × 1,19). Es un parámetro (`precio_incluye_iva`) hasta que Gerencia lo confirme |
+| BR-62 | Utilidad = neto − costo total. Estado: GANANCIA (> 0), EQUILIBRIO (= 0), PERDIDA (< 0), INCOMPLETO (falta costo o precio). Incompleto nunca cuenta como ganancia ni como pérdida |
+| BR-63 | Se informa también la utilidad **sin costos extra** para distinguir «pierde aun con costo directo» de «pierde solo por los costos indirectos» |
+| BR-64 | Margen = utilidad / neto; markup = utilidad / costo total. Precio mínimo sin pérdida = costo total × (1 + IVA); sugerido = costo total × (1 + markup objetivo) × (1 + IVA) |
+| BR-65 | Una **venta** se audita con el costo congelado del producto vigente al venderla (foto de costo, BR-40); un cambio posterior de costo no altera ventas pasadas |
+
+### Inconsistencias de la hoja que la auditoría corrige (todas verificadas en las 21 filas con datos)
+1. «Margen real» se calcula como ganancia / costo total: es **markup**, no margen.
+2. «% Ganancia/Precio venta» divide la ganancia neta por el precio **con IVA**: mezcla neto con bruto y subestima el margen (se mide sobre el neto).
+3. «Precio sugerido» usa `costo × (1 + 15 %)` en la mayoría de filas, pero `costo / (1 − 15 %)` en las filas 4 a 9 (los 6 productos aún sin costo de receta): dos fórmulas distintas en la misma columna.
+4. La celda «Margen objetivo» (65 %) no la usa ninguna fila; el estado «OK / Subir precio» compara contra el 15 % de markup.
+La ganancia por unidad de la hoja coincide con la recalculada en las 21 filas: la aritmética es consistente; lo que confunde son las etiquetas.

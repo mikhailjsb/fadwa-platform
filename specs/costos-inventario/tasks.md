@@ -12,6 +12,10 @@ Estado: HECHO (con prueba) · PENDIENTE. P0 primero. Dependencias entre parénte
 | T-05 | Lectura de los dos archivos reales sin pérdida de filas (local) | HECHO | prueba con `FADWA_DATOS_REALES` |
 | T-06 | Evaluación real con el motor (local) | HECHO | informe local; 14 de 79 productos costeables |
 
+| T-07 | Auditoría de rentabilidad por producto con el método de la hoja; diagnóstico de sus etiquetas | HECHO | `servicio/costos/tests/test_auditoria.py` |
+| T-08 | Tipos de producto y sectores del inventario en el ETL | HECHO | `test_etl.py` |
+| T-09 | Ingreso con Google en el front (botón, `/login`, paso TOTP) | HECHO | `frontend/tests/google.test.mjs` + `next build` |
+
 ## Fase 2 · Persistencia, importación confirmada y parámetros (P0)
 | ID | Tarea | Depende |
 |---|---|---|
@@ -20,6 +24,8 @@ Estado: HECHO (con prueba) · PENDIENTE. P0 primero. Dependencias entre parénte
 | T-12 | Migración `parametros_financieros` y `costos_producto`; API y permisos por parámetro | T-03 |
 | T-13 | Extender `insumos` y `precios_compra` (campos de `data-model.md`) y `conversiones_unidad` | T-10 |
 | T-14 | Confirmación a `insumos`/`receta_lineas`/`precios_compra`; revertir restaura | T-11, T-13 |
+| T-16 | Configurar el cliente OAuth de Google en staging y probar el ingreso real (requiere credenciales de Gerencia) | T-09 |
+| T-17 | Auditar **ventas** reales con el costo congelado (HU-12) | T-12 |
 | T-15 | Propagación: cambio de precio de insumo → recalcular productos afectados con vigencia | T-12, T-14 |
 
 ## Fase 3 · Mantenedores, inventario y escenarios

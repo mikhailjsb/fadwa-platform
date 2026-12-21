@@ -22,7 +22,8 @@ con revisión humana; **info** solo se registra.
 | `formula_neutralizada` | adv. | Texto que empieza como fórmula | Se guarda con `'` delante |
 | `descontinuado`, `sin_contar` | info | Marcas de la planilla de inventario | `sin_contar` ≠ existencia 0 |
 | `inventario_sin_costo`, `precio_sin_receta` | info/adv. | Cruces entre hojas | Informativo |
-| `costos_extra_factor_constante` | adv. (global) | «Costos extra» es el mismo múltiplo del costo de receta en todos los productos | Parece un factor fijo, no un costo medido: confirmar antes de usarlo |
+| `tipo_por_confirmar` / `sector_desconocido` | info/adv. | Tipo de producto asumido (materia prima) o sector fuera de los 9 conocidos | Se confirma en la vista previa |
+| `costos_extra_factor_constante` | adv. (global) | «Costos extra» es el mismo múltiplo del costo de receta en todos los productos | Es el criterio de la hoja (170 % de la receta): se respeta como parámetro y se registra qué costos indirectos cubre |
 
 ## Reglas de archivo
 Extensión `.xlsx` o `.csv`; máx. 10 MB; zip íntegro, descomprimido ≤ 100 MB y razón ≤ 200; sin rutas `..`; sin macros (`vbaProject.bin`);

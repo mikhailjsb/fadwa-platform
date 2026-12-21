@@ -5,7 +5,7 @@ Estado: **E** existe y se reutiliza, **X** existe y se extiende, **N** nuevo. To
 ## Entidades
 | Entidad | Tabla | Estado | Notas |
 |---|---|---|---|
-| Insumo | `insumos` (empresa_id, id, nombre, unidad ∈ g/ml/u/porcion, costo_referencia_clp, se_guarda_en_bodega) | X | Agregar: `categoria_id`, `activo`, `contenido_envase` y `unidad_envase`, `merma_pct`, `minimo`, `objetivo` |
+| Insumo | `insumos` (empresa_id, id, nombre, unidad ∈ g/ml/u/porcion, costo_referencia_clp, se_guarda_en_bodega) | X | Agregar: `sector` (9 códigos), `tipo_item` (`materia_prima`/`producto_terminado`/`preparacion_propia`/`desechable_embalaje`), `tipo_confirmado`, `categoria_id`, `activo`, `contenido_envase` y `unidad_envase`, `merma_pct`, `minimo`, `objetivo` |
 | Precio de compra | `precios_compra` (insumo, proveedor, costo_unitario_clp, origen, referencia, vigente_desde) | X | Agregar: `precio_documento`, `cantidad_base`, `incluye_iva`, `iva_recuperable`. Es la historia de precios por proveedor |
 | Proveedor | `proveedores` | E | Agregar `condiciones` si se necesita |
 | Unidad y conversión | CHECK en `insumos.unidad` | X→N | `conversiones_unidad` (de, a, factor, insumo opcional) para kg→g, l→ml y envase→unidad por insumo |
