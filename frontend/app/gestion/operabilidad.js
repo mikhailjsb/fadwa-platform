@@ -31,7 +31,7 @@ export function PanelOperabilidad({ sucursal, puedeReintentar, ejecutar }) {
 
   return (
     <section className="panel bloque">
-      <h2>Salud de integraciones y bandeja de salida (RF-063 · SDD-19)</h2>
+      <h2>Salud de integraciones y bandeja de salida</h2>
       <p className="chico">
         Solo registra ámbito, operación, intentos y clase de error (sin carga ni secretos). Al tercer intento se avisa a
         Administración y Gerencia.

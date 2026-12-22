@@ -652,7 +652,7 @@ class InteligenciaMercado(Nucleo):
                 "accion_sugerida": (
                     "Recopilar más competidores y ventas propias antes de decidir"
                     if evidencia == "evidencia_insuficiente"
-                    else "Evaluar en simulación de precios (RF-081) con revisión humana"
+                    else "Evaluar en simulación de precios con revisión humana"
                 ),
                 "requiere_aprobacion_humana": True,
                 "modifica_precios_o_carta": False,

@@ -153,7 +153,7 @@ def test_permisos_ambito_y_aislamiento_entre_sociedades(cont, c, sucursal):  # n
 def test_el_modo_real_esta_bloqueado_y_los_datos_invalidos_se_rechazan(cont, c, sucursal, monkeypatch):  # noqa: F811
     sembrar(c, cont, sucursal, mes="05")
     fin = actor(c, "u-fin")
-    with pytest.raises(TransicionInvalida, match="VT-04"):
+    with pytest.raises(TransicionInvalida, match="Nubox"):
         cont.exportar(fin, EMP, "2026-05", modo="real")
     monkeypatch.setenv("NUBOX_INTEGRACION_APROBADA", "1")
     with pytest.raises(TransicionInvalida, match="no está implementada"):

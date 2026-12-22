@@ -47,7 +47,7 @@ class DocumentosVenta(Nucleo):
         actor.exigir("emitir_documento_venta", empresa_id, sucursal_id)
         if modo == "real":
             if not protocolo_aprobado:
-                raise TransicionInvalida("sin evidencia de VT-01 (modelo SII por RUT) la emisión tributaria real está bloqueada: solo simulación")
+                raise TransicionInvalida("sin evidencia del modelo SII por RUT la emisión tributaria real está bloqueada: solo simulación")
             raise TransicionInvalida("no hay un emisor tributario real conectado: solo simulación")
 
         def operacion() -> dict:

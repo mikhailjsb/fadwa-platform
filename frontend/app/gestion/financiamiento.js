@@ -76,7 +76,7 @@ export function PanelFinanciamiento({ puedeGestionar, esGerencia, ejecutar }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Financiamiento empresarial (RF-005 · SDD-18)</h2>
+        <h2>Financiamiento empresarial</h2>
         <p className="chico">Expediente protegido por sociedad (simulación interna: nunca genera solicitudes externas ni contrata).</p>
         {puedeGestionar && (
           <div className="campos">

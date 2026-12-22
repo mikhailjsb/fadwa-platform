@@ -157,7 +157,7 @@ def test_subtotal_getnet_por_turno_y_pagos_sin_liquidar(g, n, c, sucursal):  # n
 @pytest.mark.rf("RF-041", "RF-002", "RF-060")
 def test_modo_real_bloqueado_validaciones_permisos_y_aislamiento(g, n, c, sucursal):  # noqa: F811
     fin = actor(c, "u-fin")
-    with pytest.raises(TransicionInvalida, match="VT-03"):
+    with pytest.raises(TransicionInvalida, match="Getnet.*simulado"):
         g.importar(fin, EMP, sucursal, lote(linea("GN-REAL-1", 1000)), origen="real", clave=k())
     ok = g.importar(fin, EMP, sucursal, lote(linea("GN-REAL-1", 1000)), origen="real", real_habilitado=True, clave=k())
     assert ok["origen"] == "real" and ok["simulado"] is False

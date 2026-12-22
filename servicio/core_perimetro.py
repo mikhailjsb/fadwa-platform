@@ -31,13 +31,13 @@ def estado() -> dict:
     m = modo()
     return {"modo": m, "integrado": False,
             "detalle": "datos sintéticos de desarrollo; no hay integración con el CORE" if m == MODO_SIMULADO
-            else "contrato del CORE sin firmar (DA-03): no configurado"}
+            else "contrato del CORE sin firmar: no configurado"}
 
 
 def exigir_simulado() -> None:
     """Crear o sembrar solo existe contra el simulador; con el CORE real el maestro es el CORE."""
     if modo() == MODO_CORE:
-        raise CoreNoConfigurado("el perímetro lo gobierna el CORE y su integración no está configurada (ADR-002, DA-03)")
+        raise CoreNoConfigurado("el perímetro lo gobierna el CORE y su integración no está configurada")
 
 
 def _rut_sintetico(cuerpo: int) -> str:

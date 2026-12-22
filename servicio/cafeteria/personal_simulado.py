@@ -39,8 +39,8 @@ def _modo_real_bloqueado(modo: str) -> None:
         raise TransicionInvalida("el modo debe ser simulado o real")
     if modo == "real":
         if os.environ.get("PREVIRED_INTEGRACION_APROBADA") != "1":
-            raise TransicionInvalida("sin definición de Previred (VT-04) la planilla solo se puede simular")
-        raise TransicionInvalida("la integración real con Previred no está implementada: requiere el contrato de VT-04")
+            raise TransicionInvalida("sin definición de Previred la planilla solo se puede simular")
+        raise TransicionInvalida("la integración real con Previred no está implementada: requiere el contrato de personal aprobado")
 
 
 def estimar(bruto: int) -> dict:
