@@ -214,14 +214,15 @@ export default function PlanoSalon({
         const largo = (e.nombre || '').length
         const fs = largo > 22 ? 12 : largo > 16 ? 13 : 15
         const needed = Math.round(largo * fs * 0.62 + 28)
-        // Puede sobresalir un poco de la zona estrecha para no truncar «Área de espera» / «Entrada / Esquina».
-        const bw = Math.min(Math.max(needed, 100), Math.max(e.ancho - 8, Math.min(needed, 260)), 280)
-        const bh = Math.min(ALTO_ETIQUETA_ZONA - 10, 36)
+        const maxAncho = Math.min(Math.max(e.ancho - 8, 120), 260)
+        const dosLineas = needed > maxAncho && largo > 12
+        const bw = Math.min(Math.max(dosLineas ? Math.ceil(needed * 0.58) : needed, 100), maxAncho)
+        const bh = Math.min(ALTO_ETIQUETA_ZONA - (dosLineas ? 4 : 10), dosLineas ? 44 : 34)
         return (
           <g key={`badge-${i}`} transform={`translate(${p.x + 8} ${p.y + 8})`} className="plano-zona-badge" pointerEvents="none">
             <rect width={bw} height={bh} rx="10" fill="var(--paper)" stroke={col.stroke} strokeWidth="1.8" />
             <foreignObject x={0} y={0} width={bw} height={bh}>
-              <div className="plano-zona-badge-texto" style={{ color: col.stroke, fontSize: `${fs}px`, lineHeight: `${bh}px` }}>{e.nombre}</div>
+              <div className="plano-zona-badge-texto" style={{ color: col.stroke, fontSize: `${fs}px` }}>{e.nombre}</div>
             </foreignObject>
           </g>
         )

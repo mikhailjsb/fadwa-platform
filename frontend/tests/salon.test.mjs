@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   cuadroUnion, numerarMesas, lugaresLibres, ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre,
   lugarLibreElemento, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14, ALTO_ETIQUETA_ZONA,
-  esZona, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA, TIPOS_OBJETO,
+  esZona, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA, TIPOS_OBJETO, reubicarMesasEnChoque,
 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
@@ -72,18 +72,25 @@ test('la plantilla de la Oficina 14 cabe en el local y usa las medidas rotuladas
   assert.deepEqual([ancho_cm, alto_cm], [450, 980])
   for (const e of elementos) assert.ok(e.x + e.ancho <= ancho_cm && e.y + e.alto <= alto_cm, `${e.nombre} ${e.x}+${e.ancho}/${e.y}+${e.alto}`)
   const el = (n) => elementos.find((e) => e.nombre === n)
-  assert.deepEqual([el('Vitrina curva').ancho, el('Vitrina curva').alto], [100, 160])
+  assert.deepEqual([el('Vitrina curva').ancho, el('Vitrina curva').alto], [100, 150])
   assert.equal(el('Vitrina curva').tipo, 'vitrina_curva')
-  assert.deepEqual([el('Mesón').ancho, el('Mesón').alto], [90, 280])
-  assert.equal(el('Estación café turco').tipo, 'cafe_turco')
+  assert.deepEqual([el('Mesón').ancho, el('Mesón').alto], [100, 290])
+  assert.equal(el('Café turco').tipo, 'cafe_turco')
   assert.equal(el('Vajillero').tipo, 'vajillero')
-  assert.equal(el('Cafetera espresso').tipo, 'cafetera')
+  assert.equal(el('Espresso').tipo, 'cafetera')
   assert.ok(elementos.filter((e) => e.tipo === 'atril').length >= 2)
   assert.deepEqual([el('Horno eléctrico').ancho, el('Horno eléctrico').alto], [55, 85])
-  assert.deepEqual([el('Área de espera').ancho, el('Área de espera').alto], [294, 279])
+  assert.deepEqual([el('Área de espera').ancho, el('Área de espera').alto], [220, 260])
   assert.ok(esZona(el('Entrada / Esquina').tipo) && el('Entrada / Esquina').color === 'menta')
   assert.ok(esZona(el('Interior').tipo) && el('Interior').color === 'crema')
   assert.ok(esZona(el('Zona cultural / taller').tipo))
+  // Interior y cultural no comparten la misma esquina (si no, una etiqueta tapa a la otra).
+  assert.notDeepEqual(
+    [el('Interior').x, el('Interior').y],
+    [el('Zona cultural / taller').x, el('Zona cultural / taller').y],
+  )
+  // Vitrina curva no pisa el mesón principal.
+  assert.ok(el('Vitrina curva').x + el('Vitrina curva').ancho <= el('Mesón').x)
   assert.ok(esZona(el('Zona frío').tipo) && esZona(el('Zona caliente').tipo))
   assert.equal(el('Acceso esquina').tipo, 'puerta')
   assert.ok(COLORES_AMBIENTE.some((c) => c.id === 'menta'))
@@ -94,6 +101,21 @@ test('la plantilla de la Oficina 14 cabe en el local y usa las medidas rotuladas
   }
   const tipos = Object.fromEntries(TIPOS_OBJETO)
   for (const t of ['meson', 'vitrina_curva', 'cafe_turco', 'vajillero', 'atril']) assert.ok(tipos[t], t)
+})
+
+test('reubicarMesasEnChoque saca las mesas del mobiliario al cargar una plantilla', () => {
+  const { ancho_cm, alto_cm, elementos } = PLANTILLA_OFICINA_14
+  const plano = { ancho_cm, alto_cm }
+  const sobreMeson = mesa({ mesa_id: 'M9', pos_x: 230, pos_y: 420 })
+  assert.ok(mesasEnChoque([sobreMeson], elementos).has('M9'))
+  const [ok] = reubicarMesasEnChoque([sobreMeson], elementos, plano)
+  assert.equal(mesasEnChoque([ok], elementos).size, 0)
+})
+
+test('mensajeSalon explica un 422 de validación de tipo/color sin hablar de mesas', () => {
+  const texto = mensajeSalon(422, { detail: [{ type: 'literal_error', msg: 'Input should be menta' }] })
+  assert.match(texto, /tipo o color/i)
+  assert.doesNotMatch(texto, /mesa queda fuera/i)
 })
 
 test('un ambiente nuevo encuentra lugar y su etiqueta sigue siendo dura', () => {
