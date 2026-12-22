@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { fechaChile, pesos } from '../../lib/formato.js'
-import { precioVisible } from '../../lib/bodega.js'
+import { cantidad, precioVisible } from '../../lib/bodega.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 const BASE = '/cafeteria/abastecimiento'
@@ -48,39 +48,43 @@ export function ListaSemanal({ sucursal, prepara, ejecutar }) {
       {lista.cuentas_abiertas > 0 && <p className="chico">{lista.cuentas_abiertas === 1 ? 'Hay 1 cuenta abierta con productos que todavía no se descuentan' : `Hay ${lista.cuentas_abiertas} cuentas abiertas con productos que todavía no se descuentan`} del inventario.</p>}
       {lista.lineas.length === 0 && <p className="chico">No falta nada.</p>}
       {lista.lineas.length > 0 && (
-        <table className="tabla">
-          <thead><tr><th>Insumo</th><th>Queda en total</th><th>Bodega / cocina</th><th>Uso por semana</th><th>En cuentas abiertas</th><th>Mínimo / ideal</th><th>Ya pedido</th><th>Sugerido</th><th>Más barato en Chillán</th></tr></thead>
-          <tbody>
-            {lista.lineas.map((l) => (
-              <tr key={l.insumo_id}>
-                <td>{l.nombre}<div className={`chico ${l.estado === 'agotado' ? 'alerta' : ''}`}>{ESTADO[l.estado]}</div>
-                  {l.minimo === null && <div className="chico">Sin mínimo configurado</div>}</td>
-                <td>{cifra(l.disponible)} {l.unidad}</td>
-                <td>{l.en_bodega === undefined ? '—' : `${cifra(l.en_bodega)} / ${cifra(l.en_cocina)}`}</td>
-                <td>{Number(l.consumo_semanal) ? cifra(l.consumo_semanal) : '—'}</td>
-                <td>{Number(l.en_cuentas_abiertas) ? cifra(l.en_cuentas_abiertas) : '—'}</td>
-                <td>{cifra(l.minimo)} / {cifra(l.objetivo)}</td>
-                <td>{Number(l.en_camino) ? cifra(l.en_camino) : '—'}</td>
-                <td>{cifra(l.sugerido)}</td>
-                <td>{l.mercado ? <>{verMercado(l.mercado, l.unidad)}<div className="chico">{l.mercado.comercio}</div>
-                  {l.mercado.por_actualizar && <div className="chico alerta">Actualizar precio</div>}</> : <span className="chico">Sin precio: anótalo en «Precios»</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="tabla-scroll">
+          <table className="tabla">
+            <thead><tr><th>Insumo</th><th>Queda en total</th><th>Bodega / cocina</th><th>Uso por semana</th><th>En cuentas abiertas</th><th>Mínimo / ideal</th><th>Ya pedido</th><th>Sugerido</th><th>Más barato en Chillán</th></tr></thead>
+            <tbody>
+              {lista.lineas.map((l) => (
+                <tr key={l.insumo_id}>
+                  <td>{l.nombre}<div className={`chico ${l.estado === 'agotado' ? 'alerta' : ''}`}>{ESTADO[l.estado]}</div>
+                    {l.minimo === null && <div className="chico">Sin mínimo configurado</div>}</td>
+                  <td>{cantidad(l.disponible, l.unidad)}</td>
+                  <td>{l.en_bodega === undefined ? '—' : `${cantidad(l.en_bodega, l.unidad)} / ${cantidad(l.en_cocina, l.unidad)}`}</td>
+                  <td>{Number(l.consumo_semanal) ? cantidad(l.consumo_semanal, l.unidad) : '—'}</td>
+                  <td>{Number(l.en_cuentas_abiertas) ? cantidad(l.en_cuentas_abiertas, l.unidad) : '—'}</td>
+                  <td>{cantidad(l.minimo, l.unidad)} / {cantidad(l.objetivo, l.unidad)}</td>
+                  <td>{Number(l.en_camino) ? cifra(l.en_camino) : '—'}</td>
+                  <td>{cifra(l.sugerido)}</td>
+                  <td>{l.mercado ? <>{verMercado(l.mercado, l.unidad)}<div className="chico">{l.mercado.comercio}</div>
+                    {l.mercado.por_actualizar && <div className="chico alerta">Actualizar precio</div>}</> : <span className="chico">Sin precio: anótalo en «Precios»</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {(lista.traslados || []).length > 0 && (
         <>
           <h3>Traer de la bodega (no comprar)</h3>
           <p className="chico">En la cocina falta, pero hay guardado. Anótalo en «Bodega y traslados» cuando lo lleves.</p>
-          <table className="tabla">
-            <thead><tr><th>Insumo</th><th>En cocina</th><th>En bodega</th><th>Traer</th></tr></thead>
-            <tbody>
-              {lista.traslados.map((t) => (
-                <tr key={t.insumo_id}><td>{t.nombre}</td><td>{cifra(t.en_cocina)} {t.unidad}</td><td>{cifra(t.en_bodega)} {t.unidad}</td><td>{cifra(t.cantidad)} {t.unidad}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="tabla-scroll">
+            <table className="tabla">
+              <thead><tr><th>Insumo</th><th>En cocina</th><th>En bodega</th><th>Traer</th></tr></thead>
+              <tbody>
+                {lista.traslados.map((t) => (
+                  <tr key={t.insumo_id}><td>{t.nombre}</td><td>{cantidad(t.en_cocina, t.unidad)}</td><td>{cantidad(t.en_bodega, t.unidad)}</td><td>{cantidad(t.cantidad, t.unidad)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
       <div className="fila">

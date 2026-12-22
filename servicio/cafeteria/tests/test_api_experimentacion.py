@@ -42,10 +42,10 @@ def clientes():
         TestClient(app).get("/salud")
         ids = []
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
+            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
             c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
-                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true)", (EMP, EMP))
+                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true) ON CONFLICT DO NOTHING", (EMP, EMP))
             for usuario, sucursal, rol in (("adm-a", "A", "administracion"), ("adm-b", "B", "administracion"), ("caja-a", "A", "caja")):
                 uid = seguridad.crear_usuario(c, EMP, usuario, "caja", CLAVE)
                 c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES (%s, %s, %s, %s)", (uid, EMP, sucursal, rol))

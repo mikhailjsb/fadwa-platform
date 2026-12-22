@@ -132,10 +132,14 @@ class Promociones(Abastecimiento):
         return {"items": detalle, "precio_base_clp": base, "costo": costo, "stock_unidades": stock, "dias_a_vencer": dias, "lotes": usados}
 
     def candidatos(self, actor: Actor, empresa_id: str, sucursal_id: str, *, hoy: date | None = None) -> list[dict]:
-        """Productos de la carta con su aptitud: lo ofertable (con días a vencer) y, si no, por qué no se ofrece."""
+        """Productos de la carta con su aptitud: lo ofertable (con días a vencer) y, si no, por qué no se ofrece.
+        Sin política de margen aprobada no hay candidatos (lista vacía): proponer sigue exigiendo política (409)."""
         actor.exigir("ver_promociones", empresa_id, sucursal_id)
         hoy = hoy or lotes.hoy()
-        _, ventana = self._politica(empresa_id)
+        try:
+            _, ventana = self._politica(empresa_id)
+        except TransicionInvalida:
+            return []
         filas = self.c.execute("SELECT producto_id FROM carta_sucursal WHERE empresa_id = %s AND sucursal_id = %s AND disponible "
                                "ORDER BY producto_id", (empresa_id, sucursal_id)).fetchall()
         salida = []

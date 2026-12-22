@@ -75,7 +75,8 @@ export default function Ingreso() {
 
   return (
     <main className="ingreso panel">
-      <img className="logo-ingreso" src="/logo-fadwa.png" alt="Cafetería Fadwa" width="150" height="166" />
+      <img className="logo-ingreso" src="/logo-fadwa.png" alt="" width="150" height="166" />
+      <h1>Cafetería Fadwa</h1>
       <p className="chico centro">Plataforma del equipo · caja, cocina, bodega y gestión</p>
       {error && <div className="aviso error" role="alert">{error}</div>}
       <form onSubmit={entrar} style={{ display: 'grid', gap: '.8rem' }}>

@@ -73,14 +73,24 @@ def _preparar_base_de_datos(config: Configuracion, aplicacion: Aplicacion) -> No
                     "`python -m servicio.migrar` antes de desplegar (" + ", ".join(pendientes) + ")"
                 )
         with psycopg.connect(config.database_url) as conexion:
+            # Empresa antes que usuarios: la FK de 0147 lo exige. Estructura completa (unidad/local) sigue después.
+            # Si EMPRESA_ES_SINTETICA no viene en el entorno, se respeta el flag del núcleo (p. ej. EMP-SINTETICA-001 de pruebas).
+            sintetica = (
+                bool(config.empresa_es_sintetica)
+                if config.empresa_es_sintetica is not None
+                else bool(aplicacion.nucleo.empresa.es_sintetico)
+            )
             seguridad.asegurar_admin_inicial(
                 conexion,
                 empresa_id=aplicacion.nucleo.empresa.id,
                 admin_usuario=config.admin_usuario,
                 admin_clave=config.admin_clave,
+                empresa_nombre=config.empresa_nombre or aplicacion.nucleo.empresa.nombre,
+                empresa_rut=config.empresa_rut,
+                empresa_es_sintetica=sintetica,
             )
             seguridad.asegurar_super_admin_inicial(
-                conexion, aplicacion.nucleo.empresa.id, config.super_admin_usuario, config.super_admin_email
+                conexion, aplicacion.nucleo.empresa.id, config.super_admin_usuario, config.super_admin_email,
             )
             if config.admin_email and config.admin_usuario:
                 seguridad.vincular_email(conexion, config.admin_usuario, config.admin_email)

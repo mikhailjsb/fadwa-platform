@@ -108,7 +108,7 @@ def test_permisos_idempotencia_y_aislamiento(exp, c, sucursal):  # noqa: F811
     with pytest.raises(Denegado):
         exp.ver(actor(c, "u-caja"), EMP, uno["experimento_id"])
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-prod-otra', %s, 'Otra', 'caja', 'x') ON CONFLICT DO NOTHING", (EMP,))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-prod-otra', %s, %s, 'administracion')", (EMP, otra))
     ajeno = actor(c, "u-prod-otra")

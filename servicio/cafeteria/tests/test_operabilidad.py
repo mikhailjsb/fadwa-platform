@@ -101,7 +101,7 @@ def test_fallo_simulado_alerta_ambito_y_operacion_y_se_recupera_sin_fuga(c, sucu
 @pytest.mark.rf("RF-063", "RF-002", "CA-19.08")
 def test_el_fallo_de_una_sucursal_no_se_ve_desde_otra(c, sucursal):  # noqa: F811
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-adm-otra', %s, 'Admin otra', 'caja', 'x') "
               "ON CONFLICT DO NOTHING", (EMP,))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-adm-otra', %s, %s, 'administracion')", (EMP, otra))

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
+import { etiquetaUnidad } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/descongelacion'
@@ -78,7 +79,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
           <label>
             Insumo
             <select value={insumoId} onChange={(e) => setInsumoId(e.target.value)}>
-              {insumos.map((i) => <option key={i.insumo_id} value={i.insumo_id}>{i.nombre} ({i.unidad})</option>)}
+              {insumos.map((i) => <option key={i.insumo_id} value={i.insumo_id}>{i.nombre} ({etiquetaUnidad(i.unidad) || i.unidad})</option>)}
             </select>
           </label>
           <label>
