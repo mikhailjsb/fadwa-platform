@@ -58,6 +58,13 @@ export function SillasAlrededor({ forma, ancho, alto, asientos = 2 }) {
 }
 
 /** Dibujo top-down del mobiliario; colores heredan fill/stroke del padre vía currentColor cuando aplica. */
+/** Paleta del mesón Fadwa: menta + borde dorado por defecto; si hay color elegido, se usa ese. */
+function paletaMeson(color) {
+  // Color por defecto de Fadwa: menta con borde dorado. Cualquier otro color elegido se respeta.
+  if (color?.id && color.id !== 'menta') return { base: color.fill, borde: color.stroke || '#b69143' }
+  return { base: 'rgba(72, 168, 160, 0.45)', borde: '#b69143' }
+}
+
 export function DibujoObjeto({ tipo, w, h, color }) {
   const fill = color?.fill || 'rgba(223, 216, 202, 0.65)'
   const stroke = color?.stroke || MUTED
@@ -65,22 +72,25 @@ export function DibujoObjeto({ tipo, w, h, color }) {
 
   switch (tipo) {
     case 'meson':
-    case 'meson_barra':
+    case 'meson_barra': {
+      const p = paletaMeson(color)
       return (
         <g>
-          <rect width={w} height={h} rx="8" fill="rgba(72, 168, 160, 0.35)" stroke="#b69143" strokeWidth="2" />
+          <rect width={w} height={h} rx="8" fill={p.base} stroke={p.borde} strokeWidth="2" />
           <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.88} rx="4" fill="rgba(255, 253, 247, 0.85)" stroke="#c9a45c" strokeWidth="1.2" />
-          <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.1} rx="3" fill="rgba(182, 145, 67, 0.35)" stroke="#b69143" strokeWidth="1" />
+          <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.1} rx="3" fill="rgba(182, 145, 67, 0.35)" stroke={p.borde} strokeWidth="1" />
         </g>
       )
+    }
     case 'meson_l': {
-      // Mesón en L: brazo largo + brazo corto, menta con cubierta blanca y borde dorado.
+      // Mesón en L: brazo largo + brazo corto. Por defecto menta con borde dorado.
       const thick = Math.min(w, h) * 0.38
+      const p = paletaMeson(color)
       return (
         <g>
           <rect width={w} height={h} rx="6" fill="rgba(72, 168, 160, 0.12)" stroke="none" />
           <path d={`M 2 2 H ${w - 2} V ${thick} H ${thick} V ${h - 2} H 2 Z`}
-            fill="rgba(72, 168, 160, 0.45)" stroke="#b69143" strokeWidth="2" />
+            fill={p.base} stroke={p.borde} strokeWidth="2" />
           <path d={`M ${w * 0.08} ${h * 0.06} H ${w * 0.92} V ${thick * 0.78} H ${thick * 0.78} V ${h * 0.92} H ${w * 0.08} Z`}
             fill="rgba(255, 253, 247, 0.9)" stroke="#c9a45c" strokeWidth="1.1" />
         </g>

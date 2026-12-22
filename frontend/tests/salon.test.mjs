@@ -124,6 +124,12 @@ test('la proyección de expansión Of. 13+14 cabe y trae patio con toldos/quitas
   assert.ok(elementos.some((e) => e.nombre === 'Patio / terraza'))
   assert.ok(elementos.filter((e) => e.tipo === 'toldo').length >= 2)
   assert.ok(elementos.filter((e) => e.tipo === 'quitasol').length >= 2)
+  const rincon = elementos.find((e) => e.nombre === 'Rincón cultural y espera')
+  const of13 = elementos.find((e) => e.nombre === 'Salón · Oficina 13')
+  assert.equal(chocan(
+    { x: rincon.x, y: rincon.y, ancho: rincon.ancho, alto: rincon.alto },
+    { x: of13.x, y: of13.y, ancho: of13.ancho, alto: of13.alto },
+  ), false)
 })
 
 test('un ambiente nuevo encuentra lugar; zonas y alfombras no chocan con mesas', () => {

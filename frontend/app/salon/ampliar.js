@@ -363,7 +363,8 @@ export default function AmpliarPlano({
                     const [ancho, alto] = MEDIDA_OBJETO[item.tipo] || [80, 80]
                     const pos = lugarLibreElemento(elementos, plano, ancho, alto)
                     const nombre = item.nombre || (TIPOS_OBJETO.find(([t]) => t === item.tipo) || [item.tipo, item.tipo])[1]
-                    setElementos((es) => [...es, { tipo: item.tipo, nombre, ancho, alto, rotacion: 0, color: 'crema', ...pos }])
+                    const color = (item.tipo === 'meson_l' || item.tipo === 'meson_barra' || item.tipo === 'meson') ? 'menta' : 'crema'
+                    setElementos((es) => [...es, { tipo: item.tipo, nombre, ancho, alto, rotacion: 0, color, ...pos }])
                     setSelFijo(elementos.length)
                     setMoverFijos(true)
                     setDetalleAbierto(true)

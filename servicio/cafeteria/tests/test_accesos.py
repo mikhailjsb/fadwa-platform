@@ -261,7 +261,7 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
     m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
     m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()
     assert m1["mesa_id"] != m2["mesa_id"] and m1["forma"] == "redonda" and m2["nombre"] == "Terraza 1"
-    assert gerente.post(base + "/mesas", json={"pos_x": 440, "pos_y": 100}).status_code == 422        # se sale del local
+    assert gerente.post(base + "/mesas", json={"pos_x": 600, "pos_y": 100}).status_code == 422        # se sale del local (ancho 620 cm)
     assert cajera.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100}).status_code == 403
     r = gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m1["mesa_id"], "pos_x": 150, "pos_y": 300, "rotacion": 45}]})
     assert r.status_code == 200 and next(m for m in r.json()["mesas"] if m["mesa_id"] == m1["mesa_id"])["pos_x"] == 150
@@ -291,7 +291,7 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
     assert gerente.post(base + "/distribuciones/NO/aplicar").status_code == 404
     assert gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 200 and gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 404
     listado = cajera.get(base).json()
-    assert [d["nombre"] for d in listado["distribuciones"]] == ["Normal"] and listado["plano"]["ancho_cm"] == 450
+    assert [d["nombre"] for d in listado["distribuciones"]] == ["Normal"] and listado["plano"]["ancho_cm"] == 620
     # aplicar una distribución que guarda fuera una mesa con cuenta abierta: se informa y la deja activa
     import json as _json
     with conexion(clientes) as c:

@@ -434,10 +434,11 @@ export const PLANTILLA_EXPANSION = {
   ],
   elementos: [
     { tipo: 'zona', nombre: 'Salón · Oficina 14', x: 10, y: 40, ancho: 400, alto: 500, color: 'crema', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Salón · Oficina 13', x: 420, y: 40, ancho: 380, alto: 500, color: 'teal_claro', rotacion: 0 },
+    // Rincón cultural arriba de la Of. 13; el salón de la 13 queda debajo, sin superponerse.
+    { tipo: 'zona', nombre: 'Rincón cultural y espera', x: 420, y: 40, ancho: 200, alto: 200, color: 'terracota_suave', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Salón · Oficina 13', x: 420, y: 250, ancho: 380, alto: 290, color: 'teal_claro', rotacion: 0 },
     { tipo: 'zona', nombre: 'Barra Fadwa', x: 820, y: 40, ancho: 220, alto: 360, color: 'menta', rotacion: 0 },
     { tipo: 'zona', nombre: 'Barista y cocina', x: 1040, y: 40, ancho: 140, alto: 400, color: 'arena', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Rincón cultural y espera', x: 420, y: 40, ancho: 200, alto: 200, color: 'terracota_suave', rotacion: 0 },
     { tipo: 'zona', nombre: 'Patio / terraza', x: 10, y: 560, ancho: 900, alto: 190, color: 'salvia', rotacion: 0 },
     { tipo: 'zona', nombre: 'Trastienda y personal', x: 1040, y: 460, ancho: 260, alto: 280, color: 'lino', rotacion: 0 },
 

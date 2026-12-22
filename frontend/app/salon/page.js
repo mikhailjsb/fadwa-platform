@@ -131,7 +131,8 @@ export default function Salon() {
     const pos = lugarLibreElemento(elementos, plano, ancho, alto)
     const nombre = nombrePreferido || (TIPOS_OBJETO.find(([t]) => t === tipo) || [tipo, tipo])[1]
     const idx = elementos.length
-    setElementos((es) => [...es, { tipo, nombre, ancho, alto, rotacion: 0, color: 'crema', ...pos }])
+    const color = (tipo === 'meson_l' || tipo === 'meson_barra' || tipo === 'meson') ? 'menta' : 'crema'
+    setElementos((es) => [...es, { tipo, nombre, ancho, alto, rotacion: 0, color, ...pos }])
     setSelFijo(idx)
     setMoverFijos(true)
     setDetalleAbierto(true)
