@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14 } from '../lib/salon.js'
+import { cuadroUnion, numerarMesas, lugaresLibres, ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
 const mesa = (o = {}) => ({ mesa_id: 'M1', nombre: 'Mesa 1', pos_x: 100, pos_y: 100, ancho_cm: 80, alto_cm: 80, forma: 'cuadrada', rotacion: 0, asientos: 2, activa: true, ...o })
@@ -68,4 +68,24 @@ test('la plantilla de la Oficina 14 cabe en el local y usa las medidas rotuladas
   assert.deepEqual([el('Vitrina').ancho, el('Vitrina').alto], [90, 180])
   assert.deepEqual([el('Mesón').ancho, el('Mesón').alto], [70, 260])
   assert.deepEqual([el('Área de espera').ancho, el('Área de espera').alto], [294, 279])
+})
+
+test('la mesa unida cubre a todas las elegidas y avisa si no cabe', () => {
+  const u = cuadroUnion([mesa({ pos_x: 0, pos_y: 600 }), mesa({ mesa_id: 'M2', pos_x: 100, pos_y: 600 })])
+  assert.deepEqual([u.x, u.y, u.ancho, u.alto, u.cabe], [0, 600, 180, 80, true])
+  assert.equal(cuadroUnion([mesa({ pos_x: 0, pos_y: 0 }), mesa({ mesa_id: 'M2', pos_x: 400, pos_y: 0 })]).cabe, false)
+  assert.equal(cuadroUnion([]), null)
+})
+
+test('numerar deja «Mesa 1…n» en orden de lectura y no toca las guardadas ni las unidas', () => {
+  const ms = [mesa({ mesa_id: 'A', nombre: 'x', pos_x: 300, pos_y: 100 }), mesa({ mesa_id: 'B', nombre: 'y', pos_x: 100, pos_y: 110 }), mesa({ mesa_id: 'C', nombre: 'z', pos_x: 100, pos_y: 300 }),
+    mesa({ mesa_id: 'D', nombre: 'guardada', activa: false }), mesa({ mesa_id: 'E', nombre: 'Mesa 1 + 2', fusion_de: ['A', 'B'] })]
+  const r = Object.fromEntries(numerarMesas(ms).map((m) => [m.mesa_id, m.nombre]))
+  assert.deepEqual([r.B, r.A, r.C, r.D, r.E], ['Mesa 1', 'Mesa 2', 'Mesa 3', 'guardada', 'Mesa 1 + 2'])
+})
+
+test('varias mesas nuevas no se pisan entre sí', () => {
+  const l = lugaresLibres(5, [], [], plano)
+  assert.equal(l.length, 5)
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) assert.equal(chocan({ ...mesa(), ...l[i] }, { ...mesa(), ...l[j] }), false)
 })

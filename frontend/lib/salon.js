@@ -79,6 +79,37 @@ export function cambios(original, actual) {
     })
 }
 
+/** Rectángulo que cubriría a las mesas elegidas (lo que ocupará la mesa unida) y si cabe en una mesa (máximo 4 m por lado). */
+export function cuadroUnion(mesas) {
+  if (!mesas.length) return null
+  const c = mesas.map(cuadro)
+  const x = Math.min(...c.map((q) => q.x))
+  const y = Math.min(...c.map((q) => q.y))
+  const ancho = Math.max(...c.map((q) => q.x + q.w)) - x
+  const alto = Math.max(...c.map((q) => q.y + q.h)) - y
+  return { x, y, ancho, alto, cabe: ancho <= 400 && alto <= 400 }
+}
+
+/** Nombres «Mesa 1…n» por orden de lectura (de arriba abajo y de izquierda a derecha, por filas de ~60 cm). Solo cambia el nombre. */
+export function numerarMesas(mesas) {
+  const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined && !(m.fusion_de && m.fusion_de.length))
+  const orden = [...puestas].sort((a, b) => Math.round(a.pos_y / 60) - Math.round(b.pos_y / 60) || a.pos_x - b.pos_x || a.mesa_id.localeCompare(b.mesa_id))
+  const nuevo = new Map(orden.map((m, i) => [m.mesa_id, `Mesa ${i + 1}`]))
+  return mesas.map((m) => (nuevo.has(m.mesa_id) ? { ...m, nombre: nuevo.get(m.mesa_id) } : m))
+}
+
+/** Posiciones para `cantidad` mesas nuevas, una tras otra en lugares libres. */
+export function lugaresLibres(cantidad, mesas, elementos, plano, ancho = 80, alto = 80) {
+  const puestas = [...mesas]
+  const salida = []
+  for (let i = 0; i < cantidad; i++) {
+    const p = lugarLibre(puestas, elementos, plano, ancho, alto)
+    salida.push(p)
+    puestas.push({ mesa_id: `__n${i}`, activa: true, ancho_cm: ancho, alto_cm: alto, rotacion: 0, ...p })
+  }
+  return salida
+}
+
 export function estadoMesa(m) {
   if (m.activa === false) return 'guardada'
   return m.cuenta_id ? 'ocupada' : 'libre'

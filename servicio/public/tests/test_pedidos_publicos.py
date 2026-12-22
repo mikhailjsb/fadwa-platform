@@ -337,6 +337,30 @@ def test_la_migracion_0145_del_salon_se_revierte_conserva_las_mesas_y_se_vuelve_
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
 
 
+@pytest.mark.rf("RF-050")
+def test_la_migracion_0146_de_fusion_de_mesas_se_revierte_y_se_vuelve_a_aplicar():
+    from pathlib import Path
+    from servicio.migracion import DIRECTORIO_MIGRACIONES, aplicar_migraciones
+    from servicio.public.tests.test_api_publica import URL_SERVIDOR, _url
+    if not URL_SERVIDOR:
+        pytest.skip("define DATABASE_URL_TEST (servidor PostgreSQL)")
+    nombre = f"fadwa_rev46_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        aplicar_migraciones(_url(nombre))
+        with psycopg.connect(_url(nombre)) as c:
+            cols = lambda: c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'mesas' AND column_name IN ('fusion_de', 'fusionada_en')").fetchone()[0]
+            assert cols() == 2
+            c.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0146_mesas_fusion.sql").read_text(encoding="utf-8"))
+            c.commit()
+            assert cols() == 0
+        assert aplicar_migraciones(_url(nombre)) == ["0146_mesas_fusion"]
+    finally:
+        with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
 def test_normalizar_codigo_de_retiro_unidad():
     from servicio.public.pedidos import normalizar_codigo_retiro as n
     assert n("k7qm2") == "K7QM2" and n(" k7-qm2 ") == "K7QM2" and n("FADWA:K7QM2") == "K7QM2" and n("fadwa k7qm2") == "K7QM2"

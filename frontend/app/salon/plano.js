@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { estadoMesa, mesasEnChoque, mover, ajustar, limitar } from '../../lib/salon.js'
 
 /** Dibuja el local a escala (1 unidad = 1 cm). Las mesas se arrastran con mouse o dedo cuando `editable`; el mobiliario fijo también si `editarFijos`. */
-export default function PlanoSalon({ plano, mesas, elementos = [], seleccionada, onSeleccionar, editable = false, editarFijos = false, onMoverMesa, onMoverElemento }) {
+export default function PlanoSalon({ plano, mesas, elementos = [], seleccionadas = [], onSeleccionar, editable = false, editarFijos = false, onMoverMesa, onMoverElemento }) {
   const svg = useRef(null)
   const [arrastre, setArrastre] = useState(null)
   const choque = mesasEnChoque(mesas, elementos)
@@ -69,8 +69,8 @@ export default function PlanoSalon({ plano, mesas, elementos = [], seleccionada,
         const estado = estadoMesa(m)
         return (
           <g key={m.mesa_id} transform={`translate(${p.x} ${p.y}) rotate(${m.rotacion} ${cx} ${cy})`}
-            className={`plano-mesa ${estado} ${seleccionada === m.mesa_id ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
-            onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, m)} onClick={() => onSeleccionar && onSeleccionar(m.mesa_id)}
+            className={`plano-mesa ${estado} ${seleccionadas.includes(m.mesa_id) ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
+            onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, m)} onClick={(ev) => onSeleccionar && onSeleccionar(m.mesa_id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}
             tabIndex={0} role="button" aria-label={`${m.nombre}: ${estado === 'ocupada' ? 'ocupada' : 'libre'}, ${m.asientos} asientos`}
             onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSeleccionar && onSeleccionar(m.mesa_id) } }} data-testid={`mesa-${m.mesa_id}`}>
             {m.forma === 'redonda'

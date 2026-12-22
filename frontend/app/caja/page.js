@@ -329,7 +329,7 @@ export default function Caja() {
             {conPlano && vistaMesas === 'plano' && (
               <div className="plano-contenedor plano-caja" data-testid="plano-caja">
                 <PlanoSalon plano={salon.plano} mesas={salon.mesas} elementos={salon.plano.elementos}
-                  seleccionada={(mesas.find((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId) || {}).mesa_id}
+                  seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
                   onSeleccionar={(id) => { const m = mesas.find((x) => x.mesa_id === id); if (m && !ocupado) (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id)) }} />
               </div>
             )}

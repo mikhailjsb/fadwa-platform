@@ -22,6 +22,7 @@ router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/salon")
 FORMAS = ("cuadrada", "redonda", "rectangular")
 TIPOS = ("meson", "vitrina", "caja", "refrigerador", "lavafondo", "horno", "cafetera", "estante", "bano", "zona_espera", "puerta", "otro")
 COLUMNAS = ("mesa_id", "nombre", "pos_x", "pos_y", "ancho_cm", "alto_cm", "forma", "rotacion", "asientos", "activa")
+EXTRA = ("fusion_de", "fusionada_en")
 
 
 class Elemento(BaseModel):
@@ -78,6 +79,17 @@ class MesaNueva(BaseModel):
     asientos: StrictInt = Field(default=2, ge=1, le=30)
 
 
+class MesasNuevas(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mesas: list[MesaNueva] = Field(min_length=1, max_length=40)
+
+
+class FusionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mesa_ids: list[StrictStr] = Field(min_length=2, max_length=12)
+    nombre: StrictStr | None = Field(default=None, min_length=1, max_length=40)
+
+
 class DistribucionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nombre: StrictStr = Field(min_length=1, max_length=60)
@@ -91,10 +103,10 @@ def _auditar(conexion, empresa, sucursal, actor, accion, entidad, entidad_id, da
 
 def _mesas(conexion, empresa, sucursal) -> list[dict]:
     filas = conexion.execute(
-        "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, c.id, c.total_clp - c.pagado_clp FROM mesas m "
+        "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, m.fusion_de, m.fusionada_en, c.id, c.total_clp - c.pagado_clp FROM mesas m "
         "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id AND c.estado = 'abierta' "
         "WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre", (empresa, sucursal)).fetchall()
-    return [dict(zip(COLUMNAS + ("cuenta_id", "saldo_clp"), f)) for f in filas]
+    return [dict(zip(COLUMNAS + EXTRA + ("cuenta_id", "saldo_clp"), f)) for f in filas]
 
 
 def _plano(conexion, empresa, sucursal):
@@ -108,6 +120,11 @@ def _con_cuenta_abierta(conexion, empresa, sucursal, mesa_id) -> bool:
 
 def _dentro(plano, x, y, ancho, alto) -> bool:
     return plano is None or (x + ancho <= plano["ancho_cm"] + 1 and y + alto <= plano["alto_cm"] + 1)
+
+
+def _siguiente_id(conexion, empresa, sucursal) -> int:
+    ids = [f[0] for f in conexion.execute("SELECT id FROM mesas WHERE empresa_id = %s AND sucursal_id = %s", (empresa, sucursal)).fetchall()]
+    return max([int(m.group(1)) for i in ids if (m := re.fullmatch(r"M(\d+)", i))] + [0]) + 1
 
 
 @router.get("")
@@ -169,14 +186,103 @@ def agregar_mesa(sucursal_id: str, datos: MesaNueva, sesion=Depends(comun.requer
             raise HTTPException(status_code=422, detail="la mesa queda fuera del local")
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
-            ids = [f[0] for f in conexion.execute("SELECT id FROM mesas WHERE empresa_id = %s AND sucursal_id = %s", (empresa, sucursal_id)).fetchall()]
-            numero = max([int(m.group(1)) for i in ids if (m := re.fullmatch(r"M(\d+)", i))] + [0]) + 1
+            numero = _siguiente_id(conexion, empresa, sucursal_id)
             mesa_id, nombre = f"M{numero}", datos.nombre or f"Mesa {numero}"
             conexion.execute(
                 "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (empresa, sucursal_id, mesa_id, nombre, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm, datos.forma, datos.asientos))
             _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesa", "mesa", mesa_id, {"nombre": nombre, "pos": [datos.pos_x, datos.pos_y]})
         return next(m for m in _mesas(conexion, empresa, sucursal_id) if m["mesa_id"] == mesa_id)
+
+
+@router.post("/mesas/lote")
+def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Varias mesas nuevas de una vez (todo o nada), cada una con su posición."""
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        actor.exigir("configurar_estructura", empresa, sucursal_id)
+        plano = _plano(conexion, empresa, sucursal_id)
+        for d in datos.mesas:
+            if not _dentro(plano, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm):
+                raise HTTPException(status_code=422, detail="alguna mesa queda fuera del local")
+        creadas = []
+        with conexion.transaction():
+            conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
+            numero = _siguiente_id(conexion, empresa, sucursal_id)
+            for d in datos.mesas:
+                mesa_id, nombre = f"M{numero}", d.nombre or f"Mesa {numero}"
+                conexion.execute(
+                    "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (empresa, sucursal_id, mesa_id, nombre, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm, d.forma, d.asientos))
+                creadas.append(mesa_id)
+                numero += 1
+            _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesas", "mesas", sucursal_id, {"creadas": creadas})
+        todas = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
+        return {"creadas": [todas[i] for i in creadas]}
+
+
+@router.post("/mesas/fusionar")
+def fusionar_mesas(sucursal_id: str, datos: FusionIn, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Junta 2 o más mesas en una: ocupa el rectángulo que cubre a todas y suma sus asientos. Las originales quedan guardadas y se pueden separar.
+    No se juntan mesas con una cuenta abierta (juntar cuentas es otra operación)."""
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        actor.exigir("configurar_estructura", empresa, sucursal_id)
+        if len(set(datos.mesa_ids)) != len(datos.mesa_ids):
+            raise HTTPException(status_code=422, detail="una mesa aparece más de una vez")
+        actuales = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
+        elegidas = []
+        for i in datos.mesa_ids:
+            m = actuales.get(i)
+            if m is None:
+                raise HTTPException(status_code=404, detail=f"la mesa {i} no existe en este local")
+            if not m["activa"] or m["pos_x"] is None:
+                raise HTTPException(status_code=422, detail=f"«{m['nombre']}» no está en el salón")
+            elegidas.append(m)
+        with conexion.transaction():
+            conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
+            for m in elegidas:
+                if _con_cuenta_abierta(conexion, empresa, sucursal_id, m["mesa_id"]):
+                    raise HTTPException(status_code=409, detail=f"«{m['nombre']}» tiene una cuenta abierta: ciérrala antes de juntar las mesas")
+            cajas = []
+            for m in elegidas:
+                g = m["rotacion"] % 180
+                w, h = (m["alto_cm"], m["ancho_cm"]) if g == 90 else (m["ancho_cm"], m["alto_cm"])
+                cx, cy = m["pos_x"] + m["ancho_cm"] / 2, m["pos_y"] + m["alto_cm"] / 2
+                cajas.append((cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2) if g == 90 else (m["pos_x"], m["pos_y"], m["pos_x"] + w, m["pos_y"] + h))
+            x0, y0 = int(min(c[0] for c in cajas)), int(min(c[1] for c in cajas))
+            ancho, alto = int(max(c[2] for c in cajas)) - x0, int(max(c[3] for c in cajas)) - y0
+            if ancho > 400 or alto > 400:
+                raise HTTPException(status_code=422, detail="las mesas quedan muy separadas: acércalas antes de juntarlas (máximo 4 m)")
+            numero = _siguiente_id(conexion, empresa, sucursal_id)
+            nuevo_id = f"M{numero}"
+            numeros = [m["nombre"][5:] for m in elegidas]
+            nombre = (datos.nombre or ("Mesa " + " + ".join(numeros) if all(m["nombre"].startswith("Mesa ") for m in elegidas) else f"Mesas juntas {numero}"))[:40]
+            conexion.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, rotacion, asientos, fusion_de) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'rectangular', 0, %s, %s)",
+                (empresa, sucursal_id, nuevo_id, nombre, x0, y0, max(ancho, 30), max(alto, 30), min(sum(m["asientos"] for m in elegidas), 30), [m["mesa_id"] for m in elegidas]))
+            conexion.execute("UPDATE mesas SET activa = false, fusionada_en = %s WHERE empresa_id = %s AND sucursal_id = %s AND id = ANY(%s)", (nuevo_id, empresa, sucursal_id, [m["mesa_id"] for m in elegidas]))
+            _auditar(conexion, empresa, sucursal_id, actor, "fusionar_mesas", "mesa", nuevo_id, {"origen": [m["mesa_id"] for m in elegidas], "nombre": nombre})
+        todas = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
+        return {"mesa": todas[nuevo_id], "mesas": list(todas.values())}
+
+
+@router.post("/mesas/{mesa_id}/separar")
+def separar_mesa(sucursal_id: str, mesa_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Deshace una unión: las mesas originales vuelven donde estaban y la mesa unida se guarda (no se borra: puede tener historial)."""
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        actor.exigir("configurar_estructura", empresa, sucursal_id)
+        actuales = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
+        m = actuales.get(mesa_id)
+        if m is None:
+            raise HTTPException(status_code=404, detail="la mesa no existe en este local")
+        if not m["fusion_de"] or not m["activa"]:
+            raise HTTPException(status_code=422, detail="esa mesa no está formada por otras")
+        with conexion.transaction():
+            if _con_cuenta_abierta(conexion, empresa, sucursal_id, mesa_id):
+                raise HTTPException(status_code=409, detail=f"«{m['nombre']}» tiene una cuenta abierta: ciérrala antes de separar las mesas")
+            conexion.execute("UPDATE mesas SET activa = true, fusionada_en = NULL WHERE empresa_id = %s AND sucursal_id = %s AND id = ANY(%s) AND fusionada_en = %s", (empresa, sucursal_id, m["fusion_de"], mesa_id))
+            conexion.execute("UPDATE mesas SET activa = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s", (empresa, sucursal_id, mesa_id))
+            _auditar(conexion, empresa, sucursal_id, actor, "separar_mesas", "mesa", mesa_id, {"origen": m["fusion_de"]})
+        return {"mesas": _mesas(conexion, empresa, sucursal_id)}
 
 
 @router.post("/distribuciones")
@@ -225,6 +331,10 @@ def aplicar_distribucion(sucursal_id: str, distribucion_id: str, sesion=Depends(
                     "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
                     (g["nombre"], g["pos_x"], g["pos_y"], g["ancho_cm"], g["alto_cm"], g["forma"], g["rotacion"], g["asientos"], activa, empresa, sucursal_id, g["mesa_id"]))
                 aplicadas += 1
+            # coherencia de las uniones: una mesa activa ya no está «dentro» de otra, y las originales de una unión activa quedan guardadas
+            conexion.execute("UPDATE mesas SET fusionada_en = NULL WHERE empresa_id = %s AND sucursal_id = %s AND activa AND fusionada_en IS NOT NULL", (empresa, sucursal_id))
+            conexion.execute("UPDATE mesas o SET activa = false, fusionada_en = u.id FROM mesas u WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.activa "
+                             "AND o.empresa_id = u.empresa_id AND o.sucursal_id = u.sucursal_id AND o.id = ANY(u.fusion_de) AND o.activa", (empresa, sucursal_id))
             _auditar(conexion, empresa, sucursal_id, actor, "aplicar_distribucion", "distribucion", distribucion_id, {"nombre": nombre, "aplicadas": aplicadas, "omitidas": len(omitidas)})
         return {"nombre": nombre, "aplicadas": aplicadas, "omitidas": omitidas, "mesas": _mesas(conexion, empresa, sucursal_id)}
 
