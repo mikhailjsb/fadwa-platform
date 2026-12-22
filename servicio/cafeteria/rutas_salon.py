@@ -20,12 +20,22 @@ from .rutas import _nucleo
 router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/salon")
 
 FORMAS = ("cuadrada", "redonda", "rectangular")
-TIPOS = ("meson", "vitrina", "caja", "refrigerador", "lavafondo", "horno", "cafetera", "estante", "bano", "zona_espera", "puerta", "otro")
+# Zonas (ambientes del local) y objetos fijos. `zona_espera` se conserva por compatibilidad; `zona` es el tipo genérico (Interior, Patio, Terraza…).
+TIPOS_ZONA = ("zona_espera", "zona")
+TIPOS_OBJETO = (
+    "meson", "vitrina", "vitrina_curva", "caja", "refrigerador", "lavafondo", "horno", "cafetera",
+    "cafe_turco", "vajillero", "estante", "bano", "puerta", "planta", "jardinera", "toldo",
+    "barra", "pared", "atril", "otro",
+)
+TIPOS = TIPOS_ZONA + TIPOS_OBJETO
+# Colores suaves Fadwa (menta/aqua, crema, dorado, terracota): ids estables en el JSON del plano.
+COLORES_AMBIENTE = ("menta", "salvia", "arena", "crema", "lino", "teal_claro", "terracota_suave")
 COLUMNAS = ("mesa_id", "nombre", "pos_x", "pos_y", "ancho_cm", "alto_cm", "forma", "rotacion", "asientos", "activa")
 EXTRA = ("fusion_de", "fusionada_en")
 
 
 class Elemento(BaseModel):
+    """Pieza del plano: zona/ambiente u objeto fijo. Campos nuevos opcionales no rompen planos ya guardados."""
     model_config = ConfigDict(extra="forbid")
     tipo: Literal[TIPOS]  # type: ignore[valid-type]
     nombre: StrictStr = Field(min_length=1, max_length=60)
@@ -33,13 +43,15 @@ class Elemento(BaseModel):
     y: StrictInt = Field(ge=0, le=5000)
     ancho: StrictInt = Field(ge=10, le=2000)
     alto: StrictInt = Field(ge=10, le=2000)
+    color: Literal[COLORES_AMBIENTE] | None = None  # type: ignore[valid-type]
+    rotacion: StrictInt = Field(default=0, ge=0, le=359)
 
 
 class PlanoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ancho_cm: StrictInt = Field(ge=200, le=5000)
     alto_cm: StrictInt = Field(ge=200, le=5000)
-    elementos: list[Elemento] = Field(default_factory=list, max_length=80)
+    elementos: list[Elemento] = Field(default_factory=list, max_length=120)
 
 
 class MesaCambio(BaseModel):

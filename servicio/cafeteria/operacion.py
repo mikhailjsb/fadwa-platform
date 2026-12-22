@@ -777,15 +777,22 @@ class Nucleo:
 
     # ------------------------------------------------------------------ consultas para caja y cocina
     def carta(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
+        """Carta operativa del local: precio, estación de preparación y categoría comercial (para la caja)."""
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
-            "SELECT p.id, p.nombre, v.version, v.precio_clp, v.estacion, c.disponible FROM carta_sucursal c "
+            "SELECT p.id, p.nombre, v.version, v.precio_clp, v.estacion, c.disponible, "
+            "p.categoria_comercial_id, COALESCE(cat.title, ''), COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0) "
+            "FROM carta_sucursal c "
             "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
             "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id AND v.version = c.version "
-            "WHERE c.empresa_id = %s AND c.sucursal_id = %s ORDER BY v.estacion, p.nombre",
+            "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id AND cat.id = p.categoria_comercial_id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s "
+            "ORDER BY COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0), p.nombre",
             (empresa_id, sucursal_id),
         ).fetchall()
-        return [dict(zip(("producto_id", "nombre", "version", "precio_clp", "estacion", "disponible"), f)) for f in filas]
+        claves = ("producto_id", "nombre", "version", "precio_clp", "estacion", "disponible",
+                  "categoria_id", "categoria", "categoria_orden", "orden")
+        return [dict(zip(claves, f)) for f in filas]
 
     def mesas(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         """Mesas con su cuenta abierta, si tiene. Las cuentas abiertas quedan visibles al cierre (RF-012)."""
