@@ -375,7 +375,7 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
   const abierta = detalle.estado === 'abierta'
   return (
     <section className="panel" style={{ display: 'grid', gap: '1rem' }}>
-      <div className="fila" style={{ justifyContent: 'space-between' }}>
+      <div className="cabecera-cuenta">
         <h2>Cuenta {detalle.modalidad === 'virtual' ? 'en línea' : ''}</h2>
         <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
       </div>

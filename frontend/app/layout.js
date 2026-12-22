@@ -1,8 +1,10 @@
 import { Cormorant_Garamond, Jost } from 'next/font/google'
 import './globals.css'
 
-const serif = Cormorant_Garamond({ subsets: ['latin'], weight: ['500', '600'], variable: '--serif' })
-const sans = Jost({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--sans' })
+// preload: false evita el aviso de Firefox «preloaded … was not used within a few seconds»
+// en pantallas que no pintan tipografía de inmediato (p. ej. /caja tras el ingreso).
+const serif = Cormorant_Garamond({ subsets: ['latin'], weight: ['500', '600'], variable: '--serif', display: 'swap', preload: false })
+const sans = Jost({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--sans', display: 'swap', preload: false })
 
 export const metadata = {
   title: 'Fadwa · Operación',
