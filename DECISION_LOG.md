@@ -322,3 +322,11 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Módulo de costos y precios, fase 1 (motor, ETL, auditoría de rentabilidad) en `specs/costos-inventario/`. Método de la planilla del cliente: costo total = receta + costos extra (170 % de la receta, parámetro), neto = precio con IVA / 1,19. La hoja etiqueta «Margen real» a lo que es un markup, divide la ganancia neta por el precio con IVA, usa dos fórmulas de precio sugerido y no usa su celda de margen objetivo; la auditoría usa las definiciones del motor. Con la lectura «el precio incluye IVA» pierden 18 de 22 productos con datos; con «el IVA se suma al pagar», 15. Las preguntas a Gerencia están en B-19.
 - MER y MR generados del esquema real (152 tablas, 222 FK); 18 tablas con `empresa_id` sin FK.
 - Verificación: harness 579 PASS, front 85, landing 78, Firefox contra staging 54 PASS, ingreso por rol 10 PASS, diseño 16 de 16.
+
+## Corte 2026-12-22 · versión 0.8.0 (inventario real, contadores por estación, ingreso y accesos)
+
+- **ADR-0025** (carga de inventario sin adivinar y contadores por estación). SDD v1.1 sin cambios; la extensión de costos e inventario sigue como CR-0003.
+- Primera carga de datos reales de inventario en staging: 158 insumos y 6 recetas; el resto queda en el bloqueo **B-20** (equivalencias de unidades, nombres únicos, cantidades faltantes, conteo físico). Regla: lo ambiguo no se carga.
+- Ingreso con Google sin 2FA activo lleva a «Mi cuenta» (antes mostraba otra vez el formulario). Acceso del equipo a la plataforma desde el pie de la landing. Accesos rediseñado.
+- Producción: **no existe todavía**; solo staging. Publicar exige dominio, ambiente separado, RUT real y acta v1.1 (decisión de Gerencia, B-14/B-16/B-17).
+- Verificación: harness 580 PASS (`evidence/runs/20261222T142140Z_982742e8.json`), front 89, landing 78, revisión de interfaz en Firefox de las 8 pantallas con cuenta de QA (informe local `datos/revision-ui/`).

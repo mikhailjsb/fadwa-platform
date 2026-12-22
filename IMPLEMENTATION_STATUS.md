@@ -1,6 +1,6 @@
 # Estado de implementación
 
-Corte: 2026-12-21 (`main`/`dev`/`qa` sincronizados; harness **579 PASS / 0 FAIL / 0 SKIPPED**; frontend **85 PASS**; landing **78 OK**; E2E en Firefox contra staging **54 PASS**; ver el apartado «Corte 2026-12-21» al final). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.6.0**.
+Corte: 2026-12-22 (`v0.8.0`; `main`/`qa` en `982742e`, `dev` integrada; harness **580 PASS / 0 FAIL / 1 omitida**; frontend **89 PASS**; landing **78 OK**; ver «Corte 2026-12-22» al final). Corte anterior 2026-12-21 (harness 579 PASS; frontend 85; E2E en Firefox 54 PASS). Corte anterior 2026-12-18 (harness 447 PASS, evidencia `evidence/runs/20261218T171725Z_0948ae3d.json`; frontend 70 PASS incluyendo `/gestion` completo con paneles de integraciones simuladas, conciliación en `/efectivo`, descongelación en `/bodega`, ciclo de vida y simulación/promociones en `/carta`; landing **51 PASS / 1 SKIPPED** con variantes `variantId`; E2E público **14/14** y roles **104/104**). Fuente: `REQUIREMENTS_TRACEABILITY_MATRIX.csv` (SDD v1.1 canónica; CR-0002). Contrato: OpenAPI **0.6.0**.
 
 Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, REVIEW_REQUIRED, ACCEPTED, BLOCKED, más SIMULATED, NOT_VERIFIED y RETIRED. Implementado no es aceptado.
 
@@ -17,7 +17,7 @@ Estados: BACKLOG, READY, IN_PROGRESS, IMPLEMENTED, TESTED, EVIDENCE_REQUIRED, RE
 | Repo | main | Ramas / PRs activos | CI | Despliegue |
 |---|---|---|---|---|
 | fadwa-platform | `main` sincronizada con `dev` y `qa` | 0 PRs abiertos; 13 issues abiertos (10 integraciones reales VT-01..04 + 3 Adenda v1.2) | CI verde (`harness` + `frontend`) | Railway `faithful-flexibility / production` en verde (API); `www` sin conectar |
-| fadwa-landing | `main` (publicada en GitHub; versión 0.7.0) | contrato `0.6.0`: variantes y código de retiro | 72+ OK local | desplegada en staging con `MENU_SOURCE=platform` y `ORDERS_ENABLED=1`; producción pendiente de Gerencia (B-14) |
+| fadwa-landing | `main` (publicada en GitHub; versión 0.7.1) | contrato `0.6.0`: variantes y código de retiro | 72+ OK local | desplegada en staging con `MENU_SOURCE=platform` y `ORDERS_ENABLED=1`; producción pendiente de Gerencia (B-14) |
 
 Dos líneas de trabajo divergentes en platform:
 
@@ -117,3 +117,18 @@ Versión del producto: **`0.7.0`**. SDD v1.1 sin cambios (base aprobada); la ext
 
 Despliegue: staging en Railway (API, front y landing desde `main`); producción sin cambios. Ver `docs/runbooks/staging-railway.md`.
 Modelo de datos: 152 tablas y 222 claves foráneas; 18 tablas con `empresa_id` sin FK (10 de negocio) → migración reversible pendiente (`docs/architecture/modelo-relacional.md`).
+
+
+## Corte 2026-12-22 · versión 0.8.0 (inventario real, contadores por estación)
+
+Versión del producto: **`0.8.0`** (`v0.8.0`); landing **`0.7.1`**. SDD v1.1 sin cambios; ningún requisito pasa a `ACCEPTED` sin el acta v1.1.
+
+| Pieza | Estado | Dónde | Evidencia |
+|---|---|---|---|
+| Contadores de pendientes por estación (cocina, barra, vitrina) | TESTED | `GET …/estaciones/resumen`, `frontend/lib/estaciones.js`, barra de las pantallas | `test_operacion.py`, `estaciones.test.mjs`; verificado en staging («Cocina 6 · Barra 0 · Vitrina 0») |
+| Mantenedor de inventario (insumos y recetas) | TESTED | `servicio/cafeteria/importar_inventario.py`, `scripts/cargar_inventario_real.py` | `test_accesos.py`; carga en staging: 158 insumos, 6 recetas |
+| Carga real completa de inventario | **PENDIENTE** (B-20) | 13 insumos y 132 recetas esperan equivalencias, nombres únicos y cantidades; existencias sin conteo físico | `docs/control/BLOCKERS.md` |
+| Ingreso con Google sin 2FA → «Mi cuenta» | TESTED | `frontend/app/ingreso.js`, `lib/cuenta.js` | `cuenta.test.mjs`; flujo hasta el código verificado en Firefox real |
+| Accesos rediseñado; acceso del equipo desde la landing | TESTED | `frontend/app/accesos/page.js`; `fadwa-landing/frontend/index.html` | capturas 1440 y 390 px |
+| Pantallas internas (caja, cocina, bodega, carta, efectivo, gestión) | **Revisión pendiente** | hallazgos: 404 `avisos/push/clave`, sin `h1`, 409 en promociones, tabla de bodega desborda y sin filtros, carta con 155 botones | `docs/bitacora/2026-12-22.md` |
+| Producción | **No existe** | solo staging; requiere dominio, ambiente separado, RUT real y acta v1.1 | B-14, B-16, B-17 |
