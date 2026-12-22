@@ -6,6 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
 import { paginar } from '../../lib/paginar.js'
 import { Paginacion } from '../../lib/Paginacion.js'
 import { BodegaYTraslados, Reportes } from './inventario.js'
@@ -21,12 +22,22 @@ import { Descongelacion } from './descongelacion.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
+function sincronizarUrlBodega(grupo, pestana) {
+  if (typeof window === 'undefined') return
+  const q = new URLSearchParams()
+  if (grupo) q.set('grupo', grupo)
+  if (pestana) q.set('pestana', pestana)
+  const next = q.toString() ? `?${q}` : ''
+  window.history.replaceState(null, '', `/bodega${next}`)
+}
+
 // Pantalla de bodega (Incremento 2): existencias por lote, recepción de mercadería,
 // conteos, temperaturas y, para administración, lo que espera aprobación.
 // El front no calcula stock ni costos: muestra lo que responde el servicio.
 export default function Bodega() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [pestana, setPestana] = useState('existencias')
+  const [grupo, setGrupo] = useState('stock')
   const [versionReposicion, setVersionReposicion] = useState(0)
   const [existencias, setExistencias] = useState(null) // null: todavía cargando
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
@@ -39,10 +50,32 @@ export default function Bodega() {
   const supervisa = !!ambito && ambito.roles.includes('supervisor')
   const veCorrecciones = supervisa || compras
   const descongela = !!ambito && ['bodega', 'produccion', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
-  // El encargado de compras entra directo a sus pedidos.
-  useEffect(() => { if (encargaCompras && !administra) setPestana('recibidos') }, [encargaCompras, administra])
-  // La supervisión entra directo a sus correcciones (RF-071).
-  useEffect(() => { if (supervisa && !administra) setPestana('correcciones') }, [supervisa, administra])
+  const urlLeida = useRef(false)
+
+  // Query ?grupo= / ?pestana= (favoritos y enlaces); si no hay, rol por defecto.
+  useEffect(() => {
+    if (urlLeida.current || !ambito) return
+    const params = leerParamsBodega(window.location.search)
+    if (params.pestana) {
+      setPestana(params.pestana)
+      setGrupo(params.grupo || grupoDePestanaBodega(params.pestana))
+      urlLeida.current = true
+      return
+    }
+    if (encargaCompras && !administra) {
+      setPestana('recibidos')
+      setGrupo(grupoDePestanaBodega('recibidos'))
+    } else if (supervisa && !administra) {
+      setPestana('correcciones')
+      setGrupo(grupoDePestanaBodega('correcciones'))
+    }
+    urlLeida.current = true
+  }, [ambito, encargaCompras, administra, supervisa])
+
+  useEffect(() => {
+    if (!urlLeida.current) return
+    sincronizarUrlBodega(grupo, pestana)
+  }, [grupo, pestana])
 
   const cargar = useCallback(async () => {
     if (!sucursal) return
@@ -78,7 +111,7 @@ export default function Bodega() {
     return false
   }
 
-  const pestanas = [
+  const pestanasPlanas = [
     ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'], ['recibir', 'Recibir mercadería'], ['contar', 'Contar'], ['temperaturas', 'Temperaturas'],
     ...(descongela ? [['descongelacion', 'Descongelación']] : []),
     ['reportes', 'Reportes'],
@@ -89,6 +122,24 @@ export default function Bodega() {
     ...(veCorrecciones ? [['correcciones', 'Correcciones']] : []),
     ...(encargaCompras ? [['recibidos', 'Pedidos recibidos']] : []),
   ]
+  const grupos = gruposBodegaVisibles(pestanasPlanas)
+  const grupoActivo = grupos.find((g) => g.id === grupo) || grupos[0]
+  const subPestanas = grupoActivo ? grupoActivo.pestanas : []
+
+  function elegirGrupo(id) {
+    const g = grupos.find((x) => x.id === id)
+    if (!g) return
+    setGrupo(id)
+    const sigue = g.pestanas.some(([pid]) => pid === pestana)
+    if (!sigue && g.pestanas[0]) setPestana(g.pestanas[0][0])
+    setAviso({ tipo: '', texto: '' })
+  }
+
+  function elegirPestana(id) {
+    setPestana(id)
+    setGrupo(grupoDePestanaBodega(id))
+    setAviso({ tipo: '', texto: '' })
+  }
 
   return (
     <>
@@ -98,12 +149,28 @@ export default function Bodega() {
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
-        <div className="pestanas" role="tablist">
-          {pestanas.map(([id, nombre]) => (
-            <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? 'primario' : ''}
-              onClick={() => { setPestana(id); setAviso({ tipo: '', texto: '' }) }}>{nombre}</button>
+        <div className="nav-grupos" role="tablist" aria-label="Grupos de bodega">
+          {grupos.map((g) => (
+            <button key={g.id} type="button" role="tab" aria-selected={grupoActivo && grupoActivo.id === g.id}
+              className={grupoActivo && grupoActivo.id === g.id ? 'primario' : ''}
+              onClick={() => elegirGrupo(g.id)}>{g.nombre}</button>
           ))}
         </div>
+        {subPestanas.length > 1 && (
+          <div className="pestanas pestanas-sub" role="tablist" aria-label="Vistas del grupo">
+            {subPestanas.map(([id, nombre, meta]) => (
+              <button key={id} type="button" role="tab" aria-selected={pestana === id}
+                className={pestana === id ? 'primario' : ''}
+                onClick={() => elegirPestana(id)}>
+                {nombre}
+                {pestanaEsSimulacion(meta) && <span className="etiqueta-simulacion">Simulación</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {subPestanas.length === 1 && pestanaEsSimulacion(subPestanas[0][2]) && (
+          <p className="chico bloque-simulacion"><span className="etiqueta-simulacion">Simulación</span> Vista orientativa hasta protocolo sanitario aprobado.</p>
+        )}
         {existencias === null && !errorAmbito && <p className="chico">Cargando…</p>}
         {existencias !== null && pestana === 'existencias' && (
           <div className="bloque">
