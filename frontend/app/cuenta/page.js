@@ -52,6 +52,7 @@ export default function Cuenta() {
 
   return (
     <main className="ingreso panel">
+      <img className="logo-ingreso" src="/logo-fadwa.png" alt="Cafetería Fadwa" width="110" height="122" />
       <h1>Mi cuenta</h1>
       <p className="chico">Verificación en dos pasos</p>
       {requerido && !listo && <div className="aviso" role="status" data-testid="aviso-2fa-requerido">{AVISO_2FA_REQUERIDO}</div>}

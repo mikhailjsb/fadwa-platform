@@ -110,3 +110,18 @@ label { display: grid; gap: .25rem; font-size: .9rem; color: var(--muted); }
 @media (max-width: 600px) { .retiro-busqueda { grid-template-columns: 1fr; } }
 
 .pasos { margin: 0; padding-left: 1.3rem; display: grid; gap: .35rem; }
+
+/* Enlaces y pantallas de ingreso con la identidad del sitio (crema, café, verde azulado y dorado). */
+a { color: var(--teal); text-underline-offset: 3px; }
+a:hover { color: var(--brown); }
+.logo-ingreso { justify-self: center; height: auto; width: 130px; }
+.centro { text-align: center; margin: 0; }
+.ingreso h1 { text-align: center; }
+.ingreso.panel { padding: 1.75rem 1.75rem 1.5rem; box-shadow: 0 10px 30px rgba(54, 33, 20, .08); border-top: 5px solid var(--gold); }
+.separador { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: .85rem; }
+.separador::before, .separador::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+a.boton-google { justify-content: center; text-decoration: none; font-weight: 600; width: 100%; }
+a.boton-google:hover { background: var(--teal-light); }
+.volver-sitio { justify-self: center; font-size: .88rem; }
+.ingreso .pasos { color: var(--brown); }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }

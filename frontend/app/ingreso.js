@@ -68,8 +68,8 @@ export default function Ingreso() {
 
   return (
     <main className="ingreso panel">
-      <h1>Fadwa</h1>
-      <p className="chico">Caja y cocina</p>
+      <img className="logo-ingreso" src="/logo-fadwa.png" alt="Cafetería Fadwa" width="150" height="166" />
+      <p className="chico centro">Plataforma del equipo · caja, cocina, bodega y gestión</p>
       {error && <div className="aviso error" role="alert">{error}</div>}
       <form onSubmit={entrar} style={{ display: 'grid', gap: '.8rem' }}>
         {pasoGoogle ? (
@@ -90,10 +90,12 @@ export default function Ingreso() {
         <button className="primario" disabled={ocupado || !lista}>{ocupado ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
       {googleListo && !pasoGoogle && (
-        <p style={{ marginTop: '1rem', textAlign: 'center' }}>
-          <a href={urlApi('/auth/google')} data-testid="entrar-con-google">Entrar con Google</a>
-        </p>
+        <>
+          <div className="separador"><span>o</span></div>
+          <a className="boton boton-google" href={urlApi('/auth/google')} data-testid="entrar-con-google">Entrar con Google</a>
+        </>
       )}
+      <a className="volver-sitio" href="https://web-staging-91bf4c90.up.railway.app/">← Volver al sitio de la cafetería</a>
     </main>
   )
 }
