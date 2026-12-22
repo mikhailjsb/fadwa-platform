@@ -148,9 +148,12 @@ def test_importar_carta_desde_el_mantenedor_carga_la_carta_operativa_sin_publica
     inf = r.json()
     assert inf["publicado"] is False and inf["categorias"] >= 6 and inf["items_activos"] >= 90
     assert inf["creados"]["productos"] == inf["items_activos"] and inf["creados"]["categorias"] == inf["categorias"]
-    # la caja del local ya ve los productos con su precio
+    # la caja del local ya ve los productos con su precio y categoría comercial
     carta = cajera.get("/cafeteria/sucursales/A/carta").json()
     assert len(carta) >= inf["items_activos"] and all(p["precio_clp"] > 0 for p in carta)
+    assert all("categoria_id" in p and "categoria" in p for p in carta)
+    cats = {p["categoria_id"] for p in carta if p.get("categoria_id")}
+    assert len(cats) >= 6
     # idempotente: repetir no duplica ni cambia nada
     otra = gerente.post("/cafeteria/sucursales/A/carta/importar").json()
     assert otra["creados"] == {"categorias": 0, "productos": 0, "variantes": 0} and otra["sin_cambio"]["productos"] == inf["items_activos"]
@@ -222,10 +225,23 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
     assert cajera.put(base + "/plano", json={"ancho_cm": 450, "alto_cm": 900}).status_code == 403
     assert clientes["cajera-b"].get(base).status_code == 404
     for malo in ({"ancho_cm": 100, "alto_cm": 900}, {"ancho_cm": 450}, {"ancho_cm": 450, "alto_cm": 900, "x": 1},
-                 {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "dragon", "nombre": "x", "x": 0, "y": 0, "ancho": 50, "alto": 50}]}):
+                 {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "dragon", "nombre": "x", "x": 0, "y": 0, "ancho": 50, "alto": 50}]},
+                 {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "zona", "nombre": "Patio", "x": 0, "y": 0, "ancho": 100, "alto": 100, "color": "fucsia"}]}):
         assert gerente.put(base + "/plano", json=malo).status_code == 422, malo
-    plano = {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 20, "ancho": 70, "alto": 260}]}
-    assert gerente.put(base + "/plano", json=plano).json()["elementos"][0]["nombre"] == "Mesón"
+    plano = {
+        "ancho_cm": 450, "alto_cm": 900,
+        "elementos": [
+            {"tipo": "zona", "nombre": "Entrada / Esquina", "x": 0, "y": 0, "ancho": 200, "alto": 200, "color": "menta", "rotacion": 0},
+            {"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 300, "ancho": 90, "alto": 220, "rotacion": 90},
+            {"tipo": "vitrina_curva", "nombre": "Vitrina curva", "x": 120, "y": 300, "ancho": 100, "alto": 160},
+            {"tipo": "cafe_turco", "nombre": "Estación café turco", "x": 230, "y": 300, "ancho": 70, "alto": 70},
+            {"tipo": "vajillero", "nombre": "Vajillero", "x": 320, "y": 300, "ancho": 80, "alto": 160},
+        ],
+    }
+    guardado = gerente.put(base + "/plano", json=plano).json()["elementos"]
+    assert guardado[0]["nombre"] == "Entrada / Esquina" and guardado[0]["color"] == "menta"
+    assert guardado[1]["rotacion"] == 90 and guardado[2]["tipo"] == "vitrina_curva"
+    assert guardado[3]["tipo"] == "cafe_turco" and guardado[4]["tipo"] == "vajillero"
     # mesas: crear, ubicar y mover; todo o nada
     m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
     m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()
