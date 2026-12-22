@@ -15,6 +15,11 @@ Parche de experiencia de uso; sin cambios de API, contrato ni base de datos.
 - **«Mi cuenta» con 2FA obligatorio sin activar:** ya no ofrece «Ir a la caja» ni «Accesos» (el servidor responde 403 hasta activarlo); muestra 3 pasos numerados para enrolar el autenticador y «Salir».
 - **Enlaces** del front con el verde de la marca (antes azul del navegador) y foco visible en dorado.
 
+- **Accesos:** usa la barra común (marca, pantallas, Mi cuenta, Salir); el formulario va en su propia tarjeta («Dar un acceso»); cada cuenta es una tarjeta con insignias (2 pasos, Google) y sus roles como etiquetas con «×» para quitar. Medido a 1440 y 390 px.
+
+### Corregido
+- **Ingreso con Google sin 2FA activo:** el servidor ya dejaba entrar para enrolarse, pero `/` recibía 403 de `/cafeteria/yo` y volvía a mostrar el formulario de ingreso. Ahora consulta `GET /sesion` (`mfa_pendiente`) y va a «Mi cuenta» con los 3 pasos. Prueba nueva en `tests/cuenta.test.mjs`.
+
 ### Confirmado (no es un defecto)
 - El súper administrador `admin` ingresa con usuario y clave (`POST /sesion` 200) pero queda en «Mi cuenta» hasta enrolar su 2FA; es el diseño de B-18. Verificado en Firefox contra staging.
 
