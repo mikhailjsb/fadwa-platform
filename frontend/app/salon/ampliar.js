@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiCaida } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import {
-  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
+  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, quitarElemento,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -22,7 +22,7 @@ export default function AmpliarPlano({
 }) {
   const [mesas, setMesas] = useState([])
   const [elementos, setElementos] = useState([])
-  const [medidas, setMedidas] = useState({ ancho_cm: 450, alto_cm: 900 })
+  const [medidas, setMedidas] = useState({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm })
   const [original, setOriginal] = useState(null)
   const [editar, setEditar] = useState(false)
   const [moverFijos, setMoverFijos] = useState(true)
@@ -382,7 +382,13 @@ export default function AmpliarPlano({
                 }} />
                 <label className="casilla"><input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} /> Elegir varias mesas</label>
                 <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
-                <button onClick={() => { setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }); setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))) }}>Cargar plano Oficina N°14</button>
+                <button type="button" className="primario" data-testid="ordenar-salon-fadwa-modal" onClick={() => {
+                  const r = ordenarSalonFadwa(mesas, PLANTILLA_OFICINA_14)
+                  setMedidas(r.medidas); setElementos(r.elementos); setMesas(r.mesas); setSelFijo(null); setSels([])
+                  setAviso({ tipo: 'ok', texto: `Salón ordenado como «${PLANTILLA_OFICINA_14.nombre}». Guarda para aplicar.` })
+                }}>Ordenar salón Fadwa</button>
+                <button type="button" onClick={() => { setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }); setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))) }}>Cargar plano Oficina 14 (solo mobiliario)</button>
+                <button type="button" onClick={() => { setMedidas({ ancho_cm: PLANTILLA_EXPANSION.ancho_cm, alto_cm: PLANTILLA_EXPANSION.alto_cm }); setElementos(PLANTILLA_EXPANSION.elementos.map((e) => ({ ...e }))) }}>Proyección expansión (Of. 13 + 14 / Patio)</button>
                 <p className="chico">{puestas.length} mesas · local {medidas.ancho_cm / 100} × {medidas.alto_cm / 100} m · {fuera.length} fuera</p>
               </section>
             )}

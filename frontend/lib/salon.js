@@ -48,10 +48,16 @@ export const ALTO_ETIQUETA_ZONA = 36
 export const TIPOS_ZONA = new Set(['zona_espera', 'zona'])
 
 /** Decoración de piso (alfombras/kilim): capa inferior, no bloquea mesas. */
-export const TIPOS_PISO = new Set(['alfombra'])
+export const TIPOS_PISO = new Set(['alfombra', 'alfombra_kilim'])
 
-/** Tipos que nunca chocan con mesas (zonas, piso, puertas, ventanales abiertos). */
-export const TIPOS_SIN_CHOQUE = new Set([...TIPOS_ZONA, ...TIPOS_PISO, 'puerta', 'ventanal'])
+/** Luminarias y adornos que no bloquean circulación ni mesas. */
+export const TIPOS_DECORATIVOS = new Set(['farol_arabe'])
+
+/** Tipos que nunca chocan con mesas (zonas, piso, puertas, ventanales, faroles). */
+export const TIPOS_SIN_CHOQUE = new Set([
+  ...TIPOS_ZONA, ...TIPOS_PISO, ...TIPOS_DECORATIVOS,
+  'puerta', 'puerta_acceso', 'ventanal',
+])
 
 export function esZona(tipo) {
   return TIPOS_ZONA.has(tipo)
@@ -83,6 +89,11 @@ export function colorAmbiente(id) {
 
 /** Plantillas rápidas de ambiente (local real + patio/terraza). */
 export const PLANTILLAS_ZONA = [
+  { nombre: 'Rincón cultural y espera', color: 'terracota_suave', ancho: 290, alto: 280 },
+  { nombre: 'Salón · Área de atención', color: 'crema', ancho: 290, alto: 700 },
+  { nombre: 'Barra Fadwa', color: 'menta', ancho: 200, alto: 300 },
+  { nombre: 'Barista y cocina', color: 'arena', ancho: 114, alto: 420 },
+  { nombre: 'Trastienda y personal', color: 'salvia', ancho: 300, alto: 260 },
   { nombre: 'Entrada / Esquina', color: 'menta', ancho: 200, alto: 200 },
   { nombre: 'Área de espera', color: 'teal_claro', ancho: 294, alto: 279 },
   { nombre: 'Interior', color: 'crema', ancho: 300, alto: 400 },
@@ -91,25 +102,40 @@ export const PLANTILLAS_ZONA = [
   { nombre: 'Terraza', color: 'arena', ancho: 260, alto: 280 },
 ]
 
-/** Objetos del local (operación + decoración / arquitectura). */
+/** Objetos del local (operación + tradición/cultura + arquitectura). Tipos antiguos se conservan por compatibilidad con planos guardados. */
 export const TIPOS_OBJETO = [
-  ['meson', 'Mesón'], ['barra', 'Barra'], ['vitrina', 'Vitrina'], ['vitrina_curva', 'Vitrina curva'],
+  // Operación
+  ['meson', 'Mesón'], ['meson_l', 'Mesón tipo L'], ['meson_barra', 'Mesón / barra'], ['barra', 'Barra'],
+  ['vitrina', 'Vitrina'], ['vitrina_curva', 'Vitrina curva'], ['vitrina_dulces', 'Vitrina dulces árabes'],
   ['caja', 'Caja'], ['cafetera', 'Cafetera espresso'], ['cafe_turco', 'Estación café turco'],
-  ['vajillero', 'Vajillero'], ['refrigerador', 'Refrigerador'], ['lavafondo', 'Lavafondos'],
-  ['horno', 'Horno'], ['estante', 'Estante'], ['atril', 'Atril'], ['carro_cafe', 'Carro de café'],
-  ['bano', 'Baño'], ['puerta', 'Puerta'], ['ventanal', 'Ventanal'], ['pared', 'Pared'],
-  ['planta', 'Planta'], ['jardinera', 'Jardinera'], ['alfombra', 'Alfombra / kilim'],
-  ['sofa', 'Sofá / banqueta'], ['sillon', 'Sillón'], ['toldo', 'Toldo'], ['quitasol', 'Quitasol'],
-  ['otro', 'Otro'],
+  ['estacion_cafe_turco', 'Estación café turco'], ['samovar_te', 'Estación té / samovar'],
+  ['vajillero', 'Vajillero'], ['vajillero_cultural', 'Vajillero cultural'],
+  ['refrigerador', 'Refrigerador'], ['lavafondo', 'Lavafondos'], ['horno', 'Horno'],
+  ['estante', 'Estante'], ['estante_l', 'Estante tipo L'], ['atril', 'Atril'], ['carro_cafe', 'Carro de café'],
+  ['bano', 'Baño'], ['bano_personal', 'Baño personal'],
+  // Tradición y cultura
+  ['alfombra', 'Alfombra / kilim'], ['alfombra_kilim', 'Alfombra kilim'],
+  ['banca_kilim', 'Banca con cojines kilim'], ['mesa_baja_arabe', 'Mesa baja árabe'],
+  ['rincon_cultural', 'Rincón cultural / taller'], ['farol_arabe', 'Farol / lámpara árabe'],
+  ['olivo_terracota', 'Olivo en terracota'], ['sofa', 'Sofá / banqueta'], ['sillon', 'Sillón'],
+  // Arquitectura
+  ['puerta', 'Puerta'], ['puerta_acceso', 'Puerta de acceso'], ['ventanal', 'Ventanal'],
+  ['pared', 'Pared'], ['muro', 'Muro'], ['planta', 'Planta'], ['jardinera', 'Jardinera'],
+  ['toldo', 'Toldo'], ['quitasol', 'Quitasol'], ['otro', 'Otro'],
 ]
 
 export const MEDIDA_OBJETO = {
-  meson: [90, 220], barra: [80, 250], vitrina: [90, 180], vitrina_curva: [100, 160], caja: [60, 100],
-  cafetera: [50, 100], cafe_turco: [70, 70], vajillero: [80, 160], refrigerador: [90, 100],
-  lavafondo: [60, 50], horno: [55, 85], estante: [45, 140], atril: [50, 50], carro_cafe: [60, 80],
-  bano: [150, 100], puerta: [90, 20], ventanal: [160, 18], pared: [20, 200],
-  planta: [40, 40], jardinera: [120, 50], alfombra: [160, 120], sofa: [160, 70], sillon: [70, 70],
-  toldo: [200, 40], quitasol: [90, 90], otro: [80, 80],
+  meson: [70, 260], meson_l: [106, 280], meson_barra: [80, 250], barra: [80, 250],
+  vitrina: [90, 180], vitrina_curva: [100, 160], vitrina_dulces: [90, 180], caja: [60, 100],
+  cafetera: [50, 100], cafe_turco: [70, 70], estacion_cafe_turco: [70, 70], samovar_te: [60, 60],
+  vajillero: [45, 140], vajillero_cultural: [45, 140], refrigerador: [90, 100],
+  lavafondo: [60, 50], horno: [55, 85], estante: [45, 140], estante_l: [150, 60],
+  atril: [50, 50], carro_cafe: [60, 80], bano: [150, 100], bano_personal: [150, 100],
+  alfombra: [160, 120], alfombra_kilim: [200, 160], banca_kilim: [160, 55],
+  mesa_baja_arabe: [80, 80], rincon_cultural: [70, 70], farol_arabe: [35, 35],
+  olivo_terracota: [45, 45], sofa: [160, 70], sillon: [70, 70],
+  puerta: [90, 20], puerta_acceso: [140, 20], ventanal: [18, 400], pared: [20, 200], muro: [20, 200],
+  planta: [40, 40], jardinera: [120, 50], toldo: [200, 40], quitasol: [90, 90], otro: [80, 80],
 }
 
 /** Catálogo de «Agregar» organizado por categoría (galería del editor). */
@@ -131,19 +157,27 @@ export const CATALOGO = [
     items: PLANTILLAS_ZONA.map((z) => ({ clase: 'zona', ...z })),
   },
   {
-    id: 'operacion',
-    nombre: 'Operación cafetería',
+    id: 'tradicion',
+    nombre: 'Tradición y cultura',
     items: [
-      'meson', 'barra', 'vitrina', 'vitrina_curva', 'caja', 'cafetera', 'cafe_turco',
-      'vajillero', 'refrigerador', 'lavafondo', 'horno', 'estante', 'carro_cafe',
+      'estacion_cafe_turco', 'samovar_te', 'vitrina_dulces', 'vajillero_cultural',
+      'alfombra_kilim', 'banca_kilim', 'mesa_baja_arabe', 'rincon_cultural',
+      'farol_arabe', 'olivo_terracota',
     ].map((tipo) => ({ clase: 'objeto', tipo, nombre: Object.fromEntries(TIPOS_OBJETO)[tipo] })),
   },
   {
-    id: 'decoracion',
-    nombre: 'Decoración y arquitectura',
+    id: 'operacion',
+    nombre: 'Operación',
     items: [
-      'planta', 'jardinera', 'alfombra', 'sofa', 'sillon', 'atril',
-      'puerta', 'ventanal', 'pared', 'toldo', 'quitasol',
+      'meson_l', 'meson_barra', 'meson', 'caja', 'cafetera', 'horno', 'refrigerador',
+      'lavafondo', 'estante_l', 'estante', 'bano_personal', 'carro_cafe',
+    ].map((tipo) => ({ clase: 'objeto', tipo, nombre: Object.fromEntries(TIPOS_OBJETO)[tipo] })),
+  },
+  {
+    id: 'arquitectura',
+    nombre: 'Arquitectura',
+    items: [
+      'puerta_acceso', 'ventanal', 'muro', 'toldo', 'quitasol', 'jardinera', 'planta',
     ].map((tipo) => ({ clase: 'objeto', tipo, nombre: Object.fromEntries(TIPOS_OBJETO)[tipo] })),
   },
 ]
@@ -305,46 +339,182 @@ export function redimensionar(pieza, dwCm, dhCm, plano, { min = 30, max = 2000, 
   return { ancho, alto }
 }
 
-// Plantilla base Oficina N°14 (Edificio Los Roques, esquina Arturo Prat con Caupolicán).
-// Cotas del plano de detalle 1:50 + lectura del local real (mesón menta, vitrina curva, café turco,
-// vajillero, zona cultural junto a ventanales). Patio/Terraza se agregan con el editor al ampliar.
+/**
+ * Orden completo del local real: Oficina N°14, Edificio Los Roques
+ * (esquina Arturo Prat con Caupolicán, Chillán). Proporción 6,20 × ~11,40 m
+ * según planta-detalle-oficina-14 y ambientación de @fadwacafecultura.
+ * Pasillo de circulación ≥ 0,90 m entre ambos accesos y la barra.
+ */
 export const PLANTILLA_OFICINA_14 = {
-  ancho_cm: 450,
-  alto_cm: 980,
-  elementos: [
-    // Ambientes (las mesas pueden ir dentro; la etiqueta va fuera del borde superior).
-    { tipo: 'zona', nombre: 'Entrada / Esquina', x: 10, y: 20, ancho: 200, alto: 150, color: 'menta', rotacion: 0 },
-    { tipo: 'zona_espera', nombre: 'Área de espera', x: 150, y: 50, ancho: 294, alto: 269, color: 'teal_claro', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Interior', x: 10, y: 180, ancho: 200, alto: 510, color: 'crema', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 180, ancho: 100, alto: 350, color: 'terracota_suave', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona frío', x: 120, y: 390, ancho: 160, alto: 390, color: 'salvia', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona caliente', x: 320, y: 310, ancho: 120, alto: 470, color: 'arena', rotacion: 0 },
-    // Accesos
-    { tipo: 'puerta', nombre: 'Acceso esquina', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0, color: 'lino' },
-    { tipo: 'puerta', nombre: 'Acceso estacionamiento', x: 10, y: 900, ancho: 20, alto: 70, rotacion: 0, color: 'lino' },
-    // Mesón principal menta (frente): espresso, caja y café turco
-    { tipo: 'meson', nombre: 'Mesón', x: 200, y: 360, ancho: 90, alto: 280, rotacion: 0, color: 'menta' },
-    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 210, y: 380, ancho: 50, alto: 90, rotacion: 0, color: 'lino' },
-    { tipo: 'caja', nombre: 'Caja', x: 215, y: 490, ancho: 60, alto: 80, rotacion: 0, color: 'arena' },
-    { tipo: 'cafe_turco', nombre: 'Estación café turco', x: 210, y: 580, ancho: 70, alto: 50, rotacion: 0, color: 'terracota_suave' },
-    // Vitrinas y vajillero
-    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 130, y: 420, ancho: 100, alto: 160, rotacion: 0, color: 'teal_claro' },
-    { tipo: 'vajillero', nombre: 'Vajillero', x: 300, y: 400, ancho: 70, alto: 160, rotacion: 0, color: 'arena' },
-    { tipo: 'vitrina', nombre: 'Vitrina', x: 140, y: 620, ancho: 90, alto: 120, rotacion: 0, color: 'teal_claro' },
-    // Línea caliente / muro derecho
-    { tipo: 'estante', nombre: 'Estante', x: 395, y: 50, ancho: 45, alto: 140, rotacion: 0, color: 'lino' },
-    { tipo: 'horno', nombre: 'Horno eléctrico', x: 385, y: 210, ancho: 55, alto: 85, rotacion: 0, color: 'lino' },
-    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 370, y: 420, ancho: 70, alto: 200, rotacion: 0, color: 'salvia' },
-    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 380, y: 640, ancho: 60, alto: 50, rotacion: 0, color: 'teal_claro' },
-    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 145, y: 760, ancho: 90, alto: 100, rotacion: 0, color: 'salvia' },
-    // Zona cultural
-    { tipo: 'atril', nombre: 'Atril', x: 25, y: 220, ancho: 50, alto: 50, rotacion: 0, color: 'crema' },
-    { tipo: 'atril', nombre: 'Atril', x: 25, y: 300, ancho: 50, alto: 50, rotacion: 0, color: 'crema' },
-    { tipo: 'planta', nombre: 'Planta', x: 30, y: 380, ancho: 40, alto: 40, rotacion: 0, color: 'menta' },
-    // Fondo
-    { tipo: 'estante', nombre: 'Estante tipo L', x: 250, y: 860, ancho: 120, alto: 50, rotacion: 0, color: 'lino' },
-    { tipo: 'bano', nombre: 'Baño del personal', x: 290, y: 870, ancho: 150, alto: 100, rotacion: 0, color: 'crema' },
+  id: 'oficina_14',
+  nombre: 'Ordenar plano real Fadwa (Oficina 14)',
+  ancho_cm: 620,
+  alto_cm: 1140,
+  /** Huecos preferidos para mesas del salón (conservan id/nombre al ordenar). */
+  slots_mesas: [
+    // Dos columnas con pasillo ≥ 0,90 m hacia la barra (barra en x≈310).
+    { pos_x: 30, pos_y: 90 }, { pos_x: 140, pos_y: 90 },
+    { pos_x: 30, pos_y: 260 }, { pos_x: 140, pos_y: 260 },
+    { pos_x: 30, pos_y: 430 }, { pos_x: 140, pos_y: 430 },
+    { pos_x: 30, pos_y: 600 }, { pos_x: 140, pos_y: 600 },
+    { pos_x: 85, pos_y: 175 }, { pos_x: 85, pos_y: 345 },
+    { pos_x: 85, pos_y: 515 }, { pos_x: 85, pos_y: 685 },
   ],
+  elementos: [
+    // 1. Rincón cultural y espera (superior derecha, ~2,9 × 2,8 m)
+    { tipo: 'zona_espera', nombre: 'Rincón cultural y espera', x: 320, y: 50, ancho: 290, alto: 280, color: 'terracota_suave', rotacion: 0 },
+    // 2. Salón · Área de atención (franja izquierda junto a ventanales, ~2,9 × 7,0 m)
+    { tipo: 'zona', nombre: 'Salón · Área de atención', x: 10, y: 50, ancho: 290, alto: 700, color: 'crema', rotacion: 0 },
+    // 3. Barra Fadwa (bloque central-derecho mirando al salón)
+    { tipo: 'zona', nombre: 'Barra Fadwa', x: 310, y: 350, ancho: 200, alto: 300, color: 'menta', rotacion: 0 },
+    // 4. Barista y cocina (pasillo ~1,14 m contra el muro derecho)
+    { tipo: 'zona', nombre: 'Barista y cocina', x: 506, y: 350, ancho: 114, alto: 420, color: 'arena', rotacion: 0 },
+    // 5. Trastienda y personal (inferior derecha, ~2,6 m de fondo)
+    { tipo: 'zona', nombre: 'Trastienda y personal', x: 310, y: 870, ancho: 300, alto: 260, color: 'salvia', rotacion: 0 },
+
+    // Accesos reales y ventanales del frente de atención
+    { tipo: 'puerta_acceso', nombre: 'Acceso desde el interior', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0, color: 'lino' },
+    { tipo: 'puerta_acceso', nombre: 'Acceso desde estacionamiento', x: 10, y: 1070, ancho: 20, alto: 60, rotacion: 0, color: 'lino' },
+    { tipo: 'ventanal', nombre: 'Ventanal atención', x: 0, y: 80, ancho: 18, alto: 520, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'ventanal', nombre: 'Ventanal frente', x: 180, y: 0, ancho: 200, alto: 18, rotacion: 0, color: 'teal_claro' },
+
+    // Rincón cultural: kilim bajo mesa baja + banca tatreez + sillones + olivo + atril
+    { tipo: 'alfombra_kilim', nombre: 'Alfombra kilim', x: 340, y: 80, ancho: 200, alto: 160, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'mesa_baja_arabe', nombre: 'Mesa baja árabe', x: 390, y: 120, ancho: 80, alto: 80, rotacion: 0, color: 'arena' },
+    { tipo: 'banca_kilim', nombre: 'Banca con cojines kilim', x: 340, y: 255, ancho: 160, alto: 55, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'sillon', nombre: 'Sillón', x: 520, y: 90, ancho: 70, alto: 70, rotacion: 0, color: 'arena' },
+    { tipo: 'sillon', nombre: 'Sillón', x: 520, y: 180, ancho: 70, alto: 70, rotacion: 0, color: 'arena' },
+    { tipo: 'olivo_terracota', nombre: 'Olivo en terracota', x: 560, y: 270, ancho: 45, alto: 45, rotacion: 0, color: 'menta' },
+    { tipo: 'rincon_cultural', nombre: 'Rincón cultural / taller', x: 340, y: 70, ancho: 70, alto: 70, rotacion: 0, color: 'crema' },
+    { tipo: 'farol_arabe', nombre: 'Farol árabe', x: 480, y: 70, ancho: 35, alto: 35, rotacion: 0, color: 'arena' },
+
+    // Salón: olivos y faroles cálidos (las mesas las ubica «Ordenar salón Fadwa»)
+    { tipo: 'olivo_terracota', nombre: 'Olivo en terracota', x: 25, y: 200, ancho: 45, alto: 45, rotacion: 0, color: 'menta' },
+    { tipo: 'olivo_terracota', nombre: 'Olivo en terracota', x: 25, y: 480, ancho: 45, alto: 45, rotacion: 0, color: 'menta' },
+    { tipo: 'farol_arabe', nombre: 'Farol árabe', x: 250, y: 150, ancho: 35, alto: 35, rotacion: 0, color: 'arena' },
+    { tipo: 'farol_arabe', nombre: 'Farol árabe', x: 250, y: 400, ancho: 35, alto: 35, rotacion: 0, color: 'arena' },
+    { tipo: 'farol_arabe', nombre: 'Farol árabe', x: 250, y: 650, ancho: 35, alto: 35, rotacion: 0, color: 'arena' },
+
+    // Barra Fadwa: mesón L menta + vitrina dulces + caja
+    { tipo: 'meson_l', nombre: 'Mesón tipo L', x: 310, y: 360, ancho: 106, alto: 280, rotacion: 0, color: 'menta' },
+    { tipo: 'vitrina_dulces', nombre: 'Vitrina dulces árabes', x: 420, y: 370, ancho: 90, alto: 180, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'caja', nombre: 'Caja', x: 430, y: 560, ancho: 60, alto: 100, rotacion: 0, color: 'arena' },
+
+    // Barista y cocina (detrás de la barra)
+    { tipo: 'vajillero_cultural', nombre: 'Vajillero cultural', x: 565, y: 360, ancho: 45, alto: 140, rotacion: 0, color: 'arena' },
+    { tipo: 'meson', nombre: 'Mesón', x: 510, y: 500, ancho: 70, alto: 260, rotacion: 0, color: 'salvia' },
+    { tipo: 'horno', nombre: 'Horno eléctrico', x: 555, y: 520, ancho: 55, alto: 85, rotacion: 0, color: 'lino' },
+    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 555, y: 620, ancho: 50, alto: 100, rotacion: 0, color: 'lino' },
+    { tipo: 'estacion_cafe_turco', nombre: 'Estación café turco', x: 512, y: 640, ancho: 50, alto: 70, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 520, y: 780, ancho: 60, alto: 50, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'samovar_te', nombre: 'Estación té / samovar', x: 512, y: 720, ancho: 55, alto: 55, rotacion: 0, color: 'arena' },
+
+    // Trastienda y personal
+    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 320, y: 900, ancho: 90, alto: 100, rotacion: 0, color: 'salvia' },
+    { tipo: 'estante_l', nombre: 'Estante tipo L', x: 430, y: 900, ancho: 150, alto: 60, rotacion: 0, color: 'lino' },
+    { tipo: 'bano_personal', nombre: 'Baño personal', x: 450, y: 980, ancho: 150, alto: 100, rotacion: 0, color: 'crema' },
+  ],
+}
+
+/**
+ * Proyección de ampliación Oficinas 13 + 14 con patio/terraza
+ * (propuesta-de-plano: 13,22 × 7,69 m).
+ */
+export const PLANTILLA_EXPANSION = {
+  id: 'expansion_13_14',
+  nombre: 'Proyección expansión (Of. 13 + 14 / Patio)',
+  ancho_cm: 1322,
+  alto_cm: 769,
+  slots_mesas: [
+    { pos_x: 40, pos_y: 80 }, { pos_x: 160, pos_y: 80 }, { pos_x: 280, pos_y: 80 },
+    { pos_x: 40, pos_y: 250 }, { pos_x: 160, pos_y: 250 }, { pos_x: 280, pos_y: 250 },
+    { pos_x: 40, pos_y: 420 }, { pos_x: 160, pos_y: 420 }, { pos_x: 280, pos_y: 420 },
+    { pos_x: 700, pos_y: 120 }, { pos_x: 820, pos_y: 120 }, { pos_x: 940, pos_y: 120 },
+    { pos_x: 700, pos_y: 300 }, { pos_x: 820, pos_y: 300 }, { pos_x: 940, pos_y: 300 },
+  ],
+  elementos: [
+    { tipo: 'zona', nombre: 'Salón · Oficina 14', x: 10, y: 40, ancho: 400, alto: 500, color: 'crema', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Salón · Oficina 13', x: 420, y: 40, ancho: 380, alto: 500, color: 'teal_claro', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Barra Fadwa', x: 820, y: 40, ancho: 220, alto: 360, color: 'menta', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Barista y cocina', x: 1040, y: 40, ancho: 140, alto: 400, color: 'arena', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Rincón cultural y espera', x: 420, y: 40, ancho: 200, alto: 200, color: 'terracota_suave', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Patio / terraza', x: 10, y: 560, ancho: 900, alto: 190, color: 'salvia', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Trastienda y personal', x: 1040, y: 460, ancho: 260, alto: 280, color: 'lino', rotacion: 0 },
+
+    { tipo: 'puerta_acceso', nombre: 'Acceso desde el interior', x: 60, y: 0, ancho: 140, alto: 20, rotacion: 0, color: 'lino' },
+    { tipo: 'puerta_acceso', nombre: 'Acceso patio', x: 200, y: 540, ancho: 120, alto: 20, rotacion: 0, color: 'lino' },
+    { tipo: 'ventanal', nombre: 'Ventanal atención', x: 0, y: 60, ancho: 18, alto: 400, rotacion: 0, color: 'teal_claro' },
+
+    { tipo: 'alfombra_kilim', nombre: 'Alfombra kilim', x: 440, y: 60, ancho: 160, alto: 120, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'mesa_baja_arabe', nombre: 'Mesa baja árabe', x: 480, y: 90, ancho: 80, alto: 80, rotacion: 0, color: 'arena' },
+    { tipo: 'banca_kilim', nombre: 'Banca con cojines kilim', x: 440, y: 180, ancho: 160, alto: 55, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'rincon_cultural', nombre: 'Rincón cultural / taller', x: 550, y: 60, ancho: 70, alto: 70, rotacion: 0, color: 'crema' },
+    { tipo: 'olivo_terracota', nombre: 'Olivo en terracota', x: 30, y: 200, ancho: 45, alto: 45, rotacion: 0, color: 'menta' },
+
+    { tipo: 'meson_l', nombre: 'Mesón tipo L', x: 830, y: 60, ancho: 106, alto: 280, rotacion: 0, color: 'menta' },
+    { tipo: 'vitrina_dulces', nombre: 'Vitrina dulces árabes', x: 940, y: 70, ancho: 90, alto: 180, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'caja', nombre: 'Caja', x: 950, y: 260, ancho: 60, alto: 100, rotacion: 0, color: 'arena' },
+    { tipo: 'vajillero_cultural', nombre: 'Vajillero cultural', x: 1120, y: 50, ancho: 45, alto: 140, rotacion: 0, color: 'arena' },
+    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 1110, y: 210, ancho: 50, alto: 100, rotacion: 0, color: 'lino' },
+    { tipo: 'estacion_cafe_turco', nombre: 'Estación café turco', x: 1050, y: 220, ancho: 55, alto: 70, rotacion: 0, color: 'terracota_suave' },
+    { tipo: 'horno', nombre: 'Horno eléctrico', x: 1110, y: 330, ancho: 55, alto: 85, rotacion: 0, color: 'lino' },
+    { tipo: 'meson', nombre: 'Mesón', x: 1050, y: 50, ancho: 70, alto: 150, rotacion: 0, color: 'salvia' },
+    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 1100, y: 420, ancho: 60, alto: 50, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 1050, y: 490, ancho: 90, alto: 100, rotacion: 0, color: 'salvia' },
+    { tipo: 'estante_l', nombre: 'Estante tipo L', x: 1150, y: 490, ancho: 140, alto: 60, rotacion: 0, color: 'lino' },
+    { tipo: 'bano_personal', nombre: 'Baño personal', x: 1140, y: 580, ancho: 150, alto: 100, rotacion: 0, color: 'crema' },
+
+    // Patio: toldos y quitasoles
+    { tipo: 'toldo', nombre: 'Toldo', x: 40, y: 580, ancho: 280, alto: 40, rotacion: 0, color: 'arena' },
+    { tipo: 'toldo', nombre: 'Toldo', x: 360, y: 580, ancho: 280, alto: 40, rotacion: 0, color: 'arena' },
+    { tipo: 'quitasol', nombre: 'Quitasol', x: 80, y: 640, ancho: 90, alto: 90, rotacion: 0, color: 'arena' },
+    { tipo: 'quitasol', nombre: 'Quitasol', x: 220, y: 640, ancho: 90, alto: 90, rotacion: 0, color: 'arena' },
+    { tipo: 'quitasol', nombre: 'Quitasol', x: 400, y: 640, ancho: 90, alto: 90, rotacion: 0, color: 'arena' },
+    { tipo: 'quitasol', nombre: 'Quitasol', x: 540, y: 640, ancho: 90, alto: 90, rotacion: 0, color: 'arena' },
+    { tipo: 'jardinera', nombre: 'Jardinera', x: 680, y: 650, ancho: 180, alto: 50, rotacion: 0, color: 'menta' },
+    { tipo: 'olivo_terracota', nombre: 'Olivo en terracota', x: 650, y: 640, ancho: 45, alto: 45, rotacion: 0, color: 'menta' },
+  ],
+}
+
+export const PLANTILLAS_PLANO = [PLANTILLA_OFICINA_14, PLANTILLA_EXPANSION]
+
+/**
+ * Ordena zonas, mobiliario cultural/operación y las mesas reales de la sucursal
+ * en huecos válidos sin colisiones, conservando mesa_id y nombre.
+ */
+export function ordenarSalonFadwa(mesas, plantilla = PLANTILLA_OFICINA_14) {
+  const elementos = plantilla.elementos.map((e) => ({ ...e }))
+  const medidas = { ancho_cm: plantilla.ancho_cm, alto_cm: plantilla.alto_cm }
+  const plano = medidas
+  const slots = [...(plantilla.slots_mesas || [])]
+  const ordenables = mesas
+    .filter((m) => m.activa !== false && !m.fusionada_en)
+    .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es') || a.mesa_id.localeCompare(b.mesa_id))
+
+  const ubicadas = []
+  const porId = new Map()
+  for (const m of ordenables) {
+    const ancho = m.ancho_cm || 80
+    const alto = m.alto_cm || 80
+    let pos = null
+    while (slots.length) {
+      const candidato = slots.shift()
+      const probe = { ...m, activa: true, pos_x: candidato.pos_x, pos_y: candidato.pos_y, ancho_cm: ancho, alto_cm: alto, rotacion: m.rotacion || 0 }
+      if (!mesasEnChoque([...ubicadas, probe], elementos).has(m.mesa_id)
+        && candidato.pos_x + ancho <= plano.ancho_cm + 1
+        && candidato.pos_y + alto <= plano.alto_cm + 1) {
+        pos = candidato
+        break
+      }
+    }
+    if (!pos) pos = lugarLibre(ubicadas, elementos, plano, ancho, alto)
+    const puesta = { ...m, activa: true, pos_x: pos.pos_x, pos_y: pos.pos_y }
+    ubicadas.push(puesta)
+    porId.set(m.mesa_id, puesta)
+  }
+
+  const nuevas = mesas.map((m) => (porId.has(m.mesa_id) ? porId.get(m.mesa_id) : m))
+  return { medidas, elementos, mesas: nuevas }
 }
 
 export const NOMBRE_TIPO = Object.fromEntries([

@@ -5,9 +5,9 @@ import { api, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { pesos } from '../../lib/formato.js'
 import {
-  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
+  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, quitarElemento,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -19,7 +19,7 @@ export default function Salon() {
   const [datos, setDatos] = useState(null)
   const [mesas, setMesas] = useState([])
   const [elementos, setElementos] = useState([])
-  const [medidas, setMedidas] = useState({ ancho_cm: 450, alto_cm: 900 })
+  const [medidas, setMedidas] = useState({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm })
   const [editar, setEditar] = useState(false)
   const [moverFijos, setMoverFijos] = useState(true)
   const [sels, setSels] = useState([])
@@ -247,10 +247,22 @@ export default function Salon() {
     if (await llamar('DELETE', `/distribuciones/${distElegida}`, undefined, 'Distribución borrada.')) { setDistElegida(''); await cargar(true) }
   }
 
-  const usarPlantilla = () => {
-    setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm })
-    setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e })))
+  const usarPlantilla = (plantilla = PLANTILLA_OFICINA_14) => {
+    setMedidas({ ancho_cm: plantilla.ancho_cm, alto_cm: plantilla.alto_cm })
+    setElementos(plantilla.elementos.map((e) => ({ ...e })))
     setSelFijo(null)
+    setSels([])
+  }
+
+  /** Ordena zonas, cultura, operación y las mesas reales (conserva id/nombre). */
+  const ordenarSalon = (plantilla = PLANTILLA_OFICINA_14) => {
+    const r = ordenarSalonFadwa(mesas, plantilla)
+    setMedidas(r.medidas)
+    setElementos(r.elementos)
+    setMesas(r.mesas)
+    setSelFijo(null)
+    setSels([])
+    setAviso({ tipo: 'ok', texto: `Salón ordenado como «${plantilla.nombre}». Revisa y pulsa Guardar.` })
   }
 
   function descartar() {
@@ -271,10 +283,12 @@ export default function Salon() {
         {datos && !datos.plano && !editar && (
           <section className="panel salon-vacio" data-testid="salon-sin-plano">
             <h2>Este local aún no tiene plano</h2>
-            <p>Dibújalo una vez y la caja verá dónde está cada mesa. Puedes partir con el plano de la Oficina N°14 (Edificio Los Roques) y ajustar lo que haga falta.</p>
+            <p>Dibújalo una vez y la caja verá dónde está cada mesa. Puedes partir con el orden real de la Oficina N°14 (Edificio Los Roques, Chillán) según la tradición de Cafetería Fadwa.</p>
             {puedeEditar
-              ? <div className="fila"><button className="primario" onClick={() => { usarPlantilla(); setEditar(true) }}>Usar el plano de la Oficina N°14</button>
-                <button onClick={() => { setMedidas({ ancho_cm: 450, alto_cm: 900 }); setElementos([]); setEditar(true) }}>Empezar en blanco</button></div>
+              ? <div className="fila">
+                <button className="primario" onClick={() => { ordenarSalon(PLANTILLA_OFICINA_14); setEditar(true) }} data-testid="usar-plano-oficina-14">Ordenar plano real Fadwa (Oficina 14)</button>
+                <button onClick={() => { setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }); setElementos([]); setEditar(true) }}>Empezar en blanco</button>
+              </div>
               : <p className="chico">Pídele a administración que lo configure.</p>}
           </section>
         )}
@@ -433,14 +447,14 @@ export default function Salon() {
               {editar && (
                 <section className="panel" data-testid="panel-agregar">
                   <h3>Agregar</h3>
-                  <p className="chico">Mesas con sillas, ambientes, operación de cafetería y decoración 2D.</p>
+                  <p className="chico">Mesas, zonas, tradición y cultura, operación y arquitectura 2D.</p>
                   <GaleriaAgregar onElegir={agregarDesdeGaleria} disabled={ocupado} />
                   <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
                 </section>
               )}
 
               {editar && (
-                <section className="panel">
+                <section className="panel" data-testid="panel-local">
                   <h3>Local</h3>
                   <div className="fila">
                     <label>Ancho (m)<input type="number" min={2} max={50} step={0.5} value={medidas.ancho_cm / 100} onChange={(e) => setMedidas({ ...medidas, ancho_cm: Math.round(Math.min(Math.max(Number(e.target.value) || 2, 2), 50) * 100) })} /></label>
@@ -451,8 +465,10 @@ export default function Salon() {
                     <button onClick={agregarVarias} disabled={ocupado || !datos.plano} data-testid="agregar-varias">Agregar {Math.min(Math.max(Number(cuantas) || 1, 1), 20)}</button>
                   </div>
                   <label className="casilla"><input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} data-testid="elegir-varias" /> Elegir varias mesas al tocar (para juntarlas)</label>
-                  <button onClick={usarPlantilla}>Cargar el plano de la Oficina N°14</button>
-                  <p className="chico">La plantilla es un punto de partida: puedes ampliar con patio/terraza y mover o quitar cada pieza.</p>
+                  <button type="button" className="primario" onClick={() => ordenarSalon(PLANTILLA_OFICINA_14)} data-testid="ordenar-salon-fadwa">Ordenar salón Fadwa</button>
+                  <button type="button" onClick={() => usarPlantilla(PLANTILLA_OFICINA_14)} data-testid="cargar-oficina-14">Cargar plano Oficina 14 (solo mobiliario)</button>
+                  <button type="button" onClick={() => usarPlantilla(PLANTILLA_EXPANSION)} data-testid="cargar-expansion">Proyección expansión (Of. 13 + 14 / Patio)</button>
+                  <p className="chico">«Ordenar salón Fadwa» coloca zonas, tradición, barra y las mesas reales sin perder sus nombres. La expansión proyecta patio con toldos y quitasoles.</p>
                 </section>
               )}
 

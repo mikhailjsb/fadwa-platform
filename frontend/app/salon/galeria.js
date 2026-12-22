@@ -45,7 +45,7 @@ function PreviewObjeto({ item }) {
 }
 
 /**
- * Galería «Agregar» por categorías: Mesas, Espacios/Zonas, Operación, Decoración.
+ * Galería «Agregar» por categorías: Mesas, Espacios/zonas, Tradición y cultura, Operación, Arquitectura.
  */
 export default function GaleriaAgregar({ onElegir, disabled = false }) {
   return (

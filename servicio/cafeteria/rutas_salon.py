@@ -22,10 +22,19 @@ router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/salon")
 FORMAS = ("cuadrada", "redonda", "rectangular")
 # Zonas (ambientes del local) y objetos fijos. `zona_espera` se conserva por compatibilidad; `zona` es el tipo genérico (Interior, Patio, Terraza…).
 TIPOS_ZONA = ("zona_espera", "zona")
+# Tipos nuevos (tradición/cultura, mesón L, etc.) + alias; los antiguos se conservan por planos ya guardados.
 TIPOS_OBJETO = (
-    "meson", "vitrina", "vitrina_curva", "caja", "refrigerador", "lavafondo", "horno", "cafetera",
-    "cafe_turco", "vajillero", "estante", "bano", "puerta", "ventanal", "planta", "jardinera",
-    "alfombra", "sofa", "sillon", "toldo", "quitasol", "carro_cafe", "barra", "pared", "atril", "otro",
+    "meson", "meson_l", "meson_barra", "barra",
+    "vitrina", "vitrina_curva", "vitrina_dulces",
+    "caja", "refrigerador", "lavafondo", "horno", "cafetera",
+    "cafe_turco", "estacion_cafe_turco", "samovar_te",
+    "vajillero", "vajillero_cultural", "estante", "estante_l",
+    "bano", "bano_personal",
+    "puerta", "puerta_acceso", "ventanal", "pared", "muro",
+    "planta", "jardinera", "olivo_terracota",
+    "alfombra", "alfombra_kilim", "banca_kilim", "mesa_baja_arabe",
+    "rincon_cultural", "farol_arabe",
+    "sofa", "sillon", "toldo", "quitasol", "carro_cafe", "atril", "otro",
 )
 TIPOS = TIPOS_ZONA + TIPOS_OBJETO
 # Colores suaves Fadwa (menta/aqua, crema, dorado, terracota): ids estables en el JSON del plano.
