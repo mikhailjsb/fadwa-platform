@@ -16,6 +16,14 @@ from .rutas import _nucleo
 router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/pedidos-web")
 
 
+@router.get("")
+def pedidos_web_pendientes(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+    """Pedidos por internet abiertos de ese local (el panel «Pedidos web» de la caja)."""
+    with _nucleo(sesion, conexion, PedidosPublicos) as (servicio, actor, empresa):
+        actor.exigir("ver", empresa, sucursal_id)
+        return servicio.listar_pendientes(empresa, sucursal_id)
+
+
 @router.get("/{codigo}")
 def buscar_pedido_web(sucursal_id: str, codigo: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, PedidosPublicos) as (servicio, actor, empresa):

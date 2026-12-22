@@ -14,9 +14,9 @@ test('producción entra a cocina; caja y otros a caja; bodega a bodega', () => {
 
 test('el menú muestra solo las pantallas del rol', () => {
   assert.deepEqual(pantallasPara(['bodega']).map((p) => p.ruta), ['/bodega'])
-  assert.deepEqual(pantallasPara(['caja']).map((p) => p.ruta), ['/caja', '/bodega'])
-  assert.deepEqual(pantallasPara(['administracion']).map((p) => p.ruta), ['/caja', '/cocina', '/bodega', '/efectivo', '/carta', '/gestion', '/accesos'])
-  assert.deepEqual(pantallasPara(['gerencia']).map((p) => p.ruta), ['/caja', '/cocina', '/bodega', '/efectivo', '/carta', '/gestion'])
+  assert.deepEqual(pantallasPara(['caja']).map((p) => p.ruta), ['/caja', '/salon', '/bodega'])
+  assert.deepEqual(pantallasPara(['administracion']).map((p) => p.ruta), ['/caja', '/salon', '/cocina', '/bodega', '/efectivo', '/carta', '/gestion', '/accesos'])
+  assert.deepEqual(pantallasPara(['gerencia']).map((p) => p.ruta), ['/caja', '/salon', '/cocina', '/bodega', '/efectivo', '/carta', '/gestion'])
   assert.deepEqual(pantallasPara(['finanzas']).map((p) => p.ruta), ['/bodega', '/efectivo', '/gestion'])
   assert.deepEqual(pantallasPara(['auditoria']).map((p) => p.ruta), ['/efectivo', '/gestion'])
   assert.deepEqual(pantallasPara(['compras']).map((p) => p.ruta), ['/bodega', '/efectivo']) // encargado de compras

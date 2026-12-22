@@ -209,3 +209,115 @@ def test_importar_inventario_carga_insumos_y_recetas_sin_adivinar_y_versiona_la_
     # una unidad distinta para un insumo existente no se cambia sola
     cambio = gerente.post("/cafeteria/sucursales/A/inventario/importar", json={"insumos": [{"nombre": "Palta Hass", "unidad": "ml"}]}).json()
     assert "ya existe con unidad g" in cambio["insumos"]["rechazados"][0]["motivo"]
+
+
+@pytest.mark.rf("RF-050", "RF-011")
+def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cuentas_abiertas(clientes):
+    gerente, cajera = clientes["gerente"], clientes["cajera-a"]
+    with conexion(clientes) as c:
+        c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
+    base = "/cafeteria/sucursales/A/salon"
+    # quien ve el local ve el plano; cambiarlo es de quien configura; un local ajeno no existe
+    assert cajera.get(base).status_code == 200
+    assert cajera.put(base + "/plano", json={"ancho_cm": 450, "alto_cm": 900}).status_code == 403
+    assert clientes["cajera-b"].get(base).status_code == 404
+    for malo in ({"ancho_cm": 100, "alto_cm": 900}, {"ancho_cm": 450}, {"ancho_cm": 450, "alto_cm": 900, "x": 1},
+                 {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "dragon", "nombre": "x", "x": 0, "y": 0, "ancho": 50, "alto": 50}]}):
+        assert gerente.put(base + "/plano", json=malo).status_code == 422, malo
+    plano = {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 20, "ancho": 70, "alto": 260}]}
+    assert gerente.put(base + "/plano", json=plano).json()["elementos"][0]["nombre"] == "Mesón"
+    # mesas: crear, ubicar y mover; todo o nada
+    m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
+    m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()
+    assert m1["mesa_id"] != m2["mesa_id"] and m1["forma"] == "redonda" and m2["nombre"] == "Terraza 1"
+    assert gerente.post(base + "/mesas", json={"pos_x": 440, "pos_y": 100}).status_code == 422        # se sale del local
+    assert cajera.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100}).status_code == 403
+    r = gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m1["mesa_id"], "pos_x": 150, "pos_y": 300, "rotacion": 45}]})
+    assert r.status_code == 200 and next(m for m in r.json()["mesas"] if m["mesa_id"] == m1["mesa_id"])["pos_x"] == 150
+    malo = gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m2["mesa_id"], "pos_x": 10, "pos_y": 10}, {"mesa_id": m1["mesa_id"], "pos_x": 9999, "pos_y": 10}]})
+    assert malo.status_code == 422                                                                    # una mala invalida el lote: la otra tampoco se movió
+    vista = {m["mesa_id"]: m for m in cajera.get(base).json()["mesas"]}
+    assert (vista[m2["mesa_id"]]["pos_x"], vista[m2["mesa_id"]]["pos_y"]) == (200, 100)
+    for malo in ([{"mesa_id": "NO-EXISTE", "pos_x": 1, "pos_y": 1}], [{"mesa_id": m1["mesa_id"], "pos_x": 1}],
+                 [{"mesa_id": m1["mesa_id"]}, {"mesa_id": m1["mesa_id"]}], [{"mesa_id": m1["mesa_id"], "forma": "triangulo"}]):
+        assert gerente.put(base + "/mesas", json={"mesas": malo}).status_code in (404, 422), malo
+    # una mesa con cuenta abierta no se guarda fuera del salón
+    cuenta = cajera.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": m1["mesa_id"]}, headers=h()).json()["cuenta_id"]
+    assert gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m1["mesa_id"], "activa": False}]}).status_code == 409
+    # distribuciones: guardar «Normal», cambiar a «Evento», volver
+    normal = gerente.post(base + "/distribuciones", json={"nombre": "Normal"}).json()
+    assert normal["reemplazo"] is False and normal["mesas"] >= 2
+    gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m2["mesa_id"], "pos_x": 300, "pos_y": 500, "activa": False}, {"mesa_id": m1["mesa_id"], "pos_x": 20, "pos_y": 600}]})
+    assert next(m for m in cajera.get("/cafeteria/sucursales/A/mesas").json() if m["mesa_id"] == m1["mesa_id"])      # la caja sigue viendo la mesa con cuenta
+    assert m2["mesa_id"] not in [m["mesa_id"] for m in cajera.get("/cafeteria/sucursales/A/mesas").json()]          # y no ve la guardada
+    evento = gerente.post(base + "/distribuciones", json={"nombre": "Evento"}).json()
+    otra = gerente.post(base + "/distribuciones", json={"nombre": "Normal"}).json()                               # mismo nombre: reemplaza
+    assert otra["reemplazo"] is True and otra["id"] == normal["id"]
+    gerente.post(base + "/distribuciones", json={"nombre": "Normal"})
+    aplicada = gerente.post(base + f"/distribuciones/{evento['id']}/aplicar")
+    assert aplicada.status_code == 200 and aplicada.json()["omitidas"] == []
+    assert cajera.post(base + f"/distribuciones/{evento['id']}/aplicar").status_code == 403
+    assert gerente.post(base + "/distribuciones/NO/aplicar").status_code == 404
+    assert gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 200 and gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 404
+    listado = cajera.get(base).json()
+    assert [d["nombre"] for d in listado["distribuciones"]] == ["Normal"] and listado["plano"]["ancho_cm"] == 450
+    # aplicar una distribución que guarda fuera una mesa con cuenta abierta: se informa y la deja activa
+    import json as _json
+    with conexion(clientes) as c:
+        foto = c.execute("SELECT mesas FROM distribuciones_salon WHERE id = %s", (normal["id"],)).fetchone()[0]
+        for g in foto:
+            if g["mesa_id"] == m1["mesa_id"]:
+                g["activa"] = False
+        c.execute("UPDATE distribuciones_salon SET mesas = %s::jsonb WHERE id = %s", (_json.dumps(foto), normal["id"]))
+    r = gerente.post(base + f"/distribuciones/{normal['id']}/aplicar").json()
+    assert [o["motivo"] for o in r["omitidas"]] == ["tiene una cuenta abierta"]
+    assert next(m for m in r["mesas"] if m["mesa_id"] == m1["mesa_id"])["activa"] is True and cuenta
+
+
+@pytest.mark.rf("RF-050", "RF-011")
+def test_agregar_varias_mesas_juntar_y_separar_sin_tocar_cuentas_abiertas(clientes):
+    gerente, cajera = clientes["gerente"], clientes["cajera-a"]
+    with conexion(clientes) as c:
+        c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
+    base = "/cafeteria/sucursales/A/salon"
+    gerente.put(base + "/plano", json={"ancho_cm": 900, "alto_cm": 900})
+    # varias mesas de una vez, todo o nada
+    lote = gerente.post(base + "/mesas/lote", json={"mesas": [{"pos_x": 0, "pos_y": 600, "asientos": 4}, {"pos_x": 100, "pos_y": 600}, {"pos_x": 200, "pos_y": 600, "nombre": "Barra 1"}]})
+    assert lote.status_code == 200 and len(lote.json()["creadas"]) == 3
+    a, b, c3 = [m["mesa_id"] for m in lote.json()["creadas"]]
+    assert len({a, b, c3}) == 3 and lote.json()["creadas"][2]["nombre"] == "Barra 1"
+    assert gerente.post(base + "/mesas/lote", json={"mesas": [{"pos_x": 0, "pos_y": 0}, {"pos_x": 9000, "pos_y": 0}]}).status_code == 422
+    assert gerente.post(base + "/mesas/lote", json={"mesas": []}).status_code == 422
+    assert cajera.post(base + "/mesas/lote", json={"mesas": [{"pos_x": 0, "pos_y": 0}]}).status_code == 403
+    antes = len(cajera.get(base).json()["mesas"])
+    # juntar: ocupa el rectángulo que cubre a todas, suma asientos y deja guardadas las originales
+    r = gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [a, b]})
+    assert r.status_code == 200, r.text
+    union = r.json()["mesa"]
+    assert (union["pos_x"], union["pos_y"], union["ancho_cm"], union["alto_cm"]) == (0, 600, 180, 80) and union["asientos"] == 6 and union["fusion_de"] == [a, b]
+    assert union["forma"] == "rectangular" and union["activa"] is True and len(cajera.get(base).json()["mesas"]) == antes + 1
+    en_caja = [m["mesa_id"] for m in cajera.get("/cafeteria/sucursales/A/mesas").json()]
+    assert union["mesa_id"] in en_caja and a not in en_caja and b not in en_caja            # la caja ve la unida, no las originales
+    originales = {m["mesa_id"]: m for m in r.json()["mesas"]}
+    assert originales[a]["activa"] is False and originales[a]["fusionada_en"] == union["mesa_id"] and originales[a]["pos_x"] == 0       # recuerdan dónde estaban
+    # reglas
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [a]}).status_code == 422                 # al menos dos
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [a, c3]}).status_code == 422              # una ya está guardada
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [c3, c3]}).status_code == 422
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [c3, "NO"]}).status_code == 404
+    assert cajera.post(base + "/mesas/fusionar", json={"mesa_ids": [c3, union["mesa_id"]]}).status_code == 403
+    lejos = gerente.post(base + "/mesas", json={"pos_x": 800, "pos_y": 0}).json()["mesa_id"]
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [c3, lejos]}).status_code == 422          # demasiado separadas
+    # una mesa con cuenta abierta no se junta ni se separa
+    cuenta = cajera.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": c3}, headers=h()).json()["cuenta_id"]
+    assert gerente.post(base + "/mesas/fusionar", json={"mesa_ids": [c3, union["mesa_id"]]}).status_code == 409
+    cajera.post(f"/cafeteria/cuentas/{cuenta}/cancelar", json={"motivo": "prueba"}, headers=h())
+    # separar: vuelven las originales y la unida se guarda
+    assert gerente.post(base + f"/mesas/{a}/separar").status_code == 422                                      # no es una unión
+    s = gerente.post(base + f"/mesas/{union['mesa_id']}/separar")
+    assert s.status_code == 200
+    m = {x["mesa_id"]: x for x in s.json()["mesas"]}
+    assert m[a]["activa"] and m[b]["activa"] and m[a]["fusionada_en"] is None and m[union["mesa_id"]]["activa"] is False
+    assert (m[a]["pos_x"], m[b]["pos_x"]) == (0, 100)
+    assert gerente.post(base + f"/mesas/{union['mesa_id']}/separar").status_code == 422                       # ya está separada
+    assert gerente.post(base + "/mesas/NO/separar").status_code == 404
