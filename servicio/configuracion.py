@@ -21,6 +21,9 @@ class Configuracion:
     origen_front: str | None
     admin_usuario: str | None
     admin_clave: str | None
+    # SameSite de sid/oauth_tx/mfa_tx. Default lax (front proxy same-origin).
+    # COOKIE_SAMESITE=none exige COOKIE_SEGURA=1 (navegadores rechazan None sin Secure).
+    cookie_samesite: str = "lax"
     session_horas: int = 12
     google_client_id: str | None = None
     google_client_secret: str | None = None
@@ -95,6 +98,14 @@ class Configuracion:
     tareas_de_fondo: bool = False
 
 
+def _normalizar_samesite(valor: str | None) -> str:
+    """COOKIE_SAMESITE: lax (default), strict o none."""
+    elegido = (valor or "lax").strip().lower()
+    if elegido not in ("lax", "strict", "none"):
+        raise ValueError(f"COOKIE_SAMESITE inválido: {valor!r} (usa lax, strict o none)")
+    return elegido
+
+
 def _normalizar_origenes(valor: str | None) -> str | None:
     """ORIGEN_FRONT sin barras finales ni espacios (una vez por origen).
 
@@ -114,6 +125,7 @@ def cargar_desde_entorno() -> Configuracion:
         puerto=int(os.environ.get("SERVICIO_PUERTO") or os.environ.get("PORT") or "8080"),
         database_url=os.environ.get("DATABASE_URL"),
         cookie_segura=os.environ.get("COOKIE_SEGURA", "0") == "1",
+        cookie_samesite=_normalizar_samesite(os.environ.get("COOKIE_SAMESITE")),
         origen_front=_normalizar_origenes(os.environ.get("ORIGEN_FRONT")),
         admin_usuario=os.environ.get("ADMIN_USUARIO"),
         admin_clave=os.environ.get("ADMIN_CLAVE"),

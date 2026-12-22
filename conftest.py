@@ -11,6 +11,11 @@ def pytest_configure(config):
     url = entorno.url_pruebas()
     if url and not os.environ.get("DATABASE_URL_TEST"):
         os.environ["DATABASE_URL_TEST"] = url
+    # Sin pool en la suite: connect-per-request evita chocar con exigir_base_libre / TRUNCATE
+    # (v1-issue-11). Las pruebas del pool lo activan con DATABASE_POOL_MAX explícito.
+    os.environ.setdefault("DATABASE_POOL_MAX", "0")
+    os.environ.setdefault("DATABASE_POOL_MIN", "0")
+    os.environ.setdefault("DATABASE_POOL_MAX_IDLE", "0")
     config.addinivalue_line("markers", "rf(*ids): requisitos y casos (RF-xxx, CP-xx.xx) que cubre la prueba")
     config.addinivalue_line("markers", "postgres: requiere DATABASE_URL_TEST de un servidor desechable")
 

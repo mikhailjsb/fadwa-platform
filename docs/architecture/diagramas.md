@@ -13,7 +13,7 @@ flowchart LR
         Web["web · fadwa-landing<br/>borde público sin estado"]
         Front["front · Next.js 16<br/>pantallas operativas"]
         API["platform · FastAPI<br/>reglas, permisos, auditoría"]
-        PG[("Postgres 16<br/>154 tablas · 70 migraciones")]
+        PG[("Postgres 16<br/>154 tablas · 71 migraciones")]
         Club["club · sistema de puntos<br/>(sin desplegar)"]
     end
     Web -->|"Bearer · carta y pedidos"| API

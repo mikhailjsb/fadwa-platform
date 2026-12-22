@@ -2,10 +2,10 @@
 
 Generado el 2026-12-22 por `scripts/generar_modelo_relacional.py` aplicando las migraciones a una base limpia. **No es documentación escrita a mano**: refleja lo que PostgreSQL tiene.
 
-- **154 tablas**, **224 claves foráneas**, 70 migraciones aplicadas (última `0146_mesas_fusion`).
+- **154 tablas**, **234 claves foráneas**, 71 migraciones aplicadas (última `0147_fk_empresa_negocio`).
 - Tablas sin clave primaria: **0**.
-- Tablas con `empresa_id`: 136; sin una FK que lo respalde: **18** (10 de negocio).
-- Tablas más referenciadas: `sucursales` (34), `empresas` (27), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
+- Tablas con `empresa_id`: 136; sin una FK que lo respalde: **8** (0 de negocio; las 10 de negocio quedaron cubiertas en `0147`).
+- Tablas más referenciadas: `sucursales` (34), `empresas` (37), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
 
 ## 1. Arquitectura e integración
 
@@ -212,20 +212,20 @@ erDiagram
 | `cambios_rol` | id | 13 | `usuarios` |
 | `carta_categorias` | empresa_id, id | 8 | `empresas` |
 | `carta_sucursal` | empresa_id, sucursal_id, producto_id | 5 | `producto_versiones`, `sucursales` |
-| `cartola_movimientos` | id | 10 | `cartolas_bancarias` |
-| `cartolas_bancarias` | id | 13 | — |
+| `cartola_movimientos` | id | 10 | `cartolas_bancarias`, `empresas` |
+| `cartolas_bancarias` | id | 13 | `empresas` |
 | `catalogo_ciclo_vida_eventos` | id | 11 | `catalogo_ciclo_vida_propuestas`, `empresas` |
 | `catalogo_ciclo_vida_propuestas` | empresa_id, id | 20 | `empresas` |
 | `catalogo_revision_items` | empresa_id, sucursal_id, revision, producto_id | 5 | `catalogo_revisiones`, `producto_versiones` |
 | `catalogo_revision_variantes` | empresa_id, sucursal_id, revision, producto_id, variante_id | 8 | `catalogo_revision_items` |
 | `catalogo_revisiones` | empresa_id, sucursal_id, revision | 6 | `sucursales` |
-| `cierres_mensuales` | empresa_id, anio, mes | 12 | — |
+| `cierres_mensuales` | empresa_id, anio, mes | 12 | `empresas` |
 | `claves_idempotencia` | empresa_id, clave | 6 | — |
 | `clientes_credito` | empresa_id, id | 6 | `empresas` |
 | `comanda_eventos` | id | 9 | `comandas`, `unidades_consumo` |
 | `comandas` | empresa_id, id | 8 | `cuentas` |
-| `comisiones_medios` | empresa_id, medio | 10 | — |
-| `conciliaciones_bancarias` | id | 11 | `cartola_movimientos` |
+| `comisiones_medios` | empresa_id, medio | 10 | `empresas` |
+| `conciliaciones_bancarias` | id | 11 | `cartola_movimientos`, `empresas` |
 | `conteos_inventario` | empresa_id, id | 10 | `insumos`, `sucursales`, `ubicaciones` |
 | `core_bodegas` | id | 6 | — |
 | `core_stock_bodega` | producto_id, bodega_codigo | 4 | `core_bodegas`, `productos` |
@@ -236,7 +236,7 @@ erDiagram
 | `cuentas_por_pagar` | id | 13 | `documentos_proveedor` |
 | `custodia_aplicaciones` | empresa_id, deposito_id, movimiento_id | 4 | `custodia_depositos`, `custodia_recepciones` |
 | `custodia_conciliaciones` | empresa_id, id | 11 | `custodia_depositos`, `empresas` |
-| `custodia_depositos` | empresa_id, id | 9 | — |
+| `custodia_depositos` | empresa_id, id | 9 | `empresas` |
 | `custodia_recepciones` | empresa_id, movimiento_id | 8 | `caja_movimientos` |
 | `cxp_movimientos` | id | 11 | `cuentas_por_pagar`, `documentos_proveedor` |
 | `descongelaciones` | empresa_id, id | 15 | `lotes`, `sucursales` |
@@ -245,7 +245,7 @@ erDiagram
 | `documento_venta_eventos` | id | 7 | `documentos_venta` |
 | `documentos_proveedor` | id | 32 | `archivos_documentos`, `documentos_proveedor`, `importaciones_productos` |
 | `documentos_venta` | empresa_id, id | 16 | `cuentas`, `pagos` |
-| `empresa_modulos` | empresa_id, modulo | 4 | — |
+| `empresa_modulos` | empresa_id, modulo | 4 | `empresas` |
 | `empresa_servicios` | empresa_id, servicio | 2 | `empresas` |
 | `empresas` | id | 4 | — |
 | `encargo_revisiones` | empresa_id, id | 13 | `sucursales` |
@@ -265,7 +265,7 @@ erDiagram
 | `fallos_integracion` | id | 14 | `outbox_eventos` |
 | `fidelizacion_migraciones` | empresa_id, id | 12 | `empresas` |
 | `fidelizacion_movimientos` | empresa_id, id | 11 | `empresas`, `fidelizacion_socios` |
-| `fidelizacion_reglas` | id | 13 | — |
+| `fidelizacion_reglas` | id | 13 | `empresas` |
 | `fidelizacion_socios` | empresa_id, id | 9 | `empresas` |
 | `financiamiento_decisiones` | empresa_id, financiamiento_id | 8 | `financiamiento_ofertas`, `financiamientos` |
 | `financiamiento_ofertas` | empresa_id, id | 11 | `financiamientos` |
@@ -348,8 +348,8 @@ erDiagram
 | `unidades` | id | 7 | `sociedades` |
 | `unidades_consumo` | empresa_id, id | 9 | `lineas_cuenta` |
 | `unidades_negocio` | empresa_id, id | 3 | `empresas` |
-| `usuarios` | id | 12 | — |
-| `versiones_modelo` | empresa_id, id | 9 | — |
+| `usuarios` | id | 12 | `empresas` |
+| `versiones_modelo` | empresa_id, id | 9 | `empresas` |
 
 ## 4. Verificación de integridad
 
@@ -394,5 +394,5 @@ Migración `0147_fk_empresa_negocio` (reversible): las 10 tablas de negocio tien
 
 1. El esquema es coherente: cada tabla tiene clave primaria y el núcleo de la cafetería usa claves compuestas `(empresa_id, id)` que impiden mezclar empresas.
 2. La brecha es el *aprovisionamiento*: nada creaba la empresa, la unidad ni el local. Corregido en `servicio/estructura.py` (arranque idempotente).
-3. Pendiente (fase 2, requiere migración reversible): FK de `usuarios` y de las tablas de negocio listadas hacia `empresas`, una vez que toda base tenga su fila de empresa.
+3. Completado en `0147_fk_empresa_negocio`: FK de `usuarios` y de las tablas de negocio listadas hacia `empresas` (el arranque asegura la fila de empresa antes de los usuarios).
 4. Las siete entidades de costos de la especificación aún no existen: hoy el motor y el ETL son funciones puras sin persistencia.
