@@ -41,7 +41,7 @@ export function PanelOperabilidad({ sucursal, puedeReintentar, ejecutar }) {
         <button onClick={cargar}>Actualizar</button>
       </div>
       {fallos.length === 0 ? <p className="chico">Sin fallos abiertos en este ámbito.</p> : (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>ID</th><th>Ámbito / operación</th><th>Clase de error</th><th>Intentos / estado</th><th /></tr></thead>
           <tbody>
             {fallos.map((f) => (
@@ -58,7 +58,7 @@ export function PanelOperabilidad({ sucursal, puedeReintentar, ejecutar }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )

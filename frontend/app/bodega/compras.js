@@ -115,7 +115,7 @@ function ComoSePide({ proveedores, hacer }) {
     <section className="panel bloque">
       <h2>Cómo se le pide a cada proveedor</h2>
       <p className="chico">Para lo que no compra el encargado de compras. Con la página web, el pedido trae un botón para abrirla y otro para copiar la lista; con WhatsApp, se abre el chat con el mensaje escrito y tú lo envías. No escribas aquí claves de las páginas.</p>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <thead><tr><th>Proveedor</th><th>Cómo se le pide</th><th></th></tr></thead>
         <tbody>
           {proveedores.map((p) => (
@@ -126,7 +126,7 @@ function ComoSePide({ proveedores, hacer }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {editando && (
         <div className="campos">
           <label>Cómo se le pide a {editando.razon_social}
@@ -190,7 +190,7 @@ function OrdenesAbiertas({ ordenes, insumos, crea, hacer }) {
       <h2>Órdenes abiertas</h2>
       {ordenes.length === 0 && <p className="chico">No hay órdenes abiertas.</p>}
       {ordenes.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Proveedor</th><th>Estado</th><th>Pedido / recibido / pendiente</th><th /></tr></thead>
           <tbody>
             {ordenes.map((o) => (
@@ -214,7 +214,7 @@ function OrdenesAbiertas({ ordenes, insumos, crea, hacer }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )

@@ -136,7 +136,7 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
           <input placeholder="Motivo para revertir lote" value={motivoReverso} onChange={(e) => setMotivoReverso(e.target.value)} />
         )}
         {exportaciones.length === 0 ? <p className="chico">Sin lotes de exportación para este período.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Lote</th><th>Período</th><th>Estado</th><th>Creado</th><th /></tr></thead>
             <tbody>
               {exportaciones.map((e) => (
@@ -153,7 +153,7 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         {manifiesto && <pre className="chico">{JSON.stringify(manifiesto, null, 2)}</pre>}
       </section>
@@ -173,7 +173,7 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
           </form>
         )}
         {turnos.length === 0 ? <p className="chico">Sin turnos registrados en esta sucursal.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Persona</th><th>Turno</th><th>Inicio</th></tr></thead>
             <tbody>
               {turnos.map((t) => (
@@ -184,7 +184,7 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
 
         {esGerencia && (

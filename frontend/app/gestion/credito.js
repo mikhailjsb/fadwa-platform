@@ -111,7 +111,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
           <div>
             <h3>Guías elegibles ({listaGuias.length}) · Total {pesos(guias.total_clp ?? 0)}</h3>
             {listaGuias.length === 0 ? <p className="chico">Sin guías elegibles para este período.</p> : (
-              <table className="tabla">
+              <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Guía</th><th>Cuenta</th><th>Monto</th></tr></thead>
                 <tbody>
                   {listaGuias.map((g) => (
@@ -122,7 +122,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         )}
@@ -134,7 +134,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
               <input placeholder="Motivo para anulación de factura" value={motivoAnulacion} onChange={(e) => setMotivoAnulacion(e.target.value)} />
             )}
             {facturas.length === 0 ? <p className="chico">Sin facturas registradas para este cliente.</p> : (
-              <table className="tabla">
+              <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Factura</th><th>Período</th><th>Total / Saldo</th><th>Estado</th><th /></tr></thead>
                 <tbody>
                   {facturas.map((f) => (
@@ -152,7 +152,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         )}
@@ -196,7 +196,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
               <dd>{docVista.valido_tributariamente ? 'Sí' : 'No (documento simulado)'}</dd>
             </dl>
             {Array.isArray(docVista.guias) && docVista.guias.length > 0 && (
-              <table className="tabla">
+              <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Guía</th><th>Folio</th><th>Monto</th></tr></thead>
                 <tbody>
                   {docVista.guias.map((g) => (
@@ -207,10 +207,10 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {Array.isArray(docVista.lineas) && docVista.lineas.length > 0 && (
-              <table className="tabla">
+              <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead>
                 <tbody>
                   {docVista.lineas.map((l, i) => (
@@ -222,7 +222,7 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             <button type="button" onClick={() => setDocVista(null)}>Cerrar documento</button>
           </div>

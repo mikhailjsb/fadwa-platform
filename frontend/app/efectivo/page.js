@@ -91,7 +91,7 @@ function Retiros({ retiros, custodia, ejecutar }) {
       <h2>Retiros de caja</h2>
       {retiros.length === 0 && <p className="chico">No hay retiros.</p>}
       {retiros.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Retiro</th><th>Monto</th><th>Estado</th><th>Recibido / depositado</th><th /></tr></thead>
           <tbody>
             {retiros.map((r) => (
@@ -121,7 +121,7 @@ function Retiros({ retiros, custodia, ejecutar }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )
@@ -156,7 +156,7 @@ function NuevoDeposito({ retiros, ejecutar }) {
         <label>Banco<input value={f.banco} onChange={set('banco')} /></label>
         <label>N° de comprobante<input value={f.comprobante} onChange={set('comprobante')} /></label>
       </div>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <thead><tr><th>Retiro</th><th>En custodia</th><th>Monto que deposito</th></tr></thead>
         <tbody>
           {retiros.map((r) => (
@@ -169,7 +169,7 @@ function NuevoDeposito({ retiros, ejecutar }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <p>Total del depósito: <strong>{pesos(total)}</strong></p>
       <div><button className="primario" disabled={!valido} onClick={registrar}>Registrar depósito</button></div>
     </section>
@@ -199,7 +199,7 @@ function Depositos({ depositos, concilia, ejecutar }) {
   return (
     <section className="panel">
       <h2>Depósitos y conciliación bancaria</h2>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <thead><tr><th>Fecha</th><th>Banco y comprobante</th><th>Monto</th><th>Registró</th><th>Conciliación</th><th /></tr></thead>
         <tbody>
           {depositos.map((d) => {
@@ -241,7 +241,7 @@ function Depositos({ depositos, concilia, ejecutar }) {
             )
           })}
         </tbody>
-      </table>
+      </table></div>
     </section>
   )
 }

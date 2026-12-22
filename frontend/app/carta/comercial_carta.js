@@ -131,7 +131,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
           <button className="primario" disabled={!prodId || !simulacionValida(sim)} onClick={crearSimulacion}>Simular</button>
         </div>
         {simulaciones.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Versión / ID</th><th>Estado</th><th>Costo / origen</th><th>Decisión</th></tr></thead>
             <tbody>
               {simulaciones.map((s) => (
@@ -154,7 +154,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -183,7 +183,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
           <div><button className="primario" disabled={!promocionValida(promoForm)} onClick={proponerPromo}>Proponer promoción</button></div>
         </div>
         {promos.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Promoción</th><th>Precio / margen</th><th>Merma evitable</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>
               {promos.map((p) => (
@@ -206,7 +206,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </div>

@@ -110,7 +110,7 @@ export function PanelFinanciamiento({ puedeGestionar, esGerencia, ejecutar }) {
             </div>
           )}
           {comp && comp.ofertas?.length > 0 && (
-            <table className="tabla">
+            <div className="tabla-scroll"><table className="tabla">
               <thead><tr><th>Entidad</th><th>Monto / plazo</th><th>Cuota ref.</th><th>Costo / $100</th><th>Vigente hasta</th></tr></thead>
               <tbody>
                 {comp.ofertas.map((o) => (
@@ -123,7 +123,7 @@ export function PanelFinanciamiento({ puedeGestionar, esGerencia, ejecutar }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
           {esGerencia && comp && comp.estado === 'en_evaluacion' && (
             <div className="campos">

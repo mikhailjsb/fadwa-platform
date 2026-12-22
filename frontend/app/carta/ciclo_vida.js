@@ -92,7 +92,7 @@ export function CicloVida({ ejecutar }) {
           <div><button onClick={cargar}>Evaluar</button></div>
         </div>
         {reporte && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead>
               <tr><th>Ítem</th><th>Estado</th><th>Últ. venta / compra / stock</th><th>Dependencias</th><th>Acción</th></tr>
             </thead>
@@ -137,14 +137,14 @@ export function CicloVida({ ejecutar }) {
                 )
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
       {hist && hist.propuestas?.length > 0 && (
         <section className="panel">
           <h3>Propuestas de archivo lógico</h3>
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Propuesta</th><th>Ítem</th><th>Clasificación</th><th>Estado</th><th>Decisión</th></tr></thead>
             <tbody>
               {hist.propuestas.map((p) => (
@@ -168,7 +168,7 @@ export function CicloVida({ ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       )}
     </div>

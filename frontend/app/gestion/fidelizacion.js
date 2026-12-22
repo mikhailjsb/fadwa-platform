@@ -113,7 +113,7 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
       <section className="panel">
         <h3>Socios registrados ({socios.length})</h3>
         {socios.length === 0 ? <p className="chico">No hay socios registrados aún.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Socio</th><th>Nivel</th><th>Saldo puntos</th><th>Campañas</th><th /></tr></thead>
             <tbody>
               {socios.map((s) => (
@@ -126,7 +126,7 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </div>

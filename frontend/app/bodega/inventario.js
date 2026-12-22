@@ -98,7 +98,7 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
         <h2>Traslados</h2>
         {traslados.length === 0 && <p className="chico">No hay traslados en los últimos 30 días.</p>}
         {traslados.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Fecha</th><th>Insumo</th><th>Cantidad</th><th>Desde → hacia</th><th>Quién</th>{corrige && <th />}</tr></thead>
             <tbody>
               {traslados.map((m) => (
@@ -115,7 +115,7 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
       {puede('administracion', 'gerencia') && <QueSeGuarda productos={datos.productos} hacer={hacer} />}
@@ -255,7 +255,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
         {v && <p>Valor total: <strong>{pesos(v.total_clp)}</strong> · {datos.ubicaciones.map((u) => `${u.nombre} ${pesos(v.por_ubicacion[u.ubicacion_id])}`).join(' · ')}
           {v.sin_precio > 0 && <span className="chico"> ({v.sin_precio} insumo(s) sin precio conocido no suman)</span>}</p>}
         <p className="chico">Valorizado con el último precio de compra, solo para gestión.</p>
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Insumo</th>{datos.ubicaciones.map((u) => <th key={u.ubicacion_id}>{u.nombre}</th>)}<th>Total</th>{v && <th>Valor</th>}</tr></thead>
           <tbody>
             {datos.productos.filter((p) => Number(p.saldo) !== 0 || p.ubicaciones.some((u) => Number(u.saldo) !== 0)).map((p) => (
@@ -267,7 +267,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <a className="enlace" href={urlApi(`${BASE}/${sucursal}/reportes/inventario.csv`)} download>Descargar para Excel</a>
       </section>
       <section className="panel">
@@ -292,7 +292,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
         </div>
         {movs && movs.length === 0 && <p className="chico">No hay movimientos.</p>}
         {movs && movs.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Fecha</th><th>Insumo</th><th>Dónde</th><th>Qué pasó</th><th>Cantidad</th><th>Queda ahí</th><th>Quién</th></tr></thead>
             <tbody>
               {movs.map((m) => (
@@ -307,7 +307,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         {movs && movs.length >= 500 && <p className="chico">Se muestran los 500 más recientes; la planilla trae todos.</p>}
         <a className="enlace" href={urlApi(`${BASE}/${sucursal}/reportes/movimientos.csv${filtro ? `?${filtro}` : ''}`)} download>Descargar para Excel</a>
@@ -322,7 +322,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
         {dif && dif.filas.length > 0 && (
           <>
             {'total_clp' in dif && <p>Valor de las diferencias: <strong>{pesos(dif.total_clp)}</strong>{dif.pendientes > 0 && ` · ${dif.pendientes} por revisar`}</p>}
-            <table className="tabla">
+            <div className="tabla-scroll"><table className="tabla">
               <thead><tr><th>Insumo</th><th>Dónde</th><th>Sistema / contado</th><th>Diferencia</th><th>Decisión</th>{'total_clp' in dif && <th>Valor</th>}</tr></thead>
               <tbody>
                 {dif.filas.map((f) => (
@@ -337,7 +337,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </>
         )}
         <a className="enlace" href={urlApi(`${BASE}/${sucursal}/reportes/diferencias/${periodo.anio}/${periodo.mes}.csv`)} download>Descargar para Excel</a>

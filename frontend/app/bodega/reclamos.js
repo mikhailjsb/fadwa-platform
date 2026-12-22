@@ -39,7 +39,7 @@ export function Reclamos({ roles, ejecutar, version }) {
         <p className="chico">El saldo es el total de la factura menos las notas de crédito del proveedor; lo ya pagado se ve en «Pagar a proveedores». Si una factura llegó con cobros de más o mercadería en mal estado, abre un reclamo: queda pendiente hasta que llegue la nota de crédito.</p>
         {facturas.length === 0 && <p className="chico">Todavía no hay facturas registradas.</p>}
         {facturas.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Proveedor</th><th>Folio</th><th>Total</th><th>Notas de crédito</th><th>Saldo</th><th /></tr></thead>
             <tbody>
               {facturas.map((f) => (
@@ -63,7 +63,7 @@ export function Reclamos({ roles, ejecutar, version }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -71,7 +71,7 @@ export function Reclamos({ roles, ejecutar, version }) {
         <h2>Reclamos abiertos</h2>
         {reclamos.length === 0 && <p className="chico">No hay reclamos pendientes.</p>}
         {reclamos.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Proveedor y factura</th><th>Motivo</th><th>Reclamado</th><th>Acreditado</th><th /></tr></thead>
             <tbody>
               {reclamos.map((r) => (
@@ -84,7 +84,7 @@ export function Reclamos({ roles, ejecutar, version }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </>

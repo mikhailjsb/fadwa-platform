@@ -66,7 +66,7 @@ export function Correcciones({ sucursal, roles, ejecutar }) {
         {historial.length === 0 && <p className="chico">No hay correcciones en ese período.</p>}
         {historial.length > 0 && <p className="chico">{historial.length} {historial.length === 1 ? 'corrección' : 'correcciones'}.</p>}
         {historial.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Fecha</th><th>Qué</th><th>Antes</th><th>Después</th><th>Motivo</th><th>Quién</th></tr></thead>
             <tbody>
               {historial.map((h) => (
@@ -82,7 +82,7 @@ export function Correcciones({ sucursal, roles, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         <a href={urlApi(`${BASE}/${sucursal}/historial.csv${filtro}`)} download>Descargar para Excel</a>
       </section>
@@ -161,7 +161,7 @@ function RebajarImporte({ facturas, hacer }) {
       {facturas.length === 0 && <p className="chico">No hay facturas recientes de este local.</p>}
       {facturas.length > 0 && (
         <>
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Factura</th><th>Proveedor</th><th>Dice el documento</th><th>Se reconoce</th></tr></thead>
             <tbody>
               {facturas.map((f) => (
@@ -173,7 +173,7 @@ function RebajarImporte({ facturas, hacer }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <form onSubmit={enviar} className="fila">
             <label>Factura
               <select value={elegida} onChange={(e) => setElegida(e.target.value)}>

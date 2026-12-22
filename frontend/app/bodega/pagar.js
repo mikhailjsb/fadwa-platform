@@ -70,7 +70,7 @@ function FacturasPorPagar({ facturas, paga, hacer }) {
       <h2>Facturas por pagar</h2>
       {facturas.length === 0 && <p className="chico">No hay facturas pendientes.</p>}
       {facturas.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Proveedor y folio</th><th>Vence</th><th>Total</th><th>Rebajado / pagado</th><th>Se debe</th><th /></tr></thead>
           <tbody>
             {facturas.map((f) => (
@@ -88,7 +88,7 @@ function FacturasPorPagar({ facturas, paga, hacer }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )
@@ -122,7 +122,7 @@ function aplicacionesDe(facturas, montos) {
 
 function ElegirFacturas({ facturas, montos, setMontos }) {
   return (
-    <table className="tabla">
+    <div className="tabla-scroll"><table className="tabla">
       <thead><tr><th>Factura</th><th>Se debe</th><th>Cuánto cubre este pago</th></tr></thead>
       <tbody>
         {facturas.map((f) => (
@@ -135,7 +135,7 @@ function ElegirFacturas({ facturas, montos, setMontos }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   )
 }
 
@@ -200,7 +200,7 @@ function PagosHechos({ pagos, facturas, paga, hacer }) {
       <h2>Pagos hechos</h2>
       {pagos.length === 0 && <p className="chico">Todavía no hay pagos anotados.</p>}
       {pagos.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Fecha</th><th>Proveedor y comprobante</th><th>Monto</th><th>Facturas</th><th /></tr></thead>
           <tbody>
             {pagos.map((p) => (
@@ -226,7 +226,7 @@ function PagosHechos({ pagos, facturas, paga, hacer }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )

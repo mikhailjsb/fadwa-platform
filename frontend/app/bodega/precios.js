@@ -67,7 +67,7 @@ export function Precios({ sucursal, roles, ejecutar }) {
         <label className="fila chico"><input type="checkbox" style={{ width: 'auto' }} checked={soloComparables} onChange={(e) => setSoloComparables(e.target.checked)} /> Solo insumos con precios</label>
         {vista.length === 0 && <p className="chico">Todavía no hay precios anotados.</p>}
         {vista.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Insumo</th><th>Último pagado</th><th>Más barato en {localidad}</th><th>Diferencia</th><th></th></tr></thead>
             <tbody>
               {vista.map((f) => {
@@ -85,7 +85,7 @@ export function Precios({ sucursal, roles, ejecutar }) {
                 )
               })}
             </tbody>
-          </table>
+          </table></div>
         )}
         <a className="enlace" href={urlApi(`${BASE}/${sucursal}/comparacion.csv`)} download>Descargar para Excel</a>
       </section>
@@ -102,7 +102,7 @@ function Historial({ fila, detalle }) {
       <h2>Historial de {fila.nombre}</h2>
       <h3>Precios vistos en comercios</h3>
       {detalle.referencias.length === 0 ? <p className="chico">Sin referencias.</p> : (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Consulta</th><th>Comercio</th><th>Producto</th><th>Precio</th><th>Sin IVA</th></tr></thead>
           <tbody>
             {detalle.referencias.map((r) => (
@@ -110,11 +110,11 @@ function Historial({ fila, detalle }) {
                 <td>{pesos(r.precio_clp)}</td><td>{verPrecio(r.neto_por_unidad, fila.unidad)}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       <h3>Cotizaciones de proveedores</h3>
       {detalle.cotizaciones.length === 0 ? <p className="chico">Sin cotizaciones.</p> : (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Fecha</th><th>Proveedor</th><th>Precio</th><th>Sin IVA</th><th>Contra la anterior</th></tr></thead>
           <tbody>
             {detalle.cotizaciones.map((x) => (
@@ -124,7 +124,7 @@ function Historial({ fila, detalle }) {
                 <td>{x.variacion_pct === null ? '—' : `${Number(x.variacion_pct) > 0 ? 'Subió' : 'Bajó'} ${Math.abs(Number(x.variacion_pct)).toLocaleString('es-CL')}%`}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )

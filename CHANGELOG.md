@@ -6,6 +6,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 (sin cambios pendientes)
 
+## [0.10.1] - 2026-12-22
+
+Orden de las vistas: se acaba el scroll interminable. Solo front; sin migraciones ni cambios en la API ni en el contrato.
+
+### Cambiado
+- **Tablas de todas las pantallas** (bodega, caja, carta, efectivo y gestión; 59 tablas): van dentro de un contenedor con altura máxima (62 % de la pantalla) y encabezado fijo, en vez de alargar la página.
+- **Pestañas de `/bodega`**: tira compacta de botones redondeados (en celular, desplazable en horizontal) en lugar de una grilla de varias filas.
+- **Inventario total** (`/bodega`): paginado de 15 en 15 con «Anterior / Siguiente» y rango visible; la tabla ocupa dos tercios del ancho y los lotes un tercio.
+
+### Agregado
+- `frontend/lib/paginar.js` y `frontend/lib/Paginacion.js` (paginación reutilizable) y `frontend/tests/paginar.test.mjs`.
+
 ## [0.10.0] - 2026-12-22
 
 Inteligencia de mercado a la vista (issues #202, #203, #204, #205 y #206) e integración de las mejoras de usabilidad de otra persona (PR #215). Sin migraciones propias (la `0147` es del PR #215); sin cambios en el contrato público ni en el SDD v1.1.
