@@ -26,6 +26,9 @@ Inteligencia de mercado a la vista (issues #202, #203, #204, #205 y #206) e inte
 ### Integrado (PR #216, `mikhailjsb`)
 - Endurecimiento de la sesión y del servicio: cookie `SameSite=Lax`, verificación de origen (`Sec-Fetch-Site`) en las escrituras, pool de conexiones a PostgreSQL (nueva dependencia `psycopg-pool`) y sin cabecera `X-Powered-By`.
 
+### Integrado (PR #217, `mikhailjsb`)
+- Plano del salón al estilo Fadwa: plantilla de la Oficina N°14 con ambientes (entrada, interior, zona cultural, patio) y mobiliario del local; edición con íconos de lápiz y basurero al seleccionar una mesa, ambiente u objeto; en la caja, la carta agrupada por categoría y el plano ampliable.
+
 ### Pendiente de estas historias
 IN-01 (horas de publicación), IN-02 (hashtags), IN-03 (interacción agregada) y IN-04 (contacto público) siguen abiertas: dependen de publicaciones de redes sociales, una fuente que exige aprobación y licencia comercial (RF-085) y hoy es solo experimental. La paginación del descubrimiento para zonas muy grandes tampoco está hecha.
 

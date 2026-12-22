@@ -151,7 +151,7 @@ Versión del producto: **`0.9.0`**; landing `0.7.1`. Harness **585 PASS / 0 FAIL
 
 ## Corte 2026-12-22 (noche) · versión 0.10.0 (competencia)
 
-Versión del producto: **`0.10.0`**; landing `0.7.1`. Harness **598 PASS / 0 FAIL / 1 omitida**; frontend **110 PASS**. SDD v1.1 sin cambios; ningún requisito pasa a `ACCEPTED` sin el acta v1.1.
+Versión del producto: **`0.10.0`**; landing `0.7.1`. Harness **598 PASS / 0 FAIL / 1 omitida**; frontend **112 PASS**. SDD v1.1 sin cambios; ningún requisito pasa a `ACCEPTED` sin el acta v1.1.
 
 | Historia (issue) | Estado | Dónde |
 |---|---|---|
