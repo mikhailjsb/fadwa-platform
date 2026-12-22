@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { api, ApiCaida } from './api.js'
 import { mensajeError } from './mensajes.js'
 import { pantallasPara } from './roles.js'
@@ -44,17 +44,30 @@ export function useAmbito() {
   return { ambito, sucursal, setSucursal, error, salir }
 }
 
+function pantallaActiva(pathname, ruta) {
+  return pathname === ruta || (pathname || '').startsWith(`${ruta}/`)
+}
+
 export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }) {
+  const pathname = usePathname() || ''
+  const pantallas = ambito ? pantallasPara(ambito.roles) : []
+  // Con varias pantallas el ítem activo basta: no repetir el título junto a «Fadwa · Caja · Caja…».
+  // Con una sola (o sin menú aún), se muestra el título para no dejar la barra sin contexto.
   return (
     <header className="barra">
       <span className="marca">Fadwa</span>
-      <strong>{titulo}</strong>
-      {ambito && pantallasPara(ambito.roles).length > 1 && (
+      {pantallas.length > 1 ? (
         <nav className="fila" aria-label="Pantallas">
-          {pantallasPara(ambito.roles).map((p) => (
-            <a key={p.ruta} href={p.ruta} className="enlace">{p.nombre}</a>
-          ))}
+          {pantallas.map((p) => {
+            const activa = pantallaActiva(pathname, p.ruta)
+            return (
+              <a key={p.ruta} href={p.ruta} className={`enlace${activa ? ' activo' : ''}`}
+                aria-current={activa ? 'page' : undefined}>{p.nombre}</a>
+            )
+          })}
         </nav>
+      ) : (
+        titulo ? <strong>{titulo}</strong> : null
       )}
       {ambito && ambito.sucursales.length > 1 && (
         <select value={sucursal} onChange={(e) => setSucursal(e.target.value)} style={{ width: 'auto' }} aria-label="Sucursal">
