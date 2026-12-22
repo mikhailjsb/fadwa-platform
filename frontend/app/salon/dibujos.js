@@ -58,6 +58,13 @@ export function SillasAlrededor({ forma, ancho, alto, asientos = 2 }) {
 }
 
 /** Dibujo top-down del mobiliario; colores heredan fill/stroke del padre vía currentColor cuando aplica. */
+/** Paleta del mesón Fadwa: menta + borde dorado por defecto; si hay color elegido, se usa ese. */
+function paletaMeson(color) {
+  // Color por defecto de Fadwa: menta con borde dorado. Cualquier otro color elegido se respeta.
+  if (color?.id && color.id !== 'menta') return { base: color.fill, borde: color.stroke || '#b69143' }
+  return { base: 'rgba(72, 168, 160, 0.45)', borde: '#b69143' }
+}
+
 export function DibujoObjeto({ tipo, w, h, color }) {
   const fill = color?.fill || 'rgba(223, 216, 202, 0.65)'
   const stroke = color?.stroke || MUTED
@@ -65,23 +72,41 @@ export function DibujoObjeto({ tipo, w, h, color }) {
 
   switch (tipo) {
     case 'meson':
+    case 'meson_barra': {
+      const p = paletaMeson(color)
       return (
         <g>
-          <rect width={w} height={h} rx="8" {...common} />
-          <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.12} rx="3" fill="rgba(182, 145, 67, 0.35)" stroke={stroke} strokeWidth="1" />
-          <rect x={w * 0.12} y={h * 0.28} width={w * 0.76} height={h * 0.55} rx="4" fill="rgba(255, 253, 247, 0.45)" stroke="none" />
+          <rect width={w} height={h} rx="8" fill={p.base} stroke={p.borde} strokeWidth="2" />
+          <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.88} rx="4" fill="rgba(255, 253, 247, 0.85)" stroke="#c9a45c" strokeWidth="1.2" />
+          <rect x={w * 0.08} y={h * 0.06} width={w * 0.84} height={h * 0.1} rx="3" fill="rgba(182, 145, 67, 0.35)" stroke={p.borde} strokeWidth="1" />
         </g>
       )
+    }
+    case 'meson_l': {
+      // Mesón en L: brazo largo + brazo corto. Por defecto menta con borde dorado.
+      const thick = Math.min(w, h) * 0.38
+      const p = paletaMeson(color)
+      return (
+        <g>
+          <rect width={w} height={h} rx="6" fill="rgba(72, 168, 160, 0.12)" stroke="none" />
+          <path d={`M 2 2 H ${w - 2} V ${thick} H ${thick} V ${h - 2} H 2 Z`}
+            fill={p.base} stroke={p.borde} strokeWidth="2" />
+          <path d={`M ${w * 0.08} ${h * 0.06} H ${w * 0.92} V ${thick * 0.78} H ${thick * 0.78} V ${h * 0.92} H ${w * 0.08} Z`}
+            fill="rgba(255, 253, 247, 0.9)" stroke="#c9a45c" strokeWidth="1.1" />
+        </g>
+      )
+    }
     case 'barra':
       return (
         <g>
-          <rect width={w} height={h} rx="6" {...common} />
+          <rect width={w} height={h} rx="6" fill="rgba(72, 168, 160, 0.35)" stroke="#b69143" strokeWidth="1.8" />
           {[0.2, 0.4, 0.6, 0.8].map((t) => (
             <circle key={t} cx={w * 0.5} cy={h * t} r={Math.min(w, h) * 0.12} fill="var(--paper)" stroke={stroke} strokeWidth="1.2" />
           ))}
         </g>
       )
     case 'vitrina':
+    case 'vitrina_dulces':
       return (
         <g>
           <rect width={w} height={h} rx="6" {...common} />
@@ -89,6 +114,16 @@ export function DibujoObjeto({ tipo, w, h, color }) {
           <line x1={4} y1={h * 0.66} x2={w - 4} y2={h * 0.66} stroke={stroke} strokeWidth="1.2" />
           <line x1={w * 0.33} y1={4} x2={w * 0.33} y2={h - 4} stroke={stroke} strokeWidth="1" opacity="0.5" />
           <line x1={w * 0.66} y1={4} x2={w * 0.66} y2={h - 4} stroke={stroke} strokeWidth="1" opacity="0.5" />
+          {[0.22, 0.5, 0.78].map((t, i) => (
+            <g key={i}>
+              <rect x={w * 0.1} y={h * (t - 0.08)} width={w * 0.8} height={h * 0.12} rx="2"
+                fill="rgba(182, 145, 67, 0.22)" stroke="#b69143" strokeWidth="0.8" />
+              {[0.28, 0.5, 0.72].map((u) => (
+                <rect key={u} x={w * u - w * 0.06} y={h * (t - 0.05)} width={w * 0.12} height={h * 0.06} rx="1"
+                  fill="rgba(150, 62, 50, 0.2)" stroke="#a67c6d" strokeWidth="0.6" />
+              ))}
+            </g>
+          ))}
         </g>
       )
     case 'vitrina_curva': {
@@ -124,12 +159,30 @@ export function DibujoObjeto({ tipo, w, h, color }) {
         </g>
       )
     case 'cafe_turco':
+    case 'estacion_cafe_turco':
       return (
         <g>
-          <rect width={w} height={h} rx="6" fill="rgba(150, 62, 50, 0.12)" stroke="#a67c6d" strokeWidth="1.6" />
-          <ellipse cx={w * 0.5} cy={h * 0.55} rx={w * 0.28} ry={h * 0.28} fill="rgba(182, 145, 67, 0.45)" stroke="#b69143" strokeWidth="1.4" />
-          <ellipse cx={w * 0.5} cy={h * 0.52} rx={w * 0.14} ry={h * 0.14} fill="rgba(54, 33, 20, 0.2)" stroke="#746557" strokeWidth="1" />
-          <path d={`M ${w * 0.72} ${h * 0.4} Q ${w * 0.9} ${h * 0.5} ${w * 0.72} ${h * 0.62}`} fill="none" stroke="#b69143" strokeWidth="2" />
+          {/* Bandeja de arena caliente */}
+          <rect width={w} height={h} rx="6" fill="rgba(182, 145, 67, 0.28)" stroke="#b69143" strokeWidth="1.6" />
+          <ellipse cx={w * 0.5} cy={h * 0.55} rx={w * 0.38} ry={h * 0.32} fill="rgba(166, 124, 109, 0.45)" stroke="#a67c6d" strokeWidth="1.2" />
+          {/* Cezve / ibrik de cobre */}
+          <ellipse cx={w * 0.45} cy={h * 0.5} rx={w * 0.14} ry={h * 0.14} fill="rgba(201, 164, 92, 0.75)" stroke="#8a6a2e" strokeWidth="1.3" />
+          <path d={`M ${w * 0.55} ${h * 0.42} Q ${w * 0.72} ${h * 0.48} ${w * 0.58} ${h * 0.6}`} fill="none" stroke="#8a6a2e" strokeWidth="2" />
+          {/* Tacitas */}
+          <circle cx={w * 0.72} cy={h * 0.32} r={Math.min(w, h) * 0.07} fill="var(--paper)" stroke="#746557" strokeWidth="1" />
+          <circle cx={w * 0.82} cy={h * 0.42} r={Math.min(w, h) * 0.06} fill="var(--paper)" stroke="#746557" strokeWidth="1" />
+        </g>
+      )
+    case 'samovar_te':
+      return (
+        <g>
+          <rect width={w} height={h} rx="6" fill="rgba(182, 145, 67, 0.15)" stroke="#b69143" strokeWidth="1.5" />
+          <ellipse cx={w * 0.5} cy={h * 0.48} rx={w * 0.22} ry={h * 0.28} fill="rgba(201, 164, 92, 0.7)" stroke="#8a6a2e" strokeWidth="1.4" />
+          <rect x={w * 0.42} y={h * 0.18} width={w * 0.16} height={h * 0.12} rx="2" fill="rgba(54, 33, 20, 0.25)" stroke="#746557" strokeWidth="0.9" />
+          <path d={`M ${w * 0.7} ${h * 0.4} Q ${w * 0.88} ${h * 0.5} ${w * 0.7} ${h * 0.62}`} fill="none" stroke="#8a6a2e" strokeWidth="2" />
+          {[0.28, 0.42].map((t) => (
+            <ellipse key={t} cx={w * 0.22} cy={h * t} rx={w * 0.08} ry={h * 0.06} fill="rgba(72, 168, 160, 0.2)" stroke="#307f80" strokeWidth="0.9" />
+          ))}
         </g>
       )
     case 'refrigerador':
@@ -162,22 +215,38 @@ export function DibujoObjeto({ tipo, w, h, color }) {
         </g>
       )
     case 'vajillero':
+    case 'vajillero_cultural':
     case 'estante':
+    case 'estante_l':
       return (
         <g>
           <rect width={w} height={h} rx="4" {...common} />
           {[0.25, 0.5, 0.75].map((t) => (
             <line key={t} x1={4} y1={h * t} x2={w - 4} y2={h * t} stroke={stroke} strokeWidth="1.3" />
           ))}
+          {(tipo === 'vajillero' || tipo === 'vajillero_cultural') && (
+            <>
+              <ellipse cx={w * 0.3} cy={h * 0.18} rx={w * 0.1} ry={h * 0.06} fill="rgba(150, 62, 50, 0.15)" stroke="#a67c6d" strokeWidth="0.8" />
+              <ellipse cx={w * 0.55} cy={h * 0.18} rx={w * 0.08} ry={h * 0.05} fill="rgba(72, 168, 160, 0.2)" stroke="#307f80" strokeWidth="0.8" />
+              <rect x={w * 0.2} y={h * 0.55} width={w * 0.55} height={h * 0.12} rx="1" fill="rgba(182, 145, 67, 0.2)" stroke="#b69143" strokeWidth="0.8" />
+            </>
+          )}
         </g>
       )
     case 'atril':
+    case 'rincon_cultural':
       return (
         <g>
           <rect width={w} height={h} rx="4" fill="rgba(248, 244, 235, 0.95)" stroke={stroke} strokeWidth="1.5" />
           <polygon points={`${w * 0.2},${h * 0.7} ${w * 0.5},${h * 0.18} ${w * 0.8},${h * 0.7}`}
             fill="rgba(182, 145, 67, 0.25)" stroke={stroke} strokeWidth="1.2" />
           <line x1={w * 0.5} y1={h * 0.7} x2={w * 0.5} y2={h * 0.88} stroke={stroke} strokeWidth="2" />
+          {tipo === 'rincon_cultural' && (
+            <>
+              <rect x={w * 0.12} y={h * 0.72} width={w * 0.22} height={h * 0.16} rx="1" fill="rgba(54, 33, 20, 0.15)" stroke={stroke} strokeWidth="0.8" />
+              <rect x={w * 0.66} y={h * 0.72} width={w * 0.22} height={h * 0.16} rx="1" fill="rgba(54, 33, 20, 0.15)" stroke={stroke} strokeWidth="0.8" />
+            </>
+          )}
         </g>
       )
     case 'carro_cafe':
@@ -216,26 +285,83 @@ export function DibujoObjeto({ tipo, w, h, color }) {
         </g>
       )
     case 'alfombra':
+    case 'alfombra_kilim':
       return (
         <g>
-          <rect width={w} height={h} rx="6" fill="rgba(150, 62, 50, 0.08)" stroke="#a67c6d" strokeWidth="1.4" strokeDasharray="6 4" />
-          <rect x={w * 0.08} y={h * 0.1} width={w * 0.84} height={h * 0.8} rx="4" fill="none" stroke="#b69143" strokeWidth="1.1" opacity="0.7" />
-          <line x1={w * 0.2} y1={h * 0.5} x2={w * 0.8} y2={h * 0.5} stroke="#b69143" strokeWidth="1" opacity="0.45" />
-          <line x1={w * 0.5} y1={h * 0.22} x2={w * 0.5} y2={h * 0.78} stroke="#b69143" strokeWidth="1" opacity="0.45" />
+          <rect width={w} height={h} rx="6" fill="rgba(150, 62, 50, 0.14)" stroke="#7a3a32" strokeWidth="1.5" />
+          <rect x={w * 0.06} y={h * 0.08} width={w * 0.88} height={h * 0.84} rx="4" fill="none" stroke="#b69143" strokeWidth="1.2" />
+          {/* Geometría kilim: burdeo, terracota, oliva, dorado */}
+          <polygon points={`${w * 0.5},${h * 0.18} ${w * 0.62},${h * 0.35} ${w * 0.5},${h * 0.5} ${w * 0.38},${h * 0.35}`}
+            fill="rgba(150, 62, 50, 0.35)" stroke="#963e32" strokeWidth="0.8" />
+          <polygon points={`${w * 0.5},${h * 0.5} ${w * 0.62},${h * 0.65} ${w * 0.5},${h * 0.82} ${w * 0.38},${h * 0.65}`}
+            fill="rgba(48, 127, 128, 0.25)" stroke="#307f80" strokeWidth="0.8" />
+          <rect x={w * 0.12} y={h * 0.2} width={w * 0.12} height={h * 0.6} fill="rgba(182, 145, 67, 0.25)" stroke="none" />
+          <rect x={w * 0.76} y={h * 0.2} width={w * 0.12} height={h * 0.6} fill="rgba(182, 145, 67, 0.25)" stroke="none" />
         </g>
       )
     case 'sofa':
+    case 'banca_kilim':
       return (
         <g>
           <rect width={w} height={h} rx="10" fill="rgba(182, 145, 67, 0.18)" stroke={stroke} strokeWidth="1.6" />
           <rect x={w * 0.06} y={h * 0.12} width={w * 0.88} height={h * 0.55} rx="6" fill="var(--paper)" stroke={stroke} strokeWidth="1.1" />
           {[0.22, 0.5, 0.78].map((t) => (
-            <rect key={t} x={w * t - w * 0.1} y={h * 0.2} width={w * 0.2} height={h * 0.38} rx="4"
-              fill="rgba(150, 62, 50, 0.12)" stroke="#a67c6d" strokeWidth="0.9" />
+            <g key={t}>
+              <rect x={w * t - w * 0.1} y={h * 0.2} width={w * 0.2} height={h * 0.38} rx="4"
+                fill="rgba(150, 62, 50, 0.18)" stroke="#a67c6d" strokeWidth="0.9" />
+              {/* Motivo tatreez en cojines */}
+              <line x1={w * t - w * 0.06} y1={h * 0.28} x2={w * t + w * 0.06} y2={h * 0.48} stroke="#b69143" strokeWidth="0.8" opacity="0.7" />
+              <line x1={w * t + w * 0.06} y1={h * 0.28} x2={w * t - w * 0.06} y2={h * 0.48} stroke="#963e32" strokeWidth="0.8" opacity="0.6" />
+            </g>
           ))}
           <rect x={2} y={h * 0.72} width={w - 4} height={h * 0.22} rx="4" fill="rgba(116, 101, 87, 0.18)" stroke={stroke} strokeWidth="1" />
         </g>
       )
+    case 'mesa_baja_arabe': {
+      const r = Math.min(w, h) * 0.42
+      return (
+        <g>
+          <polygon points={Array.from({ length: 8 }, (_, i) => {
+            const a = (Math.PI * 2 * i) / 8 - Math.PI / 8
+            return `${w / 2 + Math.cos(a) * r},${h / 2 + Math.sin(a) * r}`
+          }).join(' ')} fill="rgba(116, 101, 87, 0.35)" stroke="#746557" strokeWidth="1.5" />
+          <circle cx={w / 2} cy={h / 2} r={r * 0.55} fill="rgba(201, 164, 92, 0.35)" stroke="#b69143" strokeWidth="1.2" />
+          <circle cx={w / 2} cy={h / 2} r={r * 0.18} fill="rgba(54, 33, 20, 0.2)" stroke="#746557" strokeWidth="0.9" />
+        </g>
+      )
+    }
+    case 'farol_arabe': {
+      const r = Math.min(w, h) * 0.42
+      return (
+        <g>
+          <circle cx={w / 2} cy={h / 2} r={r} fill="rgba(201, 164, 92, 0.35)" stroke="#b69143" strokeWidth="1.5" />
+          <circle cx={w / 2} cy={h / 2} r={r * 0.55} fill="rgba(255, 253, 247, 0.7)" stroke="#c9a45c" strokeWidth="1" />
+          {[0, 60, 120].map((deg) => (
+            <line key={deg} x1={w / 2} y1={h / 2}
+              x2={w / 2 + Math.cos((deg * Math.PI) / 180) * r * 0.9}
+              y2={h / 2 + Math.sin((deg * Math.PI) / 180) * r * 0.9}
+              stroke="#8a6a2e" strokeWidth="1" opacity="0.7" />
+          ))}
+          <circle cx={w / 2} cy={h / 2} r={r * 0.15} fill="#c9a45c" />
+        </g>
+      )
+    }
+    case 'olivo_terracota': {
+      const r = Math.min(w, h) * 0.42
+      return (
+        <g>
+          <ellipse cx={w / 2} cy={h / 2} rx={r * 0.5} ry={r * 0.5} fill="rgba(166, 124, 109, 0.55)" stroke="#963e32" strokeWidth="1.3" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+            const a = (deg * Math.PI) / 180
+            return (
+              <ellipse key={deg} cx={w / 2 + Math.cos(a) * r * 0.48} cy={h / 2 + Math.sin(a) * r * 0.48}
+                rx={r * 0.22} ry={r * 0.12} transform={`rotate(${deg} ${w / 2 + Math.cos(a) * r * 0.48} ${h / 2 + Math.sin(a) * r * 0.48})`}
+                fill="rgba(48, 127, 128, 0.4)" stroke="#307f80" strokeWidth="0.8" />
+            )
+          })}
+        </g>
+      )
+    }
     case 'sillon':
       return (
         <g>
@@ -245,7 +371,8 @@ export function DibujoObjeto({ tipo, w, h, color }) {
           <rect x={w * 0.78} y={h * 0.15} width={w * 0.14} height={h * 0.55} rx="4" fill="rgba(150, 62, 50, 0.12)" stroke={stroke} strokeWidth="1" />
         </g>
       )
-    case 'puerta': {
+    case 'puerta':
+    case 'puerta_acceso': {
       // Arco de apertura arquitectónico de 90° (vista top-down).
       const largo = Math.max(w, h)
       const corto = Math.min(w, h)
@@ -265,12 +392,15 @@ export function DibujoObjeto({ tipo, w, h, color }) {
       return (
         <g>
           <rect width={w} height={h} rx="2" fill="rgba(72, 168, 160, 0.12)" stroke="#3d9a92" strokeWidth="1.5" />
-          {[0.25, 0.5, 0.75].map((t) => (
-            <line key={t} x1={w * t} y1={2} x2={w * t} y2={h - 2} stroke="#3d9a92" strokeWidth="1" opacity="0.55" />
+          {(w >= h ? [0.25, 0.5, 0.75] : [0.25, 0.5, 0.75]).map((t) => (
+            w >= h
+              ? <line key={t} x1={w * t} y1={2} x2={w * t} y2={h - 2} stroke="#3d9a92" strokeWidth="1" opacity="0.55" />
+              : <line key={t} x1={2} y1={h * t} x2={w - 2} y2={h * t} stroke="#3d9a92" strokeWidth="1" opacity="0.55" />
           ))}
         </g>
       )
     case 'pared':
+    case 'muro':
       return <rect width={w} height={h} rx="2" fill="rgba(116, 101, 87, 0.28)" stroke={STROKE} strokeWidth="1.4" />
     case 'toldo':
       return (
@@ -298,6 +428,7 @@ export function DibujoObjeto({ tipo, w, h, color }) {
       )
     }
     case 'bano':
+    case 'bano_personal':
       return (
         <g>
           <rect width={w} height={h} rx="6" {...common} />
