@@ -5,21 +5,36 @@ import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, nombreEstacion, nombreEstado } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ESTACIONES, leerParametros } from '../../lib/cocina.js'
+import {
+  ESTACIONES,
+  contarPendientes,
+  contadoresVacios,
+  etiquetaContador,
+  leerParametros,
+} from '../../lib/cocina.js'
 
 const CADA_MS = 5000
 const DEMORA_MIN = 15
+
+function porEstacionVacio() {
+  return Object.fromEntries(ESTACIONES.map((e) => [e, []]))
+}
 
 // Pantalla de cocina/barra (KDS): muestra lo enviado y permite marcarlo listo.
 export default function Cocina() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [estacion, setEstacion] = useState('cocina')
-  const [comandas, setComandas] = useState([])
-  const [error, setError] = useState('')
+  const [porEstacion, setPorEstacion] = useState(porEstacionVacio)
+  const [contadores, setContadores] = useState(contadoresVacios)
+  const [errores, setErrores] = useState(() => Object.fromEntries(ESTACIONES.map((e) => [e, ''])))
   const [sinRed, setSinRed] = useState(false)
   const [ahora, setAhora] = useState(Date.now())
   const [cargado, setCargado] = useState(false)
   const [pantalla, setPantalla] = useState(false) // monitor fijo: letra grande, sin menú (/cocina?estacion=barra&pantalla=1)
+
+  const comandas = porEstacion[estacion] || []
+  const pendientesEstacion = contadores[estacion] ?? 0
+  const error = errores[estacion] || ''
 
   useEffect(() => {
     const p = leerParametros(window.location.search)
@@ -40,18 +55,46 @@ export default function Cocina() {
   const cargar = useCallback(async () => {
     if (!sucursal) return
     try {
-      const r = await api(`/cafeteria/sucursales/${sucursal}/estaciones/${estacion}/pendientes`)
-      setSinRed(false)
-      if (r.estado === 200) {
-        setComandas(r.datos)
-        setCargado(true)
-        setError('')
-      } else setError(mensajeError(r.estado, r.datos))
+      // Las tres estaciones en paralelo: el badge en vivo no depende de la estación activa.
+      const respuestas = await Promise.all(ESTACIONES.map(async (e) => {
+        try {
+          const r = await api(`/cafeteria/sucursales/${sucursal}/estaciones/${e}/pendientes`)
+          return { e, r, caida: false }
+        } catch (err) {
+          return { e, r: null, caida: err instanceof ApiCaida }
+        }
+      }))
+      if (respuestas.some((x) => x.caida)) setSinRed(true)
+      else setSinRed(false)
+
+      setPorEstacion((prev) => {
+        const siguiente = { ...prev }
+        for (const { e, r } of respuestas) {
+          if (r && r.estado === 200) siguiente[e] = r.datos
+        }
+        return siguiente
+      })
+      setContadores((prev) => {
+        const counts = { ...prev }
+        for (const { e, r } of respuestas) {
+          if (r && r.estado === 200) counts[e] = contarPendientes(r.datos)
+        }
+        return counts
+      })
+      setErrores((prev) => {
+        const sig = { ...prev }
+        for (const { e, r } of respuestas) {
+          if (!r) continue
+          sig[e] = r.estado === 200 ? '' : mensajeError(r.estado, r.datos)
+        }
+        return sig
+      })
+      if (respuestas.some(({ r }) => r && r.estado === 200)) setCargado(true)
     } catch (e) {
       if (e instanceof ApiCaida) setSinRed(true)
     }
     setAhora(Date.now())
-  }, [sucursal, estacion])
+  }, [sucursal])
 
   useEffect(() => {
     cargar()
@@ -68,7 +111,7 @@ export default function Cocina() {
       setSinRed(true)
     }
     await cargar()
-    if (fallo) setError(fallo) // después de recargar, para que no se borre el aviso
+    if (fallo) setErrores((prev) => ({ ...prev, [estacion]: fallo })) // después de recargar, para que no se borre el aviso
   }
 
   async function entregada(unidadId) {
@@ -80,29 +123,47 @@ export default function Cocina() {
       setSinRed(true)
     }
     await cargar()
-    if (fallo) setError(fallo)
+    if (fallo) setErrores((prev) => ({ ...prev, [estacion]: fallo }))
   }
+
+  const pestanas = (
+    <div className="pestanas" role="tablist" aria-label="Estaciones">
+      {ESTACIONES.map((e) => {
+        const n = contadores[e] ?? 0
+        const nombre = nombreEstacion(e)
+        return (
+          <button
+            key={e}
+            type="button"
+            role="tab"
+            aria-selected={e === estacion}
+            aria-label={etiquetaContador(nombre, n)}
+            className={e === estacion ? 'primario' : ''}
+            onClick={() => setEstacion(e)}
+          >
+            <span>{nombre}</span>
+            <span className={`contador ${n > 0 ? 'activo' : 'vacio'}`} aria-hidden="true">{n}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
 
   return (
     <>
       {pantalla ? (
         <header className="barra kds-cabecera">
           <strong>{nombreEstacion(estacion)}</strong>
-          <span className="chico">{comandas.length} {comandas.length === 1 ? 'pedido' : 'pedidos'}</span>
+          <span className="chico">{pendientesEstacion} {pendientesEstacion === 1 ? 'ítem' : 'ítems'}</span>
           <span className="esp" />
           {sinRed && <span className="alerta">Sin conexión</span>}
           <span className="chico">{new Date(ahora).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' })}</span>
         </header>
       ) : (
-        <Barra titulo="Cocina y barra" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir}>
-          <div className="fila">
-            {ESTACIONES.map((e) => (
-              <button key={e} className={e === estacion ? 'primario' : ''} onClick={() => { setEstacion(e); setCargado(false) }}>{nombreEstacion(e)}</button>
-            ))}
-          </div>
-        </Barra>
+        <Barra titulo="Cocina y barra" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       )}
       <main className={`pagina ${pantalla ? 'kds-grande' : ''}`}>
+        {pestanas}
         {(errorAmbito || error) && <div className="aviso error" role="alert">{errorAmbito || error}</div>}
         {sinRed && !pantalla && <div className="aviso error" role="status">Sin conexión. Lo que ves puede estar desactualizado; se reintenta solo.</div>}
         {cargado && comandas.length === 0 && <p className="chico">No hay pedidos pendientes en {nombreEstacion(estacion).toLowerCase()}.</p>}
