@@ -793,7 +793,7 @@ class Nucleo:
         filas = self.c.execute(
             "SELECT m.id, m.nombre, c.id, c.total_clp - c.pagado_clp, c.version FROM mesas m "
             "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id "
-            "AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre",
+            "AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.activa ORDER BY m.nombre",
             (empresa_id, sucursal_id),
         ).fetchall()
         return [dict(zip(("mesa_id", "nombre", "cuenta_id", "saldo_clp", "version"), f)) for f in filas]
@@ -875,6 +875,18 @@ class Nucleo:
         for estacion, n in pedidos:
             if estacion in resumen:
                 resumen[estacion]["pedidos"] = n
+        # Pedidos hechos por internet que siguen abiertos: «en preparación» mientras falte algo por preparar, «listos» cuando todo está para entregar.
+        resumen["web"] = {"por_preparar": 0, "por_entregar": 0}
+        for sin_preparar, preparadas in self.c.execute(
+            "SELECT count(*) FILTER (WHERE u.estado NOT IN ('cancelada', 'baja', 'preparada', 'entregada')), count(*) FILTER (WHERE u.estado = 'preparada') "
+            "FROM pedidos_publicos p JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id AND c.estado = 'abierta' "
+            "JOIN unidades_consumo u ON u.empresa_id = p.empresa_id AND u.cuenta_id = p.cuenta_id "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s GROUP BY p.cuenta_id", (empresa_id, sucursal_id),
+        ).fetchall():
+            if sin_preparar > 0:
+                resumen["web"]["por_preparar"] += 1
+            elif preparadas > 0:
+                resumen["web"]["por_entregar"] += 1
         return resumen
 
     def ver_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str) -> dict:

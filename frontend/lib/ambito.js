@@ -6,7 +6,7 @@ import { api, ApiCaida } from './api.js'
 import { mensajeError } from './mensajes.js'
 import { pantallasPara } from './roles.js'
 import { Avisos } from './avisos.js'
-import { contadores, descripcionContador } from './estaciones.js'
+import { contadores, contadorWeb, descripcionContador } from './estaciones.js'
 import { nombreEstacion } from './formato.js'
 
 /** Usuario, roles y sucursales que puede operar. Sin sesión, vuelve al ingreso. */
@@ -73,6 +73,13 @@ export function ResumenEstaciones({ sucursal }) {
           {c.porEntregar > 0 && <span className="contador-listas">{c.porEntregar} {c.porEntregar === 1 ? 'lista' : 'listas'}</span>}
         </a>
       ))}
+      {(() => { const w = contadorWeb(resumen); return (
+        <a href="/caja#pedidos-web" className={`contador contador-web ${w.total > 0 ? 'con-pendientes' : ''}`} data-estacion="web"
+          title={`Pedidos de internet: ${w.porPreparar} en preparación y ${w.porEntregar} listos para entregar`} aria-label={`Pedidos de internet: ${w.porPreparar} en preparación y ${w.porEntregar} listos para entregar`}>
+          <span className="contador-nombre">Internet</span>
+          <strong className="contador-n">{w.total}</strong>
+          {w.porEntregar > 0 && <span className="contador-listas">{w.porEntregar} {w.porEntregar === 1 ? 'listo' : 'listos'}</span>}
+        </a>) })()}
     </div>
   )
 }

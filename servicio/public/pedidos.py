@@ -238,6 +238,21 @@ class PedidosPublicos(Nucleo):
             raise NoEncontrado("pedido sin código de retiro")
         return fila[0]
 
+    def listar_pendientes(self, empresa_id: str, sucursal_id: str) -> list[dict]:
+        """Para el mostrador: pedidos por internet abiertos de ese local (en preparación, listos o por cobrar), del más antiguo al más nuevo.
+        No expone el token de seguimiento."""
+        filas = self.c.execute(
+            "SELECT p.codigo_retiro, p.cuenta_id, p.creado_en, c.responsable, c.total_clp, c.pagado_clp FROM pedidos_publicos p "
+            "JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id AND c.estado = 'abierta' "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s ORDER BY p.creado_en LIMIT 200", (empresa_id, sucursal_id)).fetchall()
+        salida = []
+        for codigo, cuenta_id, creado_en, nombre, total, pagado in filas:
+            estados = [e for (e,) in self.c.execute("SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
+            estado = estado_publico(estados)
+            salida.append({"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "", "estado": estado, "total_clp": total,
+                           "por_cobrar_clp": max(total - pagado, 0), "creado_en": creado_en.isoformat()})
+        return salida
+
     def buscar_por_codigo(self, empresa_id: str, sucursal_id: str, codigo: str) -> dict:
         """Para el mostrador: el pedido de ese local con ese código de retiro. No expone el token de seguimiento."""
         fila = self.c.execute(

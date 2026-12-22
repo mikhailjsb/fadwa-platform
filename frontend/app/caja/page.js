@@ -9,6 +9,7 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, NOMBRE_ACCION, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { Turno } from './turno.js'
+import PlanoSalon from '../salon/plano.js'
 import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
 
 // Caja: pestaña Venta (mesas, cuenta abierta, carta, envío a cocina y cobro) y pestaña Turno
@@ -26,6 +27,9 @@ export default function Caja() {
   const [mesaQr, setMesaQr] = useState('')
   const [codigoRetiro, setCodigoRetiro] = useState('')
   const [pedidoWeb, setPedidoWeb] = useState(null)
+  const [pedidosWeb, setPedidosWeb] = useState([])
+  const [salon, setSalon] = useState(null)
+  const [vistaMesas, setVistaMesas] = useState('plano')
   const [ocupado, setOcupado] = useState(false)
   const [sinRed, setSinRed] = useState(false)
   const [cola, setCola] = useState(null)
@@ -54,11 +58,15 @@ export default function Caja() {
     if (!sucursal) return
     const memo = `fadwa-copia:${sucursal}`
     try {
-      const [m, c, a] = await Promise.all([
+      const [m, c, a, w, sl] = await Promise.all([
         api(`/cafeteria/sucursales/${sucursal}/mesas`),
         api(`/cafeteria/sucursales/${sucursal}/carta`),
         api(`/cafeteria/sucursales/${sucursal}/cuentas-abiertas`),
+        api(`/cafeteria/sucursales/${sucursal}/pedidos-web`),
+        api(`/cafeteria/sucursales/${sucursal}/salon`),
       ])
+      if (w.estado === 200) setPedidosWeb(w.datos)
+      if (sl.estado === 200) setSalon(sl.datos)
       if (m.estado === 200) setMesas(m.datos)
       if (c.estado === 200) setCarta(c.datos)
       if (a.estado === 200) setAbiertas(a.datos)
@@ -277,8 +285,10 @@ export default function Caja() {
   // Mesa abierta sin conexión: se muestra ocupada y lleva a su cuenta local (evita abrirla dos veces).
   const localDeMesa = (m) => (enCola.pendientes.find((i) => i.tipo === 'abrir' && i.cuerpo.mesa_id === m.mesa_id) || {}).cuentaRef
   const cuentaDeMesa = (m) => m.cuenta_id || localDeMesa(m)
+  const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
+  const sinUbicar = conPlano ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)).length : 0
   const sinMesa = [
-    ...abiertas.filter((a) => !a.mesa_id),
+    ...abiertas.filter((a) => !a.mesa_id && !pedidosWeb.some((p) => p.cuenta_id === a.cuenta_id)),
     ...enCola.pendientes.filter((i) => i.tipo === 'abrir' && !i.cuerpo.mesa_id)
       .map((i) => ({ cuenta_id: i.cuentaRef, responsable: `${i.cuerpo.responsable} (sin conexión)`, modalidad: i.cuerpo.modalidad, total_clp: null, pagado_clp: 0 })),
   ]
@@ -307,9 +317,24 @@ export default function Caja() {
               </label>
               <button className="primario" disabled={ocupado || !sucursal || !codigoRetiro.trim()} data-testid="buscar-retiro">Buscar pedido</button>
             </form>
+            <PanelPedidosWeb pedidos={pedidosWeb} cuentaId={cuentaId} onAbrir={setCuentaId} />
             {pedidoWeb && <ul className="lista" data-testid="pedido-web">{pedidoWeb.items.map((i, k) => <li key={k}><span>{i.quantity} × {i.title}</span></li>)}</ul>}
-            <h2>Mesas</h2>
-            <div className="grilla">
+            <div className="fila" style={{ justifyContent: 'space-between' }}>
+              <h2 style={{ margin: 0 }}>Mesas</h2>
+              {conPlano && <span className="fila" role="group" aria-label="Cómo ver las mesas">
+                <button className={vistaMesas === 'plano' ? 'primario' : ''} onClick={() => setVistaMesas('plano')} data-testid="vista-plano">Plano</button>
+                <button className={vistaMesas === 'lista' ? 'primario' : ''} onClick={() => setVistaMesas('lista')}>Lista</button>
+              </span>}
+            </div>
+            {conPlano && vistaMesas === 'plano' && (
+              <div className="plano-contenedor plano-caja" data-testid="plano-caja">
+                <PlanoSalon plano={salon.plano} mesas={salon.mesas} elementos={salon.plano.elementos}
+                  seleccionada={(mesas.find((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId) || {}).mesa_id}
+                  onSeleccionar={(id) => { const m = mesas.find((x) => x.mesa_id === id); if (m && !ocupado) (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id)) }} />
+              </div>
+            )}
+            {conPlano && vistaMesas === 'plano' && sinUbicar > 0 && <p className="chico">{sinUbicar} {sinUbicar === 1 ? 'mesa no está ubicada' : 'mesas no están ubicadas'} en el plano: mira la Lista para abrirlas.</p>}
+            <div className="grilla" hidden={conPlano && vistaMesas === 'plano'}>
               {mesas.map((m) => (
                 <button key={m.cuenta_id || m.mesa_id} className={`mesa ${cuentaDeMesa(m) ? 'ocupada' : ''} ${cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId ? 'activa' : ''}`}
                   disabled={ocupado}
@@ -354,6 +379,30 @@ export default function Caja() {
     </>
   )
 }
+
+/** Pedidos hechos por internet que siguen abiertos: el código que el cliente muestra, su estado y lo que falta cobrar. */
+function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
+  if (!pedidos.length) return <p className="chico" id="pedidos-web" data-testid="pedidos-web-vacio">No hay pedidos de internet pendientes.</p>
+  return (
+    <section id="pedidos-web" aria-label="Pedidos de internet" data-testid="pedidos-web">
+      <h3>Pedidos de internet ({pedidos.length})</h3>
+      <ul className="pedidos-web">
+        {pedidos.map((p) => (
+          <li key={p.codigo} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
+            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo}`}>
+              <strong className="pedido-codigo">{p.codigo}</strong>
+              <span className="pedido-nombre">{String(p.nombre || '').replace(/^Pedido web\s*/i, '') || 'Cliente'}</span>
+              <span className="insignia">{ESTADO_WEB[p.estado] || p.estado}</span>
+              <span className="chico">{p.por_cobrar_clp > 0 ? `por cobrar ${pesos(p.por_cobrar_clp)}` : 'pagado'}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+const ESTADO_WEB = { en_preparacion: 'en preparación', listo: 'listo para entregar', entregado: 'entregado' }
 
 function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
   const [nombre, setNombre] = useState('')

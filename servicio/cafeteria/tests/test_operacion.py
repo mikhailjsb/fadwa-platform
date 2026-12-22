@@ -527,7 +527,7 @@ def test_pantalla_de_cocina_muestra_cada_unidad_en_su_estacion_y_avisa_cancelaci
 def test_resumen_de_estaciones_cuenta_pendientes_por_estacion_sin_canceladas_ni_otros_locales(n, c):
     caja, prod = actor(c, "u-caja-a"), actor(c, "u-prod-a")
     antes, antes_b = n.resumen_estaciones(caja, EMP, A), n.resumen_estaciones(actor(c, "u-caja-b"), EMP, B)
-    assert set(antes) == {"cocina", "barra", "vitrina"}
+    assert set(antes) == {"cocina", "barra", "vitrina", "web"}
     cuenta, unidades = mesa_con(n, c, [{"producto_id": "sandwich", "cantidad": 2}, {"producto_id": "cafe", "cantidad": 1}])
     n.enviar_comanda(caja, EMP, cuenta)
     despues = n.resumen_estaciones(caja, EMP, A)

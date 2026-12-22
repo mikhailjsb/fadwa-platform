@@ -269,6 +269,23 @@ def test_busqueda_por_codigo_validaciones_permisos_y_aislamiento(clientes):
     assert TestClient(clientes["app"]).get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{codigo}").status_code == 401   # sin sesión
 
 
+@pytest.mark.rf("RF-050", "RF-002")
+def test_panel_de_pedidos_web_lista_los_abiertos_del_local_sin_token_y_alimenta_el_contador(clientes):
+    caja = _caja(clientes)
+    antes = caja.get("/cafeteria/sucursales/CENTRO/estaciones/resumen").json()["web"]
+    pedido = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}], "name": "Luz"}).json()
+    lista = caja.get("/cafeteria/sucursales/CENTRO/pedidos-web")
+    assert lista.status_code == 200
+    mio = [p for p in lista.json() if p["codigo"] == pedido["pickupCode"]]
+    assert len(mio) == 1 and mio[0]["estado"] == "en_preparacion" and mio[0]["por_cobrar_clp"] == pedido["total"] and mio[0]["nombre"].startswith("Pedido web")
+    assert pedido["orderToken"] not in lista.text and "token" not in mio[0]
+    despues = caja.get("/cafeteria/sucursales/CENTRO/estaciones/resumen").json()["web"]
+    assert despues["por_preparar"] == antes["por_preparar"] + 1
+    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web").status_code == 404                      # local fuera de su ámbito
+    from fastapi.testclient import TestClient
+    assert TestClient(clientes["app"]).get("/cafeteria/sucursales/CENTRO/pedidos-web").status_code == 401
+
+
 @pytest.mark.rf("RF-050")
 def test_la_migracion_0144_se_revierte_y_se_vuelve_a_aplicar():
     import os
@@ -288,6 +305,33 @@ def test_la_migracion_0144_se_revierte_y_se_vuelve_a_aplicar():
             c.commit()
             assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'pedidos_publicos' AND column_name = 'codigo_retiro'").fetchone() == (0,)
         assert aplicar_migraciones(_url(nombre)) == ["0144_pedidos_publicos_codigo_retiro"]
+    finally:
+        with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+@pytest.mark.rf("RF-050")
+def test_la_migracion_0145_del_salon_se_revierte_conserva_las_mesas_y_se_vuelve_a_aplicar():
+    from pathlib import Path
+    from servicio.migracion import DIRECTORIO_MIGRACIONES, aplicar_migraciones
+    from servicio.public.tests.test_api_publica import URL_SERVIDOR, _url
+    if not URL_SERVIDOR:
+        pytest.skip("define DATABASE_URL_TEST (servidor PostgreSQL)")
+    nombre = f"fadwa_rev45_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        aplicar_migraciones(_url(nombre))
+        with psycopg.connect(_url(nombre)) as c:
+            tablas = lambda: {t for (t,) in c.execute("SELECT table_name FROM information_schema.tables WHERE table_name IN ('planos_salon', 'distribuciones_salon')").fetchall()}
+            assert tablas() == {"planos_salon", "distribuciones_salon"}
+            assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'mesas' AND column_name IN ('pos_x', 'pos_y', 'activa', 'forma')").fetchone() == (4,)
+            c.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0145_salon_plano_y_distribuciones.sql").read_text(encoding="utf-8"))
+            c.commit()
+            assert tablas() == set()
+            assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'mesas' AND column_name IN ('pos_x', 'pos_y', 'activa', 'forma')").fetchone() == (0,)
+            assert c.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'mesas' AND column_name IN ('id', 'nombre')").fetchone() == (2,)   # la mesa sigue
+        assert aplicar_migraciones(_url(nombre)) == ["0145_salon_plano_y_distribuciones"]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
