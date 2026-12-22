@@ -9,3 +9,4 @@ Los ADR propuestos de fase 0 estan en `../../docs/fase-0/ADR-00*.md`.
 | [ADR-0023](ADR-0023-cabeceras-de-seguridad-y-carta-vacia.md) | Cabeceras de seguridad centralizadas y carta vacía como fallo de la fuente |
 | [ADR-0024](ADR-0024-codigo-de-retiro-y-qr-del-pedido.md) | Código de retiro corto y QR del pedido por internet |
 | [ADR-0025](ADR-0025-carga-de-inventario-sin-adivinar-y-contadores-por-estacion.md) | Carga de inventario sin adivinar y contadores de pendientes por estación |
+| [ADR-0026](ADR-0026-plano-del-salon-mesas-movibles-y-distribuciones.md) | Plano del salón: mesas movibles, juntar y separar, distribuciones |

@@ -1,4 +1,4 @@
-# Diagramas del sistema (actualizado 2026-12-22 · v0.8.0)
+# Diagramas del sistema (actualizado 2026-12-22 · v0.9.0)
 
 Todos los diagramas describen lo que está **implementado y desplegado en staging**; lo planificado va rotulado como tal. Complementan
 [`README.md`](README.md) (capas y módulos) y [`modelo-relacional.md`](modelo-relacional.md) (MER y MR generados del esquema real).
@@ -13,7 +13,7 @@ flowchart LR
         Web["web · fadwa-landing<br/>borde público sin estado"]
         Front["front · Next.js 16<br/>pantallas operativas"]
         API["platform · FastAPI<br/>reglas, permisos, auditoría"]
-        PG[("Postgres 16<br/>152 tablas · 68 migraciones")]
+        PG[("Postgres 16<br/>154 tablas · 70 migraciones")]
         Club["club · sistema de puntos<br/>(sin desplegar)"]
     end
     Web -->|"Bearer · carta y pedidos"| API
@@ -170,6 +170,22 @@ flowchart LR
 
 Lo ambiguo (unidad sin equivalencia, nombres distintos, líneas sin cantidad) nunca se carga a medias; las existencias quedan en cero hasta un conteo físico.
 
+## 5.3 Plano del salón
+
+```mermaid
+flowchart LR
+    Pl["Planos de la cafetería<br/>(medidas rotuladas, carpeta local)"] --> Plantilla["Plantilla Oficina N°14<br/>mobiliario fijo en cm"]
+    Plantilla --> P[("planos_salon")]
+    Ed["Editar plano<br/>arrastrar · agregar · numerar · juntar"] -->|"PUT …/salon/mesas · POST …/mesas/lote · fusionar · separar"| M[("mesas<br/>pos_x pos_y forma giro asientos activa<br/>fusion_de · fusionada_en")]
+    Ed -->|"POST …/salon/distribuciones"| D[("distribuciones_salon<br/>Normal · Evento")]
+    D -->|"aplicar"| M
+    M --> V["Plano de solo lectura<br/>/salon y caja"]
+    M --> L["Lista de mesas de la caja<br/>solo activas"]
+    R["Cuenta abierta"] -. "bloquea guardar, juntar y separar" .-> Ed
+```
+
+Una mesa guardada fuera del salón conserva su QR, cuentas e historial. Juntar crea una mesa nueva que cubre a las elegidas; separar la guarda y reactiva las originales.
+
 ## 6. Costos y precios: lo implementado y lo planificado
 
 ```mermaid
@@ -198,8 +214,8 @@ Cada garantía tiene prueba automática; el E2E en Firefox las comprueba contra 
 
 ```mermaid
 flowchart TB
-    L["Local"] --> H["harness.py · 580 PASS<br/>PostgreSQL desechable"]
-    L --> FT["Front · 89 PASS + next build"]
+    L["Local"] --> H["harness.py · 585 PASS<br/>PostgreSQL desechable"]
+    L --> FT["Front · 102 PASS + next build"]
     L --> LT["Landing · 78 OK"]
     S["Staging"] --> E1["e2e_firefox_staging.py · 54 PASS<br/>Firefox visible, cada request registrado"]
     S --> E2["e2e_roles_firefox.py · 10 PASS<br/>ingreso por rol y primer ingreso"]
