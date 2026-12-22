@@ -23,6 +23,8 @@ export default function Ingreso() {
 
   async function irAlInicio(sesion) {
     const yo = await api('/cafeteria/yo')
+    // Ingreso con Google: no hay cuerpo de sesión; si falta activar el 2FA, GET /sesion lo declara (mfa_pendiente).
+    if (!sesion && yo.estado !== 200) sesion = (await api('/sesion')).datos
     router.push(destinoTrasIngreso(sesion, pantallaInicial(yo.estado === 200 ? yo.datos.roles : [])))
   }
 
@@ -34,7 +36,12 @@ export default function Ingreso() {
     api('/auth/google/estado').then((r) => setGoogleListo(r.estado === 200 && r.datos.configurado === true)).catch(() => {})
     // Al volver de Google con sesión ya abierta, se entra directo a la pantalla del rol.
     if (!retorno.aviso && !retorno.pideTotp) {
-      api('/cafeteria/yo').then((r) => { if (r.estado === 200) router.push(pantallaInicial(r.datos.roles)) }).catch(() => {})
+      // Sesión abierta (p. ej. recién llegado de Google): a su pantalla, o a activar el 2FA si lo exige y aún no lo tiene.
+      api('/cafeteria/yo').then(async (r) => {
+        if (r.estado === 200) return router.push(pantallaInicial(r.datos.roles))
+        const s = await api('/sesion')
+        if (s.estado === 200 && s.datos.mfa_pendiente === true) router.replace('/cuenta?requerido=1')
+      }).catch(() => {})
     }
   }, [router])
 

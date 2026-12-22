@@ -21,7 +21,7 @@ export function avisoSegundoFactor(cuenta, rol, roles = []) {
 /** A dónde va la persona tras ingresar. Si su rol exige verificación en dos pasos y aún no la tiene, directo a activarla:
  *  sin ella el servicio solo le deja ver su cuenta, y mandarla a una pantalla que responde «no permitido» no explica nada. */
 export function destinoTrasIngreso(sesion, pantallaDelRol) {
-  return sesion && sesion.segundo_factor_requerido === true ? '/cuenta?requerido=1' : pantallaDelRol
+  return sesion && (sesion.segundo_factor_requerido === true || sesion.mfa_pendiente === true) ? '/cuenta?requerido=1' : pantallaDelRol
 }
 
 export const AVISO_2FA_REQUERIDO = 'Tu rol exige verificación en dos pasos. Actívala aquí para poder usar el sistema.'
