@@ -13,6 +13,7 @@ Orden de las vistas: se acaba el scroll interminable. Solo front; sin migracione
 ### Cambiado
 - **Tablas de todas las pantallas** (bodega, caja, carta, efectivo y gestión; 59 tablas): van dentro de un contenedor con altura máxima (62 % de la pantalla) y encabezado fijo, en vez de alargar la página.
 - **Pestañas de `/bodega`**: tira compacta de botones redondeados (en celular, desplazable en horizontal) en lugar de una grilla de varias filas.
+- **Paneles densos** (lista de compras de la semana, etc.): menos aire entre párrafos; la lista de pedidos de internet en la caja se acota a 40 % de la pantalla con su propio desplazamiento.
 - **Inventario total** (`/bodega`): paginado de 15 en 15 con «Anterior / Siguiente» y rango visible; la tabla ocupa dos tercios del ancho y los lotes un tercio.
 
 ### Agregado
