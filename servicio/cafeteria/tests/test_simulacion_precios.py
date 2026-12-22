@@ -180,7 +180,7 @@ def test_permisos_y_ambito(sim, c, sucursal, cafe):  # noqa: F811
     with pytest.raises(NoEncontrado):
         sim.simular(actor(c, "u-admin"), EMP, sucursal, "no-existe", BASE)
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     with pytest.raises(NoEncontrado):
         sim.simular(actor(c, "u-admin"), EMP, otra, cafe, BASE)
     with pytest.raises(NoEncontrado):

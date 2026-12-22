@@ -72,11 +72,39 @@ def email_en_uso(conexion: psycopg.Connection, email: str, salvo_usuario: str | 
     ).fetchone() is not None
 
 
+def asegurar_empresa_para_usuarios(
+    conexion: psycopg.Connection,
+    empresa_id: str,
+    *,
+    nombre: str | None = None,
+    rut: str | None = None,
+    sintetica: bool = False,
+) -> None:
+    """Garantiza la fila en empresas antes de insertar usuarios (FK de 0147). No inventa RUT real:
+    solo usa un RUT sintético si el ambiente está marcado como sintético."""
+    if conexion.execute("SELECT 1 FROM empresas WHERE id = %s", (empresa_id,)).fetchone():
+        return
+    if not rut:
+        if not sintetica:
+            raise RuntimeError(
+                f"la empresa {empresa_id} no existe y falta EMPRESA_RUT (o EMPRESA_ES_SINTETICA=1 en ambientes de prueba)"
+            )
+        rut = f"sintetico-{empresa_id}"[:40]
+    conexion.execute(
+        "INSERT INTO empresas (id, rut, razon_social) VALUES (%s, %s, %s)",
+        (empresa_id, rut, nombre or "Cafetería Fadwa"),
+    )
+
+
 def asegurar_admin_inicial(
     conexion: psycopg.Connection,
     empresa_id: str,
     admin_usuario: str | None,
     admin_clave: str | None,
+    *,
+    empresa_nombre: str | None = None,
+    empresa_rut: str | None = None,
+    empresa_es_sintetica: bool = False,
 ) -> None:
     """Si no hay usuarios, crea el administrador desde variables de entorno."""
     (n_usuarios,) = conexion.execute("SELECT count(*) FROM usuarios").fetchone()
@@ -86,6 +114,9 @@ def asegurar_admin_inicial(
         raise RuntimeError(
             "la tabla usuarios está vacía y faltan ADMIN_USUARIO/ADMIN_CLAVE en el entorno"
         )
+    asegurar_empresa_para_usuarios(
+        conexion, empresa_id, nombre=empresa_nombre, rut=empresa_rut, sintetica=empresa_es_sintetica,
+    )
     crear_usuario(conexion, empresa_id=empresa_id, nombre=admin_usuario, rol="administrador", clave=admin_clave)
 
 

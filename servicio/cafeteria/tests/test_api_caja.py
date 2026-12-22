@@ -42,10 +42,10 @@ def clientes():
         app = crear_app(configuracion=cargar_desde_entorno())
         TestClient(app).get("/salud")  # arranque: aplica migraciones
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
+            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
             c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
-                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true)", (EMP, EMP))
+                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true) ON CONFLICT DO NOTHING", (EMP, EMP))
             c.execute("INSERT INTO mesas VALUES (%s, 'A', 'A1', 'Mesa A1')", (EMP,))
             c.execute("INSERT INTO insumos VALUES (%s, 'cafe', 'Café', 'g', 30)", (EMP,))
             ids = {}
@@ -178,7 +178,8 @@ def test_avisos_por_http(clientes):
 @pytest.mark.rf("RF-078")
 def test_suscripcion_al_telefono_por_http(clientes):
     caja = clientes["cajera-a"]
-    assert caja.get("/cafeteria/avisos/push/clave").status_code == 404  # sin claves VAPID: apagado
+    r_clave = caja.get("/cafeteria/avisos/push/clave")
+    assert r_clave.status_code == 200 and r_clave.json()["habilitado"] is False  # sin VAPID: apagado, sin 404
     claves = {"p256dh": "B" + "A" * 86, "auth": "A" * 22}
     assert caja.post("/cafeteria/avisos/push/suscripcion", json={"endpoint": "https://intranet.local/x", "keys": claves}).status_code == 422
     assert caja.post("/cafeteria/avisos/push/suscripcion", json={"endpoint": "https://fcm.googleapis.com/fcm/send/z",
@@ -198,7 +199,7 @@ def test_caja_sin_internet_llega_despues_con_su_hora_y_su_dia(clientes):
 
     caja = clientes["cajera-b"]
     with psycopg.connect(clientes["url"], autocommit=True) as c:  # local propio de este caso: sin turnos de otras pruebas
-        c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, 'C', 'CAFETERIA', 'Local C', true)", (EMP,))
+        c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, 'C', 'CAFETERIA', 'Local C', true) ON CONFLICT DO NOTHING", (EMP,))
         c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) SELECT id, %s, 'C', 'caja' FROM usuarios WHERE nombre = 'cajera-b'", (EMP,))
         c.execute("INSERT INTO carta_sucursal SELECT empresa_id, 'C', producto_id, version, disponible FROM carta_sucursal WHERE sucursal_id = 'B'")
     ayer = datetime.combine(lotes.hoy() - timedelta(days=1), datetime.min.time(), lotes.ZONA).replace(hour=21)

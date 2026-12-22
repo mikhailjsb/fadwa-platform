@@ -146,6 +146,7 @@ export default function Carta() {
     <>
       <Barra titulo="Carta y QR" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Carta y QR</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}

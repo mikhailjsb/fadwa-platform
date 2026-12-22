@@ -7,6 +7,25 @@ import { claveABytes, enlaceSeguro, estadoNotificaciones, etiquetaAvisos } from 
 
 const CADA_MS = 60_000
 
+// Una sola consulta por sesión: evita repetir GET /push/clave al abrir/cerrar el panel de avisos.
+let cacheClavePush = undefined // undefined = aún no; null = apagado; string = clave pública
+
+async function clavePushPublica() {
+  if (cacheClavePush !== undefined) return cacheClavePush
+  try {
+    const r = await api('/cafeteria/avisos/push/clave')
+    if (r.estado !== 200 || !r.datos?.habilitado || !r.datos?.clave_publica) {
+      cacheClavePush = null
+      return null
+    }
+    cacheClavePush = r.datos.clave_publica
+    return cacheClavePush
+  } catch {
+    cacheClavePush = null
+    return null
+  }
+}
+
 function ambiente() {
   const nav = typeof navigator !== 'undefined' ? navigator : {}
   const ua = nav.userAgent || ''
@@ -29,8 +48,8 @@ function NotificacionesTelefono() {
       const e = estadoNotificaciones(ambiente())
       if (e !== 'disponible') return setEstado(e)
       try {
-        const r = await api('/cafeteria/avisos/push/clave')
-        if (r.estado !== 200) return setEstado('apagado')
+        const clave = await clavePushPublica()
+        if (!clave) return setEstado('apagado')
         const registro = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
         setEstado((await registro.pushManager.getSubscription()) ? 'activo' : 'disponible')
       } catch { setEstado('no_soportado') }
@@ -42,10 +61,10 @@ function NotificacionesTelefono() {
     try {
       const permiso = await Notification.requestPermission()
       if (permiso !== 'granted') { setEstado(permiso === 'denied' ? 'bloqueado' : 'disponible'); return }
-      const r = await api('/cafeteria/avisos/push/clave')
-      if (r.estado !== 200) { setEstado('apagado'); return }
+      const clave = await clavePushPublica()
+      if (!clave) { setEstado('apagado'); return }
       const registro = await navigator.serviceWorker.ready
-      const sus = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveABytes(r.datos.clave_publica) })
+      const sus = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveABytes(clave) })
       const g = await api('/cafeteria/avisos/push/suscripcion', { metodo: 'POST', cuerpo: sus.toJSON() })
       if (g.estado === 200) { setEstado('activo'); setMensaje('Listo: los avisos también llegarán a este teléfono.') }
       else { await sus.unsubscribe(); setMensaje('No se pudo activar. Intenta de nuevo.') }

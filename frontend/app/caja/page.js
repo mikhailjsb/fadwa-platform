@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { agregar, aItems, porEstacion, quitar, totalReferencia } from '../../lib/carrito.js'
+import { agregar, aItems, cantidadEnCarrito, filtrarCarta, porEstacion, quitar, totalReferencia } from '../../lib/carrito.js'
 import { nombreEstacion, nombreEstado, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
@@ -297,6 +297,7 @@ export default function Caja() {
     <>
       <Barra titulo="Caja" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Caja</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         <EstadoConexion sinRed={sinRed} enCola={enCola} onSincronizar={() => sincronizar().catch(() => {})}
@@ -420,8 +421,12 @@ function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
 }
 
 function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar }) {
+  const [busqueda, setBusqueda] = useState('')
+  const [estacionFiltro, setEstacionFiltro] = useState('')
   const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
   const abierta = detalle.estado === 'abierta'
+  const grupos = porEstacion(filtrarCarta(carta, { texto: busqueda, estacion: estacionFiltro }))
+  const unidadesCarrito = carrito.reduce((s, x) => s + x.cantidad, 0)
   return (
     <section className="panel" style={{ display: 'grid', gap: '1rem' }}>
       <div className="cabecera-cuenta">
@@ -446,35 +451,73 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
 
       {abierta && (
         <>
+          <div className="carrito-pedido" data-testid="carrito-pedido">
+            {carrito.length === 0 ? (
+              <p className="chico" style={{ margin: 0 }}>Elige productos abajo; el resumen queda aquí arriba.</p>
+            ) : (
+              <>
+                <ul className="lista">
+                  {carrito.map((x) => (
+                    <li key={x.producto_id}>
+                      <span>{x.cantidad} × {x.nombre}</span>
+                      <span className="fila">
+                        <button type="button" className="btn-cant" onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>
+                        <button type="button" className="btn-cant" onClick={() => onSumar(x)} aria-label={`Sumar ${x.nombre}`}>+</button>
+                        {pesos(x.precio_clp * x.cantidad)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
+                  <span className="chico">{unidadesCarrito} {unidadesCarrito === 1 ? 'unidad' : 'unidades'} · referencia {pesos(totalReferencia(carrito))}</span>
+                  <button className="primario" onClick={onAgregar} disabled={ocupado} data-testid="agregar-a-cuenta">Agregar a la cuenta</button>
+                </div>
+              </>
+            )}
+          </div>
+
           <h3>Carta</h3>
-          {porEstacion(carta).map((g) => (
+          <div className="fila filtros-carta">
+            <label className="filtro-buscar">Buscar producto
+              <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off"
+                data-testid="buscar-producto" />
+            </label>
+            <label>Estación
+              <select value={estacionFiltro} onChange={(e) => setEstacionFiltro(e.target.value)} aria-label="Filtrar por estación" data-testid="filtro-estacion">
+                <option value="">Todas</option>
+                <option value="cocina">{nombreEstacion('cocina')}</option>
+                <option value="barra">{nombreEstacion('barra')}</option>
+                <option value="vitrina">{nombreEstacion('vitrina')}</option>
+              </select>
+            </label>
+          </div>
+          {grupos.length === 0 && <p className="chico">Ningún producto coincide con la búsqueda.</p>}
+          {grupos.map((g) => (
             <div key={g.estacion}>
               <p className="chico">{nombreEstacion(g.estacion)}</p>
               <div className="grilla">
-                {g.productos.map((p) => (
-                  <button key={p.producto_id} onClick={() => onSumar(p)} className="mesa">
-                    <strong>{p.nombre}</strong><span className="chico">{pesos(p.precio_clp)}</span>
-                  </button>
-                ))}
+                {g.productos.map((p) => {
+                  const n = cantidadEnCarrito(carrito, p.producto_id)
+                  return (
+                    <div key={p.producto_id} className={`mesa producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${p.producto_id}`}>
+                      <button type="button" className="producto-sumar" onClick={() => onSumar(p)} aria-label={`Agregar ${p.nombre}`}>
+                        <strong>{p.nombre}</strong>
+                        <span className="chico">{pesos(p.precio_clp)}</span>
+                        {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
+                      </button>
+                      {n > 0 && (
+                        <div className="cantidad-producto">
+                          <button type="button" className="btn-cant" onClick={() => onRestar(p.producto_id)} aria-label={`Restar ${p.nombre}`}>−</button>
+                          <span className="chico" aria-hidden="true">{n}</span>
+                          <button type="button" className="btn-cant" onClick={() => onSumar(p)} aria-label={`Sumar ${p.nombre}`}>+</button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </div>
           ))}
-          {carrito.length > 0 && (
-            <div className="panel">
-              <ul className="lista">
-                {carrito.map((x) => (
-                  <li key={x.producto_id}>
-                    <span>{x.cantidad} × {x.nombre}</span>
-                    <span className="fila"><button onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>{pesos(x.precio_clp * x.cantidad)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
-                <span className="chico">Referencia {pesos(totalReferencia(carrito))}</span>
-                <button className="primario" onClick={onAgregar} disabled={ocupado}>Agregar a la cuenta</button>
-              </div>
-            </div>
-          )}
           <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} />
         </>
       )}

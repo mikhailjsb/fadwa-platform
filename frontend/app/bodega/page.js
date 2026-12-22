@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, factorValido, lineaVacia, lineasDePedido, problemasLinea } from '../../lib/bodega.js'
+import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { BodegaYTraslados, Reportes } from './inventario.js'
@@ -92,6 +92,7 @@ export default function Bodega() {
     <>
       <Barra titulo="Bodega" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Bodega</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
@@ -145,6 +146,8 @@ function nombreInsumo(insumos, id) {
 function Existencias({ sucursal, existencias }) {
   const [elegido, setElegido] = useState('')
   const [lotes, setLotes] = useState([])
+  const [busqueda, setBusqueda] = useState('')
+  const [filtroUnidad, setFiltroUnidad] = useState('')
 
   useEffect(() => {
     if (!elegido || !sucursal) return
@@ -152,56 +155,78 @@ function Existencias({ sucursal, existencias }) {
   }, [elegido, sucursal])
 
   if (!existencias.length) return <p className="chico">No hay insumos registrados.</p>
+  const visibles = filtrarExistencias(existencias, { texto: busqueda, unidad: filtroUnidad })
   const unidad = (existencias.find((x) => x.insumo_id === elegido) || {}).unidad
+  const unidades = [...new Set(existencias.map((x) => x.unidad).filter(Boolean))].sort()
   return (
     <div className="columnas">
       <section className="panel">
         <h2>Inventario total</h2>
         <p className="chico">Todos los insumos del local: lo de la bodega más lo de la cocina.</p>
-        <table className="tabla">
-          <thead><tr><th>Insumo</th><th>Bodega</th><th>Cocina</th><th>Total</th><th>Próximo vencimiento</th></tr></thead>
-          <tbody>
-            {existencias.map((x) => {
-              const av = avisoVencimiento(x.proximo_vencimiento)
-              return (
-                <tr key={x.insumo_id} className={x.insumo_id === elegido ? 'elegida' : ''} onClick={() => setElegido(x.insumo_id)} style={{ cursor: 'pointer' }}>
-                  <td>
-                    {x.nombre}
-                    {Number(x.saldo) - Number(x.no_apto) <= 0 && <div className="alerta chico">Agotado</div>}
-                    {Number(enUbicacion(x, 'operativa').disponible) <= 0 && Number(enUbicacion(x, 'almacen').disponible) > 0 && <div className="alerta chico">Falta en la cocina: traer de la bodega</div>}
-                    {Number(x.en_cuarentena) > 0 && <div className="chico">En cuarentena: {cantidad(x.en_cuarentena, x.unidad)}</div>}
-                    {Number(x.sin_lote) > 0 && <div className="alerta chico">Usado sin lote registrado: {cantidad(x.sin_lote, x.unidad)}</div>}
-                    {Number(x.no_apto) > 0 && <div className="alerta chico">Vencido o bloqueado (no se usa): {cantidad(x.no_apto, x.unidad)}</div>}
-                  </td>
-                  <td>{cantidad(enUbicacion(x, 'almacen').saldo, x.unidad)}</td>
-                  <td>{cantidad(enUbicacion(x, 'operativa').saldo, x.unidad)}</td>
-                  <td>{cantidad(x.saldo, x.unidad)}</td>
-                  <td>{x.proximo_vencimiento || '—'} {av && <span className="alerta">({av})</span>}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <div className="fila filtros-carta">
+          <label className="filtro-buscar">Buscar insumo
+            <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off"
+              data-testid="buscar-insumo" />
+          </label>
+          <label>Unidad
+            <select value={filtroUnidad} onChange={(e) => setFiltroUnidad(e.target.value)} aria-label="Filtrar por unidad" data-testid="filtro-unidad">
+              <option value="">Todas</option>
+              {unidades.map((u) => <option key={u} value={u}>{etiquetaUnidad(u) || u}</option>)}
+            </select>
+          </label>
+        </div>
+        {visibles.length === 0 && <p className="chico">Ningún insumo coincide con el filtro.</p>}
+        {visibles.length > 0 && (
+          <div className="tabla-scroll">
+            <table className="tabla">
+              <thead><tr><th>Insumo</th><th>Bodega</th><th>Cocina</th><th>Total</th><th>Unidad</th><th>Próximo vencimiento</th></tr></thead>
+              <tbody>
+                {visibles.map((x) => {
+                  const av = avisoVencimiento(x.proximo_vencimiento)
+                  return (
+                    <tr key={x.insumo_id} className={x.insumo_id === elegido ? 'elegida' : ''} onClick={() => setElegido(x.insumo_id)} style={{ cursor: 'pointer' }}>
+                      <td>
+                        {x.nombre}
+                        {Number(x.saldo) - Number(x.no_apto) <= 0 && <div className="alerta chico">Agotado</div>}
+                        {Number(enUbicacion(x, 'operativa').disponible) <= 0 && Number(enUbicacion(x, 'almacen').disponible) > 0 && <div className="alerta chico">Falta en la cocina: traer de la bodega</div>}
+                        {Number(x.en_cuarentena) > 0 && <div className="chico">En cuarentena: {cantidad(x.en_cuarentena, x.unidad)}</div>}
+                        {Number(x.sin_lote) > 0 && <div className="alerta chico">Usado sin lote registrado: {cantidad(x.sin_lote, x.unidad)}</div>}
+                        {Number(x.no_apto) > 0 && <div className="alerta chico">Vencido o bloqueado (no se usa): {cantidad(x.no_apto, x.unidad)}</div>}
+                      </td>
+                      <td>{cantidad(enUbicacion(x, 'almacen').saldo, x.unidad)}</td>
+                      <td>{cantidad(enUbicacion(x, 'operativa').saldo, x.unidad)}</td>
+                      <td>{cantidad(x.saldo, x.unidad)}</td>
+                      <td>{etiquetaUnidad(x.unidad) || '—'}</td>
+                      <td>{x.proximo_vencimiento || '—'} {av && <span className="alerta">({av})</span>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
       <section className="panel">
         <h2>Lotes {elegido && `de ${nombreInsumo(existencias, elegido)}`}</h2>
         {!elegido && <p className="chico">Toca un insumo para ver sus lotes (lo primero en vencer es lo primero en salir).</p>}
         {elegido && lotes.length === 0 && <p className="chico">Sin lotes.</p>}
         {elegido && lotes.length > 0 && (
-          <table className="tabla">
-            <thead><tr><th>Recibido</th><th>Fecha límite</th><th>Estado</th><th>Saldo</th><th>Dónde</th></tr></thead>
-            <tbody>
-              {lotes.map((l) => (
-                <tr key={l.lote_id}>
-                  <td>{l.fecha_recepcion}{l.lote_proveedor && <div className="chico">Lote {l.lote_proveedor}</div>}</td>
-                  <td>{l.fecha_limite || '—'}</td>
-                  <td className={l.estado === 'disponible' ? '' : 'alerta'}>{l.estado}</td>
-                  <td>{cantidad(l.saldo, unidad)}</td>
-                  <td>{Object.entries(l.donde || {}).map(([d, q]) => `${d} ${cantidad(q, unidad)}`).join(' · ') || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="tabla-scroll">
+            <table className="tabla">
+              <thead><tr><th>Recibido</th><th>Fecha límite</th><th>Estado</th><th>Saldo</th><th>Dónde</th></tr></thead>
+              <tbody>
+                {lotes.map((l) => (
+                  <tr key={l.lote_id}>
+                    <td>{l.fecha_recepcion}{l.lote_proveedor && <div className="chico">Lote {l.lote_proveedor}</div>}</td>
+                    <td>{l.fecha_limite || '—'}</td>
+                    <td className={l.estado === 'disponible' ? '' : 'alerta'}>{l.estado}</td>
+                    <td>{cantidad(l.saldo, unidad)}</td>
+                    <td>{Object.entries(l.donde || {}).map(([d, q]) => `${d} ${cantidad(q, unidad)}`).join(' · ') || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>
@@ -360,7 +385,7 @@ function Contar({ sucursal, insumos, ejecutar }) {
         <label>Insumo
           <select value={insumo} onChange={(e) => setInsumo(e.target.value)}>
             <option value="">Elegir…</option>
-            {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre} ({x.unidad})</option>)}
+            {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre} ({etiquetaUnidad(x.unidad) || x.unidad})</option>)}
           </select>
         </label>
         <label>Cantidad contada<input inputMode="decimal" value={fisica} onChange={(e) => setFisica(e.target.value)} /></label>

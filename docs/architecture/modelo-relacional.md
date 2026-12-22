@@ -351,30 +351,30 @@ erDiagram
 
 ## 4. Verificación de integridad
 
-### Tablas con `empresa_id` sin clave foránea (18)
+### Integridad `empresa_id` → `empresas(id)`
 
-El caso de `usuarios` explica el fallo de staging del 2026-12-21: existían cuentas de `EMP-FADWA-001`, pero la fila en `empresas` no, y las tablas del núcleo (`membresias`, `sucursales`…) exigen esa fila.
+Migración `0147_fk_empresa_negocio` (reversible): las 10 tablas de negocio tienen FK hacia `empresas(id)`. El arranque crea la empresa antes de los usuarios cuando hace falta (`asegurar_empresa_para_usuarios`).
 
 | Tabla | Clasificación |
 |---|---|
-| `auditoria_operaciones` | registro histórico o de infraestructura (se tolera) |
-| `cambios_rol` | registro histórico o de infraestructura (se tolera) |
-| `cartola_movimientos` | **de negocio: debería referenciar `empresas`** |
-| `cartolas_bancarias` | **de negocio: debería referenciar `empresas`** |
-| `cierres_mensuales` | **de negocio: debería referenciar `empresas`** |
-| `claves_idempotencia` | registro histórico o de infraestructura (se tolera) |
-| `comisiones_medios` | **de negocio: debería referenciar `empresas`** |
-| `conciliaciones_bancarias` | **de negocio: debería referenciar `empresas`** |
-| `custodia_depositos` | **de negocio: debería referenciar `empresas`** |
-| `empresa_modulos` | **de negocio: debería referenciar `empresas`** |
-| `fallos_integracion` | registro histórico o de infraestructura (se tolera) |
-| `fidelizacion_reglas` | **de negocio: debería referenciar `empresas`** |
-| `notificaciones` | registro histórico o de infraestructura (se tolera) |
-| `outbox_eventos` | registro histórico o de infraestructura (se tolera) |
-| `push_suscripciones` | registro histórico o de infraestructura (se tolera) |
-| `sesiones` | registro histórico o de infraestructura (se tolera) |
-| `usuarios` | **heredada de Herencia: debería referenciar `empresas`** (requiere que la empresa exista antes) |
-| `versiones_modelo` | **de negocio: debería referenciar `empresas`** |
+| `auditoria_operaciones` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `cambios_rol` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `cartola_movimientos` | negocio · FK en 0147 |
+| `cartolas_bancarias` | negocio · FK en 0147 |
+| `cierres_mensuales` | negocio · FK en 0147 |
+| `claves_idempotencia` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `comisiones_medios` | negocio · FK en 0147 |
+| `conciliaciones_bancarias` | negocio · FK en 0147 |
+| `custodia_depositos` | negocio · FK en 0147 |
+| `empresa_modulos` | negocio · FK en 0147 |
+| `fallos_integracion` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `fidelizacion_reglas` | negocio · FK en 0147 |
+| `notificaciones` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `outbox_eventos` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `push_suscripciones` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `sesiones` | registro histórico o de infraestructura (se tolera, sin FK) |
+| `usuarios` | negocio · FK en 0147 |
+| `versiones_modelo` | negocio · FK en 0147 |
 
 ### Entidades propuestas en `specs/costos-inventario/data-model.md` y su estado real
 

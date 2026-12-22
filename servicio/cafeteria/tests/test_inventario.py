@@ -321,7 +321,7 @@ def test_migracion_0117_conserva_los_saldos_y_se_revierte():
             c.execute(reversion)
             c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES ('E', '76000001-1', 'E')")
             c.execute("INSERT INTO unidades_negocio VALUES ('E', 'CAFETERIA', 'Cafetería')")
-            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES ('E', 'S', 'CAFETERIA', 'S', true)")
+            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES ('E', 'S', 'CAFETERIA', 'S', true) ON CONFLICT DO NOTHING")
             c.execute("INSERT INTO insumos VALUES ('E', 'leche', 'Leche', 'ml', NULL)")
             c.execute("INSERT INTO movimientos_kardex (empresa_id, sucursal_id, insumo_id, cantidad, causa, actor) "
                       "VALUES ('E', 'S', 'leche', 10, 'inventario_inicial', 'u')")

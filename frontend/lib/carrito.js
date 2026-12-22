@@ -23,6 +23,28 @@ export function aItems(carrito) {
   return carrito.map((x) => ({ producto_id: x.producto_id, cantidad: x.cantidad }))
 }
 
+/** Cantidad de un producto ya elegida en el carrito (0 si no está). */
+export function cantidadEnCarrito(carrito, productoId) {
+  const linea = carrito.find((x) => x.producto_id === productoId)
+  return linea ? linea.cantidad : 0
+}
+
+/** Quita tildes para buscar «sand» y encontrar «Sándwich». */
+function sinTildes(s) {
+  return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+/** Filtra la carta por texto (nombre) y/o estación. No oculta lo no disponible: eso lo hace porEstacion. */
+export function filtrarCarta(carta, { texto = '', estacion = '' } = {}) {
+  const q = sinTildes(String(texto || '').trim())
+  const est = String(estacion || '').trim()
+  return (carta || []).filter((p) => {
+    if (est && p.estacion !== est) return false
+    if (q && !sinTildes(p.nombre).includes(q)) return false
+    return true
+  })
+}
+
 /** Agrupa la carta por estación, en el orden cocina, barra, vitrina. */
 export function porEstacion(carta) {
   const orden = ['cocina', 'barra', 'vitrina']

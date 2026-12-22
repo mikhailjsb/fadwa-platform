@@ -33,8 +33,9 @@ def asegurar_estructura_inicial(conexion: psycopg.Connection, *, empresa_id: str
         "INSERT INTO unidades_negocio (empresa_id, id, nombre) VALUES (%s, %s, 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (empresa_id, UNIDAD_ID)
     ).rowcount
     # El local inicial solo existe para que un despliegue nuevo sea operable: si la empresa ya tiene locales (con cualquier id), no se agrega otro.
+    # Sin EMPRESA_RUT no se crea el local (p. ej. pruebas sintéticas que solo necesitan la fila en empresas por la FK de usuarios).
     s = 0
-    if conexion.execute("SELECT 1 FROM sucursales WHERE empresa_id = %s LIMIT 1", (empresa_id,)).fetchone() is None:
+    if rut and conexion.execute("SELECT 1 FROM sucursales WHERE empresa_id = %s LIMIT 1", (empresa_id,)).fetchone() is None:
         s = conexion.execute(
             "INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, %s, %s, true) ON CONFLICT DO NOTHING",
             (empresa_id, sucursal_id, UNIDAD_ID, sucursal_nombre or "Local principal"),
