@@ -268,8 +268,15 @@ export function Reportes({ sucursal, roles, ejecutar }) {
             ))}
           </tbody>
         </table></div>
-        <a className="enlace" href={urlApi(`${BASE}/${sucursal}/reportes/inventario.csv`)} download>Descargar para Excel</a>
+        <div className="fila" style={{ flexWrap: 'wrap', gap: '.5rem' }}>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/inventario.csv`)} download>CSV</a>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/inventario.xlsx`)} download>Excel</a>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/inventario.pdf`)} download>PDF</a>
+        </div>
       </section>
+      <Kardex sucursal={sucursal} productos={datos.productos} />
+      <MermaRapida sucursal={sucursal} datos={datos} hacer={hacer} administra={administra} />
+      <ProduccionTanda sucursal={sucursal} hacer={hacer} roles={roles} />
       <section className="panel">
         <h2>Movimientos de los últimos 30 días</h2>
         <div className="campos">
@@ -310,7 +317,11 @@ export function Reportes({ sucursal, roles, ejecutar }) {
           </table></div>
         )}
         {movs && movs.length >= 500 && <p className="chico">Se muestran los 500 más recientes; la planilla trae todos.</p>}
-        <a className="enlace" href={urlApi(`${BASE}/${sucursal}/reportes/movimientos.csv${filtro ? `?${filtro}` : ''}`)} download>Descargar para Excel</a>
+        <div className="fila" style={{ flexWrap: 'wrap', gap: '.5rem' }}>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/movimientos.csv${filtro ? `?${filtro}` : ''}`)} download>CSV</a>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/movimientos.xlsx${filtro ? `?${filtro}` : ''}`)} download>Excel</a>
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/reportes/movimientos.pdf${filtro ? `?${filtro}` : ''}`)} download>PDF</a>
+        </div>
       </section>
       <section className="panel">
         <h2>Diferencias de conteo del mes</h2>
@@ -381,6 +392,173 @@ function DarDeBaja({ sucursal, datos, hacer }) {
         <label>Cantidad{elegido ? ` (${cantidad(1, elegido.unidad).replace(/^1 /, '')})` : ''}<input inputMode="decimal" value={f.cantidad} onChange={set('cantidad')} /></label>
         <label>Qué pasó<input maxLength={300} value={f.motivo} onChange={set('motivo')} /></label>
         <button className="peligro" disabled={!elegido || !f.ubicacion_id || n === null || !f.motivo.trim()} onClick={registrar}>Dar de baja</button>
+      </div>
+    </section>
+  )
+}
+
+const MOTIVOS_MERMA_UI = [
+  ['vencimiento', 'Vencimiento'],
+  ['preparacion', 'Preparación'],
+  ['rotura', 'Rotura'],
+  ['cortesia', 'Cortesía'],
+]
+
+function MermaRapida({ sucursal, datos, hacer, administra }) {
+  const [insumo, setInsumo] = useState('')
+  const [motivo, setMotivo] = useState('vencimiento')
+  const [cantidad, setCant] = useState('')
+  const intento = useRef(crypto.randomUUID())
+  if (!administra) return null
+  const elegido = datos.productos.find((p) => p.insumo_id === insumo)
+  const n = cantidadPositiva(cantidad)
+  const ubicacionId = (elegido && (elegido.ubicaciones.find((u) => Number(u.saldo) > 0) || {}).ubicacion_id)
+    || (datos.ubicaciones[0] || {}).ubicacion_id
+
+  async function registrar() {
+    if (!elegido || !ubicacionId || n === null) return
+    const cuerpo = {
+      insumo_id: insumo,
+      ubicacion_id: ubicacionId,
+      cantidad: n,
+      tipo: motivo,
+      motivo: MOTIVOS_MERMA_UI.find(([k]) => k === motivo)?.[1] || motivo,
+    }
+    const ok = await hacer(`merma:${intento.current}`, `${BASE}/${sucursal}/bajas`, cuerpo,
+      `Merma anotada: ${cantidad(n, elegido.unidad)} de ${elegido.nombre}.`)
+    if (ok) { intento.current = crypto.randomUUID(); setCant(''); setInsumo('') }
+  }
+
+  return (
+    <section className="panel" data-testid="merma-rapida">
+      <h2>Merma en 2 clics</h2>
+      <p className="chico">Elige el insumo, el motivo y la cantidad. Queda como merma, no como venta.</p>
+      <div className="campos">
+        <ElegirInsumo insumos={datos.productos} valor={insumo} alCambiar={setInsumo} />
+        <label>Motivo
+          <select value={motivo} onChange={(e) => setMotivo(e.target.value)}>
+            {MOTIVOS_MERMA_UI.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        </label>
+        <label>Cantidad<input inputMode="decimal" value={cantidad} onChange={(e) => setCant(e.target.value)} /></label>
+        <button className="peligro" disabled={!elegido || n === null} onClick={registrar}>Registrar merma</button>
+      </div>
+    </section>
+  )
+}
+
+function Kardex({ sucursal, productos }) {
+  const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+  const [insumo, setInsumo] = useState('')
+  const [desde, setDesde] = useState(() => {
+    const d = new Date(); d.setDate(d.getDate() - 30)
+    return d.toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+  })
+  const [hasta, setHasta] = useState(hoy)
+  const [datos, setDatos] = useState(null)
+  const [error, setError] = useState('')
+
+  async function cargar() {
+    if (!insumo || !sucursal) return
+    setError('')
+    try {
+      const q = new URLSearchParams({ desde, hasta })
+      const r = await api(`${BASE}/${sucursal}/kardex/${encodeURIComponent(insumo)}?${q}`)
+      if (r.estado === 200) setDatos(r.datos)
+      else setError(mensajeError(r.estado, r.datos))
+    } catch {
+      setError('Sin conexión con el sistema.')
+    }
+  }
+
+  const exportBase = insumo ? `${BASE}/${sucursal}/kardex/${encodeURIComponent(insumo)}?${new URLSearchParams({ desde, hasta })}` : ''
+
+  return (
+    <section className="panel" data-testid="kardex">
+      <h2>Kardex por producto o insumo</h2>
+      <p className="chico">Movimientos en orden cronológico con saldo acumulado, referencia y quién lo registró.</p>
+      <div className="campos">
+        <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} etiqueta="Producto / insumo" />
+        <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+        <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+        <button className="primario" disabled={!insumo} onClick={cargar}>Ver kardex</button>
+      </div>
+      {error && <p className="alerta chico" role="alert">{error}</p>}
+      {datos && (
+        <>
+          <p className="chico">
+            {datos.nombre} · saldo inicial {cantidad(datos.saldo_inicial, datos.unidad)} ·
+            saldo del período {cantidad(datos.saldo_final_periodo, datos.unidad)} ·
+            saldo actual {cantidad(datos.saldo_actual, datos.unidad)}
+          </p>
+          {datos.movimientos.length === 0 && <p className="chico">Sin movimientos en ese rango.</p>}
+          {datos.movimientos.length > 0 && (
+            <div className="tabla-scroll"><table className="tabla">
+              <thead><tr><th>Fecha</th><th>Tipo</th><th>Cantidad</th><th>Saldo</th><th>Ubicación</th><th>Referencia / motivo</th><th>Usuario</th></tr></thead>
+              <tbody>
+                {datos.movimientos.map((m) => (
+                  <tr key={m.id}>
+                    <td>{FECHA.format(new Date(m.creado_en))}</td>
+                    <td>{m.tipo}</td>
+                    <td>{Number(m.cantidad) > 0 ? '+' : ''}{cantidad(m.cantidad, datos.unidad)}</td>
+                    <td>{cantidad(m.saldo, datos.unidad)}</td>
+                    <td>{m.ubicacion}</td>
+                    <td>{m.motivo || m.referencia || '—'}</td>
+                    <td>{m.usuario || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          )}
+          <div className="fila" style={{ flexWrap: 'wrap', gap: '.5rem' }}>
+            <a className="boton" href={urlApi(`${exportBase}&formato=csv`)} download>CSV</a>
+            <a className="boton" href={urlApi(`${exportBase}&formato=xlsx`)} download>Excel</a>
+            <a className="boton" href={urlApi(`${exportBase}&formato=pdf`)} download>PDF</a>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function ProduccionTanda({ sucursal, hacer, roles }) {
+  const [carta, setCarta] = useState([])
+  const [producto, setProducto] = useState('')
+  const [cant, setCant] = useState('1')
+  const intento = useRef(crypto.randomUUID())
+  const puede = roles.some((r) => ['bodega', 'produccion', 'administracion', 'caja', 'gerencia'].includes(r))
+  useEffect(() => {
+    if (!sucursal || !puede) return
+    api(`/cafeteria/sucursales/${sucursal}/carta`).then((r) => {
+      if (r.estado === 200) setCarta(r.datos || [])
+    }).catch(() => {})
+  }, [sucursal, puede])
+  if (!puede) return null
+  const n = cantidadPositiva(cant)
+  const elegido = carta.find((p) => p.producto_id === producto)
+
+  async function producir() {
+    const cuerpo = { producto_id: producto, cantidad: n }
+    const ok = await hacer(`prod:${intento.current}`, `${BASE}/${sucursal}/produccion`, cuerpo,
+      (d) => `Producción anotada: ${d.cantidad} × ${d.nombre}.`)
+    if (ok) { intento.current = crypto.randomUUID(); setCant('1') }
+  }
+
+  return (
+    <section className="panel" data-testid="produccion-tanda">
+      <h2>Producción por tanda</h2>
+      <p className="chico">Descuenta los insumos de la receta en cocina. Si el producto terminado también es un insumo, lo suma al stock.</p>
+      <div className="campos">
+        <label>Producto de la carta
+          <select value={producto} onChange={(e) => setProducto(e.target.value)}>
+            <option value="">Elegir…</option>
+            {carta.filter((p) => p.disponible !== false).map((p) => (
+              <option key={p.producto_id} value={p.producto_id}>{p.nombre}</option>
+            ))}
+          </select>
+        </label>
+        <label>Cantidad a producir<input inputMode="decimal" value={cant} onChange={(e) => setCant(e.target.value)} /></label>
+        <button className="primario" disabled={!elegido || n === null} onClick={producir}>Producir tanda</button>
       </div>
     </section>
   )

@@ -125,6 +125,75 @@ def detalle_turno(turno_id: str, sesion=Depends(comun.requerir_sesion), conexion
         return c.detalle_turno(actor, empresa, turno_id)
 
 
+@router.get("/turnos/{turno_id}/corte-x")
+def corte_x(turno_id: str, formato: str = Query(default="json", pattern="^(json|csv|xlsx|pdf)$"),
+            sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    """Corte X (parcial): totales del turno sin cerrarlo. Exportable a CSV/Excel/PDF."""
+    with _caja(sesion, conexion) as (c, actor, empresa):
+        datos = c.corte(actor, empresa, turno_id, tipo="x")
+    if formato == "json":
+        return datos
+    return _exportar_corte(datos, formato)
+
+
+@router.get("/turnos/{turno_id}/corte-z")
+def corte_z(turno_id: str, formato: str = Query(default="json", pattern="^(json|csv|xlsx|pdf)$"),
+            sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    """Corte Z: documento del cierre de turno (el turno debe estar cerrado)."""
+    with _caja(sesion, conexion) as (c, actor, empresa):
+        datos = c.corte(actor, empresa, turno_id, tipo="z")
+    if formato == "json":
+        return datos
+    return _exportar_corte(datos, formato)
+
+
+@router.get("/{sucursal_id}/productos-rapidos")
+def productos_rapidos(sucursal_id: str, limite: int = Query(default=12, ge=1, le=30),
+                      sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _caja(sesion, conexion) as (c, actor, empresa):
+        return c.productos_rapidos(actor, empresa, sucursal_id, limite=limite)
+
+
+@router.get("/{sucursal_id}/clientes")
+def buscar_clientes(sucursal_id: str, q: str = Query(min_length=2, max_length=80),
+                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _caja(sesion, conexion) as (c, actor, empresa):
+        return c.buscar_clientes(actor, empresa, sucursal_id, q)
+
+
+def _exportar_corte(datos: dict, formato: str):
+    from .exportaciones import respuesta_tabla
+
+    medio = datos.get("por_medio_clp") or {}
+    encabezado = ["Campo", "Valor"]
+    filas = [
+        ["Tipo", datos.get("etiqueta")],
+        ["Sucursal", datos.get("sucursal_id")],
+        ["Caja", datos.get("caja")],
+        ["Fecha de negocio", datos.get("fecha_negocio")],
+        ["Turno", datos.get("turno_id")],
+        ["Estado", datos.get("estado_turno")],
+        ["Abierto por", datos.get("abierto_por")],
+        ["Fondo inicial", datos.get("fondo_inicial_clp")],
+        ["Efectivo", medio.get("efectivo")],
+        ["Tarjeta", medio.get("credito_tarjeta")],
+        ["Transferencia", medio.get("transferencia")],
+        ["Fiado", medio.get("fiado")],
+        ["Ingresos", datos.get("ingresos_clp")],
+        ["Egresos", datos.get("egresos_clp")],
+        ["Retiros", datos.get("retiros_clp")],
+        ["Cantidad de ventas", datos.get("cantidad_ventas")],
+        ["Total ventas", datos.get("total_ventas_clp")],
+        ["Ticket promedio", datos.get("ticket_promedio_clp")],
+        ["Anulaciones / devoluciones", datos.get("anulaciones_devoluciones_clp")],
+        ["Efectivo esperado", datos.get("efectivo_esperado_clp")],
+        ["Efectivo contado", datos.get("efectivo_contado_clp")],
+        ["Diferencia de arqueo", datos.get("diferencia_arqueo_clp")],
+    ]
+    nombre = f"corte_{datos.get('tipo_corte')}_{datos.get('turno_id')}"
+    return respuesta_tabla(nombre, encabezado, filas, formato, titulo=datos.get("etiqueta") or "Corte de caja")
+
+
 # ---------------------------------------------------------------- comandos
 @router.post("/{sucursal_id}/turnos")
 def abrir_turno(sucursal_id: str, datos: AperturaTurno, idempotency_key: str | None = Header(default=None),

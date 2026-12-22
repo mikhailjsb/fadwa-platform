@@ -8,6 +8,7 @@ import {
   DENOMINACIONES, cuerpoCierre, cuerpoMovimiento, montoEntero, nombreMedio, nombreMovimiento,
   problemasApertura, problemasCierre, problemasMovimiento, totalConteo, turnoSinConexion,
 } from '../../lib/turno.js'
+import { PanelCortes } from './corte.js'
 
 const BASE = '/cafeteria/caja'
 
@@ -119,6 +120,14 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
             }} />}
           </section>
         </div>
+      )}
+      {(turno || cerrado) && (
+        <PanelCortes
+          sucursal={sucursal}
+          turnoId={(cerrado && cerrado.turno_id) || (turno && turno.turno_id)}
+          estadoTurno={(cerrado && cerrado.estado) || (turno && turno.estado)}
+          roles={roles}
+        />
       )}
       <ResumenDia sucursal={sucursal} turnoId={turno && turno.turno_id} cerrado={cerrado} roles={roles} ejecutar={ejecutar} />
     </div>

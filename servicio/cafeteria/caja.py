@@ -555,3 +555,159 @@ class Caja(Nucleo):
         with self.c.transaction():
             return self._ejecutar(actor, empresa_id, clave, "reabrir_dia",
                                   {"sucursal": sucursal_id, "fecha": fecha.isoformat(), "motivo": motivo}, operacion)
+
+    # ------------------------------------------------------------------ Corte X / Corte Z (lectura unificada para imprimir)
+    def corte(self, actor: Actor, empresa_id: str, turno_id: str, *, tipo: str = "x") -> dict:
+        """Resumen de corte parcial (X) o de cierre (Z) listo para imprimir o exportar.
+
+        X: turno abierto o cerrado, sin alterar el turno. Z: solo si el turno ya está cerrado
+        (el cierre definitivo sigue siendo POST …/cierre); aquí se entrega el documento del cierre.
+        """
+        if tipo not in ("x", "z"):
+            raise DatoInvalido("el corte es X (parcial) o Z (cierre)")
+        with self.c.transaction():
+            detalle = self._detalle(actor, empresa_id, turno_id)
+        if tipo == "z" and detalle["estado"] != "cerrado":
+            raise TransicionInvalida("el Corte Z se genera cuando el turno ya está cerrado")
+        totales = detalle["totales"]
+        cantidad = int(totales.get("cantidad_cobros") or 0)
+        ventas = int(totales.get("total_ventas_clp") or 0)
+        ticket = int(round(ventas / cantidad)) if cantidad else 0
+        reversas = totales.get("reversas_clp") or {}
+        anuladas_clp = sum(int(v or 0) for v in reversas.values())
+        por_medio = {
+            "efectivo": int(totales["por_medio_clp"].get("efectivo") or 0),
+            "debito": 0,  # el medio unificado «tarjeta» se reporta aparte; débito/crédito bancario no se distinguen aún
+            "credito_tarjeta": int(totales["por_medio_clp"].get("tarjeta") or 0),
+            "transferencia": int(totales["por_medio_clp"].get("transferencia") or 0),
+            "fiado": 0,
+        }
+        # Fiado / crédito empresarial: pagos con medio credito del turno (si existen en movimientos).
+        for m in detalle.get("movimientos") or []:
+            if m.get("tipo") == "cobro" and m.get("medio") == "credito":
+                por_medio["fiado"] += int(m.get("monto_clp") or 0)
+        diferencia = detalle.get("diferencia_clp")
+        if diferencia is None and detalle["estado"] == "abierto":
+            diferencia = None  # parcial: aún no hay arqueo
+        etiqueta = "Corte X (parcial)" if tipo == "x" else "Corte Z (cierre de turno)"
+        return {
+            "tipo_corte": tipo,
+            "etiqueta": etiqueta,
+            "turno_id": detalle["turno_id"],
+            "sucursal_id": detalle["sucursal_id"],
+            "caja": detalle["caja"],
+            "estado_turno": detalle["estado"],
+            "fecha_negocio": detalle["fecha_negocio"],
+            "abierto_por": detalle["abierto_por"],
+            "abierto_en": detalle["abierto_en"],
+            "cerrado_por": detalle.get("cerrado_por"),
+            "cerrado_en": detalle.get("cerrado_en"),
+            "fondo_inicial_clp": detalle["fondo_inicial_clp"],
+            "por_medio_clp": por_medio,
+            "ingresos_clp": int(totales.get("ingresos_clp") or 0),
+            "egresos_clp": int(totales.get("egresos_clp") or 0),
+            "retiros_clp": int(totales.get("retiros_clp") or 0),
+            "cantidad_ventas": cantidad,
+            "total_ventas_clp": ventas,
+            "ticket_promedio_clp": ticket,
+            "anulaciones_devoluciones_clp": anuladas_clp,
+            "efectivo_esperado_clp": int(totales.get("efectivo_esperado_clp") or 0),
+            "efectivo_contado_clp": detalle.get("efectivo_contado_clp"),
+            "diferencia_arqueo_clp": diferencia,
+            "cuadratura": detalle.get("cuadratura"),
+            "arqueo": detalle.get("arqueo"),
+            "requiere_revision": detalle.get("requiere_revision"),
+            "entrega_siguiente_clp": detalle.get("entrega_siguiente_clp"),
+            "movimientos": detalle.get("movimientos") or [],
+        }
+
+    def productos_rapidos(self, actor: Actor, empresa_id: str, sucursal_id: str, *, limite: int = 12) -> dict:
+        """Productos más vendidos del local (últimos 14 días) para la barra de favoritos del POS. Sin costos ni márgenes."""
+        actor.exigir("ver_caja", empresa_id, sucursal_id)
+        limite = max(1, min(int(limite or 12), 30))
+        desde = datetime.now(lotes.ZONA) - timedelta(days=14)
+        with self.c.transaction():
+            filas = self.c.execute(
+                "SELECT l.producto_id, p.nombre, max(l.precio_unitario_clp)::int AS precio, count(*)::int AS veces "
+                "FROM unidades_consumo u "
+                "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
+                "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+                "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estado NOT IN ('cancelada', 'baja') "
+                "AND u.actualizado_en >= %s "
+                "GROUP BY l.producto_id, p.nombre "
+                "ORDER BY veces DESC, p.nombre LIMIT %s",
+                (empresa_id, sucursal_id, desde, limite),
+            ).fetchall()
+            # Si aún no hay historial, cae a la carta vigente del local (mismo formato, veces=0).
+            if not filas:
+                filas = self.c.execute(
+                    "SELECT c.producto_id, p.nombre, v.precio_clp, 0 "
+                    "FROM carta_sucursal c "
+                    "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+                    "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id "
+                    " AND v.version = c.version "
+                    "WHERE c.empresa_id = %s AND c.sucursal_id = %s "
+                    "ORDER BY p.nombre LIMIT %s",
+                    (empresa_id, sucursal_id, limite),
+                ).fetchall()
+        return {
+            "sucursal_id": sucursal_id,
+            "productos": [
+                {"producto_id": i, "nombre": n, "precio_clp": int(pr), "veces": int(v), "disponible": True}
+                for i, n, pr, v in filas
+            ],
+        }
+
+    def buscar_clientes(self, actor: Actor, empresa_id: str, sucursal_id: str, consulta: str, *, limite: int = 15) -> dict:
+        """Búsqueda rápida de clientes (club / crédito) desde caja: nombre, celular o RUT. Sin datos de margen."""
+        actor.exigir("ver_caja", empresa_id, sucursal_id)
+        q = (consulta or "").strip()
+        if len(q) < 2:
+            raise DatoInvalido("escribe al menos 2 letras para buscar")
+        limite = max(1, min(int(limite or 15), 40))
+        like = f"%{q.lower()}%"
+        with self.c.transaction():
+            socios = self.c.execute(
+                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas "
+                "FROM fidelizacion_socios WHERE empresa_id = %s "
+                "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s) "
+                "ORDER BY nombre NULLS LAST LIMIT %s",
+                (empresa_id, like, like, limite),
+            ).fetchall()
+            credito = self.c.execute(
+                "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
+                "WHERE empresa_id = %s AND (lower(razon_social) LIKE %s OR lower(rut) LIKE %s OR lower(id) LIKE %s) "
+                "ORDER BY razon_social LIMIT %s",
+                (empresa_id, like, like, like, limite),
+            ).fetchall()
+            saldos = {}
+            for cid, *_rest in credito:
+                cargos = self.c.execute(
+                    "SELECT COALESCE(sum(g.monto_clp), 0) FROM guias g "
+                    "WHERE g.empresa_id = %s AND g.sucursal_id = %s AND g.cliente_id = %s",
+                    (empresa_id, sucursal_id, cid),
+                ).fetchone()
+                abonado = self.c.execute(
+                    "SELECT COALESCE(sum(a.monto_clp), 0) FROM abonos_credito a "
+                    "JOIN facturas_mensuales f ON f.empresa_id = a.empresa_id AND f.id = a.factura_id "
+                    "WHERE f.empresa_id = %s AND f.sucursal_id = %s AND f.cliente_id = %s AND f.estado <> 'anulada'",
+                    (empresa_id, sucursal_id, cid),
+                ).fetchone()
+                saldos[cid] = int(cargos[0] or 0) - int(abonado[0] or 0)
+        return {
+            "consulta": q,
+            "club": [
+                {
+                    "socio_id": s[0], "identificador": s[1], "nombre": s[2], "nivel": s[3],
+                    "saldo_puntos": int(s[4] or 0), "opt_out": bool(s[5]),
+                }
+                for s in socios
+            ],
+            "credito": [
+                {
+                    "cliente_id": c[0], "rut": c[1], "nombre": c[2], "tipo": c[3],
+                    "autorizado": bool(c[4]), "saldo_pendiente_clp": saldos.get(c[0], 0),
+                }
+                for c in credito
+            ],
+        }

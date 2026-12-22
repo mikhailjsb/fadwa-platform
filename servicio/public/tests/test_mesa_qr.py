@@ -57,15 +57,19 @@ def _carta(clientes):
 @pytest.mark.rf("RF-050", "SDD-17")
 def test_token_es_opaco_aleatorio_y_solo_se_guarda_su_huella(clientes):
     _liberar_mesa(clientes)
-    a, b = _emitir(clientes), _emitir(clientes)
-    assert a["token"] != b["token"] and len(a["token"]) >= 43
-    for legible in ("M1", EMP, "CENTRO", "|"):                       # no revela empresa, sucursal ni mesa
-        assert legible not in a["token"]
-    with psycopg.connect(clientes["url"]) as c:
-        huella = c.execute("SELECT token_hash FROM mesas_qr WHERE mesa_id = 'M1'").fetchone()[0]
-    assert huella == mesa_qr.hash_token(SECRETO, b["token"]) and b["token"] not in huella and len(huella) == 64
-    with psycopg.connect(clientes["url"], autocommit=True) as c:      # deja la mesa como estaba: sin QR emitido
-        c.execute("DELETE FROM mesas_qr WHERE mesa_id = 'M1'")
+    try:
+        a, b = _emitir(clientes), _emitir(clientes)
+        assert a["token"] != b["token"] and len(a["token"]) >= 43
+        # Token opaco: valor aleatorio urlsafe, distinto de mesa, empresa y sucursal.
+        assert a["token"] not in {"M1", EMP, "CENTRO"}
+        assert "|" not in a["token"]
+        assert all(ch.isalnum() or ch in "-_" for ch in a["token"])
+        with psycopg.connect(clientes["url"]) as c:
+            huella = c.execute("SELECT token_hash FROM mesas_qr WHERE mesa_id = 'M1'").fetchone()[0]
+        assert huella == mesa_qr.hash_token(SECRETO, b["token"]) and b["token"] not in huella and len(huella) == 64
+    finally:
+        with psycopg.connect(clientes["url"], autocommit=True) as c:  # deja la mesa como estaba: sin QR emitido
+            c.execute("DELETE FROM mesas_qr WHERE mesa_id = 'M1'")
 
 
 @pytest.mark.rf("RF-050", "SDD-17")

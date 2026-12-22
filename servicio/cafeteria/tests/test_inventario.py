@@ -143,6 +143,22 @@ def test_5_la_baja_disminuye_la_ubicacion_que_corresponde(inv, c, sucursal):  # 
     assert {(m["ubicacion"], m["cantidad"], m["motivo"]) for m in mermas} == {("Bodega", -6, "venció ayer"), ("Cocina", -3, "se rompió el envase")}
 
 
+@pytest.mark.rf("INV")
+def test_produccion_tanda_descuenta_receta_y_no_se_duplica(inv, c, sucursal):  # noqa: F811
+    recibir(inv, sucursal, 20, ubicacion_id="COCINA")
+    producto = f"p-{k()[:6]}"
+    publicar(inv, c, sucursal, producto, {"leche": 2})
+    prod, clave = actor(c, "u-prod"), k()
+    primera = inv.producir(prod, EMP, sucursal, producto, 3, ubicacion_id="COCINA", clave=clave)
+    repetida = inv.producir(prod, EMP, sucursal, producto, 3, ubicacion_id="COCINA", clave=clave)
+    assert repetida == primera
+    assert primera["consumidos"][0]["insumo_id"] == "leche"
+    assert Decimal(primera["cantidad"]) == 3
+    assert saldos(inv, sucursal) == (0, 14, 14)
+    with pytest.raises(TransicionInvalida):
+        inv.producir(prod, EMP, sucursal, producto, 20, ubicacion_id="COCINA")
+
+
 @pytest.mark.rf("INV", "RF-024", "RF-025")
 def test_6_la_diferencia_se_ajusta_solo_con_autorizacion_y_en_su_ubicacion(inv, c, sucursal):  # noqa: F811
     adm, bod, hoy = actor(c, "u-admin"), actor(c, "u-bodega"), lotes.hoy()
