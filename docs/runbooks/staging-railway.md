@@ -3,6 +3,16 @@
 Ambiente de pruebas con datos sintéticos. Proyecto `fadwa-cafe`, ambiente `staging`. **No toca** `www.cafeteriafadwa.com`, DNS ni producción.
 Los secretos viven en el `.env` de la carpeta de trabajo y en las variables de Railway; nunca en el repositorio.
 
+## URLs de staging
+
+| Qué | URL |
+|---|---|
+| Plataforma (equipo) | `https://front-staging-28cd086c.up.railway.app/login` |
+| Landing (clientes) | `https://web-staging-91bf4c90.up.railway.app/` |
+| API | `https://platform-staging-921a6837.up.railway.app` |
+
+La landing enlaza a la plataforma desde el pie (`frontend/index.html`); con dominio propio hay que actualizar ese enlace. `cafeteriafadwa.com` aún es el sitio antiguo.
+
 ## Servicios
 
 | Servicio | Contenido | Se despliega desde |

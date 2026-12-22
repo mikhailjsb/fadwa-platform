@@ -6,6 +6,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 (sin cambios pendientes)
 
+## [0.7.1] - 2026-12-22
+
+Parche de experiencia de uso; sin cambios de API, contrato ni base de datos.
+
+### Cambiado
+- **Ingreso (`/login`) y «Mi cuenta»:** tarjeta con el logo de Fadwa, borde dorado y los colores del sitio; «Entrar con Google» pasa de enlace suelto a botón con separador; vínculo «← Volver al sitio de la cafetería».
+- **«Mi cuenta» con 2FA obligatorio sin activar:** ya no ofrece «Ir a la caja» ni «Accesos» (el servidor responde 403 hasta activarlo); muestra 3 pasos numerados para enrolar el autenticador y «Salir».
+- **Enlaces** del front con el verde de la marca (antes azul del navegador) y foco visible en dorado.
+
+### Confirmado (no es un defecto)
+- El súper administrador `admin` ingresa con usuario y clave (`POST /sesion` 200) pero queda en «Mi cuenta» hasta enrolar su 2FA; es el diseño de B-18. Verificado en Firefox contra staging.
+
 ## [0.7.0] - 2026-12-21
 
 Agrupa lo acumulado desde `0.6.0` (las etiquetas `0.6.1` y `0.6.2` no tuvieron sección propia) y las novedades del 2026-12-21. El contrato público de la API sube a **`0.6.0`** (aditivo: código de retiro y QR del pedido).
