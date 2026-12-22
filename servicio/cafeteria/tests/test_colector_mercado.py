@@ -60,6 +60,29 @@ def test_ssrf_rechaza_http_y_direcciones_locales_o_privadas():
             validar_url_publica_https(mala)
 
 
+def test_ssrf_con_fetcher_sigue_bloqueando_ip_literal_privada():
+    """Fetcher de prueba omite DNS, pero no admite IP literal privada (sin bypass SSRF)."""
+    from unittest.mock import MagicMock
+
+    mi = MagicMock()
+    mi.c.execute.return_value.fetchone.return_value = (
+        "https://127.0.0.1/secreto", "api_oficial", "aprobada", True,
+    )
+    actor = MagicMock()
+    with pytest.raises(TransicionInvalida):
+        sincronizar_fuente_oficial(
+            mi, actor=actor, empresa_id="EMP-X", fuente_id="f1",
+            fetcher=lambda url, bearer: (200, {}),
+        )
+    actor.exigir.assert_called_once()
+
+
+def test_validar_url_sin_dns_bloquea_literales_y_permite_hostname():
+    with pytest.raises(TransicionInvalida):
+        validar_url_publica_https("https://10.0.0.5/x", resolver_dns=False)
+    assert validar_url_publica_https("https://example.com/carta", resolver_dns=False).startswith("https://")
+
+
 @pytest.mark.postgres
 @pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)")
 @pytest.mark.rf("RF-077", "RF-085", "CA-14.02", "CA-14.10")

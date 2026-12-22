@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph Datos["Persistencia y Externos"]
-        PG[("PostgreSQL 16 · 46 migraciones del núcleo 0101..0146 · 154 tablas")]
+        PG[("PostgreSQL 16 · migraciones del núcleo 0101..0147 · 154 tablas")]
         EXT["Integraciones externas (modo simulado hasta VT-01..VT-05): SII, Getnet, Nubox, Previred, sistema_puntos"]
     end
 
