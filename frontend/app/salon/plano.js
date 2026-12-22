@@ -1,43 +1,11 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
-  ALTO_ETIQUETA_ZONA, colorAmbiente, esZona, estadoMesa, mesasEnChoque, mover, ajustar, limitar,
+  ALTO_ETIQUETA_ZONA, colorAmbiente, esPiso, esZona, estadoMesa, etiquetaLegible,
+  mesasEnChoque, mover, ajustar, limitar, redimensionar,
 } from '../../lib/salon.js'
-
-/** Símbolo geométrico mínimo por tipo de mobiliario (sin emoji). */
-const GLIFO = {
-  meson: 'M12 8h40v28H12z M20 14h24',
-  barra: 'M8 18h48v20H8z M16 24h32',
-  vitrina: 'M10 12h44v30H10z M10 22h44 M22 12v30 M42 12v30',
-  vitrina_curva: 'M12 14c0 20 8 36 20 36s20-16 20-36H12z M18 22h28',
-  caja: 'M14 16h36v24H14z M22 28h20',
-  refrigerador: 'M18 8h28v44H18z M18 30h28 M32 18v8',
-  lavafondo: 'M12 18h40v20H12z M32 22v12',
-  horno: 'M14 12h36v36H14z M22 20h20v12H22z',
-  cafetera: 'M20 14h24v28H20z M44 22h8v12 M28 8h8',
-  cafe_turco: 'M22 18h20v22H22z M28 12h8 M18 28h4 M42 28h4',
-  vajillero: 'M14 10h36v44H14z M14 24h36 M14 38h36 M22 14v36',
-  atril: 'M20 48h24 M32 48V22 M18 22h28l-4 10H22z',
-  estante: 'M10 14h44 M10 28h44 M10 42h44',
-  bano: 'M18 12h28v40H18z M28 20v8',
-  puerta: 'M20 8h24v48H20z',
-  planta: 'M32 48V28 M22 34c6-8 14-8 20 0 M26 26c4-8 12-8 16 0',
-  jardinera: 'M10 36h44v12H10z M20 20c4-10 10-10 14 0 M34 18c4-10 10-10 14 0',
-  toldo: 'M8 28h48 M12 28c4 10 12 10 16 0 M36 28c4 10 12 10 16 0',
-  pared: 'M28 6v52 M22 6h12',
-  otro: 'M16 16h32v32H16z',
-}
-
-function Glifo({ tipo, size = 22 }) {
-  const d = GLIFO[tipo]
-  if (!d) return null
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="plano-glifo">
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
+import { DibujoObjeto, SillasAlrededor } from './dibujos.js'
 
 function detalleMesa(m, estado) {
   if (estado === 'ocupada') {
@@ -51,47 +19,121 @@ function detalleMesa(m, estado) {
   return `${m.asientos} asientos`
 }
 
-function colorDeZona(e) {
-  const c = colorAmbiente(e.color || (e.tipo === 'zona_espera' ? 'teal_claro' : 'salvia'))
-  return c
+function colorDe(e) {
+  if (e.color) return colorAmbiente(e.color)
+  if (e.tipo === 'zona_espera') return colorAmbiente('teal_claro')
+  if (esZona(e.tipo)) return colorAmbiente('salvia')
+  return null
 }
 
-/** Dibuja el local a escala (1 unidad = 1 cm). Arrastre con mouse/dedo si `editable`; mobiliario si `editarFijos`. */
+/** Etiqueta de objeto: tipografía proporcional, 1–2 líneas o abreviatura; nombre completo en <title>. */
+function EtiquetaObjeto({ nombre, ancho, alto }) {
+  const { texto, lineas, fs, rotar } = etiquetaLegible(nombre, ancho, alto)
+  const cx = ancho / 2
+  const cy = alto / 2
+  const step = fs * 1.15
+  const startY = cy - ((lineas.length - 1) * step) / 2
+  return (
+    <g className="plano-etiqueta-wrap" pointerEvents="none">
+      <title>{texto}</title>
+      <g transform={rotar ? `rotate(-90 ${cx} ${cy})` : undefined}>
+        {lineas.map((ln, i) => (
+          <text key={i} x={cx} y={startY + i * step} textAnchor="middle" dominantBaseline="middle"
+            className="plano-etiqueta-fija" fontSize={fs}>{ln}</text>
+        ))}
+      </g>
+    </g>
+  )
+}
+
+/** Tirador de esquina inferior-derecha para redimensionar (snap 10 cm). */
+function Tirador({ w, h, onPointerDown }) {
+  const s = Math.min(14, Math.max(10, Math.min(w, h) * 0.12))
+  return (
+    <rect className="plano-tirador" x={w - s} y={h - s} width={s} height={s} rx="2"
+      data-testid="tirador-resize"
+      onPointerDown={onPointerDown} />
+  )
+}
+
+/**
+ * Dibuja el local a escala (1 unidad = 1 cm).
+ * Arrastre / redimensión con mouse o dedo cuando `editable`; mobiliario si `editarFijos`.
+ */
 export default function PlanoSalon({
   plano, mesas, elementos = [], seleccionadas = [], seleccionElemento = null,
   onSeleccionar, onSeleccionarElemento, editable = false, editarFijos = false,
-  onMoverMesa, onMoverElemento, grilla,
+  onMoverMesa, onMoverElemento, onRedimensionarMesa, onRedimensionarElemento, grilla,
 }) {
   const svg = useRef(null)
+  const arrastreRef = useRef(null)
   const uid = useId().replace(/:/g, '')
   const [arrastre, setArrastre] = useState(null)
   const choque = mesasEnChoque(mesas, elementos)
   const W = plano.ancho_cm
   const H = plano.alto_cm
   const verGrilla = grilla ?? editable
+  const pisos = elementos.map((e, i) => ({ e, i })).filter(({ e }) => esPiso(e.tipo))
   const zonas = elementos.map((e, i) => ({ e, i })).filter(({ e }) => esZona(e.tipo))
-  const fijos = elementos.map((e, i) => ({ e, i })).filter(({ e }) => !esZona(e.tipo))
+  const fijos = elementos.map((e, i) => ({ e, i })).filter(({ e }) => !esZona(e.tipo) && !esPiso(e.tipo))
 
   function cmPorPx() {
     const r = svg.current.getBoundingClientRect()
     return W / r.width
   }
 
-  function empezar(e, tipo, id, pieza) {
-    if (!(tipo === 'mesa' ? editable : editarFijos)) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setArrastre({ tipo, id, x0: e.clientX, y0: e.clientY, pieza, dx: 0, dy: 0 })
+  function ponerArrastre(valor) {
+    arrastreRef.current = valor
+    setArrastre(valor)
   }
-  function arrastrar(e) {
-    if (!arrastre) return
+
+  function empezar(e, tipo, id, pieza, modo = 'mover') {
+    if (tipo === 'mesa' && !editable) return
+    if (tipo === 'elemento' && !editarFijos && modo === 'mover') return
+    if (tipo === 'elemento' && !editable && modo === 'resize') return
+    // Clic corto = seleccionar (sin captura). La captura solo al moverse o al redimensionar.
+    e.stopPropagation()
+    const alvo = e.currentTarget
+    const pointerId = e.pointerId
+    let capturado = false
+    if (modo === 'resize') {
+      try { alvo.setPointerCapture?.(pointerId); capturado = true } catch { /* ok */ }
+    }
+    ponerArrastre({
+      tipo, id, modo, x0: e.clientX, y0: e.clientY, pieza,
+      dx: 0, dy: 0, capturado, alvo, pointerId,
+      ancho0: pieza.ancho_cm ?? pieza.ancho,
+      alto0: pieza.alto_cm ?? pieza.alto,
+    })
+  }
+
+  function arrastrarCon(ev, actual) {
+    if (!actual || !svg.current) return actual
     const k = cmPorPx()
-    setArrastre({ ...arrastre, dx: (e.clientX - arrastre.x0) * k, dy: (e.clientY - arrastre.y0) * k })
+    const dx = (ev.clientX - actual.x0) * k
+    const dy = (ev.clientY - actual.y0) * k
+    let capturado = actual.capturado
+    if (!capturado && (Math.abs(dx) >= 3 || Math.abs(dy) >= 3 || actual.modo === 'resize')) {
+      try { actual.alvo?.setPointerCapture?.(actual.pointerId); capturado = true } catch { /* ya soltó */ }
+    }
+    return { ...actual, dx, dy, capturado }
   }
-  function soltar() {
-    if (!arrastre) return
-    const { tipo, id, pieza, dx, dy } = arrastre
-    setArrastre(null)
-    if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return
+
+  function soltarDesdeRef(e) {
+    const actual = arrastreRef.current
+    if (!actual) return
+    if (actual.capturado) {
+      try { actual.alvo?.releasePointerCapture?.(actual.pointerId) } catch { /* ya liberado */ }
+    }
+    ponerArrastre(null)
+    if (e && e.stopPropagation) e.stopPropagation()
+    const { tipo, id, pieza, dx, dy, modo } = actual
+    if (Math.abs(dx) < 3 && Math.abs(dy) < 3 && modo !== 'resize') return
+    if (modo === 'resize') {
+      if (tipo === 'mesa') onRedimensionarMesa && onRedimensionarMesa(id, redimensionar(pieza, dx, dy, plano, { esMesa: true }))
+      else onRedimensionarElemento && onRedimensionarElemento(id, redimensionar(pieza, dx, dy, plano, { esMesa: false }))
+      return
+    }
     if (tipo === 'mesa') onMoverMesa && onMoverMesa(id, mover(pieza, dx, dy, plano))
     else {
       const l = limitar(ajustar(pieza.x + dx), ajustar(pieza.y + dy), pieza.ancho, pieza.alto, plano)
@@ -99,13 +141,43 @@ export default function PlanoSalon({
     }
   }
 
-  const posicion = (tipo, id, base) => (arrastre && arrastre.tipo === tipo && arrastre.id === id
-    ? { x: base.x + arrastre.dx, y: base.y + arrastre.dy } : base)
+  // Listeners en ventana mientras hay gesto: el basurero fuera del SVG no queda atrapado.
+  const gestoActivo = !!arrastre
+  useEffect(() => {
+    if (!gestoActivo) return undefined
+    const move = (ev) => {
+      const next = arrastrarCon(ev, arrastreRef.current)
+      if (next) ponerArrastre(next)
+    }
+    const fin = (ev) => soltarDesdeRef(ev)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', fin)
+    window.addEventListener('pointercancel', fin)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', fin)
+      window.removeEventListener('pointercancel', fin)
+    }
+  }, [gestoActivo]) // eslint-disable-line react-hooks/exhaustive-deps -- ref + callbacks estables vía arrastreRef
+
+  const posicion = (tipo, id, base) => {
+    if (!(arrastre && arrastre.tipo === tipo && arrastre.id === id && arrastre.modo === 'mover')) return base
+    return { x: base.x + arrastre.dx, y: base.y + arrastre.dy }
+  }
+
+  const tamanoLive = (tipo, id, ancho, alto) => {
+    if (!(arrastre && arrastre.tipo === tipo && arrastre.id === id && arrastre.modo === 'resize')) return { ancho, alto }
+    const r = redimensionar(
+      { ...(tipo === 'mesa' ? { ancho_cm: ancho, alto_cm: alto, pos_x: 0, pos_y: 0 } : { ancho, alto, x: 0, y: 0 }) },
+      arrastre.dx, arrastre.dy, plano, { esMesa: tipo === 'mesa' },
+    )
+    return tipo === 'mesa' ? { ancho: r.ancho_cm, alto: r.alto_cm } : { ancho: r.ancho, alto: r.alto }
+  }
 
   return (
     <svg ref={svg} className={`plano-salon ${editable ? 'plano-editando' : 'plano-vista'}`}
       viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Plano del salón, ${W / 100} por ${H / 100} metros`}
-      onPointerMove={arrastrar} onPointerUp={soltar} onPointerCancel={soltar}>
+    >
       <defs>
         <pattern id={`grilla-${uid}`} width="100" height="100" patternUnits="userSpaceOnUse">
           <path d="M 100 0 L 0 0 0 100" fill="none" stroke="var(--line)" strokeWidth="1.2" opacity="0.55" />
@@ -120,7 +192,6 @@ export default function PlanoSalon({
       {verGrilla && <rect x="0" y="0" width={W} height={H} fill={`url(#grilla-${uid})`} pointerEvents="none" />}
       <rect x="3" y="3" width={W - 6} height={H - 6} className="plano-muro" rx="8" />
 
-      {/* Escala: barra de 1 m en la esquina inferior. */}
       <g className="plano-escala" transform={`translate(16 ${H - 36})`} pointerEvents="none">
         <line x1="0" y1="0" x2="100" y2="0" stroke="var(--brown)" strokeWidth="2.5" />
         <line x1="0" y1="-6" x2="0" y2="6" stroke="var(--brown)" strokeWidth="2" />
@@ -128,100 +199,139 @@ export default function PlanoSalon({
         <text x="50" y="16" textAnchor="middle" className="plano-escala-texto" fontSize="12">1 m</text>
       </g>
 
+      {/* Alfombras / piso: capa inferior, nunca chocan. */}
+      {pisos.map(({ e, i }) => {
+        const p = posicion('elemento', i, { x: e.x, y: e.y })
+        const t = tamanoLive('elemento', i, e.ancho, e.alto)
+        const col = colorDe(e)
+        const elegida = seleccionElemento === i
+        return (
+          <g key={`piso${i}`} transform={`translate(${p.x} ${p.y}) rotate(${e.rotacion || 0} ${t.ancho / 2} ${t.alto / 2})`}
+            className={`plano-fijo plano-piso plano-${e.tipo} ${editarFijos ? 'editable' : ''} ${elegida ? 'fijo-elegido' : ''}`}
+            onPointerDown={(ev) => {
+              if (editarFijos) empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto })
+              else if (editable && onSeleccionarElemento) onSeleccionarElemento(i)
+            }}
+            onClick={(ev) => { if (editable && onSeleccionarElemento) { ev.stopPropagation(); onSeleccionarElemento(i) } }}
+            data-testid={`fijo-${i}`}>
+            <title>{e.nombre}</title>
+            <DibujoObjeto tipo={e.tipo} w={t.ancho} h={t.alto} color={col} />
+            <EtiquetaObjeto nombre={e.nombre} ancho={t.ancho} alto={t.alto} />
+            {editable && elegida && (
+              <Tirador w={t.ancho} h={t.alto} onPointerDown={(ev) => empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto }, 'resize')} />
+            )}
+          </g>
+        )
+      })}
+
       {zonas.map(({ e, i }) => {
         const p = posicion('elemento', i, { x: e.x, y: e.y })
-        const col = colorDeZona(e)
+        const t = tamanoLive('elemento', i, e.ancho, e.alto)
+        const col = colorDe(e) || colorAmbiente('salvia')
         const elegida = seleccionElemento === i
         return (
           <g key={`z${i}`} transform={`translate(${p.x} ${p.y})`}
             className={`plano-fijo plano-zona ${editarFijos ? 'editable' : ''} ${elegida ? 'fijo-elegido' : ''}`}
             onPointerDown={(ev) => {
-              if (editarFijos) empezar(ev, 'elemento', i, e)
+              if (editarFijos) empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto })
               else if (editable && onSeleccionarElemento) onSeleccionarElemento(i)
             }}
             onClick={(ev) => { if (editable && onSeleccionarElemento) { ev.stopPropagation(); onSeleccionarElemento(i) } }}
             data-testid={`fijo-${i}`}>
-            <rect width={e.ancho} height={e.alto} rx="16" fill={col.fill} stroke={col.stroke}
+            <rect width={t.ancho} height={t.alto} rx="16" fill={col.fill} stroke={col.stroke}
               strokeWidth={elegida ? 4 : 2} strokeDasharray="12 9" />
+            {editable && elegida && (
+              <Tirador w={t.ancho} h={t.alto} onPointerDown={(ev) => empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto }, 'resize')} />
+            )}
           </g>
         )
       })}
 
       {fijos.map(({ e, i }) => {
         const p = posicion('elemento', i, { x: e.x, y: e.y })
-        const pad = Math.min(14, Math.max(8, Math.min(e.ancho, e.alto) * 0.08))
-        const fs = Math.min(Math.max(Math.min(e.ancho, e.alto) / 5.2, 12), 18)
+        const t = tamanoLive('elemento', i, e.ancho, e.alto)
         const rot = e.rotacion || 0
-        const cx = e.ancho / 2
-        const cy = e.alto / 2
+        const cx = t.ancho / 2
+        const cy = t.alto / 2
         const elegida = seleccionElemento === i
+        const col = colorDe(e)
         return (
           <g key={`e${i}`} transform={`translate(${p.x} ${p.y}) rotate(${rot} ${cx} ${cy})`}
             className={`plano-fijo plano-${e.tipo} ${editarFijos ? 'editable' : ''} ${elegida ? 'fijo-elegido' : ''}`}
             onPointerDown={(ev) => {
-              if (editarFijos) empezar(ev, 'elemento', i, e)
+              if (editarFijos) empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto })
               else if (editable && onSeleccionarElemento) onSeleccionarElemento(i)
             }}
             onClick={(ev) => { if (editable && onSeleccionarElemento) { ev.stopPropagation(); onSeleccionarElemento(i) } }}
             data-testid={`fijo-${i}`}>
-            <rect width={e.ancho} height={e.alto} rx="10" strokeWidth={elegida ? 3.2 : 1.6} />
-            <g transform={`translate(${e.ancho / 2 - 11} ${pad})`} className="plano-glifo-wrap">
-              <Glifo tipo={e.tipo} size={22} />
+            <DibujoObjeto tipo={e.tipo} w={t.ancho} h={t.alto} color={col} />
+            <g transform={`rotate(${-rot} ${cx} ${cy})`}>
+              <EtiquetaObjeto nombre={e.nombre} ancho={t.ancho} alto={t.alto} />
             </g>
-            <foreignObject x={pad} y={pad + 24} width={Math.max(e.ancho - pad * 2, 1)} height={Math.max(e.alto - pad * 2 - 24, 1)}>
-              <div className="plano-fijo-etiqueta" style={{ fontSize: `${fs}px` }}>
-                <span>{e.nombre}</span>
-              </div>
-            </foreignObject>
+            {editable && elegida && (
+              <Tirador w={t.ancho} h={t.alto} onPointerDown={(ev) => empezar(ev, 'elemento', i, { ...e, ancho: t.ancho, alto: t.alto }, 'resize')} />
+            )}
           </g>
         )
       })}
 
       {mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined).map((m) => {
         const p = posicion('mesa', m.mesa_id, { x: m.pos_x, y: m.pos_y })
-        const cx = m.ancho_cm / 2
-        const cy = m.alto_cm / 2
+        const t = tamanoLive('mesa', m.mesa_id, m.ancho_cm, m.alto_cm)
+        const cx = t.ancho / 2
+        const cy = t.alto / 2
         const estado = estadoMesa(m)
         const junta = !!(m.fusion_de && m.fusion_de.length)
-        const fsNombre = Math.max(Math.min(m.ancho_cm, m.alto_cm) / 4.4, 15)
-        const fsDet = Math.max(Math.min(m.ancho_cm, m.alto_cm) / 6.2, 12)
+        const et = etiquetaLegible(m.nombre, t.ancho, Math.max(t.alto * 0.55, 40))
+        const fsDet = Math.max(Math.min(t.ancho, t.alto) / 6.2, 11)
+        const elegida = seleccionadas.includes(m.mesa_id)
         return (
-          <g key={m.mesa_id} transform={`translate(${p.x} ${p.y}) rotate(${m.rotacion} ${cx} ${cy})`}
-            className={`plano-mesa ${estado}${junta ? ' junta' : ''} ${seleccionadas.includes(m.mesa_id) ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
-            onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, m)}
+          <g key={m.mesa_id} transform={`translate(${p.x} ${p.y}) rotate(${m.rotacion || 0} ${cx} ${cy})`}
+            className={`plano-mesa ${estado}${junta ? ' junta' : ''} ${elegida ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
+            onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, { ...m, ancho_cm: t.ancho, alto_cm: t.alto })}
             onClick={(ev) => onSeleccionar && onSeleccionar(m.mesa_id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}
             tabIndex={0} role="button"
             aria-label={`${m.nombre}: ${estado === 'ocupada' ? 'ocupada' : 'libre'}, ${m.asientos} asientos`}
             onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSeleccionar && onSeleccionar(m.mesa_id) } }}
             data-testid={`mesa-${m.mesa_id}`}>
+            <title>{m.nombre}</title>
+            <SillasAlrededor forma={m.forma} ancho={t.ancho} alto={t.alto} asientos={m.asientos} />
             {m.forma === 'redonda'
               ? <ellipse cx={cx} cy={cy} rx={cx - 1} ry={cy - 1} />
-              : <rect x="1" y="1" width={m.ancho_cm - 2} height={m.alto_cm - 2} rx={m.forma === 'rectangular' ? 10 : 14} />}
-            <g transform={`rotate(${-m.rotacion} ${cx} ${cy})`}>
-              <text x={cx} y={cy - fsDet * 0.35} textAnchor="middle" className="plano-nombre" fontSize={fsNombre}>{m.nombre}</text>
-              <text x={cx} y={cy + fsNombre * 0.75} textAnchor="middle" className="plano-detalle" fontSize={fsDet}>
+              : <rect x="1" y="1" width={t.ancho - 2} height={t.alto - 2} rx={m.forma === 'rectangular' ? 10 : 14} />}
+            <g transform={`rotate(${-(m.rotacion || 0)} ${cx} ${cy})`}>
+              {et.lineas.map((ln, i) => (
+                <text key={i} x={cx} y={cy - fsDet * 0.45 + i * et.fs * 1.05} textAnchor="middle"
+                  className="plano-nombre" fontSize={et.fs}>{ln}</text>
+              ))}
+              <text x={cx} y={cy + et.fs * 0.85 + (et.lineas.length > 1 ? et.fs * 0.4 : 0)}
+                textAnchor="middle" className="plano-detalle" fontSize={fsDet}>
                 {detalleMesa(m, estado)}
               </text>
             </g>
+            {editable && elegida && (
+              <Tirador w={t.ancho} h={t.alto}
+                onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, { ...m, ancho_cm: t.ancho, alto_cm: t.alto }, 'resize')} />
+            )}
           </g>
         )
       })}
 
-      {/* Etiquetas de zona al frente: nunca quedan tapadas por mesas; el nombre completo cabe sin cortarse a mitad. */}
+      {/* Badges de zona montados sobre el borde superior exterior: nunca pisan mesas. */}
       {zonas.map(({ e, i }) => {
         const p = posicion('elemento', i, { x: e.x, y: e.y })
-        const col = colorDeZona(e)
-        const largo = (e.nombre || '').length
-        const fs = largo > 22 ? 12 : largo > 16 ? 13 : 15
-        const needed = Math.round(largo * fs * 0.62 + 28)
-        // Puede sobresalir un poco de la zona estrecha para no truncar «Área de espera» / «Entrada / Esquina».
-        const bw = Math.min(Math.max(needed, 100), Math.max(e.ancho - 8, Math.min(needed, 260)), 280)
-        const bh = Math.min(ALTO_ETIQUETA_ZONA - 10, 36)
+        const t = tamanoLive('elemento', i, e.ancho, e.alto)
+        const col = colorDe(e) || colorAmbiente('salvia')
+        const { texto, lineas, fs } = etiquetaLegible(e.nombre, Math.max(t.ancho - 16, 80), ALTO_ETIQUETA_ZONA)
+        const bw = Math.min(Math.max(t.ancho - 12, 90), Math.max(lineas.join(' ').length * fs * 0.62 + 24, 100), 300)
+        const bh = Math.min(ALTO_ETIQUETA_ZONA - 4, 32)
+        const by = Math.max(p.y - bh - 4, 2)
         return (
-          <g key={`badge-${i}`} transform={`translate(${p.x + 8} ${p.y + 8})`} className="plano-zona-badge" pointerEvents="none">
+          <g key={`badge-${i}`} transform={`translate(${p.x + 6} ${by})`} className="plano-zona-badge" pointerEvents="none">
+            <title>{texto}</title>
             <rect width={bw} height={bh} rx="10" fill="var(--paper)" stroke={col.stroke} strokeWidth="1.8" />
             <foreignObject x={0} y={0} width={bw} height={bh}>
-              <div className="plano-zona-badge-texto" style={{ color: col.stroke, fontSize: `${fs}px`, lineHeight: `${bh}px` }}>{e.nombre}</div>
+              <div className="plano-zona-badge-texto" style={{ color: col.stroke, fontSize: `${fs}px` }} title={texto}>{e.nombre}</div>
             </foreignObject>
           </g>
         )

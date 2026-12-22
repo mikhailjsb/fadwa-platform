@@ -24,8 +24,8 @@ FORMAS = ("cuadrada", "redonda", "rectangular")
 TIPOS_ZONA = ("zona_espera", "zona")
 TIPOS_OBJETO = (
     "meson", "vitrina", "vitrina_curva", "caja", "refrigerador", "lavafondo", "horno", "cafetera",
-    "cafe_turco", "vajillero", "estante", "bano", "puerta", "planta", "jardinera", "toldo",
-    "barra", "pared", "atril", "otro",
+    "cafe_turco", "vajillero", "estante", "bano", "puerta", "ventanal", "planta", "jardinera",
+    "alfombra", "sofa", "sillon", "toldo", "quitasol", "carro_cafe", "barra", "pared", "atril", "otro",
 )
 TIPOS = TIPOS_ZONA + TIPOS_OBJETO
 # Colores suaves Fadwa (menta/aqua, crema, dorado, terracota): ids estables en el JSON del plano.

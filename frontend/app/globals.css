@@ -233,28 +233,29 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .plano-salon { width: min(100%, 420px); height: auto; max-height: min(82vh, 900px); touch-action: none; user-select: none; background: transparent; border-radius: 12px; filter: drop-shadow(0 6px 18px rgba(54, 33, 20, .08)); }
 .plano-fondo { fill: var(--paper); }
 .plano-muro { fill: none; stroke: var(--line); stroke-width: 5; }
-.plano-fijo > rect { fill: rgba(223, 216, 202, .55); stroke: rgba(116, 101, 87, .35); stroke-width: 1.6; }
-.plano-fijo.plano-meson > rect { fill: rgba(72, 168, 160, .18); stroke: rgba(182, 145, 67, .55); }
-.plano-fijo.plano-vitrina_curva > rect { fill: rgba(228, 238, 234, .85); stroke: rgba(48, 127, 128, .4); }
-.plano-fijo.plano-vajillero > rect { fill: rgba(182, 145, 67, .12); stroke: rgba(116, 101, 87, .45); }
-.plano-fijo.plano-cafe_turco > rect { fill: rgba(150, 62, 50, .08); stroke: rgba(182, 145, 67, .5); }
-.plano-fijo.plano-bano > rect { fill: rgba(223, 216, 202, .72); }
-.plano-fijo.plano-pared > rect { fill: rgba(116, 101, 87, .18); stroke: rgba(54, 33, 20, .35); }
-.plano-fijo.plano-planta > rect, .plano-fijo.plano-jardinera > rect { fill: rgba(48, 127, 128, .08); stroke: rgba(48, 127, 128, .35); }
-.plano-fijo.plano-atril > rect { fill: rgba(248, 244, 235, .9); stroke: rgba(116, 101, 87, .4); }
-.plano-fijo.fijo-elegido > rect { stroke: var(--gold); }
+.plano-fijo.fijo-elegido > rect, .plano-fijo.fijo-elegido > path, .plano-fijo.fijo-elegido > ellipse { stroke: var(--gold); }
 .plano-fijo.editable { cursor: move; }
 .plano-escala-texto { fill: var(--muted); font-family: var(--sans), system-ui, sans-serif; }
-.plano-glifo { color: var(--muted); opacity: .72; }
-.plano-fijo-etiqueta { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-family: var(--sans), system-ui, sans-serif; font-weight: 500; line-height: 1.2; padding: 2px; overflow: hidden; overflow-wrap: break-word; word-break: normal; hyphens: manual; box-sizing: border-box; pointer-events: none; user-select: none; }
+.plano-etiqueta-fija { fill: var(--muted); font-family: var(--sans), system-ui, sans-serif; font-weight: 500; pointer-events: none; user-select: none; }
+.plano-silla { pointer-events: none; }
+.plano-tirador { fill: var(--gold); stroke: var(--brown); stroke-width: 1.2; cursor: nwse-resize; opacity: .95; }
 .plano-zona-badge rect { fill: var(--paper); stroke: var(--teal); stroke-width: 1.8; filter: drop-shadow(0 1px 2px rgba(54, 33, 20, .08)); }
 .plano-zona-badge-texto {
-  width: 100%; height: 100%; box-sizing: border-box; padding: 0 12px;
+  width: 100%; height: 100%; box-sizing: border-box; padding: 0 10px;
   display: flex; align-items: center; justify-content: flex-start;
   font-family: var(--serif), Georgia, serif; font-weight: 600; color: var(--teal);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; overflow: visible; line-height: 1.1;
   pointer-events: none; user-select: none;
 }
+.salon-galeria { display: grid; gap: 1rem; }
+.salon-galeria-cat h4 { margin: 0 0 .45rem; font-size: .95rem; color: var(--muted); font-family: var(--sans), system-ui, sans-serif; font-weight: 600; }
+.salon-galeria-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.8rem, 1fr)); gap: .45rem; }
+.salon-galeria-item {
+  display: grid; gap: .35rem; justify-items: center; text-align: center;
+  padding: .55rem .4rem; min-height: 0; font-size: .72rem; line-height: 1.2; color: var(--muted);
+}
+.salon-galeria-item:hover:not(:disabled) { border-color: var(--teal); background: var(--teal-light); color: var(--brown); }
+.salon-miniatura { display: block; }
 .plano-mesa rect, .plano-mesa ellipse { fill: var(--paper); stroke: var(--teal); stroke-width: 3.5; filter: drop-shadow(0 2px 4px rgba(54, 33, 20, .08)); }
 .plano-mesa.libre rect, .plano-mesa.libre ellipse { fill: var(--paper); }
 .plano-mesa.ocupada rect, .plano-mesa.ocupada ellipse { fill: var(--teal-light); stroke: var(--teal); }

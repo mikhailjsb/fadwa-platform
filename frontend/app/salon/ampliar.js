@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiCaida } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import {
-  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, PLANTILLAS_ZONA, TIPOS_OBJETO,
+  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
+import GaleriaAgregar from './galeria.js'
 import PlanoSalon from './plano.js'
 
 /**
@@ -24,11 +25,10 @@ export default function AmpliarPlano({
   const [medidas, setMedidas] = useState({ ancho_cm: 450, alto_cm: 900 })
   const [original, setOriginal] = useState(null)
   const [editar, setEditar] = useState(false)
-  const [moverFijos, setMoverFijos] = useState(false)
+  const [moverFijos, setMoverFijos] = useState(true)
   const [sels, setSels] = useState([])
   const [selFijo, setSelFijo] = useState(null)
   const [variasAlTocar, setVariasAlTocar] = useState(false)
-  const [tipoObjetoNuevo, setTipoObjetoNuevo] = useState('meson')
   const [detalleAbierto, setDetalleAbierto] = useState(false)
   const [aviso, setAviso] = useState(null)
   const [ocupado, setOcupado] = useState(false)
@@ -95,14 +95,33 @@ export default function AmpliarPlano({
     setAviso({ tipo: 'ok', texto: `«${m.nombre}» pasó a Mesas sin ubicar. Su QR y su historial se conservan.` })
   }
 
-  function borrarSeleccionFija() {
-    if (selFijo === null || !fijo) return
-    const que = esZona(fijo.tipo) ? 'ambiente' : 'objeto'
-    if (!window.confirm(`¿Quitar el ${que} «${fijo.nombre}» del plano?`)) return
-    setElementos((es) => es.filter((_, k) => k !== selFijo))
-    setSelFijo(null)
-    setDetalleAbierto(false)
-  }
+  const borrarSeleccionFija = useCallback(() => {
+    setSelFijo((i) => {
+      if (i === null) return null
+      setElementos((es) => {
+        const nombre = es[i]?.nombre
+        const next = quitarElemento(es, i)
+        if (nombre) setAviso({ tipo: 'ok', texto: `Se quitó «${nombre}» del plano.` })
+        return next
+      })
+      setDetalleAbierto(false)
+      return null
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!abierto || !editar) return undefined
+    function tecla(e) {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      const t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (selFijo === null) return
+      e.preventDefault()
+      borrarSeleccionFija()
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [abierto, editar, selFijo, borrarSeleccionFija])
 
   async function llamar(metodo, ruta, cuerpo) {
     setOcupado(true)
@@ -233,7 +252,9 @@ export default function AmpliarPlano({
                 onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
                 editable={editar} editarFijos={editar && moverFijos}
                 onMoverMesa={(id, pos) => cambiar(id, pos)}
-                onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))} />
+                onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))}
+                onRedimensionarMesa={(id, parche) => cambiar(id, parche)}
+                onRedimensionarElemento={(i, parche) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...parche } : e)))} />
             </div>
             {zonas.length > 0 && (
               <ul className="leyenda leyenda-ambientes chico" aria-label="Ambientes">
@@ -300,55 +321,65 @@ export default function AmpliarPlano({
               <section className="panel salon-editor" data-testid="panel-fijo">
                 <h3>{esZona(fijo.tipo) ? 'Ambiente' : 'Objeto'}</h3>
                 <label>Nombre<input value={fijo.nombre} maxLength={60} onChange={(e) => cambiarFijo(selFijo, { nombre: e.target.value })} /></label>
-                {esZona(fijo.tipo) && (
-                  <div className="colores-ambiente" role="group" aria-label="Color">
-                    {COLORES_AMBIENTE.map((c) => (
-                      <button key={c.id} type="button" className={`swatch ${fijo.color === c.id ? 'activo' : ''}`}
-                        title={c.nombre} style={{ background: c.fill, borderColor: c.stroke }}
-                        onClick={() => cambiarFijo(selFijo, { color: c.id })} />
-                    ))}
-                  </div>
-                )}
+                <div className="colores-ambiente" role="group" aria-label="Color">
+                  {COLORES_AMBIENTE.map((c) => (
+                    <button key={c.id} type="button" className={`swatch ${fijo.color === c.id ? 'activo' : ''}`}
+                      title={c.nombre} style={{ background: c.fill, borderColor: c.stroke }}
+                      onClick={() => cambiarFijo(selFijo, { color: c.id })} />
+                  ))}
+                </div>
                 <div className="fila">
                   <label>Ancho (cm)<input type="number" min={10} max={2000} step={10} value={fijo.ancho}
                     onChange={(e) => cambiarFijo(selFijo, { ancho: Math.min(Math.max(Number(e.target.value) || 10, 10), 2000) })} /></label>
                   <label>Largo (cm)<input type="number" min={10} max={2000} step={10} value={fijo.alto}
                     onChange={(e) => cambiarFijo(selFijo, { alto: Math.min(Math.max(Number(e.target.value) || 10, 10), 2000) })} /></label>
                 </div>
-                {!esZona(fijo.tipo) && (
-                  <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 90) % 360 })}>Girar 90°</button>
-                )}
+                <div className="fila" role="group" aria-label="Girar">
+                  <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 345) % 360 })}>↺ 15°</button>
+                  <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 15) % 360 })}>↻ 15°</button>
+                  <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 90) % 360 })}>90°</button>
+                </div>
+                <button type="button" className="peligro" data-testid="panel-borrar-fijo"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); borrarSeleccionFija() }}>
+                  Quitar del plano
+                </button>
               </section>
             )}
 
             {editar && (
-              <section className="panel">
-                <h3>Ampliar el local</h3>
-                <div className="fila" style={{ flexWrap: 'wrap' }}>
-                  {PLANTILLAS_ZONA.map((p) => (
-                    <button key={p.nombre} type="button" onClick={() => {
-                      const pos = lugarLibreElemento(elementos, plano, p.ancho, p.alto, { comoZona: true })
-                      setElementos((es) => [...es, { tipo: p.nombre === 'Área de espera' ? 'zona_espera' : 'zona', nombre: p.nombre, color: p.color, rotacion: 0, ancho: p.ancho, alto: p.alto, ...pos }])
-                      setSelFijo(elementos.length)
-                      setMoverFijos(true)
-                    }}>{p.nombre}</button>
-                  ))}
-                </div>
-                <div className="fila">
-                  <label>Objeto
-                    <select value={tipoObjetoNuevo} onChange={(e) => setTipoObjetoNuevo(e.target.value)}>
-                      {TIPOS_OBJETO.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-                    </select>
-                  </label>
-                  <button type="button" onClick={() => {
-                    const [ancho, alto] = MEDIDA_OBJETO[tipoObjetoNuevo] || [80, 80]
-                    const pos = lugarLibreElemento(elementos, plano, ancho, alto)
-                    const nombre = (TIPOS_OBJETO.find(([t]) => t === tipoObjetoNuevo) || [tipoObjetoNuevo, tipoObjetoNuevo])[1]
-                    setElementos((es) => [...es, { tipo: tipoObjetoNuevo, nombre, ancho, alto, rotacion: 0, ...pos }])
+              <section className="panel" data-testid="panel-agregar-modal">
+                <h3>Agregar</h3>
+                <GaleriaAgregar disabled={ocupado} onElegir={(item) => {
+                  if (item.clase === 'zona') {
+                    const pos = lugarLibreElemento(elementos, plano, item.ancho, item.alto, { comoZona: true })
+                    setElementos((es) => [...es, { tipo: item.nombre === 'Área de espera' ? 'zona_espera' : 'zona', nombre: item.nombre, color: item.color, rotacion: 0, ancho: item.ancho, alto: item.alto, ...pos }])
                     setSelFijo(elementos.length)
                     setMoverFijos(true)
-                  }}>Agregar</button>
-                </div>
+                    setDetalleAbierto(true)
+                    return
+                  }
+                  if (item.clase === 'objeto') {
+                    const [ancho, alto] = MEDIDA_OBJETO[item.tipo] || [80, 80]
+                    const pos = lugarLibreElemento(elementos, plano, ancho, alto)
+                    const nombre = item.nombre || (TIPOS_OBJETO.find(([t]) => t === item.tipo) || [item.tipo, item.tipo])[1]
+                    setElementos((es) => [...es, { tipo: item.tipo, nombre, ancho, alto, rotacion: 0, color: 'crema', ...pos }])
+                    setSelFijo(elementos.length)
+                    setMoverFijos(true)
+                    setDetalleAbierto(true)
+                    return
+                  }
+                  if (item.clase === 'mesa') {
+                    const pos = lugarLibre(puestas, elementos, plano, item.ancho_cm, item.alto_cm)
+                    llamar('POST', '/mesas', { ...pos, ancho_cm: item.ancho_cm, alto_cm: item.alto_cm, forma: item.forma, asientos: item.asientos }).then((nueva) => {
+                      if (!nueva) return
+                      setOriginal((o) => ({ ...o, mesas: [...(o.mesas || []), nueva] }))
+                      setMesas((ms) => [...ms, nueva])
+                      setSels([nueva.mesa_id])
+                      setDetalleAbierto(true)
+                    })
+                  }
+                }} />
                 <label className="casilla"><input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} /> Elegir varias mesas</label>
                 <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
                 <button onClick={() => { setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }); setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))) }}>Cargar plano Oficina N°14</button>

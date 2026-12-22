@@ -5,11 +5,12 @@ import { api, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { pesos } from '../../lib/formato.js'
 import {
-  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, PLANTILLAS_ZONA, TIPOS_OBJETO,
+  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
+import GaleriaAgregar from './galeria.js'
 import PlanoSalon from './plano.js'
 
 // Plano del salón: ver cómo está el local y, quien lo administra, ubicar y mover las mesas (eventos) y guardar distribuciones.
@@ -20,7 +21,7 @@ export default function Salon() {
   const [elementos, setElementos] = useState([])
   const [medidas, setMedidas] = useState({ ancho_cm: 450, alto_cm: 900 })
   const [editar, setEditar] = useState(false)
-  const [moverFijos, setMoverFijos] = useState(false)
+  const [moverFijos, setMoverFijos] = useState(true)
   const [sels, setSels] = useState([])
   const [selFijo, setSelFijo] = useState(null)
   const [variasAlTocar, setVariasAlTocar] = useState(false)
@@ -29,7 +30,6 @@ export default function Salon() {
   const [ocupado, setOcupado] = useState(false)
   const [nombreDist, setNombreDist] = useState('')
   const [distElegida, setDistElegida] = useState('')
-  const [tipoObjetoNuevo, setTipoObjetoNuevo] = useState('meson')
   const [detalleAbierto, setDetalleAbierto] = useState(false)
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
@@ -83,33 +83,77 @@ export default function Salon() {
 
   const cambiar = (id, parche) => setMesas((ms) => ms.map((m) => (m.mesa_id === id ? { ...m, ...parche } : m)))
   const cambiarFijo = (i, parche) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...parche } : e)))
-  const borrarFijo = (i) => { setElementos((es) => es.filter((_, k) => k !== i)); setSelFijo(null) }
 
-  function borrarSeleccionFija() {
-    if (selFijo === null || !fijo) return
-    const que = esZona(fijo.tipo) ? 'ambiente' : 'objeto'
-    if (!window.confirm(`¿Quitar el ${que} «${fijo.nombre}» del plano?`)) return
-    borrarFijo(selFijo)
-    setDetalleAbierto(false)
-  }
+  /** Quita de inmediato el objeto/zona seleccionado (sin confirm: el basurero ya es explícito). */
+  const borrarSeleccionFija = useCallback(() => {
+    setSelFijo((i) => {
+      if (i === null) return null
+      setElementos((es) => {
+        const nombre = es[i]?.nombre
+        const next = quitarElemento(es, i)
+        if (nombre) setAviso({ tipo: 'ok', texto: `Se quitó «${nombre}» del plano. Guarda para que la caja lo vea así.` })
+        return next
+      })
+      setDetalleAbierto(false)
+      return null
+    })
+  }, [])
+
+  // Delete / Backspace quita el objeto o zona seleccionado (no interfiere con inputs).
+  useEffect(() => {
+    if (!editar) return undefined
+    function tecla(e) {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      const t = e.target
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (selFijo === null) return
+      e.preventDefault()
+      borrarSeleccionFija()
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [editar, selFijo, borrarSeleccionFija])
 
   function agregarZona(plantilla) {
     const ancho = plantilla.ancho
     const alto = plantilla.alto
     const pos = lugarLibreElemento(elementos, plano, ancho, alto, { comoZona: true })
     const nueva = { tipo: plantilla.nombre === 'Área de espera' ? 'zona_espera' : 'zona', nombre: plantilla.nombre, color: plantilla.color, rotacion: 0, ancho, alto, ...pos }
+    const idx = elementos.length
     setElementos((es) => [...es, nueva])
-    setSelFijo(elementos.length)
+    setSelFijo(idx)
     setMoverFijos(true)
+    setDetalleAbierto(true)
   }
 
-  function agregarObjeto(tipo) {
+  function agregarObjeto(tipo, nombrePreferido) {
     const [ancho, alto] = MEDIDA_OBJETO[tipo] || [80, 80]
     const pos = lugarLibreElemento(elementos, plano, ancho, alto)
-    const nombre = (TIPOS_OBJETO.find(([t]) => t === tipo) || [tipo, tipo])[1]
-    setElementos((es) => [...es, { tipo, nombre, ancho, alto, rotacion: 0, ...pos }])
-    setSelFijo(elementos.length)
+    const nombre = nombrePreferido || (TIPOS_OBJETO.find(([t]) => t === tipo) || [tipo, tipo])[1]
+    const idx = elementos.length
+    setElementos((es) => [...es, { tipo, nombre, ancho, alto, rotacion: 0, color: 'crema', ...pos }])
+    setSelFijo(idx)
     setMoverFijos(true)
+    setDetalleAbierto(true)
+  }
+
+  async function agregarDesdeGaleria(item) {
+    if (item.clase === 'zona') return agregarZona(item)
+    if (item.clase === 'objeto') return agregarObjeto(item.tipo, item.nombre)
+    if (item.clase === 'mesa') {
+      if (!datos?.plano) {
+        setAviso({ tipo: 'error', texto: 'Guarda el plano primero para agregar mesas.' })
+        return
+      }
+      const base = { ancho_cm: item.ancho_cm, alto_cm: item.alto_cm, forma: item.forma, asientos: item.asientos }
+      const pos = lugarLibre(puestas, elementos, plano, base.ancho_cm, base.alto_cm)
+      const nueva = await llamar('POST', '/mesas', { ...pos, ...base }, null)
+      if (!nueva) return
+      setDatos((d) => ({ ...d, mesas: [...d.mesas, nueva] }))
+      setMesas((ms) => [...ms, nueva])
+      setSel(nueva.mesa_id)
+      setDetalleAbierto(true)
+    }
   }
 
   async function llamar(metodo, ruta, cuerpo, ok) {
@@ -248,7 +292,7 @@ export default function Salon() {
                   <button onClick={() => { descartar(); setEditar(false) }} disabled={ocupado}>{sucio || planoCambiado ? 'Descartar' : 'Salir de edición'}</button>
                 </>}
               </div>
-              {editar && <p className="chico salon-ayuda">Toca una mesa, ambiente u objeto: usa el lápiz para editarlo y el basurero para quitarlo (las mesas van a «Mesas sin ubicar» sin perder el QR). Escala: 1 cuadro = 1 m. {enChoque.size > 0 && <strong className="salon-alerta"> Hay {enChoque.size} mesas que se pisan o chocan con el mobiliario (en rojo).</strong>}</p>}
+              {editar && <p className="chico salon-ayuda">Arrastra para mover; con el tirador de esquina redimensionas (cada 10 cm). Lápiz: nombre, color y giro; basurero: quitar (las mesas van a «Mesas sin ubicar» sin perder el QR). Escala: 1 cuadro = 1 m. {enChoque.size > 0 && <strong className="salon-alerta"> Hay {enChoque.size} mesas que se pisan o chocan con el mobiliario (en rojo).</strong>}</p>}
               <div className="plano-envoltorio">
                 {editar && elegida && (
                   <AccionesRapidas
@@ -276,7 +320,10 @@ export default function Salon() {
                   <PlanoSalon plano={plano} mesas={mesas} elementos={elementos} seleccionadas={sels} seleccionElemento={selFijo}
                     onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
                     editable={editar} editarFijos={editar && moverFijos}
-                    onMoverMesa={(id, pos) => cambiar(id, pos)} onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))} />
+                    onMoverMesa={(id, pos) => cambiar(id, pos)}
+                    onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))}
+                    onRedimensionarMesa={(id, parche) => cambiar(id, parche)}
+                    onRedimensionarElemento={(i, parche) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...parche } : e)))} />
                 </div>
               </div>
               <ul className="leyenda chico">
@@ -348,16 +395,14 @@ export default function Salon() {
                 <section className="panel salon-editor" data-testid="panel-fijo">
                   <h3>{esZona(fijo.tipo) ? 'Ambiente' : 'Objeto'}: {fijo.nombre}</h3>
                   <label>Nombre<input value={fijo.nombre} maxLength={60} onChange={(e) => cambiarFijo(selFijo, { nombre: e.target.value })} /></label>
-                  {esZona(fijo.tipo) && (
-                    <div className="colores-ambiente" role="group" aria-label="Color del ambiente">
-                      {COLORES_AMBIENTE.map((c) => (
-                        <button key={c.id} type="button" className={`swatch ${fijo.color === c.id ? 'activo' : ''}`}
-                          title={c.nombre} aria-label={c.nombre}
-                          style={{ background: c.fill, borderColor: c.stroke }}
-                          onClick={() => cambiarFijo(selFijo, { color: c.id })} />
-                      ))}
-                    </div>
-                  )}
+                  <div className="colores-ambiente" role="group" aria-label="Color">
+                    {COLORES_AMBIENTE.map((c) => (
+                      <button key={c.id} type="button" className={`swatch ${fijo.color === c.id ? 'activo' : ''}`}
+                        title={c.nombre} aria-label={c.nombre}
+                        style={{ background: c.fill, borderColor: c.stroke }}
+                        onClick={() => cambiarFijo(selFijo, { color: c.id })} />
+                    ))}
+                  </div>
                   <div className="fila">
                     <label>Ancho (cm)<input type="number" min={10} max={2000} step={10} value={fijo.ancho}
                       onChange={(e) => cambiarFijo(selFijo, { ancho: Math.min(Math.max(Number(e.target.value) || 10, 10), 2000) })} /></label>
@@ -365,45 +410,31 @@ export default function Salon() {
                       onChange={(e) => cambiarFijo(selFijo, { alto: Math.min(Math.max(Number(e.target.value) || 10, 10), 2000) })} /></label>
                   </div>
                   <p className="chico">{(fijo.ancho / 100).toFixed(2)} × {(fijo.alto / 100).toFixed(2)} m</p>
-                  {!esZona(fijo.tipo) && (
-                    <div className="fila" role="group" aria-label="Girar objeto">
-                      <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 345) % 360 })}>↺ 15°</button>
-                      <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 15) % 360 })}>↻ 15°</button>
-                      <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 90) % 360 })}>90°</button>
-                      <span className="chico">{fijo.rotacion || 0}°</span>
-                    </div>
-                  )}
+                  <div className="fila" role="group" aria-label="Girar">
+                    <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 345) % 360 })}>↺ 15°</button>
+                    <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 15) % 360 })}>↻ 15°</button>
+                    <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 90) % 360 })}>90°</button>
+                    <span className="chico">{fijo.rotacion || 0}°</span>
+                  </div>
                   <div className="flechas" role="group" aria-label="Mover 10 centímetros">
                     {[['↑', 0, -10], ['←', -10, 0], ['→', 10, 0], ['↓', 0, 10]].map(([t, dx, dy]) => (
                       <button key={t} type="button" aria-label={`Mover ${t}`}
                         onClick={() => cambiarFijo(selFijo, { x: Math.max((fijo.x || 0) + dx, 0), y: Math.max((fijo.y || 0) + dy, 0) })}>{t}</button>))}
                   </div>
+                  <button type="button" className="peligro" data-testid="panel-borrar-fijo"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); borrarSeleccionFija() }}>
+                    Quitar del plano
+                  </button>
+                  <p className="chico">También con la tecla Supr o Retroceso.</p>
                 </section>
               )}
 
               {editar && (
-                <section className="panel" data-testid="panel-ambientes">
-                  <h3>Ambientes</h3>
-                  <p className="chico">Interior, patio, terraza u otros espacios con color suave. Las mesas pueden ir dentro; la etiqueta no se pisa.</p>
-                  <div className="fila" style={{ flexWrap: 'wrap' }}>
-                    {PLANTILLAS_ZONA.map((p) => (
-                      <button key={p.nombre} type="button" onClick={() => agregarZona(p)} data-testid={`agregar-zona-${p.color}`}>{p.nombre}</button>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {editar && (
-                <section className="panel" data-testid="panel-objetos">
-                  <h3>Objetos del local</h3>
-                  <div className="fila">
-                    <label>Tipo
-                      <select value={tipoObjetoNuevo} onChange={(e) => setTipoObjetoNuevo(e.target.value)} aria-label="Tipo de objeto">
-                        {TIPOS_OBJETO.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-                      </select>
-                    </label>
-                    <button type="button" onClick={() => agregarObjeto(tipoObjetoNuevo)} data-testid="agregar-objeto">Agregar</button>
-                  </div>
+                <section className="panel" data-testid="panel-agregar">
+                  <h3>Agregar</h3>
+                  <p className="chico">Mesas con sillas, ambientes, operación de cafetería y decoración 2D.</p>
+                  <GaleriaAgregar onElegir={agregarDesdeGaleria} disabled={ocupado} />
                   <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
                 </section>
               )}
