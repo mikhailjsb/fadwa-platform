@@ -3,8 +3,6 @@
 import { useRef, useState } from 'react'
 import { estadoMesa, mesasEnChoque, mover, ajustar, limitar } from '../../lib/salon.js'
 
-const ICONO = { meson: '▭', vitrina: '▦', caja: '▣', refrigerador: '❄', lavafondo: '◌', horno: '▤', cafetera: '☕', estante: '☰', bano: '⚲', zona_espera: '', puerta: '', otro: '' }
-
 /** Dibuja el local a escala (1 unidad = 1 cm). Las mesas se arrastran con mouse o dedo cuando `editable`; el mobiliario fijo también si `editarFijos`. */
 export default function PlanoSalon({ plano, mesas, elementos = [], seleccionada, onSeleccionar, editable = false, editarFijos = false, onMoverMesa, onMoverElemento }) {
   const svg = useRef(null)
@@ -57,8 +55,10 @@ export default function PlanoSalon({ plano, mesas, elementos = [], seleccionada,
           <g key={`e${i}`} transform={`translate(${p.x} ${p.y})`} className={`plano-fijo plano-${e.tipo} ${editarFijos ? 'editable' : ''}`}
             onPointerDown={(ev) => empezar(ev, 'elemento', i, e)} data-testid={`fijo-${i}`}>
             <rect width={e.ancho} height={e.alto} rx={e.tipo === 'zona_espera' ? 14 : 6} />
-            <text x={e.ancho / 2} y={e.alto / 2} textAnchor="middle" dominantBaseline="middle" className="plano-etiqueta-fija"
-              fontSize={Math.max(Math.min(e.ancho, e.alto) / 5, 16)}>{ICONO[e.tipo] ? `${ICONO[e.tipo]} ` : ''}{e.nombre}</text>
+            {e.tipo === 'zona_espera'
+              ? <text x={12} y={26} className="plano-etiqueta-fija" fontSize={20}>{e.nombre}</text>
+              : <text x={e.ancho / 2} y={e.alto / 2} textAnchor="middle" dominantBaseline="middle" className="plano-etiqueta-fija"
+                  fontSize={Math.min(Math.max(Math.min(e.ancho, e.alto) / 4.5, 13), 20)}>{e.nombre}</text>}
           </g>
         )
       })}

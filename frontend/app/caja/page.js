@@ -388,9 +388,9 @@ function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
       <h3>Pedidos de internet ({pedidos.length})</h3>
       <ul className="pedidos-web">
         {pedidos.map((p) => (
-          <li key={p.codigo} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
+          <li key={p.cuenta_id} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
             <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo}`}>
-              <strong className="pedido-codigo">{p.codigo}</strong>
+              <strong className="pedido-codigo">{p.codigo || '·····'}</strong>
               <span className="pedido-nombre">{String(p.nombre || '').replace(/^Pedido web\s*/i, '') || 'Cliente'}</span>
               <span className="insignia">{ESTADO_WEB[p.estado] || p.estado}</span>
               <span className="chico">{p.por_cobrar_clp > 0 ? `por cobrar ${pesos(p.por_cobrar_clp)}` : 'pagado'}</span>
