@@ -6,6 +6,7 @@
 | Documento | Qué contiene |
 |---|---|
 | [manual/Manual-de-usuario-Fadwa.pdf](manual/Manual-de-usuario-Fadwa.pdf) | **Manual de usuario** completo para cliente, cocina, caja, bodega y gerencia ([fuente HTML](manual/Manual-de-usuario-Fadwa.html)) |
+| [manual/GUIA_DE_USO_v0.9.md](manual/GUIA_DE_USO_v0.9.md) | **Guía de uso actual (0.9)**: ingreso, caja, pedidos de internet, salón, inventario y errores frecuentes; reemplaza lo desactualizado del PDF |
 | [guia-prueba-manual.html](guia-prueba-manual.html) | Guía corta para validar un pedido completo en 10 pasos |
 | [runbooks/demo-local.md](runbooks/demo-local.md) | Cómo levantar la demo local, accesos, roles, QR y pruebas E2E |
 | [runbooks/integracion-ecosistema.md](runbooks/integracion-ecosistema.md) | Integración de `fadwa-platform`, `fadwa-landing`, `frontend/` y `sistema_puntos` |
