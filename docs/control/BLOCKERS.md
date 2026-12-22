@@ -18,3 +18,7 @@ Corte: 2026-12-21 (`v0.7.0`). Solo se mantienen abiertos los bloqueos que realme
 | B-17 | RUT real de la empresa en `EMPRESA_RUT` (staging usa uno sintético `76000009-7`) | Datos reales de la empresa; el arranque no crea la empresa sin RUT | Gerencia / responsable | ABIERTO |
 | B-18 | Enrolar el 2FA real del súper administrador con su Google Authenticator (acción de la persona, desde `/cuenta`) | Ingreso con Google y operación del súper administrador | Persona titular de la cuenta | ABIERTO |
 | B-19 | Preguntas de Gerencia del módulo de costos: ¿el precio de carta incluye IVA?, ¿qué cubren los «costos extra» (170 % de la receta)?, ¿precio vigente donde difieren las fuentes?, ¿margen por categoría? | Fase 2 de costos (parámetros por defecto y reglas) | Gerencia | ABIERTO (ver `specs/costos-inventario/spec.md`) |
+
+## B-20 · Decisiones para completar la carga de inventario y recetas
+Responsable: Gerencia / administración de la cafetería. Impide: recetas (consumo y costo reales) de 132 productos y 13 insumos.
+Preguntas: (1) equivalencias de bolsa, caja, paquete y bandeja a g, ml o unidades; (2) nombre único de insumos duplicados («Pan de molde», «Pan molde», «Pan de molde blanco», «Azúcar», «Agua», «Café en grano»); (3) cantidad de las 63 líneas sin cantidad; (4) equivalencia de una rebanada en gramos; (5) existencias iniciales por conteo físico. Detalle local: `datos/carga_inventario_informe.json` (confidencial, no versionado).

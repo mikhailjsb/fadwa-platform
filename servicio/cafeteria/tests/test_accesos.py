@@ -173,3 +173,39 @@ def test_mesas_se_crean_desde_el_mantenedor_sin_tocar_las_existentes(clientes):
     nombres = {m["mesa_id"]: m["nombre"] for m in cajera.get("/cafeteria/sucursales/A/mesas").json()}
     assert nombres["A1"] == "Terraza" and nombres["M3"] == "Mesa 3"                                                  # no renombra ni pisa
     assert gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 6}).json()["creadas"] == ["M5", "M6"]
+
+
+@pytest.mark.rf("RF-010", "RF-015")
+def test_importar_inventario_carga_insumos_y_recetas_sin_adivinar_y_versiona_la_receta(clientes):
+    gerente, cajera = clientes["gerente"], clientes["cajera-a"]
+    with conexion(clientes) as c:
+        c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
+    assert gerente.post("/cafeteria/sucursales/A/carta/importar").status_code == 200
+    producto = gerente.get("/cafeteria/sucursales/A/carta").json()[0]
+    assert cajera.post("/cafeteria/sucursales/A/inventario/importar", json={}).status_code == 403
+    assert clientes["cajera-b"].post("/cafeteria/sucursales/A/inventario/importar", json={}).status_code == 404
+    for malo in ({"insumos": [{"nombre": "X", "unidad": "g", "costo_referencia_clp": -1}]}, {"recetas": [{"producto": "P", "lineas": []}]},
+                 {"recetas": [{"producto": "P", "lineas": [{"insumo": "X", "cantidad": 0}]}]}, {"otro": 1}):
+        assert gerente.post("/cafeteria/sucursales/A/inventario/importar", json=malo).status_code == 422, malo
+    cuerpo = {"insumos": [{"nombre": "Palta Hass", "unidad": "g", "costo_referencia_clp": "5.44"}, {"nombre": "Pan pita", "unidad": "u"},
+                          {"nombre": "Algo raro", "unidad": "bolsa"}, {"nombre": "palta hass", "unidad": "g"}],
+              "recetas": [{"producto": producto["nombre"], "lineas": [{"insumo": "Palta Hass", "cantidad": "80"}, {"insumo": "pan pita", "cantidad": 1}]},
+                          {"producto": "Producto que no existe", "lineas": [{"insumo": "Palta Hass", "cantidad": 1}]},
+                          {"producto": producto["nombre"] + " ", "lineas": [{"insumo": "Insumo fantasma", "cantidad": 1}]}]}
+    r = gerente.post("/cafeteria/sucursales/A/inventario/importar", json=cuerpo)
+    assert r.status_code == 200, r.text
+    inf = r.json()
+    assert inf["insumos"]["creados"] == 2
+    assert {x["insumo"] for x in inf["insumos"]["rechazados"]} == {"Algo raro", "palta hass"}            # unidad inválida y repetido: no se adivina
+    assert inf["recetas"]["creadas"] == 1
+    assert {x["motivo"].split(":")[0] for x in inf["recetas"]["rechazadas"]} == {"no está en la carta", "insumos que no existen"}
+    with conexion(clientes) as c:
+        assert c.execute("SELECT precio_clp FROM producto_versiones WHERE producto_id = %s ORDER BY version DESC LIMIT 1", (producto["producto_id"],)).fetchone()[0] == producto["precio_clp"]
+        assert c.execute("SELECT count(*) FROM receta_lineas rl JOIN carta_sucursal cs ON cs.empresa_id = rl.empresa_id AND cs.producto_id = rl.producto_id AND cs.version = rl.version "
+                         "WHERE cs.sucursal_id = 'A' AND cs.producto_id = %s", (producto["producto_id"],)).fetchone()[0] == 2
+    # idempotente: la misma receta no crea otra versión
+    otra = gerente.post("/cafeteria/sucursales/A/inventario/importar", json=cuerpo).json()
+    assert otra["recetas"]["creadas"] == 0 and otra["recetas"]["sin_cambio"] == 1 and otra["insumos"]["creados"] == 0 and otra["insumos"]["sin_cambio"] == 2
+    # una unidad distinta para un insumo existente no se cambia sola
+    cambio = gerente.post("/cafeteria/sucursales/A/inventario/importar", json={"insumos": [{"nombre": "Palta Hass", "unidad": "ml"}]}).json()
+    assert "ya existe con unidad g" in cambio["insumos"]["rechazados"][0]["motivo"]
