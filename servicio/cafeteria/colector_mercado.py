@@ -238,7 +238,7 @@ def sincronizar_fuente_oficial(
     if experimental:
         if os.environ.get("OSINTGRAM_EXPERIMENTAL_HABILITADO") != "1":
             raise TransicionInvalida(
-                "osintgram_experimental está bloqueado: requiere OSINTGRAM_EXPERIMENTAL_HABILITADO=1 (RF-085)"
+                "osintgram_experimental está bloqueado: requiere OSINTGRAM_EXPERIMENTAL_HABILITADO=1"
             )
         bearer = bearer or os.environ.get("HIKERAPI_KEY")
         if not bearer:

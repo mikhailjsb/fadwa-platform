@@ -36,7 +36,7 @@ export function PanelInteligencia({ sucursal }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Ventas, márgenes y disponibilidad (SDD-12 · RF-075 / RF-053)</h2>
+        <h2>Ventas, márgenes y disponibilidad</h2>
         <p className="chico">
           Precios y costos históricos congelados al momento de cada venta. La cobranza diferida de crédito se muestra aparte y
           nunca se suma como venta nueva.

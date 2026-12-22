@@ -113,7 +113,7 @@ def test_remuneraciones_estimadas_planilla_simulada_y_sin_fuga_de_datos(per, c, 
     assert (p1["pension_est_clp"], p1["salud_est_clp"], p1["liquido_est_clp"]) == (91234, 63864, 912345 - 91234 - 63864)
     pla = per.exportar_planilla(ger, EMP, "2026-09")
     assert (pla["simulado"], pla["estimado"], pla["personas"], len(pla["huella"])) == (True, True, 2, 64) and "no se envió nada" in pla["aviso"]
-    with pytest.raises(TransicionInvalida, match="VT-04"):
+    with pytest.raises(TransicionInvalida, match="Previred"):
         per.exportar_planilla(ger, EMP, "2026-09", modo="real")
     monkeypatch.setenv("PREVIRED_INTEGRACION_APROBADA", "1")
     with pytest.raises(TransicionInvalida, match="no está implementada"):

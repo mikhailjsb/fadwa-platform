@@ -138,12 +138,12 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
   return (
     <div className="bloque">
       <div className="aviso" role="note">
-        <strong>Modo simulación:</strong> Getnet (RF-041) y documentos de venta SII (RF-042) operan en simulación hasta
-        completar las validaciones externas VT-01 y VT-03. Ningún documento tiene validez tributaria.
+        <strong>Modo simulación:</strong> Getnet y documentos de venta SII operan en simulación hasta
+        completar las validaciones externas con el emisor y el procesador de pagos. Ningún documento tiene validez tributaria.
       </div>
 
       <section className="panel bloque">
-        <h2>Conciliación Getnet simulada (RF-041 · SDD-02 / SDD-11)</h2>
+        <h2>Conciliación Getnet simulada</h2>
         <div className="fila">
           <label className="fila">
             <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
@@ -224,7 +224,7 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
       </section>
 
       <section className="panel bloque">
-        <h2>Documentos de venta simulados (RF-042 · SDD-02)</h2>
+        <h2>Documentos de venta simulados</h2>
         {puedeOperar && (
           <form className="fila" onSubmit={emitirDoc}>
             <input placeholder="ID de pago (PAG-...)" value={pagoId} onChange={(e) => setPagoId(e.target.value)} />

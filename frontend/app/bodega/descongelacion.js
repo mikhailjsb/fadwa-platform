@@ -50,7 +50,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
       `descongelar:${loteId}:${intento.current}`,
       `${BASE}/${sucursal}/lotes/${encodeURIComponent(loteId)}`,
       { porciones: p, plazo_horas: h, modo: 'simulado' },
-      'Descongelación registrada (modo simulado hasta protocolo VT-07).',
+      'Descongelación registrada (modo simulado hasta protocolo sanitario aprobado).',
     )
     if (ok) { intento.current = crypto.randomUUID(); cargar() }
   }
@@ -69,10 +69,10 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Caducidad y descongelación por porciones (RF-071 · SDD-08)</h2>
+        <h2>Caducidad y descongelación por porciones</h2>
         <p className="chico">
           Descongelar reparte porciones del mismo lote sin crear stock en el kardex. El plazo interno lo define la persona;
-          opera en modo <strong>simulado</strong> hasta que Gerencia apruebe el protocolo sanitario (VT-07).
+          opera en modo <strong>simulado</strong> hasta que Gerencia apruebe el protocolo sanitario.
         </p>
         <div className="campos">
           <label>

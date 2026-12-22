@@ -119,7 +119,7 @@ class Descongelacion(Abastecimiento):
             raise TransicionInvalida("el modo debe ser simulado o real")
         actor.exigir("descongelar", empresa_id, sucursal_id)
         if modo == "real" and not protocolo_aprobado:
-            raise TransicionInvalida("sin protocolo sanitario aprobado (VT-07) la descongelación solo se puede simular")
+            raise TransicionInvalida("sin protocolo sanitario aprobado la descongelación solo se puede simular")
 
         def operacion() -> dict:
             momento = ahora or datetime.now(lotes.ZONA)

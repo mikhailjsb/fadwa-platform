@@ -71,7 +71,7 @@ export function CicloVida({ ejecutar }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Ciclo de vida del catálogo y discontinuación (RF-073 · SDD-10)</h2>
+        <h2>Ciclo de vida del catálogo y discontinuación</h2>
         <p className="chico">
           Detecta productos e insumos sin compras ni ventas en ventana configurable (propuesta inicial 90 días; no es política
           aprobada). Nunca borra registros ni archiva insumos con recetas vigentes u órdenes abiertas.
