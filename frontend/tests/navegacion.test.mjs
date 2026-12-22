@@ -1,0 +1,67 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  gruposBodegaVisibles,
+  grupoDePestanaBodega,
+  seccionesGestionVisibles,
+  leerParamsGestion,
+  leerParamsBodega,
+  pestanaEsSimulacion,
+  GRUPOS_BODEGA,
+  SECCIONES_GESTION,
+} from '../lib/navegacion.js'
+
+test('bodega se organiza en como máximo 5 grupos operativos', () => {
+  assert.ok(GRUPOS_BODEGA.length <= 5)
+  for (const g of GRUPOS_BODEGA) assert.ok(g.pestanas.length <= 6)
+})
+
+test('grupos de bodega filtran pestañas del rol sin perder ids', () => {
+  const admin = [
+    'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion',
+    'reportes', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
+  ]
+  const grupos = gruposBodegaVisibles(admin)
+  assert.equal(grupos.length, 5)
+  const ids = grupos.flatMap((g) => g.pestanas.map(([id]) => id))
+  assert.deepEqual(ids.sort(), [...admin].sort())
+  assert.equal(grupoDePestanaBodega('precios'), 'compras')
+  assert.equal(grupoDePestanaBodega('correcciones'), 'alertas')
+})
+
+test('caja en bodega no ve compras ni alertas', () => {
+  const caja = ['existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'reportes']
+  const grupos = gruposBodegaVisibles(caja)
+  assert.deepEqual(grupos.map((g) => g.id), ['stock', 'sanitario'])
+})
+
+test('gestión separa productivos y simulación por sección', () => {
+  assert.ok(SECCIONES_GESTION.length <= 5)
+  const todas = [
+    'inteligencia', 'fidelizacion', 'financiamiento', 'mercado', 'competencia',
+    'tesoreria', 'credito', 'contabilidad', 'operabilidad',
+  ]
+  const secciones = seccionesGestionVisibles(todas)
+  assert.deepEqual(secciones.map((s) => s.id), ['finanzas', 'clientes', 'sistema'])
+  const sims = secciones.flatMap((s) => s.pestanas.filter(([, , m]) => pestanaEsSimulacion(m)).map(([id]) => id))
+  assert.deepEqual(sims.sort(), ['contabilidad', 'credito', 'financiamiento', 'tesoreria'].sort())
+})
+
+test('leerParamsGestion y bodega interpretan query de pilares', () => {
+  assert.deepEqual(leerParamsGestion('?seccion=finanzas&pestana=tesoreria'), {
+    seccion: 'finanzas',
+    pestana: 'tesoreria',
+  })
+  assert.deepEqual(leerParamsGestion('?seccion=sistema'), {
+    seccion: 'sistema',
+    pestana: 'operabilidad',
+  })
+  assert.deepEqual(leerParamsGestion(''), {
+    seccion: 'clientes',
+    pestana: 'inteligencia',
+  })
+  assert.deepEqual(leerParamsBodega('?pestana=pagar'), {
+    grupo: 'compras',
+    pestana: 'pagar',
+  })
+})
