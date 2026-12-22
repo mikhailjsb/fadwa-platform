@@ -125,3 +125,18 @@ a.boton-google:hover { background: var(--teal-light); }
 .volver-sitio { justify-self: center; font-size: .88rem; }
 .ingreso .pasos { color: var(--brown); }
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+/* Accesos: formulario en tarjeta y una tarjeta por cuenta con sus roles como etiquetas. */
+.form-acceso { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; align-items: end; margin: .5rem 0 0; }
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1rem; }
+.tarjeta-cuenta { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.15rem; display: grid; gap: .8rem; align-content: start; }
+.tarjeta-cuenta > header { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; }
+.tarjeta-cuenta .nombre-cuenta { display: block; font-size: 1.1rem; }
+.insignias { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.insignia { font-size: .75rem; padding: .15rem .6rem; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.insignia.ok { background: var(--teal-light); color: var(--teal); border-color: transparent; }
+.insignia.pendiente { background: #f6ecd2; color: #7a5b17; border-color: transparent; }
+.etiquetas { display: flex; flex-wrap: wrap; gap: .4rem; }
+.etiqueta { display: inline-flex; align-items: center; gap: .15rem; background: var(--cream); border: 1px solid var(--line); border-radius: 999px; padding: .1rem .2rem .1rem .75rem; font-size: .88rem; }
+.etiqueta .quitar { min-height: 0; width: 1.7rem; height: 1.7rem; padding: 0; border: 0; background: transparent; border-radius: 50%; font-size: 1.15rem; line-height: 1; color: var(--muted); }
+.etiqueta .quitar:hover:not(:disabled) { background: #f6e4e1; color: var(--danger); }
