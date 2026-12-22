@@ -242,7 +242,7 @@ export const PLANTILLA_OFICINA_14 = {
     { tipo: 'zona_espera', nombre: 'Área de espera', x: 220, y: 20, ancho: 220, alto: 260, color: 'teal_claro', rotacion: 0 },
     { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 160, ancho: 90, alto: 400, color: 'terracota_suave', rotacion: 0 },
     { tipo: 'zona', nombre: 'Interior', x: 110, y: 160, ancho: 200, alto: 420, color: 'crema', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona frío', x: 100, y: 400, ancho: 170, alto: 360, color: 'salvia', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona frío', x: 100, y: 360, ancho: 130, alto: 400, color: 'salvia', rotacion: 0 },
     { tipo: 'zona', nombre: 'Zona caliente', x: 340, y: 280, ancho: 100, alto: 500, color: 'arena', rotacion: 0 },
     // Accesos
     { tipo: 'puerta', nombre: 'Acceso esquina', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0 },
@@ -252,23 +252,23 @@ export const PLANTILLA_OFICINA_14 = {
     { tipo: 'cafetera', nombre: 'Espresso', x: 230, y: 405, ancho: 80, alto: 70, rotacion: 0 },
     { tipo: 'caja', nombre: 'Caja', x: 230, y: 490, ancho: 80, alto: 70, rotacion: 0 },
     { tipo: 'cafe_turco', nombre: 'Café turco', x: 230, y: 575, ancho: 80, alto: 70, rotacion: 0 },
-    // Vitrina curva al costado del mesón (sin pisarlo); vajillero entre mesón y línea caliente
-    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 110, y: 410, ancho: 100, alto: 150, rotacion: 0 },
-    { tipo: 'vajillero', nombre: 'Vajillero', x: 325, y: 400, ancho: 45, alto: 150, rotacion: 0 },
-    { tipo: 'vitrina', nombre: 'Vitrina', x: 110, y: 580, ancho: 90, alto: 110, rotacion: 0 },
+    // Vitrina curva al costado; vajillero detrás del mesón, contra el fondo de servicio
+    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 110, y: 420, ancho: 100, alto: 150, rotacion: 0 },
+    { tipo: 'vajillero', nombre: 'Vajillero', x: 230, y: 700, ancho: 90, alto: 120, rotacion: 0 },
+    { tipo: 'vitrina', nombre: 'Vitrina', x: 110, y: 590, ancho: 90, alto: 110, rotacion: 0 },
     // Línea caliente / muro derecho
-    { tipo: 'estante', nombre: 'Estante', x: 395, y: 50, ancho: 45, alto: 140, rotacion: 0 },
-    { tipo: 'horno', nombre: 'Horno eléctrico', x: 385, y: 210, ancho: 55, alto: 85, rotacion: 0 },
-    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 375, y: 420, ancho: 65, alto: 200, rotacion: 0 },
-    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 380, y: 640, ancho: 60, alto: 50, rotacion: 0 },
-    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 110, y: 720, ancho: 90, alto: 100, rotacion: 0 },
+    { tipo: 'estante', nombre: 'Estante', x: 385, y: 50, ancho: 55, alto: 140, rotacion: 0 },
+    { tipo: 'horno', nombre: 'Horno', x: 375, y: 210, ancho: 65, alto: 85, rotacion: 0 },
+    { tipo: 'meson', nombre: 'Mesón trabajo', x: 370, y: 420, ancho: 70, alto: 200, rotacion: 0 },
+    { tipo: 'lavafondo', nombre: 'Lavado', x: 375, y: 640, ancho: 65, alto: 50, rotacion: 0 },
+    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 110, y: 720, ancho: 110, alto: 100, rotacion: 0 },
     // Cultural: atriles en la franja del ventanal (fuera del Interior de mesas)
     { tipo: 'atril', nombre: 'Atril', x: 25, y: 220, ancho: 50, alto: 50, rotacion: 0 },
     { tipo: 'atril', nombre: 'Atril', x: 25, y: 300, ancho: 50, alto: 50, rotacion: 0 },
     { tipo: 'planta', nombre: 'Planta', x: 30, y: 380, ancho: 40, alto: 40, rotacion: 0 },
     // Fondo
-    { tipo: 'estante', nombre: 'Estante tipo L', x: 250, y: 860, ancho: 120, alto: 50, rotacion: 0 },
-    { tipo: 'bano', nombre: 'Baño del personal', x: 290, y: 870, ancho: 150, alto: 100, rotacion: 0 },
+    { tipo: 'estante', nombre: 'Estante L', x: 140, y: 850, ancho: 130, alto: 50, rotacion: 0 },
+    { tipo: 'bano', nombre: 'Baño personal', x: 290, y: 870, ancho: 150, alto: 100, rotacion: 0 },
   ],
 }
 
