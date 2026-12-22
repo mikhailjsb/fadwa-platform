@@ -6,7 +6,7 @@ import { pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, PLANTILLAS_ZONA, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, reubicarMesasEnChoque,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import PlanoSalon from './plano.js'
@@ -351,7 +351,15 @@ export default function AmpliarPlano({
                 </div>
                 <label className="casilla"><input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} /> Elegir varias mesas</label>
                 <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
-                <button onClick={() => { setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }); setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))) }}>Cargar plano Oficina N°14</button>
+                <button onClick={() => {
+                  const elementosNuevos = PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))
+                  const medidasNuevas = { ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }
+                  setMedidas(medidasNuevas)
+                  setElementos(elementosNuevos)
+                  setMesas((ms) => reubicarMesasEnChoque(ms, elementosNuevos, medidasNuevas))
+                  setSelFijo(null)
+                  setDetalleAbierto(false)
+                }}>Cargar plano Oficina N°14</button>
                 <p className="chico">{puestas.length} mesas · local {medidas.ancho_cm / 100} × {medidas.alto_cm / 100} m · {fuera.length} fuera</p>
               </section>
             )}

@@ -192,44 +192,77 @@ export function estadoMesa(m) {
 export function mensajeSalon(estado, datos) {
   if (estado === 403) return 'Tu rol puede ver el plano pero no cambiarlo.'
   if (estado === 409) return typeof datos?.detail === 'string' ? datos.detail : 'Hay una cuenta abierta en esa mesa.'
-  if (estado === 422) return typeof datos?.detail === 'string' ? datos.detail : 'Revisa los datos: alguna mesa queda fuera del local.'
+  if (estado === 422) {
+    const d = datos?.detail
+    if (typeof d === 'string') return d
+    if (Array.isArray(d) && d.length) {
+      const textos = d.map((e) => {
+        if (typeof e === 'string') return e
+        const loc = Array.isArray(e.loc) ? e.loc.join('.') : ''
+        return [e.type, e.msg, e.message, loc].filter(Boolean).join(' ')
+      }).filter(Boolean)
+      const junto = textos.join(' ')
+      if (/color|tipo|literal_error|enum|input should be/i.test(junto)) {
+        return 'Hay un ambiente u objeto con un tipo o color que esta versión no reconoce. Recarga la página e inténtalo de nuevo.'
+      }
+      const humano = d.map((e) => (typeof e === 'string' ? e : (e.msg || e.message || ''))).filter(Boolean)
+      if (humano.length) return humano[0]
+    }
+    return 'Revisa los datos del plano o de las mesas.'
+  }
   if (estado === 404) return 'Ese dato ya no existe. Recarga el plano.'
   return 'No se pudo guardar. Intenta de nuevo.'
 }
 
+/** Tras cambiar el mobiliario, recoloca solo las mesas que quedan en choque. */
+export function reubicarMesasEnChoque(mesas, elementos, plano) {
+  let actual = mesas.map((m) => ({ ...m }))
+  for (let n = 0; n < 40; n++) {
+    const malas = mesasEnChoque(actual, elementos)
+    if (!malas.size) break
+    const id = [...malas][0]
+    const m = actual.find((x) => x.mesa_id === id)
+    if (!m || m.pos_x === null || m.pos_x === undefined) break
+    const otras = actual.filter((x) => x.mesa_id !== id)
+    const p = lugarLibre(otras, elementos, plano, m.ancho_cm || 80, m.alto_cm || 80)
+    actual = actual.map((x) => (x.mesa_id === id ? { ...x, pos_x: p.pos_x, pos_y: p.pos_y } : x))
+  }
+  return actual
+}
+
 // Plantilla base Oficina N°14 (Edificio Los Roques, esquina Arturo Prat con Caupolicán).
-// Cotas del plano de detalle 1:50 + lectura del local real (mesón menta, vitrina curva, café turco,
-// vajillero, zona cultural junto a ventanales). Patio/Terraza se agregan con el editor al ampliar.
+// Cotas del plano 1:50 + local real: mesón menta con espresso/caja/café turco en columna,
+// vitrina curva al costado (sin pisar el mesón), vajillero atrás, cultural en franja de ventanal.
 export const PLANTILLA_OFICINA_14 = {
   ancho_cm: 450,
   alto_cm: 980,
   elementos: [
-    // Ambientes (etiqueta superior reservada: las mesas no la pisan).
-    { tipo: 'zona', nombre: 'Entrada / Esquina', x: 10, y: 0, ancho: 200, alto: 160, color: 'menta', rotacion: 0 },
-    { tipo: 'zona_espera', nombre: 'Área de espera', x: 150, y: 40, ancho: 294, alto: 279, color: 'teal_claro', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Interior', x: 10, y: 170, ancho: 200, alto: 520, color: 'crema', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 170, ancho: 100, alto: 360, color: 'terracota_suave', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona frío', x: 120, y: 380, ancho: 160, alto: 400, color: 'salvia', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona caliente', x: 320, y: 300, ancho: 120, alto: 480, color: 'arena', rotacion: 0 },
-    // Accesos (esquina / interior y estacionamiento)
+    // Ambientes con orígenes distintos para que cada etiqueta se lea.
+    { tipo: 'zona', nombre: 'Entrada / Esquina', x: 10, y: 0, ancho: 200, alto: 150, color: 'menta', rotacion: 0 },
+    { tipo: 'zona_espera', nombre: 'Área de espera', x: 220, y: 20, ancho: 220, alto: 260, color: 'teal_claro', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 160, ancho: 90, alto: 400, color: 'terracota_suave', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Interior', x: 110, y: 160, ancho: 200, alto: 420, color: 'crema', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona frío', x: 100, y: 400, ancho: 170, alto: 360, color: 'salvia', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona caliente', x: 340, y: 280, ancho: 100, alto: 500, color: 'arena', rotacion: 0 },
+    // Accesos
     { tipo: 'puerta', nombre: 'Acceso esquina', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0 },
     { tipo: 'puerta', nombre: 'Acceso estacionamiento', x: 10, y: 900, ancho: 20, alto: 70, rotacion: 0 },
-    // Mesón principal menta (frente): espresso, caja y café turco
-    { tipo: 'meson', nombre: 'Mesón', x: 200, y: 360, ancho: 90, alto: 280, rotacion: 0 },
-    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 210, y: 380, ancho: 50, alto: 90, rotacion: 0 },
-    { tipo: 'caja', nombre: 'Caja', x: 215, y: 490, ancho: 60, alto: 80, rotacion: 0 },
-    { tipo: 'cafe_turco', nombre: 'Estación café turco', x: 210, y: 580, ancho: 70, alto: 50, rotacion: 0 },
-    // Vitrinas y vajillero
-    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 130, y: 420, ancho: 100, alto: 160, rotacion: 0 },
-    { tipo: 'vajillero', nombre: 'Vajillero', x: 300, y: 400, ancho: 70, alto: 160, rotacion: 0 },
-    { tipo: 'vitrina', nombre: 'Vitrina', x: 140, y: 620, ancho: 90, alto: 120, rotacion: 0 },
-    // Línea caliente / muro derecho (plano)
+    // Mesón menta + estaciones en columna (dentro del mesón, sin solaparse entre sí)
+    { tipo: 'meson', nombre: 'Mesón', x: 220, y: 390, ancho: 100, alto: 290, rotacion: 0 },
+    { tipo: 'cafetera', nombre: 'Espresso', x: 230, y: 405, ancho: 80, alto: 70, rotacion: 0 },
+    { tipo: 'caja', nombre: 'Caja', x: 230, y: 490, ancho: 80, alto: 70, rotacion: 0 },
+    { tipo: 'cafe_turco', nombre: 'Café turco', x: 230, y: 575, ancho: 80, alto: 70, rotacion: 0 },
+    // Vitrina curva al costado del mesón (sin pisarlo); vajillero entre mesón y línea caliente
+    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 110, y: 410, ancho: 100, alto: 150, rotacion: 0 },
+    { tipo: 'vajillero', nombre: 'Vajillero', x: 325, y: 400, ancho: 45, alto: 150, rotacion: 0 },
+    { tipo: 'vitrina', nombre: 'Vitrina', x: 110, y: 580, ancho: 90, alto: 110, rotacion: 0 },
+    // Línea caliente / muro derecho
     { tipo: 'estante', nombre: 'Estante', x: 395, y: 50, ancho: 45, alto: 140, rotacion: 0 },
     { tipo: 'horno', nombre: 'Horno eléctrico', x: 385, y: 210, ancho: 55, alto: 85, rotacion: 0 },
-    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 370, y: 420, ancho: 70, alto: 200, rotacion: 0 },
+    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 375, y: 420, ancho: 65, alto: 200, rotacion: 0 },
     { tipo: 'lavafondo', nombre: 'Lavafondos', x: 380, y: 640, ancho: 60, alto: 50, rotacion: 0 },
-    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 145, y: 760, ancho: 90, alto: 100, rotacion: 0 },
-    // Zona cultural: atriles junto a ventanales
+    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 110, y: 720, ancho: 90, alto: 100, rotacion: 0 },
+    // Cultural: atriles en la franja del ventanal (fuera del Interior de mesas)
     { tipo: 'atril', nombre: 'Atril', x: 25, y: 220, ancho: 50, alto: 50, rotacion: 0 },
     { tipo: 'atril', nombre: 'Atril', x: 25, y: 300, ancho: 50, alto: 50, rotacion: 0 },
     { tipo: 'planta', nombre: 'Planta', x: 30, y: 380, ancho: 40, alto: 40, rotacion: 0 },

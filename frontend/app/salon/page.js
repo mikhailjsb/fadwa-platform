@@ -7,7 +7,7 @@ import { pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_OFICINA_14, PLANTILLAS_ZONA, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, reubicarMesasEnChoque,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import PlanoSalon from './plano.js'
@@ -204,9 +204,13 @@ export default function Salon() {
   }
 
   const usarPlantilla = () => {
-    setMedidas({ ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm })
-    setElementos(PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e })))
+    const elementosNuevos = PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))
+    const medidasNuevas = { ancho_cm: PLANTILLA_OFICINA_14.ancho_cm, alto_cm: PLANTILLA_OFICINA_14.alto_cm }
+    setMedidas(medidasNuevas)
+    setElementos(elementosNuevos)
+    setMesas((ms) => reubicarMesasEnChoque(ms, elementosNuevos, medidasNuevas))
     setSelFijo(null)
+    setDetalleAbierto(false)
   }
 
   function descartar() {
