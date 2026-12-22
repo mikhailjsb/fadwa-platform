@@ -149,7 +149,7 @@ class Descongelacion(Abastecimiento):
                     "congeladas": e["congeladas"] - porciones, "asignadas_aptas": e["asignadas_aptas"] + porciones}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "descongelar",
+            return self._ejecutar(actor, empresa_id, clave, "descongelar",
                                   {"lote": lote_id, "porciones": porciones, "plazo_horas": plazo_horas, "modo": modo}, operacion)
 
     def cerrar(self, actor: Actor, empresa_id: str, descongelacion_id: str, estado: str, motivo: str | None = None) -> dict:

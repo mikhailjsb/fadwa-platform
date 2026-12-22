@@ -497,7 +497,7 @@ class InteligenciaInterna(Nucleo):
         hasta: date | None = None,
         canal: str | None = None,
     ) -> tuple[list[str], list[list]]:
-        """Encabezado y filas del ranking comercial (para Excel/PDF), con celdas ya neutralizadas."""
+        """Encabezado y filas del ranking comercial (para Excel/PDF). La neutralización va en exportaciones.celda."""
         actor.exigir("exportar_inteligencia_interna", empresa_id, sucursal_id)
         rep = self.reporte_comercial(actor, empresa_id, sucursal_id, desde=desde, hasta=hasta, canal=canal)
         encabezado = [

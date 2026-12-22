@@ -244,7 +244,7 @@ class InteligenciaMercado(Nucleo):
             return {"competidor_id": cid, "nombre": nom, "categoria": cat, "zona": zon, "activo": True}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_competidor",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_competidor",
                                   {"nombre": nom.lower(), "zona": zon.lower(), "categoria": cat}, operacion)
 
     def registrar_fuente(
@@ -295,7 +295,7 @@ class InteligenciaMercado(Nucleo):
             return {"fuente_id": fid, "competidor_id": competidor_id, "url": url_norm, "estado": "pendiente"}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_fuente_mercado",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_fuente_mercado",
                                   {"competidor_id": competidor_id, "url": url_norm, "metodo": metodo}, operacion)
 
     def aprobar_fuente(self, actor: Actor, empresa_id: str, fuente_id: str, motivo: str = "aprobación de cumplimiento") -> dict:
@@ -746,7 +746,7 @@ class InteligenciaMercado(Nucleo):
                 }
 
             return self._ejecutar(
-                empresa_id, clave, "proponer_actividad_evento",
+                actor, empresa_id, clave, "proponer_actividad_evento",
                 {"evento_id": evento_id, "titulo": titulo_actividad.strip(), "aforo": aforo,
                  "costo_fijo": costo_fijo_clp, "contribucion": contribucion_unitaria_clp},
                 operacion,

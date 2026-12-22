@@ -236,7 +236,7 @@ class Caja(Nucleo):
             return {**turno, "totales": self.totales(empresa_id, turno)}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "abrir_turno",
+            return self._ejecutar(actor, empresa_id, clave, "abrir_turno",
                                   {"sucursal": sucursal_id, "caja": caja, "fondo": fondo, "nota": nota}, operacion)
 
     # ------------------------------------------------------------------ movimientos manuales
@@ -261,7 +261,7 @@ class Caja(Nucleo):
                     raise TransicionInvalida(f"supera el efectivo que debería haber en caja ({_pesos(disponible)})")
                 return self._insertar_movimiento(actor, empresa_id, turno, tipo, monto, motivo, respaldo, receptor)
 
-            return self._ejecutar(empresa_id, clave, "movimiento_caja",
+            return self._ejecutar(actor, empresa_id, clave, "movimiento_caja",
                                   {"turno": turno_id, "tipo": tipo, "monto": monto, "motivo": motivo, "respaldo": respaldo,
                                    "receptor": receptor}, operacion)
 
@@ -363,7 +363,7 @@ class Caja(Nucleo):
                               "diferencias": diferencias, "requiere_revision": revision})
                 return self._detalle(actor, empresa_id, turno_id)
 
-            return self._ejecutar(empresa_id, clave, "cerrar_turno",
+            return self._ejecutar(actor, empresa_id, clave, "cerrar_turno",
                                   {"turno": turno_id, "arqueo": {str(k): v for k, v in arqueo.items()}, "declarado": declarado,
                                    "justificacion": justificacion, "retiro": monto_retiro, "receptor": receptor,
                                    "respaldo": respaldo}, operacion)
@@ -525,7 +525,7 @@ class Caja(Nucleo):
                     "pendientes": pendientes, "total_ventas_clp": resumen["total_ventas_clp"]}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "cerrar_dia",
+            return self._ejecutar(actor, empresa_id, clave, "cerrar_dia",
                                   {"sucursal": sucursal_id, "fecha": fecha.isoformat(), "observacion": observacion}, operacion)
 
     def reabrir_dia(self, actor: Actor, empresa_id: str, sucursal_id: str, fecha: date, motivo: str, *,
@@ -553,7 +553,7 @@ class Caja(Nucleo):
             return {"sucursal_id": sucursal_id, "fecha": fecha.isoformat(), "estado": "reabierto", "version": version}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "reabrir_dia",
+            return self._ejecutar(actor, empresa_id, clave, "reabrir_dia",
                                   {"sucursal": sucursal_id, "fecha": fecha.isoformat(), "motivo": motivo}, operacion)
 
     # ------------------------------------------------------------------ Corte X / Corte Z (lectura unificada para imprimir)

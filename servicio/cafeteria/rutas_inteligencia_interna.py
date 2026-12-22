@@ -101,3 +101,4 @@ def exportar_pdf(
     with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
         encabezado, filas = intel.filas_exportacion(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
     return respuesta_tabla(f"inteligencia_{sucursal_id}", encabezado, filas, "pdf", titulo="Ventas y márgenes")
+

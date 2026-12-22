@@ -49,36 +49,20 @@ def conexion(request: Request) -> Iterator[psycopg.Connection]:
         yield conn
 
 
-# Dueño: lee todo lo que lee la administración del hotel (GET), pero no cambia datos; solo estas
-# rutas aceptan escritura (su cuenta y las observaciones a la administración).
+# Dueño: lectura global (GET/HEAD) con el alcance de administración de negocio
+# (sin administración de plataforma); escritura solo en su cuenta.
 RUTAS_DUENO = tuple(re.compile(p) for p in (
     r"^/cuenta(/.*)?$",
-    r"^/hotel/observaciones(/.*)?$",
 ))
+# Rol de lectura de negocio: administración del negocio, no de plataforma.
+# `administrador` incluye plataforma y abriría GET /accesos y el borrador de fidelización.
+_ROL_LECTURA_DUENO = roles.ADMIN_HOTEL
 _RUTAS_SIN_ELEVAR = re.compile(r"^/(sesion|cuenta)(/.*)?$")
-
-# #362: el rol aseo solo alcanza estas rutas (lista blanca); el resto → 403.
-RUTAS_ASEO = tuple(re.compile(p) for p in (
+# Rol aseo (legado, sin vertical hotel): solo sesión, cuenta y cambio de clave propia.
+_WHITELIST_ASEO = tuple(re.compile(p) for p in (
     r"^/sesion$",
     r"^/cuenta(/.*)?$",
     r"^/usuarios/[^/]+/clave$",
-    r"^/hotel/aseo$",
-    r"^/hotel/habitaciones/[^/]+/limpieza$",
-    r"^/hotel/habitaciones/[^/]+/observaciones/[^/]+/atendida$",
-    # Corte 1 (#415, #416): incidencias con foto, checklists y «En limpieza» desde el móvil.
-    r"^/hotel/habitaciones/[^/]+/en-limpieza$",
-    r"^/hotel/incidencias(/[^/]+(/(actualizacion|cierre|evidencias(/[^/]+)?))?)?$",
-    r"^/hotel/tareas(/[^/]+/(cierre|subtareas/[^/]+/marcado))?$",
-    r"^/hotel/checklists/plantillas$",
-    # Comunicados (#418): el personal de aseo los lee y confirma lectura.
-    r"^/hotel/comunicados(/[^/]+/lectura)?$",
-    # Turnos (#418): el personal ve su rol de turnos y pide cambios.
-    r"^/hotel/turnos(/[^/]+/cambio)?$",
-    # Biblioteca y sugerencias (#418): el personal lee los documentos de su rol y envía sugerencias.
-    r"^/hotel/(biblioteca|sugerencias)$",
-    # Activos y mantención preventiva (#418): aseo consulta y marca mantenciones hechas.
-    r"^/hotel/activos$",
-    r"^/hotel/mantenciones(/[^/]+/realizada)?$",
 ))
 
 
@@ -140,7 +124,7 @@ def requerir_sesion(
             )
         raise seguridad.ErrorPermiso("empresa ajena a la del servicio")
     request.state.actor, request.state.rol = sesion.nombre, sesion.rol  # para los logs (nunca la clave ni la cookie)
-    if sesion.rol == roles.ASEO and not any(p.match(request.url.path) for p in RUTAS_ASEO):
+    if sesion.rol == roles.ASEO and not any(p.match(request.url.path) for p in _WHITELIST_ASEO):
         raise seguridad.ErrorPermiso("el rol aseo no tiene acceso a esta operación")
     if _exige_enrolado(sesion.rol) and not _RUTAS_SIN_ELEVAR.match(request.url.path):
         # #461: sin segundo factor activo, estos roles solo alcanzan su sesión y su cuenta (para enrolarlo).
@@ -150,11 +134,11 @@ def requerir_sesion(
     if sesion.rol == roles.DUENO:
         ruta = request.url.path
         if request.method in ("GET", "HEAD"):
-            # Lectura global: se evalúa como administración del hotel, salvo su propia sesión y cuenta.
-            if not _RUTAS_SIN_ELEVAR.match(ruta) and not ruta.startswith("/hotel/observaciones"):
-                return dataclasses.replace(sesion, rol=roles.ADMIN_HOTEL)
+            # Lectura global: se evalúa como administración de negocio, salvo su propia sesión y cuenta.
+            if not _RUTAS_SIN_ELEVAR.match(ruta):
+                return dataclasses.replace(sesion, rol=_ROL_LECTURA_DUENO)
         elif not any(p.match(ruta) for p in RUTAS_DUENO):
-            raise seguridad.ErrorPermiso("el rol dueño es de lectura: deja una observación a la administración")
+            raise seguridad.ErrorPermiso("el rol dueño es de lectura: solo puede escribir en su cuenta")
     return sesion
 
 
@@ -247,9 +231,9 @@ def fijar_cookie_oauth_tx(response: Response, request: Request, tx: str, max_age
 
 
 def exigir_admin_hotel(sesion: seguridad.SesionActiva) -> None:
-    """Precios, tipos, habitaciones y operación del negocio (servicio/roles.py)."""
+    """Operación de negocio (catálogo de roles: administración de negocio)."""
     if not roles.es_admin_hotel(sesion.rol):
-        raise seguridad.ErrorPermiso("solo administración del hotel")
+        raise seguridad.ErrorPermiso("solo administración del negocio")
 
 
 def exigir_admin_plataforma(sesion: seguridad.SesionActiva) -> None:
@@ -269,14 +253,31 @@ def clave_idempotencia_o_400(idempotency_key: str | None) -> str:
     return idempotency_key
 
 
+def _es_ip_valida(valor: str) -> bool:
+    """True si `valor` es una dirección IPv4 o IPv6 parseable (sin puerto ni zona)."""
+    import ipaddress
+    try:
+        ipaddress.ip_address(valor)
+        return True
+    except ValueError:
+        return False
+
+
 def ip_visible(request) -> str:
-    """IP del visitante. Sin proxy de confianza se usa el par de la conexión y se
-    ignora X-Forwarded-For. Con RAILWAY_ENVIRONMENT o CONFIAR_PROXY=1 se toma el
-    último salto, que agrega el proxy."""
-    import os
+    """IP del visitante.
+
+    Sin proxy de confianza (`RAILWAY_ENVIRONMENT` o `CONFIAR_PROXY=1`) se usa el
+    par de la conexión TCP y se ignora `X-Forwarded-For`. Con proxy de confianza
+    se toma el **último** salto de la cabecera (el que agrega el proxy al
+    sobrescribir o añadir la IP real). Valores que no son una IP válida se
+    descartan y se vuelve al par de la conexión.
+    """
     peer = request.client.host if request.client else "desconocida"
     confiar = bool(os.environ.get("RAILWAY_ENVIRONMENT")) or os.environ.get("CONFIAR_PROXY") == "1"
     if not confiar:
         return peer
     partes = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
-    return partes[-1][:64] if partes else peer
+    if not partes:
+        return peer
+    candidata = partes[-1][:64]
+    return candidata if _es_ip_valida(candidata) else peer

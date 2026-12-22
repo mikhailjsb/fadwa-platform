@@ -250,7 +250,7 @@ class CicloVidaCatalogo(Abastecimiento):
 
         with self.c.transaction():
             return self._ejecutar(
-                empresa_id, clave, "proponer_archivo_catalogo",
+                actor, empresa_id, clave, "proponer_archivo_catalogo",
                 {"tipo_item": tipo_item, "item_id": item_id, "clasificacion": clasificacion, "ventana_dias": ventana, "alcance": alcance},
                 operacion,
             )
@@ -386,7 +386,7 @@ class CicloVidaCatalogo(Abastecimiento):
 
         with self.c.transaction():
             return self._ejecutar(
-                empresa_id, clave, "reactivar_catalogo",
+                actor, empresa_id, clave, "reactivar_catalogo",
                 {"tipo_item": tipo_item, "item_id": item_id, "sucursales": sucursales},
                 operacion,
             )

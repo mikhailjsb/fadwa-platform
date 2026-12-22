@@ -244,7 +244,7 @@ class Inventario(Abastecimiento):
                     "ubicacion_id": donde, "consumidos": consumidos, "terminado": terminado,
                 }
 
-            return self._ejecutar(empresa_id, clave, "produccion_tanda",
+            return self._ejecutar(actor, empresa_id, clave, "produccion_tanda",
                                   {"sucursal": sucursal_id, "producto": producto_id, "cantidad": str(unidades),
                                    "ubicacion": donde}, operacion)
 
@@ -311,7 +311,7 @@ class Inventario(Abastecimiento):
                         "queda_en_origen": str(lotes.disponible_en(self.c, empresa_id, sucursal_id, insumo_id, origen)),
                         "hay_en_destino": str(lotes.disponible_en(self.c, empresa_id, sucursal_id, insumo_id, destino))}
 
-            return self._ejecutar(empresa_id, clave, "trasladar_inventario",
+            return self._ejecutar(actor, empresa_id, clave, "trasladar_inventario",
                                   {"sucursal": sucursal_id, "insumo": insumo_id, "cantidad": str(pedido), "envases": en_envases,
                                    "origen": origen, "destino": destino, "nota": nota, "excepcional": excepcional}, operacion)
 
@@ -387,7 +387,7 @@ class Inventario(Abastecimiento):
                 self._evento(empresa_id, "BajaInsumoRegistrada", baja_id, sucursal_id, {"insumo": insumo_id, "ubicacion": donde})
                 return {"baja_id": baja_id, "cantidad": str(total)}
 
-            return self._ejecutar(empresa_id, clave, "dar_de_baja_insumo",
+            return self._ejecutar(actor, empresa_id, clave, "dar_de_baja_insumo",
                                   {"sucursal": sucursal_id, "ubicacion": donde, "insumo": insumo_id, "cantidad": str(total), "tipo": tipo,
                                    "motivo": motivo}, operacion)
 

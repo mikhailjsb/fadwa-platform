@@ -74,7 +74,7 @@ class Correcciones(Abastecimiento):
                 return {"correccion_id": correccion_id, "recepcion_id": recepcion_id, "linea": linea, "insumo_id": insumo_id,
                         "anterior": str(anterior), "nueva": str(nueva), "movimiento": str(delta), "ubicacion_id": ubicacion}
 
-            return self._ejecutar(empresa_id, clave, "corregir_recepcion",
+            return self._ejecutar(actor, empresa_id, clave, "corregir_recepcion",
                                   {"recepcion": recepcion_id, "linea": linea, "nueva": str(nueva), "motivo": motivo}, operacion)
 
     def _compensar(self, empresa_id, sucursal_id, insumo_id, ubicacion, cantidad, lote_id, costo, correccion_id, actor):
@@ -162,7 +162,7 @@ class Correcciones(Abastecimiento):
                 return {"correccion_id": correccion_id, "factura_id": factura_id, "documento_clp": total, "anterior_clp": anterior,
                         "nuevo_clp": nuevo, "diferencia_clp": total - nuevo}
 
-            return self._ejecutar(empresa_id, clave, "corregir_importe",
+            return self._ejecutar(actor, empresa_id, clave, "corregir_importe",
                                   {"factura": factura_id, "nuevo": nuevo, "motivo": motivo}, operacion)
 
     def _reconocido(self, empresa_id: str, factura_id: str, total: int) -> int:

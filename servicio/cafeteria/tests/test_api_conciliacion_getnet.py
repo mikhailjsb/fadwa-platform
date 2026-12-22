@@ -101,10 +101,12 @@ def test_conciliacion_getnet_por_http(clientes):
     estado = caja.get(f"{BASE}/A").json()
     assert [t["referencia"] for t in estado["transacciones"]] == ["GN-SIN-PAGO"] and estado["simulado"] is True
     assert otra.get(f"{BASE}/A").status_code == 404
-    # Decidir: quien importó no decide; caja no decide; se decide una sola vez.
+    # Decidir: sin clave 400; quien importó no decide; caja no decide.
     d = {"tipo": "venta", "decision": "rechazar", "motivo": "Getnet liquidó una venta que no existe en el sistema"}
-    assert adm.post(f"{BASE}/transacciones/GN-SIN-PAGO/decision", json=d).status_code == 403
-    assert caja.post(f"{BASE}/transacciones/GN-SIN-PAGO/decision", json=d).status_code == 403
+    assert adm.post(f"{BASE}/transacciones/GN-SIN-PAGO/decision", json=d).status_code == 400
+    assert adm.post(f"{BASE}/transacciones/GN-SIN-PAGO/decision", json=d, headers=h()).status_code == 403
+    assert caja.post(f"{BASE}/transacciones/GN-SIN-PAGO/decision", json=d, headers=h()).status_code == 403
+    assert adm.post(f"{BASE}/transacciones/GN-SIN-PAGO/confirmar-pago").status_code == 400
     # Validación: 422, no 500; el modo real queda bloqueado (409) mientras VT-03 no se levante por configuración.
     for malo in (cuerpo(), cuerpo({"referencia": "X", "monto_clp": 0}), cuerpo({"referencia": "X", "monto_clp": 5, "extra": 1}),
                  cuerpo({"referencia": "X", "monto_clp": "5"}), cuerpo({"referencia": "X", "monto_clp": 5}, origen="otro")):

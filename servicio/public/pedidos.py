@@ -211,7 +211,7 @@ class PedidosPublicos(Nucleo):
             return respuesta  # la mesa no vuelve al cliente (ADR-0020): ni id ni etiqueta que sirva para operar
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, "pub:" + clave, "recibir_pedido_publico",
+            return self._ejecutar(actor, empresa_id, "pub:" + clave, "recibir_pedido_publico",
                                   {"sucursal": sucursal_id, "items": items, "name": nombre, "mesa": mesa_id},
                                   operacion)
 
