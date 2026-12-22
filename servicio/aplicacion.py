@@ -11,8 +11,10 @@ import json
 import logging
 import os
 import sys
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 _RAIZ = Path(__file__).resolve().parents[1]
 for _ruta in (_RAIZ, _RAIZ / "core" / "incremento1"):
@@ -30,6 +32,7 @@ from nucleo.servicio import Nucleo  # noqa: E402
 from .version import VERSION
 from . import accesos, estructura, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
 from .configuracion import Configuracion, cargar_desde_entorno  # noqa: E402
+from . import db_pool  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
 
 NOMBRE_COOKIE_SESION = "sid"
@@ -146,23 +149,53 @@ def _json(status: int, contenido: dict) -> Response:
     return Response(content=json.dumps(contenido, ensure_ascii=False), status_code=status, media_type="application/json")
 
 
+def _origen_de_referer(referer: str | None) -> str | None:
+    if not referer:
+        return None
+    parsed = urlparse(referer)
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _origenes_permitidos(config: Configuracion) -> set[str]:
+    permitidos: set[str] = set()
+    if config.origen_front:
+        permitidos.update(o.strip() for o in config.origen_front.split(",") if o.strip())
+    if config.origen_landing:
+        permitidos.update(o.strip() for o in config.origen_landing.split(",") if o.strip())
+    return permitidos
+
+
 def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion | None = None) -> FastAPI:
     if aplicacion is None:
         aplicacion = construir_aplicacion(nucleo=Nucleo(empresa=empresa_desde_config(configuracion)))
     observabilidad.configurar_logging()
+    if configuracion is not None and configuracion.cookie_samesite == "none" and not configuracion.cookie_segura:
+        raise ErrorArranque("COOKIE_SAMESITE=none exige COOKIE_SEGURA=1 (Secure)")
     exponer_docs = not (configuracion and configuracion.cookie_segura)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        db_pool.cerrar_pool(getattr(app.state, "pool", None))
+        app.state.pool = None
+
     app = FastAPI(
         title="fadwa-plataforma-api",
         version=VERSION,
         docs_url="/docs" if exponer_docs else None,
         redoc_url="/redoc" if exponer_docs else None,
         openapi_url="/openapi.json" if exponer_docs else None,
+        lifespan=lifespan,
     )
     app.state.aplicacion = aplicacion
     app.state.configuracion = configuracion
+    app.state.pool = None
     if configuracion is not None and configuracion.database_url:
         _preparar_base_de_datos(configuracion, aplicacion)
         app.state.database_url = configuracion.database_url
+        app.state.pool = db_pool.crear_pool(configuracion.database_url)
         if configuracion.tareas_de_fondo and configuracion.vapid_private_key:
             from .cafeteria import push
             claves_push = push.ClavesVapid.desde_entorno(configuracion.vapid_private_key, configuracion.vapid_subject)
@@ -205,21 +238,28 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         if configuracion.origen_front:
             origenes_front = [o.strip() for o in configuracion.origen_front.split(",") if o.strip()]
             if not configuracion.cookie_segura and any(not any(l in o for l in locales) for o in origenes_front):
-                raise ErrorArranque("ORIGEN_FRONT ajeno exige COOKIE_SEGURA=1 (cookie SameSite=None requiere Secure)")
+                raise ErrorArranque("ORIGEN_FRONT ajeno exige COOKIE_SEGURA=1 (cookie Secure)")
 
     @app.middleware("http")
     async def origin_de_mutaciones(request, call_next):
+        """CSRF por allowlist de Origin; con cookie sid sin Origin/Referer válido
+        rechaza Sec-Fetch-Site: cross-site. Clientes sin esas cabeceras (tests) pasan."""
         config = app.state.configuracion
         if config is not None and request.method in ("POST", "PUT", "PATCH", "DELETE"):
-            permitidos: set[str] = set()
-            if config.origen_front:
-                permitidos.update(o.strip() for o in config.origen_front.split(",") if o.strip())
-            if config.origen_landing:
-                permitidos.update(o.strip() for o in config.origen_landing.split(",") if o.strip())
+            permitidos = _origenes_permitidos(config)
             if permitidos:
                 origin = request.headers.get("origin")
                 if origin and origin not in permitidos:
                     return JSONResponse(status_code=403, content={"detail": "acceso denegado"})
+                # Mutación con sesión por cookie sin Origin ni Referer permitido:
+                # un navegador cross-site envía Sec-Fetch-Site: cross-site → 403.
+                # httpx/TestClient no envían Sec-Fetch-Site: siguen pasando.
+                if request.cookies.get(NOMBRE_COOKIE_SESION) and not (
+                    (origin and origin in permitidos)
+                    or (_origen_de_referer(request.headers.get("referer")) in permitidos)
+                ):
+                    if (request.headers.get("sec-fetch-site") or "").lower() == "cross-site":
+                        return JSONResponse(status_code=403, content={"detail": "acceso denegado"})
         return await call_next(request)
 
     @app.middleware("http")
@@ -273,12 +313,25 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         if not database_url:
             raise HTTPException(status_code=503, detail="base de datos no configurada")
         try:
-            with psycopg.connect(database_url, connect_timeout=5) as conexion:
-                conexion.execute("SELECT 1")
-                (n,) = conexion.execute("SELECT count(*) FROM schema_migrations").fetchone()
+            pool = getattr(app.state, "pool", None)
+            if pool is not None:
+                with pool.connection() as conexion:
+                    conexion.execute("SELECT 1")
+                    (n,) = conexion.execute("SELECT count(*) FROM schema_migrations").fetchone()
+            else:
+                with psycopg.connect(database_url, connect_timeout=5) as conexion:
+                    conexion.execute("SELECT 1")
+                    (n,) = conexion.execute("SELECT count(*) FROM schema_migrations").fetchone()
         except psycopg.Error:
             raise HTTPException(status_code=503, detail="la base de datos no responde")
         return {"estado": "listo", "migraciones": n, "perimetro": core_perimetro.estado()["modo"]}
+
+    def cerrar_recursos() -> None:
+        """Cierra el pool (pruebas sin lifespan / apagado explícito)."""
+        db_pool.cerrar_pool(getattr(app.state, "pool", None))
+        app.state.pool = None
+
+    app.state.cerrar_recursos = cerrar_recursos
 
     app.include_router(acceso.router)
     app.include_router(rutas_facturas.router)

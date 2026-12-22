@@ -26,6 +26,8 @@ if (esProduccion) {
 }
 
 export default {
+  // No revelar el stack en cabeceras HTTP.
+  poweredByHeader: false,
   // Solo desarrollo: Next 16 bloquea los recursos de `next dev` pedidos desde 127.0.0.1 y el front no hidrata
   // (el login se enviaba como GET). En producción esta clave no tiene efecto.
   allowedDevOrigins: ['127.0.0.1', 'localhost'],

@@ -141,18 +141,9 @@ def iniciar_login_google(request: Request) -> Response:
     estado = request.app.state.estados_oauth.nuevo(tx=tx)
     url = google_oidc.url_de_consentimiento(config.google_client_id, estado, config.google_redirect_uri)
     respuesta = RedirectResponse(url, status_code=302)
-    segura = config.cookie_segura if config else False
     # Path=/ (no /auth): detrás del proxy same-origin el navegador llama
     # /api/auth/... y Path=/auth no se envía → callback 400 (SEC-A05).
-    respuesta.set_cookie(
-        comun.NOMBRE_COOKIE_OAUTH_TX,
-        tx,
-        max_age=google_oidc.VIDA_ESTADO_SEG,
-        httponly=True,
-        secure=segura,
-        samesite="none" if segura else "lax",
-        path="/",
-    )
+    comun.fijar_cookie_oauth_tx(respuesta, request, tx, google_oidc.VIDA_ESTADO_SEG)
     return respuesta
 
 
