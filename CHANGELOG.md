@@ -6,6 +6,26 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 (sin cambios pendientes)
 
+## [0.10.0] - 2026-12-22
+
+Inteligencia de mercado a la vista (issues #202, #203, #204, #205 y #206) e integración de las mejoras de usabilidad de otra persona (PR #215). Sin migraciones propias (la `0147` es del PR #215); sin cambios en el contrato público ni en el SDD v1.1.
+
+### Agregado
+- **Pestaña «Competencia»** en `/gestion` y cuatro consultas de solo lectura en `/cafeteria/mercado` (permiso `ver_inteligencia_mercado`; no recolectan, no escriben y no cambian precios ni carta):
+  - **Estado de las fuentes** (`GET /fuentes/estado`, #206): por fuente, estado, licencia y vigencia, consumo de la cuota diaria, costo del mes contra el presupuesto, última recolección, bloqueos 401/403/429 de 30 días y avisos (aprobación pendiente, licencia por vencer o vencida, sin uso comercial, cuota o presupuesto al 80 %, última recolección fallida). Lo más grave primero.
+  - **Comparativa de precios** (`GET /comparativa-precios`, #202): por producto y competidor, precio actual, anterior y variación; promociones vistas en los últimos 14 días; y, si se indica el local, la diferencia contra la carta de Fadwa («cobra 6,2 % menos»). Solo cuentan señales aprobadas; cada dato muestra fuente, fecha y confianza.
+  - **Alertas de precio y promociones nuevas** (`GET /alertas-precios`, #204): cambios entre las dos últimas lecturas iguales o mayores a un umbral configurable, y ofertas vistas por primera vez, con competidor, producto, valor anterior y nuevo y enlace a la fuente.
+  - **Informe por competidor** (`GET /competidores/{id}/informe`, #205): ficha, fuentes con su licencia y si sus datos están vigentes (marca los que no), precios, promociones, actividad, calidad y fecha de corte; exportable a planilla (`?formato=csv`, con las celdas protegidas contra fórmulas).
+- **Descubrimiento por zona en pantalla** (#203): buscar negocios por zona y categoría desde `/gestion`; los negocios quedan registrados con su sitio como fuente **pendiente de aprobación**.
+- Pruebas: servicio (`test_vistas_mercado.py`), HTTP (permisos, formato, exportable) y front (`competencia.test.mjs`).
+
+### Integrado (PR #215, `mikhailjsb`)
+- Usabilidad operativa y accesibilidad: caja con resumen fijo, contadores en tarjetas, buscador y filtro por estación; bodega con búsqueda y filtros y scroll horizontal; títulos `h1` y controles de al menos 32 px en las pantallas; el aviso de promociones sin política responde vacío y la clave de avisos ya no da 404 (los hallazgos de la revisión de interfaz del 22 de diciembre).
+- Migración `0147_fk_empresa_negocio`: integridad referencial de `empresa_id` en tablas de negocio (antes sin clave foránea).
+
+### Pendiente de estas historias
+IN-01 (horas de publicación), IN-02 (hashtags), IN-03 (interacción agregada) y IN-04 (contacto público) siguen abiertas: dependen de publicaciones de redes sociales, una fuente que exige aprobación y licencia comercial (RF-085) y hoy es solo experimental. La paginación del descubrimiento para zonas muy grandes tampoco está hecha.
+
 ## [0.9.0] - 2026-12-22
 
 Plano del salón y pedidos de internet a la vista. Dos migraciones nuevas (`0145`, `0146`), ambas reversibles. Sin cambios en el contrato público ni en el SDD v1.1.

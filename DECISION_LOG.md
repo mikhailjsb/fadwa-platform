@@ -338,3 +338,11 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Una mesa con cuenta abierta no se junta, no se separa ni se guarda fuera del salón: juntar cuentas es otra operación de negocio y no se hace por accidente.
 - Pedidos de internet con panel y contador propios en la caja.
 - Verificación: harness 585 PASS (`evidence/runs/20261222T151556Z_c94a89b0.json`), front 102, Firefox contra staging (agregar varias, crear una, numerar, juntar, separar, arrastrar y persistir: 7 de 7).
+
+## Corte 2026-12-22 (noche) · versión 0.10.0 (competencia)
+
+- Triage de los 18 issues abiertos: 6 son integraciones reales con terceros (simuladas; faltan evidencias VT-01 a VT-04), 3 son propuestas de la adenda v1.2 sin aprobar, 9 son historias de inteligencia de mercado. Se construyeron las que no dependen de una fuente de redes sociales (#202 a #206).
+- Decisión: las vistas de competencia son **solo lectura e informativas** (no recolectan, no escriben, no cambian precios ni carta) y solo cuentan señales aprobadas por una persona; el exportable neutraliza fórmulas.
+- Decisión pendiente de Gerencia: si habrá una fuente autorizada de redes sociales (con licencia comercial) para IN-01 a IN-04.
+- Se integró el PR #215 de otra persona (usabilidad, accesibilidad y migración `0147`), que cerró varios hallazgos de la revisión de interfaz.
+- Verificación: harness 587 PASS (`evidence/runs/20261222T160558Z_5e7a1074.json`), front 109.
