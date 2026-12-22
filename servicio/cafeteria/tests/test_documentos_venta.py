@@ -132,7 +132,7 @@ def test_resultado_incierto_queda_pendiente_de_conciliacion_y_se_concilia_una_ve
 def test_la_emision_real_esta_bloqueada_y_la_base_no_acepta_un_documento_real(dv, c, sucursal):  # noqa: F811
     _, (pago,) = venta(dv, c, sucursal, [("efectivo", 10000)])
     caja = actor(c, "u-caja")
-    with pytest.raises(TransicionInvalida, match="VT-01"):
+    with pytest.raises(TransicionInvalida, match="modelo SII"):
         dv.emitir(caja, EMP, pago, modo="real")
     with pytest.raises(TransicionInvalida, match="emisor tributario real"):   # ni con evidencia hay emisor conectado
         dv.emitir(caja, EMP, pago, modo="real", protocolo_aprobado=True)

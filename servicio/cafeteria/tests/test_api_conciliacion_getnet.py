@@ -110,7 +110,7 @@ def test_conciliacion_getnet_por_http(clientes):
                  cuerpo({"referencia": "X", "monto_clp": "5"}), cuerpo({"referencia": "X", "monto_clp": 5}, origen="otro")):
         assert adm.post(f"{BASE}/A/lotes", json=malo, headers=h()).status_code == 422, malo
     real = adm.post(f"{BASE}/A/lotes", json=cuerpo({"referencia": "GN-R", "monto_clp": 5}, origen="real"), headers=h())
-    assert real.status_code == 409 and "VT-03" in real.text
+    assert real.status_code == 409 and "Getnet" in real.text and "simulado" in real.text
     sin = adm.get(f"{BASE}/A/pagos-sin-liquidar", params={"desde": "2026-12-01", "hasta": "2026-12-31"})
     assert sin.status_code == 200 and "pagos" in sin.json()
     assert adm.get(f"{BASE}/A/pagos-sin-liquidar", params={"desde": "2026-12-31", "hasta": "2026-12-01"}).status_code == 409

@@ -112,7 +112,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Simulación de precios (RF-081 · SDD-14)</h2>
+        <h2>Simulación de precios</h2>
         <p className="chico">Estima contribución por escenario sin modificar la carta ni igualar competidores automáticamente.</p>
         <div className="campos">
           <label>Producto
@@ -159,7 +159,7 @@ export function ComercialCarta({ sucursal, productos, esGerencia, ejecutar }) {
       </section>
 
       <section className="panel bloque">
-        <h2>Promociones y reducción de merma (RF-082 · SDD-14)</h2>
+        <h2>Promociones y reducción de merma</h2>
         <p className="chico">Propone descuentos sobre lotes aptos próximos a vencer respetando el margen mínimo aprobado por Gerencia. No muta la carta.</p>
         {esGerencia && (
           <div className="campos">

@@ -1,5 +1,6 @@
 # Instrucciones
 
+- En textos visibles de interfaz o mensajes mostrados al usuario nunca deben aparecer códigos internos (`RF-NN`, `VT-NN`, `SDD-NN`, `ADR-NN`, `DA-NN`, `CA-NN`); esos códigos solo van en documentación y comentarios de código.
 - No hacer push a hotelherencia/plataforma-salman-herencia-oficial desde este trabajo.
 - No compartir tablas con el hotel. El adaptador de CORE permanece en simulador hasta un contrato real.
 - No cargar precios de produccion, DTE, Getnet ni exportaciones de clientes.

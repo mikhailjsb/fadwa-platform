@@ -114,7 +114,7 @@ class ConciliacionGetnet(Caja):
         if origen not in ("simulado", "real"):
             raise TransicionInvalida("el origen debe ser simulado o real")
         if origen == "real" and not real_habilitado:
-            raise TransicionInvalida("la integración real con Getnet está bloqueada (VT-03: faltan muestras y evidencia); usa origen simulado")
+            raise TransicionInvalida("la integración real con Getnet está bloqueada (faltan muestras y evidencia); usa origen simulado")
         fecha, lineas = _normalizar(payload)
         huella = hashlib.sha256(json.dumps({"f": fecha.isoformat(), "l": lineas, "o": origen, "s": sucursal_id},
                                            sort_keys=True, separators=(",", ":")).encode()).hexdigest()

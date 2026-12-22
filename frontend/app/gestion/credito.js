@@ -89,12 +89,12 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
   return (
     <div className="bloque">
       <div className="aviso" role="note">
-        <strong>Modo simulación (VT-02):</strong> el crédito empresarial (RF-014) y la facturación mensual (RF-043)
+        <strong>Modo simulación:</strong> el crédito empresarial y la facturación mensual
         generan documentos simulados sin validez tributaria hasta conectar el emisor real.
       </div>
 
       <section className="panel bloque">
-        <h2>Crédito empresarial y facturación mensual (RF-014 · RF-043 · SDD-04)</h2>
+        <h2>Crédito empresarial y facturación mensual</h2>
         <form className="fila" onSubmit={consultar}>
           <input placeholder="ID cliente empresa" value={clienteId} onChange={(e) => setClienteId(e.target.value)} />
           <input placeholder="Periodo YYYY-MM" value={periodo} onChange={(e) => setPeriodo(e.target.value)} />
@@ -173,7 +173,59 @@ export function PanelCredito({ sucursal, puedeOperar, ejecutar }) {
         )}
 
         {docVista && (
-          <pre className="chico">{JSON.stringify(docVista, null, 2)}</pre>
+          <div className="panel bloque" role="region" aria-label="Documento simulado">
+            <h3>{docVista.tipo === 'factura_mensual' ? 'Factura mensual (simulada)' : 'Guía de despacho (simulada)'}</h3>
+            {docVista.leyenda && <p className="aviso chico">{docVista.leyenda}</p>}
+            <dl className="chico">
+              {docVista.folio != null && <><dt>Folio</dt><dd>{docVista.folio}</dd></>}
+              {docVista.periodo != null && <><dt>Período</dt><dd>{docVista.periodo}</dd></>}
+              {docVista.estado != null && <><dt>Estado</dt><dd>{docVista.estado}</dd></>}
+              {docVista.emitida_en != null && <><dt>Emitida</dt><dd>{docVista.emitida_en}</dd></>}
+              {docVista.vence_en != null && <><dt>Vence</dt><dd>{docVista.vence_en}</dd></>}
+              {docVista.emisor && (
+                <><dt>Emisor</dt><dd>{docVista.emisor.razon_social || '—'}{docVista.emisor.rut ? ` · ${docVista.emisor.rut}` : ''}</dd></>
+              )}
+              {docVista.receptor && (
+                <><dt>Receptor</dt><dd>{docVista.receptor.razon_social || '—'}{docVista.receptor.rut ? ` · ${docVista.receptor.rut}` : ''}</dd></>
+              )}
+              {docVista.total_clp != null && <><dt>Total</dt><dd>{pesos(docVista.total_clp)}</dd></>}
+              {docVista.abonado_clp != null && <><dt>Abonado</dt><dd>{pesos(docVista.abonado_clp)}</dd></>}
+              {docVista.saldo_clp != null && <><dt>Saldo</dt><dd>{pesos(docVista.saldo_clp)}</dd></>}
+              {docVista.cobranza != null && <><dt>Cobranza</dt><dd>{docVista.cobranza}</dd></>}
+              <dt>Validez tributaria</dt>
+              <dd>{docVista.valido_tributariamente ? 'Sí' : 'No (documento simulado)'}</dd>
+            </dl>
+            {Array.isArray(docVista.guias) && docVista.guias.length > 0 && (
+              <table className="tabla">
+                <thead><tr><th>Guía</th><th>Folio</th><th>Monto</th></tr></thead>
+                <tbody>
+                  {docVista.guias.map((g) => (
+                    <tr key={g.guia_id || g.folio}>
+                      <td>{g.guia_id || '—'}</td>
+                      <td>{g.folio || '—'}</td>
+                      <td>{pesos(g.monto_clp)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {Array.isArray(docVista.lineas) && docVista.lineas.length > 0 && (
+              <table className="tabla">
+                <thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead>
+                <tbody>
+                  {docVista.lineas.map((l, i) => (
+                    <tr key={`${l.producto_id || 'linea'}-${i}`}>
+                      <td>{l.producto_id || '—'}</td>
+                      <td>{l.cantidad ?? '—'}</td>
+                      <td>{l.precio_unitario_clp != null ? pesos(l.precio_unitario_clp) : '—'}</td>
+                      <td>{l.subtotal_clp != null ? pesos(l.subtotal_clp) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <button type="button" onClick={() => setDocVista(null)}>Cerrar documento</button>
+          </div>
         )}
       </section>
     </div>

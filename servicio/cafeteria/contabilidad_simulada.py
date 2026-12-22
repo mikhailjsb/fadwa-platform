@@ -48,8 +48,8 @@ def _modo_real_bloqueado(modo: str) -> None:
         raise TransicionInvalida("el modo debe ser simulado o real")
     if modo == "real":
         if os.environ.get("NUBOX_INTEGRACION_APROBADA") != "1":
-            raise TransicionInvalida("sin definición de Nubox (VT-04) la exportación contable solo se puede simular")
-        raise TransicionInvalida("la integración real con Nubox no está implementada: requiere el contrato de VT-04")
+            raise TransicionInvalida("sin definición de Nubox la exportación contable solo se puede simular")
+        raise TransicionInvalida("la integración real con Nubox no está implementada: requiere el contrato contable aprobado")
 
 
 class ContabilidadSimulada(Nucleo):

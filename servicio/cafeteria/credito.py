@@ -26,7 +26,7 @@ _PERIODO = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 _FOLIO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,39}$")
 MEDIOS = ("transferencia", "cheque", "efectivo", "otro")
 MIN_MOTIVO = 10
-LEYENDA = "DOCUMENTO SIMULADO: sin validez tributaria (VT-02 pendiente). No es un documento del SII."
+LEYENDA = "DOCUMENTO SIMULADO: sin validez tributaria (emisión real pendiente). No es un documento del SII."
 
 
 def _periodo(valor) -> tuple[str, date, date]:
@@ -129,7 +129,7 @@ class Credito(Nucleo):
         if modo not in ("simulado", "real"):
             raise TransicionInvalida("el modo debe ser simulado o real")
         if modo == "real":
-            raise TransicionInvalida("la emisión real de la factura mensual no está habilitada: VT-02 sin cerrar; solo se simula"
+            raise TransicionInvalida("la emisión real de la factura mensual no está habilitada: el circuito con Contabilidad sigue pendiente; solo se simula"
                                      if not real_habilitado else "no existe emisor real de factura mensual: solo se simula")
         if folio is not None and not (isinstance(folio, str) and _FOLIO.match(folio)):
             raise TransicionInvalida("folio inválido")
@@ -264,7 +264,7 @@ class Credito(Nucleo):
             if estado != "emitida":
                 raise TransicionInvalida("la factura ya está anulada")
             if self._abonado(empresa_id, factura_id) > 0:
-                raise TransicionInvalida("la factura tiene abonos: la corrección se hace con un procedimiento validado (VT-02)")
+                raise TransicionInvalida("la factura tiene abonos: la corrección se hace con un procedimiento validado por Contabilidad")
             self.c.execute("UPDATE facturas_mensuales SET estado = 'anulada', motivo_anulacion = %s, anulada_por = %s, "
                            "anulada_en = clock_timestamp() WHERE empresa_id = %s AND id = %s", (motivo, actor.usuario_id, empresa_id, factura_id))
             self.c.execute("UPDATE factura_mensual_guias SET activa = false WHERE empresa_id = %s AND factura_id = %s", (empresa_id, factura_id))

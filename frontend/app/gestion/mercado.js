@@ -196,12 +196,12 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
   return (
     <div className="bloque">
       <div className="aviso" role="note">
-        <strong>Gobernanza RF-085:</strong> solo se admiten fuentes comerciales autorizadas (<code>api_oficial</code> HTTPS o carga <code>manual</code>).
+        <strong>Gobernanza de fuentes:</strong> solo se admiten fuentes comerciales autorizadas (<code>api_oficial</code> HTTPS o carga <code>manual</code>).
         El scraping no autorizado de perfiles personales / OSINTgram está bloqueado por política de cumplimiento.
       </div>
 
       <section className="panel bloque">
-        <h2>Competidores y fuentes gobernadas (RF-076, RF-077, RF-085)</h2>
+        <h2>Competidores y fuentes gobernadas</h2>
         {puedeGestionar && (
           <div className="campos">
             <label>Competidor<input value={comp.nombre} onChange={(e) => setComp((x) => ({ ...x, nombre: e.target.value }))} /></label>
@@ -257,7 +257,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
       </section>
 
       <section className="panel bloque">
-        <h3>Observaciones y señales comerciales (RF-077, RF-078)</h3>
+        <h3>Observaciones y señales comerciales</h3>
         {puedeGestionar && fuentesAprobadas.length > 0 && (
           <div className="campos">
             <label>Fuente aprobada
@@ -327,7 +327,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
       </section>
 
       <section className="panel bloque">
-        <h3>Tendencias y cruce interno (RF-079)</h3>
+        <h3>Tendencias y cruce interno</h3>
         {!tendencias || tendencias.observaciones.length === 0
           ? <p className="chico">Sin señales aprobadas en el período. Las recomendaciones nunca modifican precios ni carta.</p>
           : (
@@ -348,7 +348,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
       </section>
 
       <section className="panel bloque">
-        <h3>Eventos locales y punto de equilibrio (RF-080)</h3>
+        <h3>Eventos locales y punto de equilibrio</h3>
         {puedeGestionar && (
           <div className="campos">
             <label>Título evento<input value={ev.titulo} onChange={(e) => setEv((x) => ({ ...x, titulo: e.target.value }))} /></label>
@@ -391,7 +391,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
       </section>
 
       <section className="panel">
-        <h3>Experimentos (RF-083) y Memoria institucional (RF-084)</h3>
+        <h3>Experimentos y memoria institucional</h3>
         <p className="chico">
           Experimentos registrados en esta sucursal: <strong>{experimentos.length}</strong> · Experiencias y lecciones vigentes: <strong>{experiencias.length}</strong>.
         </p>
