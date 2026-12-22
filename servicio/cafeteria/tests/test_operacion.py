@@ -521,3 +521,26 @@ def test_pantalla_de_cocina_muestra_cada_unidad_en_su_estacion_y_avisa_cancelaci
     detalle = n.detalle_cuenta(caja, EMP, cuenta)
     assert len(detalle["unidades"]) == 3 and detalle["total_clp"] == 10000
     assert any(m["cuenta_id"] == cuenta for m in n.mesas(caja, EMP, B))
+
+
+@pytest.mark.rf("RF-011")
+def test_resumen_de_estaciones_cuenta_pendientes_por_estacion_sin_canceladas_ni_otros_locales(n, c):
+    caja, prod = actor(c, "u-caja-a"), actor(c, "u-prod-a")
+    antes, antes_b = n.resumen_estaciones(caja, EMP, A), n.resumen_estaciones(actor(c, "u-caja-b"), EMP, B)
+    assert set(antes) == {"cocina", "barra", "vitrina"}
+    cuenta, unidades = mesa_con(n, c, [{"producto_id": "sandwich", "cantidad": 2}, {"producto_id": "cafe", "cantidad": 1}])
+    n.enviar_comanda(caja, EMP, cuenta)
+    despues = n.resumen_estaciones(caja, EMP, A)
+    assert despues["cocina"]["por_preparar"] == antes["cocina"]["por_preparar"] + 2
+    assert despues["barra"]["por_preparar"] == antes["barra"]["por_preparar"] + 1
+    n.cancelar_unidad(caja, EMP, unidades[1], "cliente cambió")
+    n.marcar_preparada(prod, EMP, unidades[0])
+    final = n.resumen_estaciones(caja, EMP, A)
+    # una sándwich cancelada deja de contar; la otra pasó de «por preparar» a «por entregar»
+    assert final["cocina"]["por_preparar"] == antes["cocina"]["por_preparar"]
+    assert final["cocina"]["por_entregar"] == antes["cocina"]["por_entregar"] + 1
+    assert final["barra"]["por_preparar"] == antes["barra"]["por_preparar"] + 1
+    assert final["vitrina"] == antes["vitrina"]
+    assert n.resumen_estaciones(actor(c, "u-caja-b"), EMP, B) == antes_b  # el otro local no se mezcla
+    with pytest.raises(NoEncontrado):
+        n.resumen_estaciones(actor(c, "u-caja-a"), EMP, B)
