@@ -214,8 +214,8 @@ Cada garantía tiene prueba automática; el E2E en Firefox las comprueba contra 
 
 ```mermaid
 flowchart TB
-    L["Local"] --> H["harness.py · 587 PASS<br/>PostgreSQL desechable"]
-    L --> FT["Front · 109 PASS + next build"]
+    L["Local"] --> H["harness.py · 598 PASS<br/>PostgreSQL desechable"]
+    L --> FT["Front · 110 PASS + next build"]
     L --> LT["Landing · 78 OK"]
     S["Staging"] --> E1["e2e_firefox_staging.py · 54 PASS<br/>Firefox visible, cada request registrado"]
     S --> E2["e2e_roles_firefox.py · 10 PASS<br/>ingreso por rol y primer ingreso"]

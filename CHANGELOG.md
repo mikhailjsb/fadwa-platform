@@ -23,6 +23,9 @@ Inteligencia de mercado a la vista (issues #202, #203, #204, #205 y #206) e inte
 - Usabilidad operativa y accesibilidad: caja con resumen fijo, contadores en tarjetas, buscador y filtro por estación; bodega con búsqueda y filtros y scroll horizontal; títulos `h1` y controles de al menos 32 px en las pantallas; el aviso de promociones sin política responde vacío y la clave de avisos ya no da 404 (los hallazgos de la revisión de interfaz del 22 de diciembre).
 - Migración `0147_fk_empresa_negocio`: integridad referencial de `empresa_id` en tablas de negocio (antes sin clave foránea).
 
+### Integrado (PR #216, `mikhailjsb`)
+- Endurecimiento de la sesión y del servicio: cookie `SameSite=Lax`, verificación de origen (`Sec-Fetch-Site`) en las escrituras, pool de conexiones a PostgreSQL (nueva dependencia `psycopg-pool`) y sin cabecera `X-Powered-By`.
+
 ### Pendiente de estas historias
 IN-01 (horas de publicación), IN-02 (hashtags), IN-03 (interacción agregada) y IN-04 (contacto público) siguen abiertas: dependen de publicaciones de redes sociales, una fuente que exige aprobación y licencia comercial (RF-085) y hoy es solo experimental. La paginación del descubrimiento para zonas muy grandes tampoco está hecha.
 

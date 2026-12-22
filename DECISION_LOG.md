@@ -345,4 +345,4 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Decisión: las vistas de competencia son **solo lectura e informativas** (no recolectan, no escriben, no cambian precios ni carta) y solo cuentan señales aprobadas por una persona; el exportable neutraliza fórmulas.
 - Decisión pendiente de Gerencia: si habrá una fuente autorizada de redes sociales (con licencia comercial) para IN-01 a IN-04.
 - Se integró el PR #215 de otra persona (usabilidad, accesibilidad y migración `0147`), que cerró varios hallazgos de la revisión de interfaz.
-- Verificación: harness 587 PASS (`evidence/runs/20261222T160558Z_5e7a1074.json`), front 109.
+- Verificación: harness 598 PASS (`evidence/runs/20261222T161911Z_b2a465a2.json`), front 110.
