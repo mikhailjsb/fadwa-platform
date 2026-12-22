@@ -41,7 +41,7 @@ def _mutar(conexion, sesion, idempotency_key, cuerpo, funcion, codigo_ok, accion
         return codigo_ok, resultado
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -254,7 +254,7 @@ def confirmar_importacion(
         return 201, resultado
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()

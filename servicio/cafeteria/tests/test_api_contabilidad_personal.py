@@ -91,11 +91,13 @@ def test_contabilidad_simulada_por_http(clientes):
     for malo in ({"modo": "otro"}, {"extra": 1}):
         assert fin.post(f"{base}/periodos/2026-10/exportaciones", json=malo, headers=h()).status_code == 422, malo
     assert fin.post(f"{base}/periodos/2026-99/exportaciones", json={}, headers=h()).status_code == 409
-    env = fin.post(f"{base}/exportaciones/{lote['lote_id']}/envio", json={})
+    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/envio", json={}).status_code == 400  # sin Idempotency-Key
+    env = fin.post(f"{base}/exportaciones/{lote['lote_id']}/envio", json={}, headers=h())
     assert env.status_code == 200 and env.json()["estado"] == "conciliado" and env.json()["aceptado_clp"] == 8900
-    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/envio", json={"rechazar": ["no-esta"]}).json()["repetido"] is True
-    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/reverso", json={"motivo": "corto"}).status_code == 409
-    rev = fin.post(f"{base}/exportaciones/{lote['lote_id']}/reverso", json={"motivo": "se exportó el período equivocado"})
+    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/envio", json={"rechazar": ["no-esta"]}, headers=h()).json()["repetido"] is True
+    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/reverso", json={"motivo": "corto"}, headers=h()).status_code == 409
+    assert fin.post(f"{base}/exportaciones/{lote['lote_id']}/reverso", json={"motivo": "se exportó el período equivocado"}).status_code == 400
+    rev = fin.post(f"{base}/exportaciones/{lote['lote_id']}/reverso", json={"motivo": "se exportó el período equivocado"}, headers=h())
     assert rev.status_code == 200 and rev.json()["reverso"]["tipo"] == "reverso"
     assert fin.get(f"{base}/exportaciones", params={"periodo": "2026-10"}).json()["exportaciones"]
 

@@ -139,7 +139,7 @@ class Abastecimiento(Nucleo):
                 orden_id = self._insertar_orden(actor, empresa_id, sucursal_id, proveedor_id, lineas)
                 return {"orden_id": orden_id, "estado": "borrador"}
 
-            return self._ejecutar(empresa_id, clave, "crear_orden",
+            return self._ejecutar(actor, empresa_id, clave, "crear_orden",
                                   {"sucursal": sucursal_id, "proveedor": proveedor_id, "lineas": lineas}, operacion)
 
     def _insertar_orden(self, actor, empresa_id, sucursal_id, proveedor_id, lineas, solicitud_id=None, *,
@@ -194,7 +194,7 @@ class Abastecimiento(Nucleo):
                                                         [{"insumo_id": i, "cantidad": q} for i, q in zip(insumos, cantidades)])
                 return {"solicitud_id": solicitud_id, "estado": "pendiente"}
 
-            return self._ejecutar(empresa_id, clave, "solicitar_compra",
+            return self._ejecutar(actor, empresa_id, clave, "solicitar_compra",
                                   {"sucursal": sucursal_id, "lineas": lineas, "motivo": motivo}, operacion)
 
     def _insertar_solicitud(self, actor, empresa_id, sucursal_id, motivo, lineas, origen="manual", *,
@@ -375,7 +375,7 @@ class Abastecimiento(Nucleo):
                               datos={"ordenes": [o["orden_id"] for o in ordenes], "solicitud": solicitud_id})
                 return {"ordenes": ordenes, "solicitud_id": solicitud_id, "autorizacion_id": grupo}
 
-            return self._ejecutar(empresa_id, clave, "autorizar_sugerencia", {"sucursal": sucursal_id, "lineas": lineas},
+            return self._ejecutar(actor, empresa_id, clave, "autorizar_sugerencia", {"sucursal": sucursal_id, "lineas": lineas},
                                   operacion)
 
     def _detalle(self, empresa_id, tabla, columna, ids) -> dict:
@@ -481,7 +481,7 @@ class Abastecimiento(Nucleo):
                               "lineas": [{"insumo": x["insumo_id"], "cantidad": x["cantidad"]} for x in definitivas]})
                 return {"solicitud_id": solicitud_id, "estado": "convertida", "orden_id": orden_id}
 
-            return self._ejecutar(empresa_id, clave, "convertir_solicitud",
+            return self._ejecutar(actor, empresa_id, clave, "convertir_solicitud",
                                   {"solicitud": solicitud_id, "proveedor": proveedor_id, "lineas": lineas}, operacion)
 
     def rechazar_solicitud(self, actor: Actor, empresa_id: str, solicitud_id: str, motivo: str) -> dict:
@@ -671,7 +671,7 @@ class Abastecimiento(Nucleo):
                              {"sucursal": sucursal_id, "orden": orden_id})
                 return {"recepcion_id": recepcion_id, "lineas": resultado}
 
-            return self._ejecutar(empresa_id, clave, "registrar_recepcion",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_recepcion",
                                   {"sucursal": sucursal_id, "proveedor": proveedor_id, "orden": orden_id,
                                    "fecha": fecha.isoformat(), "lineas": lineas,
                                    **({"pedido": pedido_id} if pedido_id else {})}, operacion)
@@ -765,7 +765,7 @@ class Abastecimiento(Nucleo):
                 self._auditar(actor, empresa_id, sucursal_id, "registrar_conteo", "conteo", conteo_id, motivo=causa)
                 return {"conteo_id": conteo_id, "ubicacion_id": donde, "saldo_sistema": str(saldo), "diferencia": str(diferencia)}
 
-            return self._ejecutar(empresa_id, clave, "registrar_conteo",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_conteo",
                                   {"sucursal": sucursal_id, "insumo": insumo_id, "fisica": str(fisica), "causa": causa,
                                    "ubicacion": donde}, operacion)
 
@@ -843,7 +843,7 @@ class Abastecimiento(Nucleo):
         fuera = t < mn or t > mx
         with self.c.transaction():
             return self._ejecutar(
-                empresa_id, clave, "registrar_temperatura",
+                actor, empresa_id, clave, "registrar_temperatura",
                 {"sucursal": sucursal_id, "equipo": equipo, "t": str(t), "min": str(mn), "max": str(mx), "temporada": temporada,
                  "alimento": alimento, "accion": accion_correctiva},
                 lambda: self._temperatura(actor, empresa_id, sucursal_id, equipo, t, mn, mx, fuera, temporada, alimento,
@@ -907,7 +907,7 @@ class Abastecimiento(Nucleo):
                 return {"registro_id": nuevo, "corrige_a": registro_id, "fuera_de_rango": fuera,
                         "excepcion_abierta": fuera and not (accion_correctiva or "").strip()}
 
-            return self._ejecutar(empresa_id, clave, "corregir_temperatura",
+            return self._ejecutar(actor, empresa_id, clave, "corregir_temperatura",
                                   {"registro": registro_id, "t": str(t), "min": str(mn), "max": str(mx), "motivo": motivo,
                                    "accion": accion_correctiva}, operacion)
 
@@ -986,7 +986,7 @@ class Abastecimiento(Nucleo):
                               datos={"folio": folio, "diferencias": len(diferencias)})
                 return {"factura_id": factura_id, "repetida": False, "diferencias": diferencias}
 
-            return self._ejecutar(empresa_id, clave, "registrar_factura",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_factura",
                                   {"proveedor": proveedor_id, "tipo": tipo_dte, "folio": folio, "lineas": lineas,
                                    "orden": orden_id}, operacion)
 
@@ -1202,7 +1202,7 @@ class Abastecimiento(Nucleo):
                              {"proveedor": factura["proveedor_id"], "folio": factura["folio"], "monto_clp": int(monto)})
                 return {"reclamo_id": reclamo_id, "estado": "abierto", "monto_clp": int(monto)}
 
-            return self._ejecutar(empresa_id, clave, "abrir_reclamo",
+            return self._ejecutar(actor, empresa_id, clave, "abrir_reclamo",
                                   {"factura": factura_id, "monto": str(monto), "motivo": motivo, "diferencia": diferencia_id},
                                   operacion)
 
@@ -1297,7 +1297,7 @@ class Abastecimiento(Nucleo):
                         "saldo_factura_clp": None if factura["monto_total_clp"] is None
                         else factura["monto_total_clp"] - acreditado - int(monto), "repetida": False}
 
-            return self._ejecutar(empresa_id, clave, "registrar_nota_credito",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_nota_credito",
                                   {"proveedor": proveedor_id, "folio": folio, "monto": str(monto), "factura": factura_id,
                                    "folio_factura": folio_factura, "reclamo": reclamo_id}, operacion)
 

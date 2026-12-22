@@ -150,14 +150,16 @@ class ContabilidadSimulada(Nucleo):
             return {**self._lote(empresa_id, lote_id), "repetido": False, "nuevos": len(nuevos)}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "exportar_contabilidad", {"periodo": periodo, "modo": modo}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "exportar_contabilidad", {"periodo": periodo, "modo": modo}, operacion)
 
-    def enviar(self, actor: Actor, empresa_id: str, lote_id: str, *, rechazar: tuple | list = (), modo: str = "simulado") -> dict:
+    def enviar(self, actor: Actor, empresa_id: str, lote_id: str, *, rechazar: tuple | list = (), modo: str = "simulado",
+               clave: str | None = None) -> dict:
         """Envío SIMULADO por el canal autorizado y conciliación de aceptados y rechazados."""
         actor.exigir("exportar_contabilidad", empresa_id, None)
         _modo_real_bloqueado(modo)
-        rechazar = set(rechazar or ())
-        with self.c.transaction():
+        rechazados = set(rechazar or ())
+
+        def operacion() -> dict:
             fila = self.c.execute("SELECT estado FROM exportaciones_contables WHERE empresa_id = %s AND id = %s FOR UPDATE",
                                   (empresa_id, lote_id)).fetchone()
             if fila is None:
@@ -169,13 +171,13 @@ class ContabilidadSimulada(Nucleo):
             items = self.c.execute("SELECT linea, origen_id, monto_clp FROM exportacion_items WHERE empresa_id = %s AND lote_id = %s "
                                    "ORDER BY linea FOR UPDATE", (empresa_id, lote_id)).fetchall()
             ids = {i[1] for i in items}
-            if rechazar - ids:
+            if rechazados - ids:
                 raise TransicionInvalida("se pidió rechazar movimientos que no están en el lote")
             aceptado = rechazado = 0
             for linea, origen_id, monto in items:
-                if origen_id in rechazar or monto > TOPE_SIMULADO_CLP:
+                if origen_id in rechazados or monto > TOPE_SIMULADO_CLP:
                     rechazado += monto
-                    motivo = "rechazado por la simulación" if origen_id in rechazar else "supera el tope de la simulación"
+                    motivo = "rechazado por la simulación" if origen_id in rechazados else "supera el tope de la simulación"
                     self.c.execute("UPDATE exportacion_items SET estado = 'rechazado', motivo = %s, activo = false "
                                    "WHERE empresa_id = %s AND lote_id = %s AND linea = %s", (motivo, empresa_id, lote_id, linea))
                 else:
@@ -193,13 +195,18 @@ class ContabilidadSimulada(Nucleo):
                           datos={"aceptado_clp": aceptado, "rechazado_clp": rechazado, "simulado": True})
             return {**self._lote(empresa_id, lote_id), "repetido": False}
 
-    def revertir(self, actor: Actor, empresa_id: str, lote_id: str, motivo: str) -> dict:
+        with self.c.transaction():
+            return self._ejecutar(actor, empresa_id, clave, "enviar_exportacion_contable",
+                                  {"lote": lote_id, "rechazar": sorted(rechazados), "modo": modo}, operacion)
+
+    def revertir(self, actor: Actor, empresa_id: str, lote_id: str, motivo: str, *, clave: str | None = None) -> dict:
         """Contra-asiento: crea un lote `reverso` con debe y haber invertidos. Los movimientos podrán exportarse de nuevo."""
         actor.exigir("exportar_contabilidad", empresa_id, None)
         motivo = (motivo or "").strip()
         if len(motivo) < MIN_MOTIVO:
             raise TransicionInvalida(f"escribe el motivo, con al menos {MIN_MOTIVO} letras")
-        with self.c.transaction():
+
+        def operacion() -> dict:
             fila = self.c.execute("SELECT periodo, tipo, estado FROM exportaciones_contables WHERE empresa_id = %s AND id = %s FOR UPDATE",
                                   (empresa_id, lote_id)).fetchone()
             if fila is None:
@@ -231,3 +238,7 @@ class ContabilidadSimulada(Nucleo):
             self._auditar(actor, empresa_id, None, "revertir_exportacion_contable", "exportacion_contable", lote_id, motivo,
                           datos={"reverso": reverso_id, "total_clp": total})
             return {"lote_original": lote_id, "reverso": self._lote(empresa_id, reverso_id)}
+
+        with self.c.transaction():
+            return self._ejecutar(actor, empresa_id, clave, "revertir_exportacion_contable",
+                                  {"lote": lote_id, "motivo": motivo}, operacion)

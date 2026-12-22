@@ -78,7 +78,7 @@ class Memoria(Nucleo):
             return self._ver(empresa_id, experiencia_id)
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_experiencia", {"sucursal": sucursal_id, **campos}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "registrar_experiencia", {"sucursal": sucursal_id, **campos}, operacion)
 
     def _insertar(self, empresa_id, experiencia_id, sucursal_id, c: dict, corrige_id, actor: Actor) -> None:
         self.c.execute(
@@ -136,7 +136,7 @@ class Memoria(Nucleo):
                               datos={"nueva": nuevo_id, "resultado_anterior": original["resultado"], "resultado": nuevo_resultado})
                 return self._ver(empresa_id, nuevo_id)
 
-            return self._ejecutar(empresa_id, clave, "corregir_experiencia", {"id": experiencia_id, "resultado": nuevo_resultado,
+            return self._ejecutar(actor, empresa_id, clave, "corregir_experiencia", {"id": experiencia_id, "resultado": nuevo_resultado,
                                                                               "leccion": leccion, "evidencia": evidencia}, operacion)
 
     def experiencias(self, actor: Actor, empresa_id: str, sucursal_id: str | None = None, *, resultado: str | None = None,
@@ -181,7 +181,7 @@ class Memoria(Nucleo):
                     "en_uso": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_version_modelo", {"nombre": nombre, "version": version}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "registrar_version_modelo", {"nombre": nombre, "version": version}, operacion)
 
     def _version(self, empresa_id: str, version_id: str) -> dict:
         fila = self.c.execute("SELECT nombre, version, usa_datos_externos FROM versiones_modelo WHERE empresa_id = %s AND id = %s",
@@ -216,7 +216,7 @@ class Memoria(Nucleo):
                     "despliegue_automatico": False, "requiere_aprobacion": True}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "evaluar_version_modelo",
+            return self._ejecutar(actor, empresa_id, clave, "evaluar_version_modelo",
                                   {"version": version_id, "base": linea_base_id, "metrica": metrica, "a": str(base), "b": str(nuevo)}, operacion)
 
     def promover(self, actor: Actor, empresa_id: str, version_id: str, evaluacion_id: str, decision: str, motivo: str, *,
@@ -248,7 +248,7 @@ class Memoria(Nucleo):
             return {"promocion_id": promocion_id, "version_id": version_id, "decision": decision, "en_uso": decision == "aprobada"}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "promover_version_modelo",
+            return self._ejecutar(actor, empresa_id, clave, "promover_version_modelo",
                                   {"version": version_id, "evaluacion": evaluacion_id, "decision": decision}, operacion)
 
     def modelo(self, actor: Actor, empresa_id: str, nombre: str) -> dict:

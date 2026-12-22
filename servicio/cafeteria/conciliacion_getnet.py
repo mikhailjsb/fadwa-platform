@@ -159,7 +159,7 @@ class ConciliacionGetnet(Caja):
             return {**self._resumen_lote(empresa_id, lote_id), "repetido": False, "ignoradas": ignoradas, "conflictos_de_monto": sorted(conflictos)}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "importar_getnet", {"huella": huella}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "importar_getnet", {"huella": huella}, operacion)
 
     def _resumen_lote(self, empresa_id: str, lote_id: str) -> dict:
         lote = self.c.execute("SELECT sucursal_id, fecha_liquidacion, origen, lineas, bruto_clp, comision_clp, neto_clp FROM getnet_lotes "
@@ -229,13 +229,15 @@ class ConciliacionGetnet(Caja):
                 "diferencia_declarado_clp": None if declarado is None else int(declarado) - sistema, "detalle": detalle}
 
     # ------------------------------------------------------------------ comandos
-    def decidir(self, actor: Actor, empresa_id: str, referencia: str, tipo: str, decision: str, motivo: str) -> dict:
+    def decidir(self, actor: Actor, empresa_id: str, referencia: str, tipo: str, decision: str, motivo: str,
+                *, clave: str | None = None) -> dict:
         if decision not in DECISIONES or tipo not in ("venta", "reversa"):
             raise TransicionInvalida("la decisión debe ser aceptar_diferencia o rechazar")
         motivo = (motivo or "").strip()
         if len(motivo) < MIN_MOTIVO:
             raise TransicionInvalida(f"escribe el motivo, con al menos {MIN_MOTIVO} letras")
-        with self.c.transaction():
+
+        def operacion() -> dict:
             fila = self.c.execute(
                 "SELECT t.sucursal_id, t.resultado, t.diferencia_clp, t.decision, l.importado_por FROM getnet_transacciones t "
                 "JOIN getnet_lotes l ON l.empresa_id = t.empresa_id AND l.id = t.lote_id "
@@ -256,11 +258,16 @@ class ConciliacionGetnet(Caja):
                            (decision, empresa_id, referencia, tipo))
             self._auditar(actor, empresa_id, sucursal_id, "decidir_conciliacion_getnet", "getnet_transaccion", referencia, motivo,
                           datos={"tipo": tipo, "decision": decision, "diferencia_clp": dif})
-        return {"referencia": referencia, "tipo": tipo, "decision": decision, "diferencia_clp": dif}
+            return {"referencia": referencia, "tipo": tipo, "decision": decision, "diferencia_clp": dif}
 
-    def confirmar_pago_pendiente(self, actor: Actor, empresa_id: str, referencia: str) -> dict:
-        """Getnet confirmó un pago que estaba pendiente (CP-02.02): se aplica una sola vez por la ruta normal de pagos."""
         with self.c.transaction():
+            return self._ejecutar(actor, empresa_id, clave, "decidir_conciliacion_getnet",
+                                  {"referencia": referencia, "tipo": tipo, "decision": decision, "motivo": motivo}, operacion)
+
+    def confirmar_pago_pendiente(self, actor: Actor, empresa_id: str, referencia: str, *, clave: str | None = None) -> dict:
+        """Getnet confirmó un pago que estaba pendiente (CP-02.02): se aplica una sola vez por la ruta normal de pagos."""
+
+        def operacion() -> dict:
             fila = self.c.execute(
                 "SELECT t.sucursal_id, t.resultado, t.estado_getnet, t.monto_clp, p.cuenta_id FROM getnet_transacciones t "
                 "LEFT JOIN pagos p ON p.empresa_id = t.empresa_id AND p.id = t.pago_id "
@@ -276,4 +283,8 @@ class ConciliacionGetnet(Caja):
             self.registrar_pago(actor, empresa_id, cuenta_id, "tarjeta", monto, referencia, "confirmado")
             self._reevaluar(empresa_id, sucursal_id, [(referencia, "venta")])
             self._auditar(actor, empresa_id, sucursal_id, "confirmar_pago_pendiente_getnet", "getnet_transaccion", referencia)
-        return {"referencia": referencia, "resultado": "conciliada", "aplicado": True}
+            return {"referencia": referencia, "resultado": "conciliada", "aplicado": True}
+
+        with self.c.transaction():
+            return self._ejecutar(actor, empresa_id, clave, "confirmar_pago_pendiente_getnet",
+                                  {"referencia": referencia}, operacion)

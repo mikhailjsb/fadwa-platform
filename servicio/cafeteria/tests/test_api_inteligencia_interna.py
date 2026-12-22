@@ -89,3 +89,5 @@ def test_http_inteligencia_comercial_estadisticas_y_export(clientes):
 
     csv_r = ger.get("/cafeteria/inteligencia/sucursales/A/exportar.csv")
     assert csv_r.status_code == 200 and "text/csv" in csv_r.headers["content-type"] and "latte" in csv_r.text
+    assert 'attachment; filename="inteligencia_A.csv"' in csv_r.headers.get("content-disposition", "")
+    assert csv_r.headers.get("x-content-type-options") == "nosniff"
