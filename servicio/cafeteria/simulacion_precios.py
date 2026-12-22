@@ -233,7 +233,7 @@ class SimulacionPrecios(Nucleo):
             self._auditar(actor, empresa_id, sucursal_id, f"simulacion_precio_{decision}", "producto", producto_id, motivo,
                           datos={"simulacion": simulacion_id})
         return {"simulacion_id": simulacion_id, "decision": decision, "aplicado": False, "precios_modificados": 0,
-                "nota": "La decisión no cambia la carta. Para cambiar un precio usa el flujo de precios (RF-010)."}
+                "nota": "La decisión no cambia la carta. Para cambiar un precio usa el flujo de precios de la carta."}
 
     # ------------------------------------------------------------------ consultas
     def ver(self, actor: Actor, empresa_id: str, simulacion_id: str) -> dict:

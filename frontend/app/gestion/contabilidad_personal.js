@@ -117,12 +117,12 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
   return (
     <div className="bloque">
       <div className="aviso" role="note">
-        <strong>Modo simulación (VT-04):</strong> las exportaciones a Nubox (RF-044) y la planilla Previred (RF-045)
+        <strong>Modo simulación:</strong> las exportaciones a Nubox y la planilla Previred
         son simuladas hasta contar con la especificación y credenciales reales de Contabilidad.
       </div>
 
       <section className="panel bloque">
-        <h2>Contabilidad Nubox simulada (RF-044 · SDD-16)</h2>
+        <h2>Contabilidad Nubox simulada</h2>
         <div className="fila">
           <label>Período <input placeholder="YYYY-MM" value={periodo} onChange={(e) => setPeriodo(e.target.value)} /></label>
           <button onClick={cargar}>Actualizar</button>
@@ -159,7 +159,7 @@ export function PanelContabilidadPersonal({ sucursal, puedeOperar, esGerencia, e
       </section>
 
       <section className="panel bloque">
-        <h2>Personal y Previred simulado (RF-045 · SDD-16)</h2>
+        <h2>Personal y Previred simulado</h2>
         {puedeOperar && sucursal && (
           <form className="fila" onSubmit={registrarTurno}>
             <input placeholder="Ref. persona (3-12 car.)" value={nuevoTurno.persona_ref} onChange={(e) => setNuevoTurno({ ...nuevoTurno, persona_ref: e.target.value })} />

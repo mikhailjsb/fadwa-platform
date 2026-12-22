@@ -73,7 +73,7 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
   return (
     <div className="bloque">
       <section className="panel bloque">
-        <h2>Fidelización, puntos y campañas (RF-051 · SDD-13)</h2>
+        <h2>Fidelización, puntos y campañas</h2>
         <p className="chico">
           Elegibles activos para campañas: <strong>{elegibles.length}</strong> (los socios con opt-out se excluyen automáticamente).
           Acumulación y reversa son idempotentes por referencia de venta; el canje bloquea sobregiros.

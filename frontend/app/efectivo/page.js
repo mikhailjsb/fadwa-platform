@@ -197,7 +197,7 @@ function Depositos({ depositos, concilia, ejecutar }) {
 
   return (
     <section className="panel">
-      <h2>Depósitos y conciliación bancaria (SDD-11)</h2>
+      <h2>Depósitos y conciliación bancaria</h2>
       <table className="tabla">
         <thead><tr><th>Fecha</th><th>Banco y comprobante</th><th>Monto</th><th>Registró</th><th>Conciliación</th><th /></tr></thead>
         <tbody>
