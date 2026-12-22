@@ -4,6 +4,8 @@ Cada ejecución del harness deja `evidence/runs/<fecha>_<sha>.json`. CI la sube 
 
 | Fecha UTC | Commit | Ambiente | Alcance | Resultado | Archivo |
 |---|---|---|---|---|---|
+| 2026-12-22 14:21 | main `982742e` (`v0.8.0`) | local, PostgreSQL 16 | Harness completo de la versión 0.8.0 (contadores por estación, importador de inventario) | **580 PASS, 0 FAIL, 0 ERROR**, 1 omitida (archivos reales) | `evidence/runs/20261222T142140Z_982742e8.json` |
+| 2026-12-22 10:21 | main `ba4977e`+ | staging Railway, Firefox visible, cuenta de QA | Revisión de interfaz de 8 pantallas: inventario de controles, clics seguros, errores de red y consola | 404 de `avisos/push/clave` en todas, sin `h1`, 409 en promociones, controles < 32 px (ver bitácora) | informe local `datos/revision-ui/2026-12-22_1021/` (no versionado) |
 | 2026-12-21 23:35 | main `50d6e05` | staging Railway, Firefox visible | E2E completo con el pedido por internet: código de retiro de 5 caracteres, QR, recarga con el enlace y búsqueda en la caja | **54 PASS, 0 FAIL**, 407 requests registrados | `evidence/runs/e2e_firefox_20261221T233502Z.json`, `evidence/capturas-firefox/20261221T233502Z/` |
 | 2026-12-21 23:08 | main `4e09bf2`+ | local, PostgreSQL 16 | Harness completo con código de retiro, QR, contrato `0.6.0` y migración `0144` | **579 PASS, 0 FAIL, 0 ERROR** | `evidence/runs/20261221T230805Z_4e09bf28.json` |
 | 2026-12-21 20:04 | main `c611a5b` | local, PostgreSQL 16 | Harness completo de la versión 0.7.0 antes del código de retiro | 571 PASS, 0 FAIL | (reemplazado por la corrida de 579) |
