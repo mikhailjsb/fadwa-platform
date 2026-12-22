@@ -145,3 +145,14 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .etiqueta { display: inline-flex; align-items: center; gap: .15rem; background: var(--cream); border: 1px solid var(--line); border-radius: 999px; padding: .1rem .2rem .1rem .75rem; font-size: .88rem; }
 .etiqueta .quitar { min-height: 0; width: 1.7rem; height: 1.7rem; padding: 0; border: 0; background: transparent; border-radius: 50%; font-size: 1.15rem; line-height: 1; color: var(--muted); }
 .etiqueta .quitar:hover:not(:disabled) { background: #f6e4e1; color: var(--danger); }
+
+/* Contadores de pendientes por estación en la barra superior. */
+.contadores { display: flex; gap: .4rem; flex-wrap: wrap; }
+.contador { display: inline-flex; align-items: baseline; gap: .4rem; padding: .3rem .75rem; border: 1px solid var(--line); border-radius: 999px; background: var(--cream); color: var(--brown); text-decoration: none; font-size: .9rem; }
+.contador:hover { background: var(--teal-light); color: var(--brown); }
+.contador .contador-n { font-family: var(--serif), serif; font-size: 1.25rem; line-height: 1; min-width: 1ch; text-align: center; }
+.contador .contador-listas { font-size: .75rem; color: var(--teal); }
+.contador.con-pendientes { background: #f6ecd2; border-color: var(--gold); }
+.contador.con-pendientes .contador-n { color: #7a5b17; }
+.kds-cabecera .contador { font-size: 1.1rem; padding: .4rem 1rem; }
+.kds-cabecera .contador .contador-n { font-size: 1.7rem; }

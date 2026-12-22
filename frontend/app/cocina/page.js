@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
-import { Barra, useAmbito } from '../../lib/ambito.js'
+import { Barra, ResumenEstaciones, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, nombreEstacion, nombreEstado } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { ESTACIONES, leerParametros } from '../../lib/cocina.js'
@@ -89,6 +89,7 @@ export default function Cocina() {
         <header className="barra kds-cabecera">
           <strong>{nombreEstacion(estacion)}</strong>
           <span className="chico">{comandas.length} {comandas.length === 1 ? 'pedido' : 'pedidos'}</span>
+          <ResumenEstaciones sucursal={sucursal} />
           <span className="esp" />
           {sinRed && <span className="alerta">Sin conexión</span>}
           <span className="chico">{new Date(ahora).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' })}</span>

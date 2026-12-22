@@ -854,6 +854,29 @@ class Nucleo:
             item["unidades"].append({"unidad_id": unidad_id, "producto": producto, "observacion": obs, "estado": estado})
         return list(comandas.values())
 
+    def resumen_estaciones(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
+        """Contadores para la barra superior: por estación, unidades por preparar (enviadas) y listas por entregar (preparadas).
+        Siempre trae las tres estaciones, con ceros si no hay nada. No incluye canceladas."""
+        actor.exigir("ver", empresa_id, sucursal_id)
+        resumen = {e: {"por_preparar": 0, "por_entregar": 0, "pedidos": 0} for e in ("cocina", "barra", "vitrina")}
+        filas = self.c.execute(
+            "SELECT u.estacion, u.estado, count(*), count(DISTINCT u.cuenta_id) FROM unidades_consumo u "
+            "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estado IN ('enviada', 'preparada') GROUP BY u.estacion, u.estado",
+            (empresa_id, sucursal_id),
+        ).fetchall()
+        for estacion, estado, n, _ in filas:
+            if estacion in resumen:
+                resumen[estacion]["por_preparar" if estado == "enviada" else "por_entregar"] += n
+        pedidos = self.c.execute(
+            "SELECT u.estacion, count(DISTINCT u.cuenta_id) FROM unidades_consumo u "
+            "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estado IN ('enviada', 'preparada') GROUP BY u.estacion",
+            (empresa_id, sucursal_id),
+        ).fetchall()
+        for estacion, n in pedidos:
+            if estacion in resumen:
+                resumen[estacion]["pedidos"] = n
+        return resumen
+
     def ver_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str) -> dict:
         with self.c.transaction():
             cuenta = self._cuenta(actor, empresa_id, cuenta_id, "ver", bloquear=False)

@@ -212,6 +212,12 @@ def cuentas_abiertas(sucursal_id: str, sesion=Depends(comun.requerir_sesion), co
         return n.cuentas_abiertas(actor, empresa, sucursal_id)
 
 
+@router.get("/sucursales/{sucursal_id}/estaciones/resumen")
+def resumen_estaciones(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.resumen_estaciones(actor, empresa, sucursal_id)
+
+
 @router.get("/sucursales/{sucursal_id}/estaciones/{estacion}/pendientes")
 def pendientes(sucursal_id: str, estacion: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
     with _nucleo(sesion, conexion) as (n, actor, empresa):

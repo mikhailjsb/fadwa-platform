@@ -6,6 +6,8 @@ import { api, ApiCaida } from './api.js'
 import { mensajeError } from './mensajes.js'
 import { pantallasPara } from './roles.js'
 import { Avisos } from './avisos.js'
+import { contadores, descripcionContador } from './estaciones.js'
+import { nombreEstacion } from './formato.js'
 
 /** Usuario, roles y sucursales que puede operar. Sin sesión, vuelve al ingreso. */
 export function useAmbito() {
@@ -48,6 +50,33 @@ function pantallaActiva(pathname, ruta) {
   return pathname === ruta || (pathname || '').startsWith(`${ruta}/`)
 }
 
+/** Pendientes por estación del local (se actualiza solo). Cada contador lleva a su pantalla; ámbar si hay algo por preparar. */
+export function ResumenEstaciones({ sucursal }) {
+  const [resumen, setResumen] = useState(null)
+  useEffect(() => {
+    if (!sucursal) return undefined
+    let vivo = true
+    const cargar = () => api(`/cafeteria/sucursales/${encodeURIComponent(sucursal)}/estaciones/resumen`)
+      .then((r) => { if (vivo && r.estado === 200) setResumen(r.datos) }).catch(() => {})
+    cargar()
+    const t = setInterval(cargar, 10000)
+    return () => { vivo = false; clearInterval(t) }
+  }, [sucursal])
+  if (!sucursal || !resumen) return null
+  return (
+    <div className="contadores" role="status" aria-label="Pendientes por estación" data-testid="contadores-estaciones">
+      {contadores(resumen).map((c) => (
+        <a key={c.estacion} href={`/cocina?estacion=${c.estacion}`} className={`contador ${c.porPreparar > 0 ? 'con-pendientes' : ''}`}
+          title={descripcionContador(c, nombreEstacion(c.estacion))} aria-label={descripcionContador(c, nombreEstacion(c.estacion))} data-estacion={c.estacion}>
+          <span className="contador-nombre">{nombreEstacion(c.estacion)}</span>
+          <strong className="contador-n">{c.porPreparar}</strong>
+          {c.porEntregar > 0 && <span className="contador-listas">{c.porEntregar} {c.porEntregar === 1 ? 'lista' : 'listas'}</span>}
+        </a>
+      ))}
+    </div>
+  )
+}
+
 export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }) {
   const pathname = usePathname() || ''
   const pantallas = ambito ? pantallasPara(ambito.roles) : []
@@ -75,6 +104,7 @@ export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }
         </select>
       )}
       {children}
+      <ResumenEstaciones sucursal={sucursal} />
       <span className="esp" />
       {ambito && <Avisos />}
       {ambito && <a href="/cuenta" className="enlace chico" title="Verificación en dos pasos">{ambito.usuario} · Mi cuenta</a>}
