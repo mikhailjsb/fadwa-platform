@@ -185,6 +185,18 @@ class BarridoPorRolTest(BaseDesechable, unittest.TestCase):
                 continue
             self.assertEqual(self._enviar("dueno", met, ruta), 403, f"dueño no debe escribir en {met} {ruta}")
 
+    def test_dueno_lectura_sin_permisos_de_plataforma(self):
+        """La lectura del dueño no hereda administración de plataforma (#225)."""
+        dueno = self.cli["dueno"]
+        self.assertEqual(dueno.get("/accesos").status_code, 403)
+        self.assertEqual(dueno.get("/fidelizacion/borrador").status_code, 403)
+        # Lecturas de negocio que el dueño sí conserva.
+        self.assertEqual(dueno.get("/productos").status_code, 200)
+        self.assertEqual(dueno.get("/fidelizacion/versiones").status_code, 200)
+        self.assertEqual(dueno.get("/perimetro").status_code, 200)
+        self.assertEqual(dueno.get("/sesion").status_code, 200)
+        self.assertEqual(dueno.get("/sesion").json()["rol"], "dueno")
+
     def test_operaciones_de_administracion_niegan_a_roles_operativos(self):
         sensibles = [(m, r) for m, r in self._mutantes() if any(m == mm and re.match(p, re.sub(r"\{[^}]+\}", "X-1", r))
                                                                 for mm, p in SOLO_ADMIN)]

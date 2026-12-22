@@ -36,6 +36,17 @@ MAX_REDIRECTS = 3
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
 
 
+_CABECERAS_SENSIBLES = frozenset({"authorization", "proxy-authorization", "cookie"})
+
+
+def _origen_url(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    esquema = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    puerto = parsed.port or (443 if esquema == "https" else 80)
+    return esquema, host, puerto
+
+
 class _RedirectSeguro(urllib.request.HTTPRedirectHandler):
     """Sigue redirecciones 3xx revalidando cada destino con la política anti-SSRF."""
 
@@ -48,11 +59,13 @@ class _RedirectSeguro(urllib.request.HTTPRedirectHandler):
         if saltos > self.max_redirects:
             raise TransicionInvalida(f"demasiadas redirecciones (máximo {self.max_redirects})")
         destino = validar_url_publica_https(newurl)
-        nueva = urllib.request.Request(
-            destino,
-            headers={k: v for k, v in req.header_items()},
-            method=req.get_method(),
-        )
+        mismo_origen = _origen_url(req.full_url) == _origen_url(destino)
+        cabeceras = {}
+        for nombre, valor in req.header_items():
+            if not mismo_origen and nombre.lower() in _CABECERAS_SENSIBLES:
+                continue
+            cabeceras[nombre] = valor
+        nueva = urllib.request.Request(destino, headers=cabeceras, method=req.get_method())
         nueva._fadwa_redirects = saltos  # type: ignore[attr-defined]
         return nueva
 

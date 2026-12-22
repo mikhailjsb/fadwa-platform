@@ -135,6 +135,37 @@ def test_redirect_ssrf_rechaza_destinos_privados(monkeypatch):
             handler.redirect_request(req, None, 302, "Found", {}, destino)
 
 
+def test_redirect_otro_host_no_reenvia_cabeceras_sensibles():
+    """Si el 3xx apunta a otro origen, Authorization/Cookie/Proxy-Authorization no viajan."""
+    from urllib.request import Request
+
+    from servicio.cafeteria import colector_mercado as cm
+
+    handler = cm._RedirectSeguro()
+    req = Request(
+        "https://1.1.1.1/menu.json",
+        headers={
+            "Authorization": "Bearer token-comercial",
+            "Proxy-Authorization": "Basic abc",
+            "Cookie": "sid=secreto",
+            "Accept": "application/json",
+            "User-Agent": "FadwaMarketCollector/1.0",
+        },
+        method="GET",
+    )
+    otro = handler.redirect_request(req, None, 302, "Found", {}, "https://8.8.8.8/menu.json")
+    assert otro is not None
+    cab = {k.lower(): v for k, v in otro.header_items()}
+    assert "authorization" not in cab
+    assert "proxy-authorization" not in cab
+    assert "cookie" not in cab
+    assert cab.get("accept") == "application/json"
+    mismo = handler.redirect_request(req, None, 302, "Found", {}, "https://1.1.1.1/otro.json")
+    cab_mismo = {k.lower(): v for k, v in mismo.header_items()}
+    assert cab_mismo.get("authorization") == "Bearer token-comercial"
+    assert cab_mismo.get("cookie") == "sid=secreto"
+
+
 @pytest.mark.postgres
 @pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)")
 @pytest.mark.rf("RF-077", "RF-085", "CA-14.02", "CA-14.10")

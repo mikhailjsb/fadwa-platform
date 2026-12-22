@@ -49,10 +49,14 @@ def conexion(request: Request) -> Iterator[psycopg.Connection]:
         yield conn
 
 
-# Dueño: lectura global (GET/HEAD) elevada a administración de negocio; escritura solo en su cuenta.
+# Dueño: lectura global (GET/HEAD) con el alcance de administración de negocio
+# (sin administración de plataforma); escritura solo en su cuenta.
 RUTAS_DUENO = tuple(re.compile(p) for p in (
     r"^/cuenta(/.*)?$",
 ))
+# Rol de lectura de negocio: administración del negocio, no de plataforma.
+# `administrador` incluye plataforma y abriría GET /accesos y el borrador de fidelización.
+_ROL_LECTURA_DUENO = roles.ADMIN_HOTEL
 _RUTAS_SIN_ELEVAR = re.compile(r"^/(sesion|cuenta)(/.*)?$")
 # Rol aseo (legado, sin vertical hotel): solo sesión, cuenta y cambio de clave propia.
 _WHITELIST_ASEO = tuple(re.compile(p) for p in (
@@ -132,7 +136,7 @@ def requerir_sesion(
         if request.method in ("GET", "HEAD"):
             # Lectura global: se evalúa como administración de negocio, salvo su propia sesión y cuenta.
             if not _RUTAS_SIN_ELEVAR.match(ruta):
-                return dataclasses.replace(sesion, rol=roles.ADMINISTRADOR)
+                return dataclasses.replace(sesion, rol=_ROL_LECTURA_DUENO)
         elif not any(p.match(ruta) for p in RUTAS_DUENO):
             raise seguridad.ErrorPermiso("el rol dueño es de lectura: solo puede escribir en su cuenta")
     return sesion
