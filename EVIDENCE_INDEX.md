@@ -4,6 +4,8 @@ Cada ejecución del harness deja `evidence/runs/<fecha>_<sha>.json`. CI la sube 
 
 | Fecha UTC | Commit | Ambiente | Alcance | Resultado | Archivo |
 |---|---|---|---|---|---|
+| 2026-12-22 15:16 | main `c94a89b` (`v0.9.0`) | local, PostgreSQL 16 | Harness completo con plano del salón, juntar/separar y panel de pedidos de internet | **585 PASS, 0 FAIL, 0 ERROR**, 1 omitida (archivos reales) | `evidence/runs/20261222T151556Z_c94a89b0.json` |
+| 2026-12-22 15:30 | main `c94a89b` | staging Railway, Firefox | Plano del salón: agregar 4 mesas, crear una, numerar, guardar, juntar dos, separar; arrastrar y persistir tras recargar | **7 de 7 PASS** | consola del recorrido (no versionada) |
 | 2026-12-22 14:21 | main `982742e` (`v0.8.0`) | local, PostgreSQL 16 | Harness completo de la versión 0.8.0 (contadores por estación, importador de inventario) | **580 PASS, 0 FAIL, 0 ERROR**, 1 omitida (archivos reales) | `evidence/runs/20261222T142140Z_982742e8.json` |
 | 2026-12-22 10:21 | main `ba4977e`+ | staging Railway, Firefox visible, cuenta de QA | Revisión de interfaz de 8 pantallas: inventario de controles, clics seguros, errores de red y consola | 404 de `avisos/push/clave` en todas, sin `h1`, 409 en promociones, controles < 32 px (ver bitácora) | informe local `datos/revision-ui/2026-12-22_1021/` (no versionado) |
 | 2026-12-21 23:35 | main `50d6e05` | staging Railway, Firefox visible | E2E completo con el pedido por internet: código de retiro de 5 caracteres, QR, recarga con el enlace y búsqueda en la caja | **54 PASS, 0 FAIL**, 407 requests registrados | `evidence/runs/e2e_firefox_20261221T233502Z.json`, `evidence/capturas-firefox/20261221T233502Z/` |

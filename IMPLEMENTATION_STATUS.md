@@ -132,3 +132,18 @@ Versión del producto: **`0.8.0`** (`v0.8.0`); landing **`0.7.1`**. SDD v1.1 sin
 | Accesos rediseñado; acceso del equipo desde la landing | TESTED | `frontend/app/accesos/page.js`; `fadwa-landing/frontend/index.html` | capturas 1440 y 390 px |
 | Pantallas internas (caja, cocina, bodega, carta, efectivo, gestión) | **Revisión pendiente** | hallazgos: 404 `avisos/push/clave`, sin `h1`, 409 en promociones, tabla de bodega desborda y sin filtros, carta con 155 botones | `docs/bitacora/2026-12-22.md` |
 | Producción | **No existe** | solo staging; requiere dominio, ambiente separado, RUT real y acta v1.1 | B-14, B-16, B-17 |
+
+
+## Corte 2026-12-22 (tarde) · versión 0.9.0 (plano del salón)
+
+Versión del producto: **`0.9.0`**; landing `0.7.1`. Harness **585 PASS / 0 FAIL / 1 omitida**; frontend **102 PASS**. SDD v1.1 sin cambios; ningún requisito pasa a `ACCEPTED` sin el acta v1.1.
+
+| Pieza | Estado | Dónde | Evidencia |
+|---|---|---|---|
+| Plano del salón: ubicar, arrastrar y guardar mesas | TESTED | `servicio/cafeteria/rutas_salon.py`, `frontend/app/salon/`, migración `0145` | `test_accesos.py`; Firefox contra staging |
+| Agregar una o varias mesas; numerar en orden; guardar fuera del salón | TESTED | `…/salon/mesas`, `…/mesas/lote` | ídem |
+| Juntar y separar mesas | TESTED | `…/mesas/fusionar`, `…/mesas/{id}/separar`, migración `0146` | ídem; no se junta con cuenta abierta |
+| Distribuciones («Normal», «Evento») | TESTED | `…/salon/distribuciones` | ídem |
+| Plano en la caja y panel de pedidos de internet | TESTED | `frontend/app/caja/page.js`, `…/pedidos-web` | `test_pedidos_publicos.py` |
+| Posición real de cada equipo del plano de la cafetería | **Aproximada** | plantilla de la Oficina N°14 | corregir arrastrando; no hay escala digital |
+| Juntar cuentas de mesas unidas; programar una distribución por fecha | **No existe** | — | ADR-0026 |

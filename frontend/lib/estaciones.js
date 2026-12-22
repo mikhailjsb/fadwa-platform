@@ -17,3 +17,11 @@ export function descripcionContador(c, nombre) {
   if (c.porEntregar > 0) partes.push(`${c.porEntregar} ${c.porEntregar === 1 ? 'lista' : 'listas'} para entregar`)
   return `${nombre}: ${partes.join(' y ')}`
 }
+
+/** Contador de pedidos por internet abiertos: en preparación y listos para entregar. */
+export function contadorWeb(resumen) {
+  const w = (resumen && resumen.web) || {}
+  const porPreparar = Number(w.por_preparar) || 0
+  const porEntregar = Number(w.por_entregar) || 0
+  return { porPreparar, porEntregar, total: porPreparar + porEntregar }
+}

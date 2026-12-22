@@ -330,3 +330,11 @@ Las decisiones de Gerencia (D-01 a D-14) están en `specs/decisiones-2026-12-02.
 - Ingreso con Google sin 2FA activo lleva a «Mi cuenta» (antes mostraba otra vez el formulario). Acceso del equipo a la plataforma desde el pie de la landing. Accesos rediseñado.
 - Producción: **no existe todavía**; solo staging. Publicar exige dominio, ambiente separado, RUT real y acta v1.1 (decisión de Gerencia, B-14/B-16/B-17).
 - Verificación: harness 580 PASS (`evidence/runs/20261222T142140Z_982742e8.json`), front 89, landing 78, revisión de interfaz en Firefox de las 8 pantallas con cuenta de QA (informe local `datos/revision-ui/`).
+
+## Corte 2026-12-22 (tarde) · versión 0.9.0 (plano del salón)
+
+- **ADR-0026** (plano del salón, mesas movibles, juntar/separar y distribuciones). Migraciones `0145` y `0146` reversibles.
+- Decisión de diseño: el plano es **2D a escala en centímetros**, sin 3D; el mobiliario fijo viene de los planos de la Oficina N°14 (medidas rotuladas) con posiciones aproximadas que la persona corrige. Los planos originales (con RUT de propietarios) quedan en la carpeta local `planos/`, fuera del repositorio.
+- Una mesa con cuenta abierta no se junta, no se separa ni se guarda fuera del salón: juntar cuentas es otra operación de negocio y no se hace por accidente.
+- Pedidos de internet con panel y contador propios en la caja.
+- Verificación: harness 585 PASS (`evidence/runs/20261222T151556Z_c94a89b0.json`), front 102, Firefox contra staging (agregar varias, crear una, numerar, juntar, separar, arrastrar y persistir: 7 de 7).

@@ -1,6 +1,6 @@
 # Registro de riesgos
 
-Corte: 2026-12-22 (`v0.8.0`).
+Corte: 2026-12-22 (`v0.9.0`).
 
 | ID | Riesgo | Prob. | Impacto | Mitigación implementada / pendiente | Estado |
 |---|---|---|---|---|---|

@@ -1,11 +1,11 @@
 # Modelo de datos: MER y MR (generado del esquema real)
 
-Generado el 2026-12-21 por `scripts/generar_modelo_relacional.py` aplicando las migraciones a una base limpia. **No es documentación escrita a mano**: refleja lo que PostgreSQL tiene.
+Generado el 2026-12-22 por `scripts/generar_modelo_relacional.py` aplicando las migraciones a una base limpia. **No es documentación escrita a mano**: refleja lo que PostgreSQL tiene.
 
-- **152 tablas**, **222 claves foráneas**, 67 migraciones aplicadas (última `0143_recolecciones_web_publica`).
+- **154 tablas**, **224 claves foráneas**, 70 migraciones aplicadas (última `0146_mesas_fusion`).
 - Tablas sin clave primaria: **0**.
-- Tablas con `empresa_id`: 134; sin una FK que lo respalde: **18** (10 de negocio).
-- Tablas más referenciadas: `sucursales` (32), `empresas` (27), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
+- Tablas con `empresa_id`: 136; sin una FK que lo respalde: **18** (10 de negocio).
+- Tablas más referenciadas: `sucursales` (34), `empresas` (27), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
 
 ## 1. Arquitectura e integración
 
@@ -28,7 +28,7 @@ flowchart LR
 | Landing (`web`) | fadwa-landing | Borde público: carta, pedido, favicon, cabeceras | No guarda nada; lee la carta (legada o de la plataforma) |
 | Front (`front`) | fadwa-platform `frontend/` | Pantallas operativas | Nada; todo por `/api` |
 | API (`platform`) | fadwa-platform `servicio/` | Reglas de negocio, permisos, auditoría | PostgreSQL propio |
-| PostgreSQL | Railway | Fuente de verdad | 152 tablas |
+| PostgreSQL | Railway | Fuente de verdad | 154 tablas |
 
 ## 2. Modelo entidad-relación (núcleo)
 
@@ -241,6 +241,7 @@ erDiagram
 | `cxp_movimientos` | id | 11 | `cuentas_por_pagar`, `documentos_proveedor` |
 | `descongelaciones` | empresa_id, id | 15 | `lotes`, `sucursales` |
 | `diferencias_abastecimiento` | empresa_id, id | 16 | `facturas_compra`, `ordenes_compra` |
+| `distribuciones_salon` | empresa_id, sucursal_id, id | 7 | `sucursales` |
 | `documento_venta_eventos` | id | 7 | `documentos_venta` |
 | `documentos_proveedor` | id | 32 | `archivos_documentos`, `documentos_proveedor`, `importaciones_productos` |
 | `documentos_venta` | empresa_id, id | 16 | `cuentas`, `pagos` |
@@ -282,7 +283,7 @@ erDiagram
 | `lote_eventos` | id | 7 | `lotes` |
 | `lotes` | empresa_id, id | 14 | `insumos`, `recepciones`, `sucursales` |
 | `membresias` | id | 5 | `empresas`, `sucursales`, `usuarios` |
-| `mesas` | empresa_id, sucursal_id, id | 4 | `sucursales` |
+| `mesas` | empresa_id, sucursal_id, id | 14 | `sucursales` |
 | `mesas_qr` | empresa_id, sucursal_id, mesa_id | 12 | `mesas` |
 | `mi_competidores` | empresa_id, id | 11 | `empresas` |
 | `mi_evento_propuestas` | empresa_id, id | 18 | `empresas`, `mi_eventos_locales`, `sucursales` |
@@ -307,9 +308,10 @@ erDiagram
 | `pagos_proveedor_anulaciones` | empresa_id, pago_id | 5 | `pagos_proveedor` |
 | `pagos_proveedor_aplicaciones` | id | 7 | `facturas_compra`, `pagos_proveedor` |
 | `pedidos_compras_recibidos` | empresa_id, solicitud_id | 5 | `recepciones`, `solicitudes_compra` |
-| `pedidos_publicos` | empresa_id, token | 6 | `cuentas` |
+| `pedidos_publicos` | empresa_id, token | 7 | `cuentas` |
 | `personal_turnos` | empresa_id, id | 9 | `sucursales` |
 | `planillas_previred_simuladas` | empresa_id, id | 8 | `empresas` |
+| `planos_salon` | empresa_id, sucursal_id | 7 | `sucursales` |
 | `precios_compra` | id | 8 | `insumos`, `proveedores` |
 | `precios_mercado` | empresa_id, id | 14 | `insumos` |
 | `producto_variantes` | empresa_id, producto_id, id | 7 | `productos_venta` |

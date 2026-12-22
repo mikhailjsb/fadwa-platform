@@ -6,6 +6,23 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 (sin cambios pendientes)
 
+## [0.9.0] - 2026-12-22
+
+Plano del salón y pedidos de internet a la vista. Dos migraciones nuevas (`0145`, `0146`), ambas reversibles. Sin cambios en el contrato público ni en el SDD v1.1.
+
+### Agregado
+- **Plano del salón** (`/salon`, ADR-0026): el local dibujado a escala con su mobiliario fijo; cada mesa tiene posición, forma (cuadrada, redonda, rectangular), medidas, giro y asientos. Se **arrastran con mouse o dedo** (se alinean cada 10 cm y no salen del local), se avisa en rojo cuando una mesa se pisa con otra o con el mobiliario, y se puede mover con flechas. Ver el plano lo puede quien ve el local; cambiarlo, administración y gerencia.
+- **Agregar una o varias mesas** (hasta 20 de una vez, en lugares libres), **numerarlas en orden** de lectura, y **guardar una mesa fuera del salón** (p. ej. durante un evento) sin perder su QR ni su historial.
+- **Juntar y separar mesas:** elegir 2 o más (Mayús, o «Elegir varias al tocar» en pantalla táctil) y juntarlas en una que ocupa el rectángulo que las cubre y suma asientos; «Separar» las devuelve a su lugar. No se juntan mesas con cuenta abierta.
+- **Distribuciones** guardadas («Normal», «Evento»…): foto de la posición y estado de cada mesa; «Aplicar» vuelve a ella con un clic y avisa si alguna mesa con cuenta abierta no se pudo guardar.
+- **Plano en la caja:** las mesas se ven y se abren sobre el plano (con alternativa «Lista»).
+- **Plano de la Oficina N°14** (Edificio Los Roques) como plantilla inicial: las medidas de cada equipo son las rotuladas en los planos de la cafetería; las posiciones son aproximadas y se corrigen arrastrando.
+- **Pedidos de internet en la caja:** panel propio con código de retiro, nombre, estado y saldo (`GET …/pedidos-web`), y contador «Internet» en la barra (`web` en `…/estaciones/resumen`). Antes se mezclaban con los pedidos para llevar.
+- Migraciones `0145_salon_plano_y_distribuciones` (columnas de posición en `mesas`, `planos_salon`, `distribuciones_salon`) y `0146_mesas_fusion`, con su reversión probada.
+
+### Cambiado
+- La caja y los contadores usan solo mesas activas; una mesa guardada fuera del salón no aparece.
+
 ## [0.8.0] - 2026-12-22
 
 Primera carga de datos reales de inventario, contadores por estación y ajustes de ingreso y accesos. Sin cambios de contrato público ni de esquema de base de datos.
