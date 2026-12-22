@@ -9,7 +9,7 @@ export function ajustar(valor, paso = PASO_CM) {
   return Math.round(valor / paso) * paso
 }
 
-/** Deja la mesa completa dentro del local. Si no cabe, queda pegada a la esquina superior izquierda. */
+/** Deja la pieza completa dentro del local. Si no cabe, queda pegada a la esquina superior izquierda. */
 export function limitar(x, y, ancho, alto, plano) {
   const maxX = Math.max(plano.ancho_cm - ancho, 0)
   const maxY = Math.max(plano.alto_cm - alto, 0)
@@ -41,33 +41,47 @@ export function chocan(a, b) {
   return p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h
 }
 
-/** Alto reservado (cm) en la franja superior de una zona para su etiqueta: las mesas no pueden pisarla. */
-export const ALTO_ETIQUETA_ZONA = 48
+/** Alto visual de la etiqueta de zona (cm). Va montada fuera del borde superior; no genera choque. */
+export const ALTO_ETIQUETA_ZONA = 36
 
-/** Ambientes/zonas: admiten mesas; solo su franja de etiqueta es «dura». */
+/** Ambientes/zonas: admiten mesas y nunca generan choque. */
 export const TIPOS_ZONA = new Set(['zona_espera', 'zona'])
 
-/** Puertas y zonas no bloquean el paso de mesas (salvo la etiqueta de zona). */
+/** Decoración de piso (alfombras/kilim): capa inferior, no bloquea mesas. */
+export const TIPOS_PISO = new Set(['alfombra'])
+
+/** Tipos que nunca chocan con mesas (zonas, piso, puertas, ventanales abiertos). */
+export const TIPOS_SIN_CHOQUE = new Set([...TIPOS_ZONA, ...TIPOS_PISO, 'puerta', 'ventanal'])
+
 export function esZona(tipo) {
   return TIPOS_ZONA.has(tipo)
 }
 
-/** Colores suaves Fadwa (menta/aqua, crema, dorado, terracota) para distinguir ambientes. */
+export function esPiso(tipo) {
+  return TIPOS_PISO.has(tipo)
+}
+
+/** True si el elemento no debe marcar mesas en rojo. */
+export function sinChoqueConMesas(tipo) {
+  return TIPOS_SIN_CHOQUE.has(tipo)
+}
+
+/** Colores suaves Fadwa (menta/aqua, crema, dorado, terracota) para ambientes y objetos. */
 export const COLORES_AMBIENTE = [
-  { id: 'menta', nombre: 'Menta', fill: 'rgba(72, 168, 160, 0.14)', stroke: '#3d9a92' },
-  { id: 'salvia', nombre: 'Salvia', fill: 'rgba(48, 127, 128, 0.10)', stroke: '#307f80' },
-  { id: 'arena', nombre: 'Arena', fill: 'rgba(182, 145, 67, 0.12)', stroke: '#b69143' },
-  { id: 'crema', nombre: 'Crema', fill: 'rgba(248, 244, 235, 0.92)', stroke: '#cfc5b2' },
-  { id: 'lino', nombre: 'Lino', fill: 'rgba(116, 101, 87, 0.08)', stroke: '#746557' },
+  { id: 'menta', nombre: 'Menta', fill: 'rgba(72, 168, 160, 0.22)', stroke: '#3d9a92' },
+  { id: 'salvia', nombre: 'Salvia', fill: 'rgba(48, 127, 128, 0.16)', stroke: '#307f80' },
+  { id: 'arena', nombre: 'Arena', fill: 'rgba(182, 145, 67, 0.18)', stroke: '#b69143' },
+  { id: 'crema', nombre: 'Crema', fill: 'rgba(248, 244, 235, 0.95)', stroke: '#cfc5b2' },
+  { id: 'lino', nombre: 'Lino', fill: 'rgba(116, 101, 87, 0.12)', stroke: '#746557' },
   { id: 'teal_claro', nombre: 'Teal claro', fill: 'rgba(228, 238, 234, 0.95)', stroke: '#4a9a9b' },
-  { id: 'terracota_suave', nombre: 'Terracota suave', fill: 'rgba(150, 62, 50, 0.07)', stroke: '#a67c6d' },
+  { id: 'terracota_suave', nombre: 'Terracota suave', fill: 'rgba(150, 62, 50, 0.10)', stroke: '#a67c6d' },
 ]
 
 export function colorAmbiente(id) {
   return COLORES_AMBIENTE.find((c) => c.id === id) || COLORES_AMBIENTE[0]
 }
 
-/** Plantillas rápidas de ambiente (local real + ampliación futura patio/terraza). */
+/** Plantillas rápidas de ambiente (local real + patio/terraza). */
 export const PLANTILLAS_ZONA = [
   { nombre: 'Entrada / Esquina', color: 'menta', ancho: 200, alto: 200 },
   { nombre: 'Área de espera', color: 'teal_claro', ancho: 294, alto: 279 },
@@ -77,46 +91,113 @@ export const PLANTILLAS_ZONA = [
   { nombre: 'Terraza', color: 'arena', ancho: 260, alto: 280 },
 ]
 
-/** Objetos del local (mobiliario real de Fadwa + piezas genéricas del plano). */
+/** Objetos del local (operación + decoración / arquitectura). */
 export const TIPOS_OBJETO = [
   ['meson', 'Mesón'], ['barra', 'Barra'], ['vitrina', 'Vitrina'], ['vitrina_curva', 'Vitrina curva'],
   ['caja', 'Caja'], ['cafetera', 'Cafetera espresso'], ['cafe_turco', 'Estación café turco'],
   ['vajillero', 'Vajillero'], ['refrigerador', 'Refrigerador'], ['lavafondo', 'Lavafondos'],
-  ['horno', 'Horno'], ['estante', 'Estante'], ['atril', 'Atril'], ['bano', 'Baño'],
-  ['puerta', 'Puerta'], ['planta', 'Planta'], ['jardinera', 'Jardinera'], ['toldo', 'Toldo'],
-  ['pared', 'Pared'], ['otro', 'Otro'],
+  ['horno', 'Horno'], ['estante', 'Estante'], ['atril', 'Atril'], ['carro_cafe', 'Carro de café'],
+  ['bano', 'Baño'], ['puerta', 'Puerta'], ['ventanal', 'Ventanal'], ['pared', 'Pared'],
+  ['planta', 'Planta'], ['jardinera', 'Jardinera'], ['alfombra', 'Alfombra / kilim'],
+  ['sofa', 'Sofá / banqueta'], ['sillon', 'Sillón'], ['toldo', 'Toldo'], ['quitasol', 'Quitasol'],
+  ['otro', 'Otro'],
 ]
 
 export const MEDIDA_OBJETO = {
   meson: [90, 220], barra: [80, 250], vitrina: [90, 180], vitrina_curva: [100, 160], caja: [60, 100],
   cafetera: [50, 100], cafe_turco: [70, 70], vajillero: [80, 160], refrigerador: [90, 100],
-  lavafondo: [60, 50], horno: [55, 85], estante: [45, 140], atril: [50, 50], bano: [150, 100],
-  puerta: [90, 20], planta: [40, 40], jardinera: [120, 50], toldo: [200, 40], pared: [20, 200], otro: [80, 80],
+  lavafondo: [60, 50], horno: [55, 85], estante: [45, 140], atril: [50, 50], carro_cafe: [60, 80],
+  bano: [150, 100], puerta: [90, 20], ventanal: [160, 18], pared: [20, 200],
+  planta: [40, 40], jardinera: [120, 50], alfombra: [160, 120], sofa: [160, 70], sillon: [70, 70],
+  toldo: [200, 40], quitasol: [90, 90], otro: [80, 80],
 }
 
-/** Rectángulo duro de la etiqueta de una zona (esquina superior, con margen). */
-export function bandaEtiquetaZona(e) {
-  return { x: e.x, y: e.y, ancho: e.ancho, alto: Math.min(ALTO_ETIQUETA_ZONA, e.alto), tipo: 'etiqueta_zona' }
+/** Catálogo de «Agregar» organizado por categoría (galería del editor). */
+export const CATALOGO = [
+  {
+    id: 'mesas',
+    nombre: 'Mesas',
+    items: [
+      { clase: 'mesa', forma: 'cuadrada', asientos: 2, ancho_cm: 80, alto_cm: 80, nombre: 'Mesa cuadrada (2)' },
+      { clase: 'mesa', forma: 'cuadrada', asientos: 4, ancho_cm: 90, alto_cm: 90, nombre: 'Mesa cuadrada (4)' },
+      { clase: 'mesa', forma: 'redonda', asientos: 2, ancho_cm: 80, alto_cm: 80, nombre: 'Mesa redonda (2)' },
+      { clase: 'mesa', forma: 'redonda', asientos: 4, ancho_cm: 100, alto_cm: 100, nombre: 'Mesa redonda (4)' },
+      { clase: 'mesa', forma: 'rectangular', asientos: 6, ancho_cm: 140, alto_cm: 80, nombre: 'Mesa rectangular (6)' },
+    ],
+  },
+  {
+    id: 'espacios',
+    nombre: 'Espacios / zonas',
+    items: PLANTILLAS_ZONA.map((z) => ({ clase: 'zona', ...z })),
+  },
+  {
+    id: 'operacion',
+    nombre: 'Operación cafetería',
+    items: [
+      'meson', 'barra', 'vitrina', 'vitrina_curva', 'caja', 'cafetera', 'cafe_turco',
+      'vajillero', 'refrigerador', 'lavafondo', 'horno', 'estante', 'carro_cafe',
+    ].map((tipo) => ({ clase: 'objeto', tipo, nombre: Object.fromEntries(TIPOS_OBJETO)[tipo] })),
+  },
+  {
+    id: 'decoracion',
+    nombre: 'Decoración y arquitectura',
+    items: [
+      'planta', 'jardinera', 'alfombra', 'sofa', 'sillon', 'atril',
+      'puerta', 'ventanal', 'pared', 'toldo', 'quitasol',
+    ].map((tipo) => ({ clase: 'objeto', tipo, nombre: Object.fromEntries(TIPOS_OBJETO)[tipo] })),
+  },
+]
+
+/**
+ * Tipografía legible de una etiqueta de objeto: escala con el ancho, permite 1–2 líneas
+ * o abreviatura corta; el nombre completo va siempre en tooltip.
+ */
+export function etiquetaLegible(nombre, ancho, alto) {
+  const texto = String(nombre || '').trim() || '—'
+  const lado = Math.min(Math.max(ancho, 1), Math.max(alto, 1))
+  const estrecho = ancho < 58 || (ancho < 72 && alto > ancho * 1.4)
+  const altoUtil = Math.max(alto - (estrecho ? 8 : 28), 16)
+  let fs = Math.min(Math.max(Math.min(ancho, altoUtil) / (estrecho ? 4.2 : 5.5), 9), 17)
+  const charsPorLinea = Math.max(Math.floor(ancho / (fs * 0.55)), 3)
+  const palabras = texto.split(/\s+/)
+  let lineas = []
+  if (estrecho && texto.length > charsPorLinea) {
+    // Pieza angosta: una sola línea abreviada (sin cortar a mitad de palabra si cabe un acento).
+    const corta = texto.length <= charsPorLinea ? texto
+      : (palabras[0].length <= charsPorLinea ? palabras[0] : `${texto.slice(0, Math.max(charsPorLinea - 1, 2))}…`)
+    lineas = [corta]
+    fs = Math.min(fs, Math.max(ancho / (corta.length * 0.58), 8))
+  } else {
+    let actual = ''
+    for (const p of palabras) {
+      const candidato = actual ? `${actual} ${p}` : p
+      if (candidato.length <= charsPorLinea || !actual) actual = candidato
+      else { lineas.push(actual); actual = p }
+      if (lineas.length >= 2) break
+    }
+    if (lineas.length < 2 && actual) lineas.push(actual)
+    if (lineas.length > 2) lineas = [lineas[0], `${lineas[1].slice(0, Math.max(charsPorLinea - 1, 2))}…`]
+  }
+  const rotar = estrecho && alto > ancho * 1.25
+  return { texto, lineas, fs: Math.round(fs * 10) / 10, rotar, estrecho }
 }
 
-/** Ids de mesas que se pisan entre sí, pisan mobiliario fijo o pisan la etiqueta de una zona (las zonas en sí sí admiten mesas). */
+/** Ids de mesas que se pisan entre sí o pisan mobiliario duro (zonas, alfombras, puertas y ventanales no cuentan). */
 export function mesasEnChoque(mesas, elementos = []) {
   const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const duros = elementos.filter((e) => !esZona(e.tipo) && e.tipo !== 'puerta')
-  const etiquetas = elementos.filter((e) => esZona(e.tipo)).map(bandaEtiquetaZona)
+  const duros = elementos.filter((e) => !sinChoqueConMesas(e.tipo))
   const malas = new Set()
   puestas.forEach((m, i) => {
     puestas.slice(i + 1).forEach((o) => { if (chocan(m, o)) { malas.add(m.mesa_id); malas.add(o.mesa_id) } })
     duros.forEach((e) => { if (chocan(m, e)) malas.add(m.mesa_id) })
-    etiquetas.forEach((e) => { if (chocan(m, e)) malas.add(m.mesa_id) })
   })
   return malas
 }
 
-/** Lugar libre para una zona u objeto nuevo (sin chocar con objetos duros; las zonas pueden superponerse levemente). */
+/** Lugar libre para una zona u objeto nuevo (sin chocar con objetos duros; las zonas/piso pueden superponerse). */
 export function lugarLibreElemento(elementos, plano, ancho, alto, { comoZona = false } = {}) {
   const probe = { x: 0, y: 0, ancho, alto, rotacion: 0, tipo: comoZona ? 'zona' : 'otro' }
-  const otros = comoZona ? elementos.filter((e) => !esZona(e.tipo) && e.tipo !== 'puerta') : elementos.filter((e) => !esZona(e.tipo) && e.tipo !== 'puerta')
+  const otros = elementos.filter((e) => !sinChoqueConMesas(e.tipo))
   for (let y = 0; y + alto <= plano.alto_cm; y += 20) {
     for (let x = 0; x + ancho <= plano.ancho_cm; x += 20) {
       const c = { ...probe, x, y }
@@ -197,6 +278,33 @@ export function mensajeSalon(estado, datos) {
   return 'No se pudo guardar. Intenta de nuevo.'
 }
 
+/** Quita un elemento del plano por índice. Puro: no muta el arreglo original. */
+export function quitarElemento(elementos, indice) {
+  if (indice === null || indice === undefined || indice < 0 || indice >= elementos.length) return [...elementos]
+  return elementos.filter((_, k) => k !== indice)
+}
+
+/** Cuerpo que se envía al guardar el plano (para tests del ciclo agregar → borrar → persistir). */
+export function payloadPlano(medidas, elementos) {
+  return { ancho_cm: medidas.ancho_cm, alto_cm: medidas.alto_cm, elementos: elementos.map((e) => ({ ...e })) }
+}
+
+/** Redimensiona una pieza desde la esquina inferior derecha (no mueve el origen), con snapping a 10 cm. */
+export function redimensionar(pieza, dwCm, dhCm, plano, { min = 30, max = 2000, esMesa = false } = {}) {
+  const minA = esMesa ? 30 : Math.min(min, 10)
+  const maxA = esMesa ? 400 : max
+  const ancho0 = pieza.ancho_cm ?? pieza.ancho
+  const alto0 = pieza.alto_cm ?? pieza.alto
+  const x0 = pieza.pos_x ?? pieza.x ?? 0
+  const y0 = pieza.pos_y ?? pieza.y ?? 0
+  const maxW = Math.max(plano.ancho_cm - x0, minA)
+  const maxH = Math.max(plano.alto_cm - y0, minA)
+  const ancho = Math.min(Math.max(ajustar(ancho0 + dwCm), minA), maxA, maxW)
+  const alto = Math.min(Math.max(ajustar(alto0 + dhCm), minA), maxA, maxH)
+  if (esMesa) return { ancho_cm: ancho, alto_cm: alto }
+  return { ancho, alto }
+}
+
 // Plantilla base Oficina N°14 (Edificio Los Roques, esquina Arturo Prat con Caupolicán).
 // Cotas del plano de detalle 1:50 + lectura del local real (mesón menta, vitrina curva, café turco,
 // vajillero, zona cultural junto a ventanales). Patio/Terraza se agregan con el editor al ampliar.
@@ -204,38 +312,38 @@ export const PLANTILLA_OFICINA_14 = {
   ancho_cm: 450,
   alto_cm: 980,
   elementos: [
-    // Ambientes (etiqueta superior reservada: las mesas no la pisan).
-    { tipo: 'zona', nombre: 'Entrada / Esquina', x: 10, y: 0, ancho: 200, alto: 160, color: 'menta', rotacion: 0 },
-    { tipo: 'zona_espera', nombre: 'Área de espera', x: 150, y: 40, ancho: 294, alto: 279, color: 'teal_claro', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Interior', x: 10, y: 170, ancho: 200, alto: 520, color: 'crema', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 170, ancho: 100, alto: 360, color: 'terracota_suave', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona frío', x: 120, y: 380, ancho: 160, alto: 400, color: 'salvia', rotacion: 0 },
-    { tipo: 'zona', nombre: 'Zona caliente', x: 320, y: 300, ancho: 120, alto: 480, color: 'arena', rotacion: 0 },
-    // Accesos (esquina / interior y estacionamiento)
-    { tipo: 'puerta', nombre: 'Acceso esquina', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0 },
-    { tipo: 'puerta', nombre: 'Acceso estacionamiento', x: 10, y: 900, ancho: 20, alto: 70, rotacion: 0 },
+    // Ambientes (las mesas pueden ir dentro; la etiqueta va fuera del borde superior).
+    { tipo: 'zona', nombre: 'Entrada / Esquina', x: 10, y: 20, ancho: 200, alto: 150, color: 'menta', rotacion: 0 },
+    { tipo: 'zona_espera', nombre: 'Área de espera', x: 150, y: 50, ancho: 294, alto: 269, color: 'teal_claro', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Interior', x: 10, y: 180, ancho: 200, alto: 510, color: 'crema', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona cultural / taller', x: 10, y: 180, ancho: 100, alto: 350, color: 'terracota_suave', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona frío', x: 120, y: 390, ancho: 160, alto: 390, color: 'salvia', rotacion: 0 },
+    { tipo: 'zona', nombre: 'Zona caliente', x: 320, y: 310, ancho: 120, alto: 470, color: 'arena', rotacion: 0 },
+    // Accesos
+    { tipo: 'puerta', nombre: 'Acceso esquina', x: 40, y: 0, ancho: 140, alto: 20, rotacion: 0, color: 'lino' },
+    { tipo: 'puerta', nombre: 'Acceso estacionamiento', x: 10, y: 900, ancho: 20, alto: 70, rotacion: 0, color: 'lino' },
     // Mesón principal menta (frente): espresso, caja y café turco
-    { tipo: 'meson', nombre: 'Mesón', x: 200, y: 360, ancho: 90, alto: 280, rotacion: 0 },
-    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 210, y: 380, ancho: 50, alto: 90, rotacion: 0 },
-    { tipo: 'caja', nombre: 'Caja', x: 215, y: 490, ancho: 60, alto: 80, rotacion: 0 },
-    { tipo: 'cafe_turco', nombre: 'Estación café turco', x: 210, y: 580, ancho: 70, alto: 50, rotacion: 0 },
+    { tipo: 'meson', nombre: 'Mesón', x: 200, y: 360, ancho: 90, alto: 280, rotacion: 0, color: 'menta' },
+    { tipo: 'cafetera', nombre: 'Cafetera espresso', x: 210, y: 380, ancho: 50, alto: 90, rotacion: 0, color: 'lino' },
+    { tipo: 'caja', nombre: 'Caja', x: 215, y: 490, ancho: 60, alto: 80, rotacion: 0, color: 'arena' },
+    { tipo: 'cafe_turco', nombre: 'Estación café turco', x: 210, y: 580, ancho: 70, alto: 50, rotacion: 0, color: 'terracota_suave' },
     // Vitrinas y vajillero
-    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 130, y: 420, ancho: 100, alto: 160, rotacion: 0 },
-    { tipo: 'vajillero', nombre: 'Vajillero', x: 300, y: 400, ancho: 70, alto: 160, rotacion: 0 },
-    { tipo: 'vitrina', nombre: 'Vitrina', x: 140, y: 620, ancho: 90, alto: 120, rotacion: 0 },
-    // Línea caliente / muro derecho (plano)
-    { tipo: 'estante', nombre: 'Estante', x: 395, y: 50, ancho: 45, alto: 140, rotacion: 0 },
-    { tipo: 'horno', nombre: 'Horno eléctrico', x: 385, y: 210, ancho: 55, alto: 85, rotacion: 0 },
-    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 370, y: 420, ancho: 70, alto: 200, rotacion: 0 },
-    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 380, y: 640, ancho: 60, alto: 50, rotacion: 0 },
-    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 145, y: 760, ancho: 90, alto: 100, rotacion: 0 },
-    // Zona cultural: atriles junto a ventanales
-    { tipo: 'atril', nombre: 'Atril', x: 25, y: 220, ancho: 50, alto: 50, rotacion: 0 },
-    { tipo: 'atril', nombre: 'Atril', x: 25, y: 300, ancho: 50, alto: 50, rotacion: 0 },
-    { tipo: 'planta', nombre: 'Planta', x: 30, y: 380, ancho: 40, alto: 40, rotacion: 0 },
+    { tipo: 'vitrina_curva', nombre: 'Vitrina curva', x: 130, y: 420, ancho: 100, alto: 160, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'vajillero', nombre: 'Vajillero', x: 300, y: 400, ancho: 70, alto: 160, rotacion: 0, color: 'arena' },
+    { tipo: 'vitrina', nombre: 'Vitrina', x: 140, y: 620, ancho: 90, alto: 120, rotacion: 0, color: 'teal_claro' },
+    // Línea caliente / muro derecho
+    { tipo: 'estante', nombre: 'Estante', x: 395, y: 50, ancho: 45, alto: 140, rotacion: 0, color: 'lino' },
+    { tipo: 'horno', nombre: 'Horno eléctrico', x: 385, y: 210, ancho: 55, alto: 85, rotacion: 0, color: 'lino' },
+    { tipo: 'meson', nombre: 'Mesón de trabajo', x: 370, y: 420, ancho: 70, alto: 200, rotacion: 0, color: 'salvia' },
+    { tipo: 'lavafondo', nombre: 'Lavafondos', x: 380, y: 640, ancho: 60, alto: 50, rotacion: 0, color: 'teal_claro' },
+    { tipo: 'refrigerador', nombre: 'Refrigerador', x: 145, y: 760, ancho: 90, alto: 100, rotacion: 0, color: 'salvia' },
+    // Zona cultural
+    { tipo: 'atril', nombre: 'Atril', x: 25, y: 220, ancho: 50, alto: 50, rotacion: 0, color: 'crema' },
+    { tipo: 'atril', nombre: 'Atril', x: 25, y: 300, ancho: 50, alto: 50, rotacion: 0, color: 'crema' },
+    { tipo: 'planta', nombre: 'Planta', x: 30, y: 380, ancho: 40, alto: 40, rotacion: 0, color: 'menta' },
     // Fondo
-    { tipo: 'estante', nombre: 'Estante tipo L', x: 250, y: 860, ancho: 120, alto: 50, rotacion: 0 },
-    { tipo: 'bano', nombre: 'Baño del personal', x: 290, y: 870, ancho: 150, alto: 100, rotacion: 0 },
+    { tipo: 'estante', nombre: 'Estante tipo L', x: 250, y: 860, ancho: 120, alto: 50, rotacion: 0, color: 'lino' },
+    { tipo: 'bano', nombre: 'Baño del personal', x: 290, y: 870, ancho: 150, alto: 100, rotacion: 0, color: 'crema' },
   ],
 }
 
