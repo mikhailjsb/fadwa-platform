@@ -103,7 +103,7 @@ export function pilaresPara(roles = []) {
 
 /** Sección de /gestion asociada a una pestaña interna. */
 export function seccionDePestanaGestion(pestana) {
-  if (['financiamiento', 'tesoreria', 'contabilidad'].includes(pestana)) return 'finanzas'
+  if (['pasarelas', 'financiamiento', 'tesoreria', 'contabilidad'].includes(pestana)) return 'finanzas'
   if (['operabilidad'].includes(pestana)) return 'sistema'
   return 'clientes'
 }

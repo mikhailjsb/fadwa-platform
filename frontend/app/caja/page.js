@@ -440,12 +440,24 @@ function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
       <ul className="pedidos-web">
         {pedidos.map((p) => (
           <li key={p.cuenta_id} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
-            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo}`}>
-              <strong className="pedido-codigo">{p.codigo || '·····'}</strong>
+            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo || p.cuenta_id}`}>
+              <strong className="pedido-codigo">{p.pago_confirmado === false ? 'pago…' : (p.codigo || '·····')}</strong>
               <span className="pedido-nombre">{String(p.nombre || '').replace(/^Pedido web\s*/i, '') || 'Cliente'}</span>
               <span className="insignia">{ESTADO_WEB[p.estado] || p.estado}</span>
               <span className="chico">{p.por_cobrar_clp > 0 ? `por cobrar ${pesos(p.por_cobrar_clp)}` : 'pagado'}</span>
+              {p.aviso && (
+                <span className="chico" data-testid={`aviso-${p.cuenta_id}`}>
+                  Aviso: {AVISO_ESTADO[p.aviso.estado] || p.aviso.estado}
+                </span>
+              )}
             </button>
+            {p.aviso?.wa_me && (
+              <a className="chico" href={p.aviso.wa_me} target="_blank" rel="noopener noreferrer"
+                data-testid={`wa-listo-${p.cuenta_id}`}
+                onClick={(e) => e.stopPropagation()}>
+                Avisar por WhatsApp
+              </a>
+            )}
           </li>
         ))}
       </ul>
@@ -453,7 +465,13 @@ function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
   )
 }
 
-const ESTADO_WEB = { en_preparacion: 'en preparación', listo: 'listo para entregar', entregado: 'entregado' }
+const ESTADO_WEB = {
+  pendiente_pago: 'pago pendiente',
+  en_preparacion: 'en preparación',
+  listo: 'listo para entregar',
+  entregado: 'entregado',
+}
+const AVISO_ESTADO = { pendiente: 'pendiente', enviado: 'enviado', manual: 'manual' }
 
 function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
   const [nombre, setNombre] = useState('')

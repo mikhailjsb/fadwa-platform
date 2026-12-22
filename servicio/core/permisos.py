@@ -127,6 +127,16 @@ _GETNET = {
 for _rol, _acciones in _GETNET.items():
     PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
 
+# Pasarelas de pago (#222): configuración solo administración/gerencia; finanzas y auditoría leen.
+_PASARELAS = {
+    "administracion": {"ver_pasarelas", "configurar_pasarelas"},
+    "gerencia": {"ver_pasarelas", "configurar_pasarelas"},
+    "finanzas": {"ver_pasarelas"},
+    "auditoria": {"ver_pasarelas"},
+}
+for _rol, _acciones in _PASARELAS.items():
+    PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
+
 
 # RF-060: cuentas privilegiadas con autenticación reforzada (segundo factor TOTP de Herencia).
 ROLES_CON_DOBLE_FACTOR = frozenset({"administracion", "finanzas", "gerencia", "compras", "supervisor"})
