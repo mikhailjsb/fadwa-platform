@@ -8,6 +8,7 @@ import { PanelInteligencia } from './inteligencia.js'
 import { PanelFidelizacion } from './fidelizacion.js'
 import { PanelFinanciamiento } from './financiamiento.js'
 import { PanelMercado } from './mercado.js'
+import { PanelCompetencia } from './competencia.js'
 import { PanelOperabilidad } from './operabilidad.js'
 import { PanelTesoreriaExterna } from './tesoreria_externa.js'
 import { PanelCredito } from './credito.js'
@@ -52,6 +53,7 @@ export default function Gestion() {
     ['fidelizacion', 'Fidelización y puntos'],
     ...(veFinanciamiento ? [['financiamiento', 'Financiamiento']] : []),
     ['mercado', 'Mercado y eventos'],
+    ['competencia', 'Competencia'],
     ['tesoreria', 'Getnet y DTE (sim.)'],
     ['credito', 'Crédito empresas (sim.)'],
     ['contabilidad', 'Nubox y personal (sim.)'],
@@ -80,6 +82,7 @@ export default function Gestion() {
             {pestana === 'financiamiento' && veFinanciamiento && (
               <PanelFinanciamiento puedeGestionar={veFinanciamiento} esGerencia={esGerencia} ejecutar={ejecutar} />
             )}
+            {pestana === 'competencia' && sucursal && <PanelCompetencia sucursal={sucursal} puedeGestionar={puedeOperar} />}
             {pestana === 'mercado' && sucursal && <PanelMercado sucursal={sucursal} puedeGestionar={puedeOperar} ejecutar={ejecutar} />}
             {pestana === 'tesoreria' && sucursal && (
               <PanelTesoreriaExterna sucursal={sucursal} puedeOperar={puedeTesoreria} ejecutar={ejecutar} />

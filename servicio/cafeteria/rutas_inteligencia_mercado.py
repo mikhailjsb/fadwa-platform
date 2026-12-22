@@ -5,11 +5,13 @@ from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..rutas import comun
 from . import colector_mercado, descubrimiento_mercado
 from .inteligencia_mercado import InteligenciaMercado
+from .vistas_mercado import VistasMercado, informe_a_csv
 from .rutas import _nucleo
 
 router = APIRouter(prefix="/cafeteria/mercado")
@@ -249,3 +251,35 @@ def cancelar_evento(evento_id: str, datos: Motivo,
                     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
         return mi.cancelar_evento_local(actor, empresa, evento_id, datos.motivo)
+
+
+# ------------------------------------------------------------------ vistas de solo lectura (SDD-14)
+@router.get("/fuentes/estado")
+def estado_de_fuentes(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Panel de fuentes: vigencia, cuota, presupuesto, bloqueos y alertas."""
+    with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
+        return v.estado_fuentes(actor, empresa)
+
+
+@router.get("/comparativa-precios")
+def comparativa_de_precios(sucursal_id: str | None = Query(default=None, max_length=80), categoria: str | None = Query(default=None, max_length=80),
+                           competidor_id: str | None = Query(default=None, max_length=80), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
+        return v.comparativa_precios(actor, empresa, sucursal_id, categoria, competidor_id)
+
+
+@router.get("/alertas-precios")
+def alertas_de_precios(umbral_pct: float = Query(default=10.0, ge=1, le=100), dias: int = Query(default=30, ge=1, le=365),
+                       sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
+        return v.alertas_precios(actor, empresa, umbral_pct, dias)
+
+
+@router.get("/competidores/{competidor_id}/informe")
+def informe_del_competidor(competidor_id: str, formato: str = Query(default="json", pattern="^(json|csv)$"),
+                           sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
+        informe = v.informe_competidor(actor, empresa, competidor_id)
+    if formato == "csv":
+        return PlainTextResponse(informe_a_csv(informe), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="informe-{competidor_id}.csv"', "Cache-Control": "no-store"})
+    return informe
