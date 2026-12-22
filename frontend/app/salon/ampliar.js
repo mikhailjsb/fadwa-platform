@@ -235,18 +235,18 @@ export default function AmpliarPlano({
                 onMoverMesa={(id, pos) => cambiar(id, pos)}
                 onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))} />
             </div>
+            {zonas.length > 0 && (
+              <ul className="leyenda leyenda-ambientes chico" aria-label="Ambientes">
+                {zonas.map((z, i) => {
+                  const c = colorAmbiente(z.color || (z.tipo === 'zona_espera' ? 'teal_claro' : 'salvia'))
+                  return <li key={`${z.nombre}-${i}`}><i className="l-ambiente" style={{ background: c.fill, borderColor: c.stroke }} /> {z.nombre}</li>
+                })}
+              </ul>
+            )}
           </div>
-          {zonas.length > 0 && (
-            <ul className="leyenda leyenda-ambientes chico" aria-label="Ambientes">
-              {zonas.map((z, i) => {
-                const c = colorAmbiente(z.color || (z.tipo === 'zona_espera' ? 'teal_claro' : 'salvia'))
-                return <li key={`${z.nombre}-${i}`}><i className="l-ambiente" style={{ background: c.fill, borderColor: c.stroke }} /> {z.nombre}</li>
-              })}
-            </ul>
-          )}
 
           <aside className="salon-lateral">
-            <section className="panel bandeja-mesas" data-testid="bandeja-sin-ubicar">
+            <section className="bandeja-mesas" data-testid="bandeja-sin-ubicar">
               <h3>Mesas sin ubicar</h3>
               {fuera.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
               {fuera.length > 0 && (

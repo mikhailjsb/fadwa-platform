@@ -207,16 +207,22 @@ export default function PlanoSalon({
         )
       })}
 
-      {/* Etiquetas de zona al frente: nunca quedan tapadas por mesas. */}
+      {/* Etiquetas de zona al frente: nunca quedan tapadas por mesas; el nombre completo cabe sin cortarse a mitad. */}
       {zonas.map(({ e, i }) => {
         const p = posicion('elemento', i, { x: e.x, y: e.y })
         const col = colorDeZona(e)
-        const bw = Math.min(e.ancho - 20, Math.max(140, e.nombre.length * 11 + 36))
-        const bh = Math.min(ALTO_ETIQUETA_ZONA - 12, 34)
+        const largo = (e.nombre || '').length
+        const fs = largo > 22 ? 12 : largo > 16 ? 13 : 15
+        const needed = Math.round(largo * fs * 0.62 + 28)
+        // Puede sobresalir un poco de la zona estrecha para no truncar «Área de espera» / «Entrada / Esquina».
+        const bw = Math.min(Math.max(needed, 100), Math.max(e.ancho - 8, Math.min(needed, 260)), 280)
+        const bh = Math.min(ALTO_ETIQUETA_ZONA - 10, 36)
         return (
-          <g key={`badge-${i}`} transform={`translate(${p.x + 12} ${p.y + 10})`} className="plano-zona-badge" pointerEvents="none">
+          <g key={`badge-${i}`} transform={`translate(${p.x + 8} ${p.y + 8})`} className="plano-zona-badge" pointerEvents="none">
             <rect width={bw} height={bh} rx="10" fill="var(--paper)" stroke={col.stroke} strokeWidth="1.8" />
-            <text x={14} y={bh / 2 + 1} dominantBaseline="middle" className="plano-zona-badge-texto" fill={col.stroke} fontSize="16">{e.nombre}</text>
+            <foreignObject x={0} y={0} width={bw} height={bh}>
+              <div className="plano-zona-badge-texto" style={{ color: col.stroke, fontSize: `${fs}px`, lineHeight: `${bh}px` }}>{e.nombre}</div>
+            </foreignObject>
           </g>
         )
       })}

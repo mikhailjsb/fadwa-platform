@@ -346,7 +346,7 @@ export default function Caja() {
                   seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
                   onSeleccionar={(id) => { const m = mesas.find((x) => x.mesa_id === id); if (m && !ocupado) (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id)) }} />
                 <div className="plano-caja-acciones">
-                  <button type="button" className="primario" onClick={() => setAmpliarPlano(true)} data-testid="ampliar-plano-btn">
+                  <button type="button" className="primario" onClick={() => { cargarSucursal(); setAmpliarPlano(true) }} data-testid="ampliar-plano-btn">
                     {puedeOrdenarSalon ? 'Ordenar salón' : 'Ampliar plano'}
                   </button>
                   <span className="chico">{mesasPlano.filter((m) => m.activa !== false && m.pos_x != null).length} en el plano</span>
