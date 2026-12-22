@@ -51,4 +51,13 @@ def exportar_csv(
 ) -> Response:
     with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
         contenido = intel.exportar_csv(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
-    return Response(content=contenido, media_type="text/csv; charset=utf-8")
+    nombre = f"inteligencia_{sucursal_id}.csv".replace("/", "-")
+    return Response(
+        content=contenido,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )

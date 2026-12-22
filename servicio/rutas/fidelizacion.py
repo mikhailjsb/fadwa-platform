@@ -84,7 +84,8 @@ def publicar(
 
     try:
         codigo, cuerpo = idempotencia.ejecutar(conexion, sesion.empresa_id, clave,
-                                               {"operacion": "fidelizacion_publicar", "nota": nota}, operacion)
+                                               {"operacion": "fidelizacion_publicar", "nota": nota}, operacion,
+                                               usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()

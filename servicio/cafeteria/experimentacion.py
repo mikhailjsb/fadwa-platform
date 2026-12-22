@@ -162,7 +162,7 @@ class Experimentacion(Nucleo):
             return {"experimento_id": destino, "version": version, "estado": "plan"}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "planear_experimento", {"sucursal": sucursal_id, "id": experimento_id,
+            return self._ejecutar(actor, empresa_id, clave, "planear_experimento", {"sucursal": sucursal_id, "id": experimento_id,
                                                                             "plan": _json(plan)}, operacion)
 
     def _transicion(self, actor: Actor, empresa_id: str, experimento_id: str, permiso: str, desde: tuple, hacia: str | None) -> tuple[str, int]:

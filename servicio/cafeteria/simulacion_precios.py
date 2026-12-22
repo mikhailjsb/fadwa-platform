@@ -201,7 +201,7 @@ class SimulacionPrecios(Nucleo):
         cuerpo = {"sucursal": sucursal_id, "producto": producto_id, "escenarios": escenarios, "costo": costo_manual,
                   "elasticidad": None if e is None else str(e), "benchmark": benchmark, "vigencia": vigencia_dias}
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "simular_precio", cuerpo, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "simular_precio", cuerpo, operacion)
 
     def decidir(self, actor: Actor, empresa_id: str, simulacion_id: str, decision: str, motivo: str | None) -> dict:
         """Aprueba o rechaza la recomendación. No cambia precios: un cambio de precio es el flujo de RF-010."""

@@ -75,12 +75,16 @@ def subtotal_turno(turno_id: str, sesion=Depends(comun.requerir_sesion), conexio
 
 
 @router.post("/transacciones/{referencia}/decision")
-def decidir(referencia: str, datos: Decision, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def decidir(referencia: str, datos: Decision, idempotency_key: str | None = Header(default=None),
+            sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion, ConciliacionGetnet) as (a, actor, empresa):
-        return a.decidir(actor, empresa, referencia, datos.tipo, datos.decision, datos.motivo)
+        return a.decidir(actor, empresa, referencia, datos.tipo, datos.decision, datos.motivo, clave=clave)
 
 
 @router.post("/transacciones/{referencia}/confirmar-pago")
-def confirmar_pago(referencia: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def confirmar_pago(referencia: str, idempotency_key: str | None = Header(default=None),
+                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion, ConciliacionGetnet) as (a, actor, empresa):
-        return a.confirmar_pago_pendiente(actor, empresa, referencia)
+        return a.confirmar_pago_pendiente(actor, empresa, referencia, clave=clave)

@@ -222,7 +222,7 @@ class Encargos(Abastecimiento):
                                      "encargos": [{k: r[k] for k in ("tipo", "id", "version", "reemplaza_a")} for r in resultado]})
                 return {"revision": revision, "encargos": resultado, "cambios": cambios}
 
-            return self._ejecutar(empresa_id, clave, "revisar_encargo",
+            return self._ejecutar(actor, empresa_id, clave, "revisar_encargo",
                                   {"tipo": tipo, "id": doc_id, "lineas": lineas, "motivo": motivo, "version": version_esperada},
                                   operacion)
 

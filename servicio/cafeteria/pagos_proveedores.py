@@ -206,7 +206,7 @@ class CuentasPorPagar(Nucleo):
             return self._pagos(empresa_id, pago_id)[0]
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_pago_proveedor",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_pago_proveedor",
                                   {"proveedor": proveedor_id, "fecha": fecha.isoformat(), "medio": medio, "comprobante": comprobante,
                                    "monto": monto, "aplicaciones": limpias, "nota": nota}, operacion)
 
@@ -239,7 +239,7 @@ class CuentasPorPagar(Nucleo):
             return self._pagos(empresa_id, pago_id)[0]
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "aplicar_anticipo", {"pago": pago_id, "aplicaciones": limpias}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "aplicar_anticipo", {"pago": pago_id, "aplicaciones": limpias}, operacion)
 
     def anular_pago(self, actor: Actor, empresa_id: str, pago_id: str, motivo: str) -> dict:
         """Deja sin efecto un pago mal anotado: lo que cubría vuelve a deberse. No devuelve dinero."""

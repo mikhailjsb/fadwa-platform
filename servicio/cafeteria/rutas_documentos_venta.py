@@ -37,16 +37,19 @@ def _evidencia_vt01() -> bool:
 @router.post("/pagos/{pago_id}")
 def emitir(pago_id: str, datos: Emision | None = None, idempotency_key: str | None = Header(default=None),
            sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     datos = datos or Emision()
     with _nucleo(sesion, conexion, DocumentosVenta) as (a, actor, empresa):
         return a.emitir(actor, empresa, pago_id, modo=datos.modo, resultado_emisor=datos.resultado_emisor,
-                        protocolo_aprobado=_evidencia_vt01(), clave=idempotency_key)
+                        protocolo_aprobado=_evidencia_vt01(), clave=clave)
 
 
 @router.post("/{documento_id}/conciliacion")
-def conciliar(documento_id: str, datos: Conciliacion, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def conciliar(documento_id: str, datos: Conciliacion, idempotency_key: str | None = Header(default=None),
+              sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion, DocumentosVenta) as (a, actor, empresa):
-        return a.conciliar(actor, empresa, documento_id, datos.resultado)
+        return a.conciliar(actor, empresa, documento_id, datos.resultado, clave=clave)
 
 
 @router.get("/cuentas/{cuenta_id}")

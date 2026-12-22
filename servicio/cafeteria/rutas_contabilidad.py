@@ -53,12 +53,16 @@ def exportar(periodo: str, datos: Exportar, idempotency_key: str | None = Header
 
 
 @router.post("/exportaciones/{lote_id}/envio")
-def enviar(lote_id: str, datos: Envio, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def enviar(lote_id: str, datos: Envio, idempotency_key: str | None = Header(default=None),
+           sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion, ContabilidadSimulada) as (a, actor, empresa):
-        return a.enviar(actor, empresa, lote_id, rechazar=datos.rechazar, modo=datos.modo)
+        return a.enviar(actor, empresa, lote_id, rechazar=datos.rechazar, modo=datos.modo, clave=clave)
 
 
 @router.post("/exportaciones/{lote_id}/reverso")
-def revertir(lote_id: str, datos: Reverso, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def revertir(lote_id: str, datos: Reverso, idempotency_key: str | None = Header(default=None),
+             sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion, ContabilidadSimulada) as (a, actor, empresa):
-        return a.revertir(actor, empresa, lote_id, datos.motivo)
+        return a.revertir(actor, empresa, lote_id, datos.motivo, clave=clave)
