@@ -25,6 +25,19 @@ from .operacion import Nucleo, TransicionInvalida
 ZONA_CHILE = ZoneInfo("America/Santiago")
 AGRUPACIONES_D14 = ("dia", "semana", "mes", "hora", "tipo")
 CANALES_VALIDOS = ("pos", "qr_publico", "virtual", "credito")
+INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _celda(valor) -> str:
+    """Neutraliza celdas que una planilla interpretaría como fórmula (CSV injection)."""
+    if valor is None:
+        return ""
+    if isinstance(valor, bool):
+        return "Sí" if valor else "No"
+    texto = str(valor)
+    if not isinstance(valor, (int, float, Decimal)) and texto[:1] in INICIO_FORMULA:
+        return "'" + texto
+    return texto
 
 
 def _rango_fechas(desde: date | None, hasta: date | None) -> tuple[datetime, datetime, str, str]:
@@ -453,11 +466,11 @@ class InteligenciaInterna(Nucleo):
             )
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["# origen", rep["metadatos"]["origen"]])
-        w.writerow(["# periodo", f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}"])
-        w.writerow(["# denominador", rep["metadatos"]["denominador"]])
-        w.writerow(["# cobertura_costo_pct", rep["metadatos"]["cobertura_costo_pct"]])
-        w.writerow(["# datos_faltantes", ";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno"])
+        w.writerow([_celda("# origen"), _celda(rep["metadatos"]["origen"])])
+        w.writerow([_celda("# periodo"), _celda(f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}")])
+        w.writerow([_celda("# denominador"), _celda(rep["metadatos"]["denominador"])])
+        w.writerow([_celda("# cobertura_costo_pct"), _celda(rep["metadatos"]["cobertura_costo_pct"])])
+        w.writerow([_celda("# datos_faltantes"), _celda(";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno")])
         w.writerow([
             "posicion", "producto_id", "nombre", "estacion", "unidades_brutas", "unidades_devueltas",
             "unidades_netas", "ventas_netas_clp", "costo_historico_clp", "margen_contribucion_ref_clp",
@@ -465,10 +478,106 @@ class InteligenciaInterna(Nucleo):
         ])
         for r in rep["ranking"]:
             w.writerow([
+                _celda(r["posicion"]), _celda(r["producto_id"]), _celda(r["nombre"]), _celda(r["estacion"]),
+                _celda(r["unidades_brutas"]), _celda(r["unidades_devueltas"]), _celda(r["unidades_netas"]),
+                _celda(r["ventas_netas_clp"]),
+                "" if r["costo_historico_clp"] is None else _celda(r["costo_historico_clp"]),
+                "" if r["margen_contribucion_ref_clp"] is None else _celda(r["margen_contribucion_ref_clp"]),
+                _celda(r["rotacion_diaria"]), _celda(r["disponibilidad"]),
+            ])
+        return buf.getvalue()
+
+    def filas_exportacion(
+        self,
+        actor: Actor,
+        empresa_id: str,
+        sucursal_id: str,
+        *,
+        desde: date | None = None,
+        hasta: date | None = None,
+        canal: str | None = None,
+    ) -> tuple[list[str], list[list]]:
+        """Encabezado y filas del ranking comercial (para Excel/PDF), con celdas ya neutralizadas."""
+        actor.exigir("exportar_inteligencia_interna", empresa_id, sucursal_id)
+        rep = self.reporte_comercial(actor, empresa_id, sucursal_id, desde=desde, hasta=hasta, canal=canal)
+        encabezado = [
+            "posicion", "producto_id", "nombre", "estacion", "unidades_brutas", "unidades_devueltas",
+            "unidades_netas", "ventas_netas_clp", "costo_historico_clp", "margen_contribucion_ref_clp",
+            "rotacion_diaria", "disponibilidad",
+        ]
+        filas = []
+        for r in rep["ranking"]:
+            filas.append([
                 r["posicion"], r["producto_id"], r["nombre"], r["estacion"], r["unidades_brutas"],
                 r["unidades_devueltas"], r["unidades_netas"], r["ventas_netas_clp"],
                 "" if r["costo_historico_clp"] is None else r["costo_historico_clp"],
                 "" if r["margen_contribucion_ref_clp"] is None else r["margen_contribucion_ref_clp"],
                 r["rotacion_diaria"], r["disponibilidad"],
             ])
-        return buf.getvalue()
+        return encabezado, filas
+
+    def resumen_diario(self, actor: Actor, empresa_id: str, sucursal_id: str, *, fecha: date | None = None) -> dict:
+        """Cinco señales accionables del día: venta vs promedio semanal, hora punta, top 5, quiebres y mermas."""
+        actor.exigir("ver_inteligencia_interna", empresa_id, sucursal_id)
+        self._verificar_sucursal(empresa_id, sucursal_id)
+        dia = fecha or datetime.now(ZONA_CHILE).date()
+        semana_ini = dia - timedelta(days=6)
+        comercial_hoy = self.reporte_comercial(actor, empresa_id, sucursal_id, desde=dia, hasta=dia)
+        comercial_sem = self.reporte_comercial(actor, empresa_id, sucursal_id, desde=semana_ini, hasta=dia)
+        d14_hora = self.estadisticas_d14(actor, empresa_id, sucursal_id, agrupar_por="hora", desde=dia, hasta=dia)
+        venta_hoy = int(comercial_hoy["totales"]["ventas_netas_clp"] or 0)
+        venta_sem = int(comercial_sem["totales"]["ventas_netas_clp"] or 0)
+        promedio_semana = int(round(venta_sem / 7)) if venta_sem else 0
+        hora_punta = None
+        if d14_hora["series"]:
+            mejor = max(d14_hora["series"], key=lambda s: (s["ventas_clp"], s["unidades"]))
+            hora_punta = {"hora": mejor["clave"], "ventas_clp": mejor["ventas_clp"], "unidades": mejor["unidades"]}
+        top5 = [
+            {"producto_id": r["producto_id"], "nombre": r["nombre"], "unidades_netas": r["unidades_netas"],
+             "ventas_netas_clp": r["ventas_netas_clp"]}
+            for r in comercial_hoy["ranking"][:5] if r["unidades_netas"] > 0
+        ]
+        quiebres = [
+            {"producto_id": r["producto_id"], "nombre": r["nombre"], "disponibilidad": r["disponibilidad"]}
+            for r in comercial_hoy["ranking"]
+            if r.get("disponibilidad") == "quiebre_stock" or (r.get("insumos_sin_stock") or [])
+        ][:10]
+        # Insumos bajo el mínimo de reposición (stock bajo operativo).
+        bajo_minimo = self.c.execute(
+            "SELECT i.id, i.nombre, COALESCE(sum(k.cantidad), 0), r.minimo FROM insumos i "
+            "JOIN cafeteria_reposicion r ON r.empresa_id = i.empresa_id AND r.sucursal_id = %s AND r.insumo_id = i.id "
+            "LEFT JOIN movimientos_kardex k ON k.empresa_id = i.empresa_id AND k.sucursal_id = r.sucursal_id "
+            " AND k.insumo_id = i.id AND k.causa <> 'regularizacion' "
+            "WHERE i.empresa_id = %s AND r.minimo IS NOT NULL "
+            "GROUP BY i.id, i.nombre, r.minimo "
+            "HAVING COALESCE(sum(k.cantidad), 0) <= r.minimo "
+            "ORDER BY i.nombre LIMIT 10",
+            (sucursal_id, empresa_id),
+        ).fetchall()
+        for iid, nom, saldo, minimo in bajo_minimo:
+            if not any(q["producto_id"] == iid for q in quiebres):
+                quiebres.append({
+                    "producto_id": iid, "nombre": nom, "disponibilidad": "stock_bajo",
+                    "saldo": float(saldo), "minimo": float(minimo),
+                })
+        quiebres = quiebres[:10]
+        # Mermas del día (unidades).
+        ini_dt = datetime.combine(dia, time.min, tzinfo=ZONA_CHILE)
+        fin_dt = datetime.combine(dia + timedelta(days=1), time.min, tzinfo=ZONA_CHILE)
+        merma = self.c.execute(
+            "SELECT COALESCE(sum(-cantidad), 0), count(*) FROM movimientos_kardex "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND causa = 'merma' "
+            "AND creado_en >= %s AND creado_en < %s",
+            (empresa_id, sucursal_id, ini_dt, fin_dt),
+        ).fetchone()
+        return {
+            "sucursal_id": sucursal_id,
+            "fecha": dia.isoformat(),
+            "venta_dia_clp": venta_hoy,
+            "promedio_semana_clp": promedio_semana,
+            "delta_vs_promedio_clp": venta_hoy - promedio_semana,
+            "hora_punta": hora_punta,
+            "top5": top5,
+            "quiebres_stock": quiebres,
+            "mermas_dia": {"unidades": float(merma[0] or 0), "movimientos": int(merma[1] or 0)},
+        }

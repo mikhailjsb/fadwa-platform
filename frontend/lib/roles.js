@@ -130,4 +130,11 @@ export function pilarActivo(pilar, pathname, search = '') {
   })
 }
 
-export { PANTALLAS, PILARES, ROLES_GESTION }
+/** Costos, márgenes y utilidades: solo administración, finanzas y gerencia (como en el servicio). */
+const ROLES_COSTOS = ['administracion', 'finanzas', 'gerencia']
+
+export function puedeVerCostos(roles = []) {
+  return ROLES_COSTOS.some((r) => roles.includes(r))
+}
+
+export { PANTALLAS, PILARES, ROLES_GESTION, ROLES_COSTOS }
