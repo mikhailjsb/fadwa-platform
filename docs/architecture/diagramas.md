@@ -1,4 +1,4 @@
-# Diagramas del sistema (actualizado 2026-12-22 · v0.9.0)
+# Diagramas del sistema (actualizado 2026-12-22 · v0.10.0)
 
 Todos los diagramas describen lo que está **implementado y desplegado en staging**; lo planificado va rotulado como tal. Complementan
 [`README.md`](README.md) (capas y módulos) y [`modelo-relacional.md`](modelo-relacional.md) (MER y MR generados del esquema real).
@@ -13,7 +13,7 @@ flowchart LR
         Web["web · fadwa-landing<br/>borde público sin estado"]
         Front["front · Next.js 16<br/>pantallas operativas"]
         API["platform · FastAPI<br/>reglas, permisos, auditoría"]
-        PG[("Postgres 16<br/>154 tablas · 70 migraciones")]
+        PG[("Postgres 16<br/>154 tablas · 71 migraciones")]
         Club["club · sistema de puntos<br/>(sin desplegar)"]
     end
     Web -->|"Bearer · carta y pedidos"| API
@@ -214,8 +214,8 @@ Cada garantía tiene prueba automática; el E2E en Firefox las comprueba contra 
 
 ```mermaid
 flowchart TB
-    L["Local"] --> H["harness.py · 585 PASS<br/>PostgreSQL desechable"]
-    L --> FT["Front · 102 PASS + next build"]
+    L["Local"] --> H["harness.py · 598 PASS<br/>PostgreSQL desechable"]
+    L --> FT["Front · 110 PASS + next build"]
     L --> LT["Landing · 78 OK"]
     S["Staging"] --> E1["e2e_firefox_staging.py · 54 PASS<br/>Firefox visible, cada request registrado"]
     S --> E2["e2e_roles_firefox.py · 10 PASS<br/>ingreso por rol y primer ingreso"]

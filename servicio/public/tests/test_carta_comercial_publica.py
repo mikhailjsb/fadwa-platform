@@ -62,8 +62,8 @@ def entorno_comercial():
         app = crear_app(configuracion=cargar_desde_entorno())
         TestClient(app).get("/salud")
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas VALUES (%s, '76000049-6', 'Fadwa comercial')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería')", (EMP,))
+            c.execute("INSERT INTO empresas VALUES (%s, '76000049-6', 'Fadwa comercial') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería') ON CONFLICT DO NOTHING", (EMP,))
             c.execute(
                 "INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) "
                 "VALUES (%s, %s, 'CAFETERIA', 'Centro', true)",

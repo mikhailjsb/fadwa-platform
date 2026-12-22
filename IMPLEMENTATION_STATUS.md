@@ -147,3 +147,20 @@ Versión del producto: **`0.9.0`**; landing `0.7.1`. Harness **585 PASS / 0 FAIL
 | Plano en la caja y panel de pedidos de internet | TESTED | `frontend/app/caja/page.js`, `…/pedidos-web` | `test_pedidos_publicos.py` |
 | Posición real de cada equipo del plano de la cafetería | **Aproximada** | plantilla de la Oficina N°14 | corregir arrastrando; no hay escala digital |
 | Juntar cuentas de mesas unidas; programar una distribución por fecha | **No existe** | — | ADR-0026 |
+
+
+## Corte 2026-12-22 (noche) · versión 0.10.0 (competencia)
+
+Versión del producto: **`0.10.0`**; landing `0.7.1`. Harness **598 PASS / 0 FAIL / 1 omitida**; frontend **110 PASS**. SDD v1.1 sin cambios; ningún requisito pasa a `ACCEPTED` sin el acta v1.1.
+
+| Historia (issue) | Estado | Dónde |
+|---|---|---|
+| Estado de fuentes, cuotas y presupuesto (#206) | TESTED | `…/mercado/fuentes/estado`, pestaña Competencia |
+| Comparativa de precios con la carta propia (#202) | TESTED | `…/mercado/comparativa-precios` |
+| Alertas de cambio y promociones nuevas (#204) | TESTED | `…/mercado/alertas-precios` |
+| Informe por competidor, exportable (#205) | TESTED | `…/mercado/competidores/{id}/informe` |
+| Descubrimiento por zona en pantalla (#203) | TESTED (sin paginación de zonas grandes) | `/gestion` → Competencia |
+| Horas de publicación, hashtags, interacción y contacto público (#198, #199, #200, #201) | **No existen** | requieren una fuente de redes sociales aprobada y con licencia comercial (RF-085) |
+| Integraciones reales SII, Getnet, Nubox, Previred, crédito (#10, #24 a #28) | Simulación | exigen evidencia de cada proveedor (VT-01 a VT-04) |
+| Adenda v1.2 (#52, #53, #54) | No aprobada | prohibido implementar según `AGENTS.md` |
+| Modelo de datos | 154 tablas, 234 claves foráneas, 71 migraciones | `docs/architecture/modelo-relacional.md` | la migración `0147` (PR #215) agregó las claves de `empresa_id` que faltaban en tablas de negocio: quedan 8 tablas sin esa clave (antes 18) |

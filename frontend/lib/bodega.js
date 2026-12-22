@@ -4,6 +4,27 @@
 
 const UNIDADES = { g: 'g', ml: 'ml', u: 'u', porcion: 'porc.' }
 
+/** Etiqueta corta de la unidad del maestro (g, ml, u, porc.). Vacío si no hay unidad. */
+export function etiquetaUnidad(unidad) {
+  if (unidad === null || unidad === undefined || unidad === '') return ''
+  return UNIDADES[unidad] || String(unidad)
+}
+
+function sinTildes(s) {
+  return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+/** Filtra existencias por nombre/id y unidad del maestro. */
+export function filtrarExistencias(lista, { texto = '', unidad = '' } = {}) {
+  const q = sinTildes(String(texto || '').trim())
+  const u = String(unidad || '').trim()
+  return (lista || []).filter((x) => {
+    if (u && x.unidad !== u) return false
+    if (q && !sinTildes(x.nombre).includes(q) && !sinTildes(x.insumo_id).includes(q)) return false
+    return true
+  })
+}
+
 function numero(v) {
   if (v === '' || v === null || v === undefined) return 0
   const n = Number(String(v).replace(',', '.'))
@@ -48,7 +69,8 @@ export function lineaVacia() {
 export function cantidad(v, unidad) {
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${UNIDADES[unidad] || unidad || ''}`.trim()
+  const u = etiquetaUnidad(unidad)
+  return u ? `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${u}` : n.toLocaleString('es-CL', { maximumFractionDigits: 2 })
 }
 
 /** Cantidad escrita por la persona (acepta coma decimal). null si no es un número mayor que cero. */

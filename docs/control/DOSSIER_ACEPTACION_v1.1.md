@@ -1,6 +1,6 @@
 # Dossier de aceptación v1.1 (borrador mecánico)
 
-Generado por `scripts/dossier_aceptacion.py` sobre `c94a89b0` con la corrida `evidence/runs/20261222T151556Z_c94a89b0.json` ({'PASS': 585, 'FAIL': 0, 'ERROR': 0, 'SKIPPED': 1}). **No es la aceptación**: ningún requisito pasa a ACCEPTED hasta el acta v1.1 de Gerencia (B-16).
+Generado por `scripts/dossier_aceptacion.py` sobre `5e7a1074` con la corrida `evidence/runs/20261222T160558Z_5e7a1074.json` ({'PASS': 587, 'FAIL': 0, 'ERROR': 0, 'SKIPPED': 1}). **No es la aceptación**: ningún requisito pasa a ACCEPTED hasta el acta v1.1 de Gerencia (B-16).
 
 La clasificación solo comprueba que las pruebas citadas en la matriz existen y pasan en la corrida vigente y que los archivos de evidencia existen. No juzga si la prueba cubre el requisito: eso lo revisa una persona.
 
@@ -56,13 +56,13 @@ La clasificación solo comprueba que las pruebas citadas en la matriz existen y 
 | RF-072 | P1 | Agotamiento, mínimos y Excel (D-03, D-09) | LISTO_PARA_FIRMA | 6/6 | 6 |  |
 | RF-073 | P1 | Catálogo y discontinuación (SDD-10; D-04 bloqueo por insumos permanece RETIRED) | LISTO_PARA_FIRMA | 2/2 | 6 |  |
 | RF-075 | P1 | Inteligencia comercial interna (SDD-12) y precios de mercado (D-06) | LISTO_PARA_FIRMA | 3/3 | 7 |  |
-| RF-076 | P1 | Registro de competidores/fuentes (SDD-14) y encargos/perfil Enrique (D-07, D-08, D-11) | LISTO_PARA_FIRMA | 3/3 | 7 |  |
-| RF-077 | P1 | Recolección OSINT autorizada (SDD-14; D-10 en RF-073) | LISTO_PARA_FIRMA | 2/2 | 6 |  |
+| RF-076 | P1 | Registro de competidores/fuentes (SDD-14) y encargos/perfil Enrique (D-07, D-08, D-11) | LISTO_PARA_FIRMA | 3/3 | 9 |  |
+| RF-077 | P1 | Recolección OSINT autorizada (SDD-14; D-10 en RF-073) | LISTO_PARA_FIRMA | 2/2 | 7 |  |
 | RF-078 | P1 | Extracción/normalización (SDD-14) y retiros/aviso (D-12) | LISTO_PARA_FIRMA | 3/3 | 11 |  |
 | RF-079 | P1 | Tendencias y oportunidades (SDD-14) | LISTO_PARA_FIRMA | 2/2 | 2 |  |
 | RF-080 | P2 | Eventos locales (SDD-14) y estadísticas D-14 | LISTO_PARA_FIRMA | 2/2 | 2 |  |
 | RF-082 | P1 | Promociones y merma | LISTO_PARA_FIRMA | 2/2 | 9 |  |
 | RF-083 | P1 | Experimentación comercial | LISTO_PARA_FIRMA | 2/2 | 7 |  |
 | RF-084 | P2 | Memoria y aprendizaje | LISTO_PARA_FIRMA | 2/2 | 8 |  |
-| RF-085 | P0 | Gobernanza de fuentes e IA | LISTO_PARA_FIRMA | 3/3 | 4 |  |
+| RF-085 | P0 | Gobernanza de fuentes e IA | LISTO_PARA_FIRMA | 3/3 | 6 |  |
 | RF-091 | P1 | Ajustes de supervisor (D-02) | LISTO_PARA_FIRMA | 8/8 | 0 |  |

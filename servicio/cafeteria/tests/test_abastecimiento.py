@@ -39,8 +39,8 @@ def url():
     try:
         aplicar_migraciones(_url(nombre))
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000001-1', 'Herencia SpA')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
+            c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000001-1', 'Herencia SpA') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
             usuarios = {"u-caja": "caja", "u-bodega": "bodega", "u-prod": "produccion", "u-admin": "administracion",
                         "u-fin": "finanzas", "u-ger": "gerencia", "u-compras": "compras"}
             for uid in usuarios:
@@ -66,7 +66,7 @@ def c(url):
 def sucursal(c, url):
     """Sucursal nueva por prueba: lotes y saldos no se mezclan entre casos."""
     suc = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)",
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING",
               (EMP, suc, suc))
     c.execute("INSERT INTO mesas VALUES (%s, %s, 'M1', 'Mesa 1')", (EMP, suc))
     for uid, rol in url[1].items():

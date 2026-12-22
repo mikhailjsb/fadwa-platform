@@ -35,8 +35,14 @@ TIMEOUT_SEGUNDOS = 8.0
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
 
 
-def validar_url_publica_https(url: str) -> str:
-    """Valida que la URL sea HTTPS pública y no apunte a direcciones privadas o loopback (anti-SSRF)."""
+def validar_url_publica_https(url: str, *, resolver_dns: bool = True) -> str:
+    """Valida que la URL sea HTTPS pública y no apunte a direcciones privadas o loopback (anti-SSRF).
+
+    Con `resolver_dns=False` (solo cuando hay fetcher inyectado en pruebas, sin salida a red)
+    se siguen bloqueando localhost e IP literales no globales; se omite getaddrinfo porque
+    en sandboxes `example.com` puede resolver a rangos de benchmarking (p. ej. 198.18/15).
+    En producción siempre se llama con DNS activo.
+    """
     limpia = (url or "").strip()
     parsed = urlparse(limpia)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -51,6 +57,8 @@ def validar_url_publica_https(url: str) -> str:
         return limpia
     except ValueError:
         pass
+    if not resolver_dns:
+        return limpia
     try:
         infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
     except OSError:
@@ -248,7 +256,9 @@ def sincronizar_fuente_oficial(
     if estado != "aprobada" or not uso_comercial:
         raise TransicionInvalida("la fuente debe estar aprobada y contar con licencia de uso comercial")
 
-    url_segura = validar_url_publica_https(url)
+    # Producción: validación completa con DNS. Con fetcher de prueba (sin red): misma
+    # política de esquema/host/IP literal, sin DNS (aislado; no es bypass de producción).
+    url_segura = validar_url_publica_https(url, resolver_dns=fetcher is None)
     if fetcher is not None:
         llamar = fetcher
     elif metodo == "web_publica":

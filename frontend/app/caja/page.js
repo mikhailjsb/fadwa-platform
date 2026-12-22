@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { agregar, aItems, porEstacion, quitar, totalReferencia } from '../../lib/carrito.js'
-import { nombreEstacion, nombreEstado, pesos } from '../../lib/formato.js'
+import { agregar, aItems, cantidadCarritoEnCategoria, cantidadEnCarrito, categoriasCarta, filtrarCarta, quitar, totalReferencia } from '../../lib/carrito.js'
+import { nombreEstado, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, NOMBRE_ACCION, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { Turno } from './turno.js'
 import PlanoSalon from '../salon/plano.js'
+import AmpliarPlano from '../salon/ampliar.js'
 import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
 
 // Caja: pestaña Venta (mesas, cuenta abierta, carta, envío a cocina y cobro) y pestaña Turno
@@ -30,6 +31,7 @@ export default function Caja() {
   const [pedidosWeb, setPedidosWeb] = useState([])
   const [salon, setSalon] = useState(null)
   const [vistaMesas, setVistaMesas] = useState('plano')
+  const [ampliarPlano, setAmpliarPlano] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [sinRed, setSinRed] = useState(false)
   const [cola, setCola] = useState(null)
@@ -286,7 +288,18 @@ export default function Caja() {
   const localDeMesa = (m) => (enCola.pendientes.find((i) => i.tipo === 'abrir' && i.cuerpo.mesa_id === m.mesa_id) || {}).cuentaRef
   const cuentaDeMesa = (m) => m.cuenta_id || localDeMesa(m)
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const sinUbicar = conPlano ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)).length : 0
+  const mesasSinUbicar = conPlano ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)) : []
+  const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  // Ocupación de la lista de mesas (incluye cuentas locales sin red) sobre el dibujo del salón.
+  const mesasPlano = conPlano ? salon.mesas.map((m) => {
+    const lista = mesas.find((x) => x.mesa_id === m.mesa_id)
+    const cuenta = lista ? cuentaDeMesa(lista) : m.cuenta_id
+    return {
+      ...m,
+      cuenta_id: cuenta || null,
+      saldo_clp: lista && lista.cuenta_id ? lista.saldo_clp : m.saldo_clp,
+    }
+  }) : []
   const sinMesa = [
     ...abiertas.filter((a) => !a.mesa_id && !pedidosWeb.some((p) => p.cuenta_id === a.cuenta_id)),
     ...enCola.pendientes.filter((i) => i.tipo === 'abrir' && !i.cuerpo.mesa_id)
@@ -297,6 +310,7 @@ export default function Caja() {
     <>
       <Barra titulo="Caja" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Caja</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         <EstadoConexion sinRed={sinRed} enCola={enCola} onSincronizar={() => sincronizar().catch(() => {})}
@@ -308,7 +322,7 @@ export default function Caja() {
           ))}
         </div>
         {pestana === 'turno' && ambito && <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola} />}
-        {pestana === 'venta' && <div className="columnas">
+        {pestana === 'venta' && <div className="columnas columnas-caja">
           <section className="panel">
             <form onSubmit={buscarRetiro} className="retiro-busqueda" aria-label="Retiro de pedidos por internet">
               <label>Retiro de pedido web
@@ -328,12 +342,36 @@ export default function Caja() {
             </div>
             {conPlano && vistaMesas === 'plano' && (
               <div className="plano-contenedor plano-caja" data-testid="plano-caja">
-                <PlanoSalon plano={salon.plano} mesas={salon.mesas} elementos={salon.plano.elementos}
+                <PlanoSalon plano={salon.plano} mesas={mesasPlano} elementos={salon.plano.elementos}
                   seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
                   onSeleccionar={(id) => { const m = mesas.find((x) => x.mesa_id === id); if (m && !ocupado) (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id)) }} />
+                <div className="plano-caja-acciones">
+                  <button type="button" className="primario" onClick={() => { cargarSucursal(); setAmpliarPlano(true) }} data-testid="ampliar-plano-btn">
+                    {puedeOrdenarSalon ? 'Ordenar salón' : 'Ampliar plano'}
+                  </button>
+                  <span className="chico">{mesasPlano.filter((m) => m.activa !== false && m.pos_x != null).length} en el plano</span>
+                </div>
               </div>
             )}
-            {conPlano && vistaMesas === 'plano' && sinUbicar > 0 && <p className="chico">{sinUbicar} {sinUbicar === 1 ? 'mesa no está ubicada' : 'mesas no están ubicadas'} en el plano: mira la Lista para abrirlas.</p>}
+            {conPlano && vistaMesas === 'plano' && mesasSinUbicar.length > 0 && (
+              <div className="bandeja-mesas" data-testid="bandeja-caja-sin-ubicar">
+                <h3>Mesas sin ubicar</h3>
+                <p className="chico">Ábrelas aquí o ubícalas con «{puedeOrdenarSalon ? 'Ordenar salón' : 'Ampliar plano'}».</p>
+                <div className="grilla">
+                  {mesasSinUbicar.map((sm) => {
+                    const m = mesas.find((x) => x.mesa_id === sm.mesa_id) || sm
+                    return (
+                      <button key={m.mesa_id} type="button" className={`mesa ${cuentaDeMesa(m) ? 'ocupada' : ''} ${cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId ? 'activa' : ''}`}
+                        disabled={ocupado}
+                        onClick={() => (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id))}>
+                        <strong>{m.nombre}</strong>
+                        <span className="chico">{cuentaDeMesa(m) ? (m.cuenta_id ? `Saldo ${pesos(m.saldo_clp)}` : 'Sin conexión') : 'Libre · abrir'}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <div className="grilla" hidden={conPlano && vistaMesas === 'plano'}>
               {mesas.map((m) => (
                 <button key={m.cuenta_id || m.mesa_id} className={`mesa ${cuentaDeMesa(m) ? 'ocupada' : ''} ${cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId ? 'activa' : ''}`}
@@ -376,6 +414,19 @@ export default function Caja() {
           )}
         </div>}
       </main>
+      {ampliarPlano && conPlano && (
+        <AmpliarPlano abierto={ampliarPlano} onCerrar={() => setAmpliarPlano(false)} sucursal={sucursal}
+          puedeEditar={puedeOrdenarSalon} salonInicial={salon} onGuardado={cargarSucursal}
+          seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
+          cuentaDeMesa={cuentaDeMesa}
+          onSeleccionarVista={(id) => {
+            const m = mesas.find((x) => x.mesa_id === id)
+            if (!m || ocupado) return
+            if (cuentaDeMesa(m)) setCuentaId(cuentaDeMesa(m))
+            else abrirCuenta('ordinaria', m.mesa_id)
+            setAmpliarPlano(false)
+          }} />
+      )}
     </>
   )
 }
@@ -419,11 +470,40 @@ function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
   )
 }
 
+function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
+  const n = cantidadEnCarrito(carrito, producto.producto_id)
+  return (
+    <div className={`producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${producto.producto_id}`}>
+      <button type="button" className="producto-sumar" onClick={() => onSumar(producto)} aria-label={`Agregar ${producto.nombre}`}>
+        <strong>{producto.nombre}</strong>
+        <span className="chico">{pesos(producto.precio_clp)}</span>
+        {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
+      </button>
+      {n > 0 && (
+        <div className="cantidad-producto">
+          <button type="button" className="btn-cant" onClick={() => onRestar(producto.producto_id)} aria-label={`Restar ${producto.nombre}`}>−</button>
+          <span className="chico" aria-hidden="true">{n}</span>
+          <button type="button" className="btn-cant" onClick={() => onSumar(producto)} aria-label={`Sumar ${producto.nombre}`}>+</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar }) {
+  const [busqueda, setBusqueda] = useState('')
+  const [abiertaCat, setAbiertaCat] = useState('')
+  const cuentaClave = detalle.cuenta_id || detalle.id
+  useEffect(() => { setBusqueda(''); setAbiertaCat('') }, [cuentaClave])
   const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
   const abierta = detalle.estado === 'abierta'
+  const categorias = categoriasCarta(carta)
+  const buscando = busqueda.trim().length > 0
+  const coincidencias = buscando ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible) : []
+  const unidadesCarrito = carrito.reduce((s, x) => s + x.cantidad, 0)
+
   return (
-    <section className="panel" style={{ display: 'grid', gap: '1rem' }}>
+    <section className="panel cuenta-venta">
       <div className="cabecera-cuenta">
         <h2>Cuenta {detalle.modalidad === 'virtual' ? 'en línea' : ''}</h2>
         <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
@@ -446,35 +526,81 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
 
       {abierta && (
         <>
-          <h3>Carta</h3>
-          {porEstacion(carta).map((g) => (
-            <div key={g.estacion}>
-              <p className="chico">{nombreEstacion(g.estacion)}</p>
-              <div className="grilla">
-                {g.productos.map((p) => (
-                  <button key={p.producto_id} onClick={() => onSumar(p)} className="mesa">
-                    <strong>{p.nombre}</strong><span className="chico">{pesos(p.precio_clp)}</span>
-                  </button>
-                ))}
-              </div>
+          <div className="carrito-pedido" data-testid="carrito-pedido">
+            {carrito.length === 0 ? (
+              <p className="chico" style={{ margin: 0 }}>Elige productos abajo; el pedido en curso queda aquí arriba.</p>
+            ) : (
+              <>
+                <ul className="lista">
+                  {carrito.map((x) => (
+                    <li key={x.producto_id}>
+                      <span>{x.cantidad} × {x.nombre}</span>
+                      <span className="fila">
+                        <button type="button" className="btn-cant" onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>
+                        <button type="button" className="btn-cant" onClick={() => onSumar(x)} aria-label={`Sumar ${x.nombre}`}>+</button>
+                        {pesos(x.precio_clp * x.cantidad)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
+                  <span className="chico">{unidadesCarrito} {unidadesCarrito === 1 ? 'unidad' : 'unidades'} · referencia {pesos(totalReferencia(carrito))}</span>
+                  <button className="primario" onClick={onAgregar} disabled={ocupado} data-testid="agregar-a-cuenta">Agregar a la cuenta</button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="carta-caja" data-testid="carta-caja">
+            <div className="carta-caja-cabecera">
+              <h3 style={{ margin: 0 }}>Carta</h3>
+              <label className="filtro-buscar">Buscar en toda la carta
+                <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej.: latte, sándwich, sopa…"
+                  autoComplete="off" data-testid="buscar-producto" />
+              </label>
             </div>
-          ))}
-          {carrito.length > 0 && (
-            <div className="panel">
-              <ul className="lista">
-                {carrito.map((x) => (
-                  <li key={x.producto_id}>
-                    <span>{x.cantidad} × {x.nombre}</span>
-                    <span className="fila"><button onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>{pesos(x.precio_clp * x.cantidad)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
-                <span className="chico">Referencia {pesos(totalReferencia(carrito))}</span>
-                <button className="primario" onClick={onAgregar} disabled={ocupado}>Agregar a la cuenta</button>
+
+            {buscando ? (
+              <>
+                <p className="chico">{coincidencias.length === 0 ? 'Ningún producto coincide.' : `${coincidencias.length} coincidencia${coincidencias.length === 1 ? '' : 's'}`}</p>
+                <div className="grilla-carta" data-testid="resultados-busqueda">
+                  {coincidencias.map((p) => (
+                    <TarjetaProducto key={p.producto_id} producto={p} carrito={carrito} onSumar={onSumar} onRestar={onRestar} />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="acordeon-carta" data-testid="acordeon-carta">
+                {categorias.length === 0 && <p className="chico">Este local no tiene productos en su carta.</p>}
+                {categorias.map((cat) => {
+                  const abiertaEsta = abiertaCat === cat.id
+                  const enCarrito = cantidadCarritoEnCategoria(carrito, carta, cat.id)
+                  const productos = filtrarCarta(carta, { categoria: cat.id }).filter((p) => p.disponible)
+                  return (
+                    <section key={cat.id} className={`acordeon-cat ${abiertaEsta ? 'abierta' : ''}`}>
+                      <button type="button" className="acordeon-cat-btn" aria-expanded={abiertaEsta}
+                        data-testid={`cat-${cat.id}`}
+                        onClick={() => setAbiertaCat((a) => (a === cat.id ? '' : cat.id))}>
+                        <span className="acordeon-cat-titulo">{cat.titulo}</span>
+                        <span className="acordeon-cat-meta">
+                          <span className="chico">{cat.n}</span>
+                          {enCarrito > 0 && <span className="badge-cant cat-badge" aria-label={`${enCarrito} en el pedido`}>{enCarrito}</span>}
+                          <span className="acordeon-chevron" aria-hidden="true">{abiertaEsta ? '▾' : '▸'}</span>
+                        </span>
+                      </button>
+                      {abiertaEsta && (
+                        <div className="grilla-carta" data-testid={`productos-${cat.id}`}>
+                          {productos.map((p) => (
+                            <TarjetaProducto key={p.producto_id} producto={p} carrito={carrito} onSumar={onSumar} onRestar={onRestar} />
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )
+                })}
               </div>
-            </div>
-          )}
+            )}
+          </div>
           <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} />
         </>
       )}

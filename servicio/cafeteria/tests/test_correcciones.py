@@ -164,7 +164,7 @@ def test_corregir_a_la_baja_lo_ya_usado_no_bloquea_y_queda_visible(cor, c, sucur
 @pytest.mark.rf("RF-071", "RF-002")
 def test_el_supervisor_solo_corrige_en_su_sucursal(cor, c, sucursal):  # noqa: F811
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)",
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING",
               (EMP, otra, otra))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-bodega', %s, %s, 'bodega')", (EMP, otra))
     prv, rec = recibir(cor, otra, 3)
@@ -190,7 +190,7 @@ def test_migracion_0118_se_revierte_sin_cambiar_saldos():
         with psycopg.connect(_url(nombre)) as c:  # noqa: F811
             c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES ('E', '76000001-1', 'E')")
             c.execute("INSERT INTO unidades_negocio VALUES ('E', 'CAFETERIA', 'Cafetería')")
-            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES ('E', 'S', 'CAFETERIA', 'S', true)")
+            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES ('E', 'S', 'CAFETERIA', 'S', true) ON CONFLICT DO NOTHING")
             c.execute("INSERT INTO insumos VALUES ('E', 'pan', 'Pan', 'u', NULL)")
             c.execute("INSERT INTO proveedores (empresa_id, id, rut, razon_social) VALUES ('E', 'P', '76543210-3', 'P')")
             c.execute("INSERT INTO recepciones (empresa_id, id, sucursal_id, proveedor_id, fecha_recepcion, actor) "

@@ -249,7 +249,7 @@ def test_repetir_la_propuesta_con_la_misma_clave_no_duplica_y_el_ambito_se_respe
     # Finanzas y auditoría leen; un administrador de otra sucursal no ve nada de esta.
     assert pro.listar(actor(c, "u-fin"), EMP, sucursal, "propuesta")
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-adm-otra', %s, 'Admin otra', 'caja', 'x') "
               "ON CONFLICT DO NOTHING", (EMP,))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-adm-otra', %s, %s, 'administracion')", (EMP, otra))

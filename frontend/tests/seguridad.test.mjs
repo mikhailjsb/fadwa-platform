@@ -14,3 +14,9 @@ test('Permissions-Policy del front permite cámara propia y deniega el resto', a
   const pp = globales.headers.find((h) => h.key === 'Permissions-Policy')
   assert.equal(pp.value, 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()')
 })
+
+test('el front no emite X-Powered-By (poweredByHeader desactivado)', async () => {
+  const archivo = pathToFileURL(path.resolve('next.config.mjs')).href
+  const conf = (await import(archivo)).default
+  assert.equal(conf.poweredByHeader, false)
+})

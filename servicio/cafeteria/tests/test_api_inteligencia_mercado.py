@@ -46,9 +46,9 @@ def clientes():
         TestClient(app).get("/salud")
         ids = {}
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas VALUES (%s, '76000013-5', 'Herencia SpA (sintética)')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
-            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, 'A', 'CAFETERIA', 'Local A', true)", (EMP,))
+            c.execute("INSERT INTO empresas VALUES (%s, '76000013-5', 'Herencia SpA (sintética)') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, 'A', 'CAFETERIA', 'Local A', true) ON CONFLICT DO NOTHING", (EMP,))
             for usuario, sucursal, rol in (("adm", None, "administracion"), ("ger", None, "gerencia"), ("caja", "A", "caja")):
                 ids[usuario] = seguridad.crear_usuario(c, EMP, usuario, "caja", CLAVE)
                 c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES (%s, %s, %s, %s)",
@@ -124,3 +124,22 @@ def test_flujo_http_sdd14_completo(clientes):
     assert ger.post(f"{BASE}/propuestas-evento/{prop.json()['propuesta_id']}/decision",
                     json={"aprobar": True, "motivo": "Aprobado por gerencia"}).status_code == 200
     assert adm.post(f"{BASE}/eventos/{eid}/cancelar", json={"motivo": "Cancelado por organizador"}).json()["propuestas_en_revision"] == 1
+
+
+@pytest.mark.rf("RF-076", "RF-085", "SDD-14")
+def test_vistas_http_de_mercado_permisos_formato_y_exportable_seguro(clientes):
+    adm, ger, caja = clientes["adm"], clientes["ger"], clientes["caja"]
+    # la caja no ve inteligencia de mercado; administración y gerencia sí
+    for ruta in ("/cafeteria/mercado/fuentes/estado", "/cafeteria/mercado/comparativa-precios", "/cafeteria/mercado/alertas-precios", "/cafeteria/mercado/competidores/X/informe"):
+        assert caja.get(ruta).status_code == 403, ruta
+    assert ger.get("/cafeteria/mercado/fuentes/estado").json()["resumen"]["total"] >= 0
+    assert ger.get("/cafeteria/mercado/comparativa-precios").json()["modifica_precios"] is False
+    assert ger.get("/cafeteria/mercado/alertas-precios?umbral_pct=0").status_code == 422          # umbral mínimo 1 %
+    assert ger.get("/cafeteria/mercado/alertas-precios?dias=0").status_code == 422
+    assert ger.get("/cafeteria/mercado/competidores/NO-EXISTE/informe").status_code == 404
+    comp = adm.post("/cafeteria/mercado/competidores", json={"nombre": "Café Informe", "categoria": "cafe", "zona": "Chillán"}, headers={"Idempotency-Key": uuid.uuid4().hex}).json()["competidor_id"]
+    j = ger.get(f"/cafeteria/mercado/competidores/{comp}/informe")
+    assert j.status_code == 200 and j.json()["competidor"]["nombre"] == "Café Informe"
+    csv = ger.get(f"/cafeteria/mercado/competidores/{comp}/informe?formato=csv")
+    assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv") and "attachment" in csv.headers["content-disposition"] and csv.headers["cache-control"] == "no-store"
+    assert ger.get(f"/cafeteria/mercado/competidores/{comp}/informe?formato=xml").status_code == 422

@@ -35,6 +35,10 @@ class BaseDesechable:
 
     @classmethod
     def soltar_base(cls) -> None:
+        app = getattr(cls, "app", None)
+        cerrar = getattr(getattr(app, "state", None), "cerrar_recursos", None) if app is not None else None
+        if callable(cerrar):
+            cerrar()
         if cls.nombre_db:
             with psycopg.connect(url_en(URL_SERVIDOR, "postgres"), autocommit=True) as admin:
                 admin.execute(f'DROP DATABASE IF EXISTS "{cls.nombre_db}" WITH (FORCE)')

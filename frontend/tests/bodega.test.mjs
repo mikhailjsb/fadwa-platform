@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVencimiento, periodoInicial, lineasCompraValidas } from '../lib/bodega.js'
+import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVencimiento, etiquetaUnidad, filtrarExistencias, periodoInicial, lineasCompraValidas } from '../lib/bodega.js'
 import { problemaCorreccionCantidad, problemaCorreccionImporte, rangoPeriodo, precioVisible, contenidoInsumo, problemaPrecio, TIPOS_TEMPERATURA, rangoTemperatura } from '../lib/bodega.js'
 import { textoCambio, edicionEncargo, revisionEncargo } from '../lib/bodega.js'
 import { textoPedidoProveedor, enlaceWhatsapp, problemaPedidoProveedor } from '../lib/bodega.js'
@@ -33,7 +33,13 @@ test('el costo vacío no se envía: desconocido, nunca cero', () => {
 
 test('cantidades y vencimientos en palabras', () => {
   assert.equal(cantidad('7.000000', 'porcion'), '7 porc.')
+  assert.equal(cantidad(0, 'g'), '0 g')
+  assert.equal(cantidad(1250, 'g'), '1.250 g')
   assert.equal(cantidad('abc', 'g'), '—')
+  assert.equal(etiquetaUnidad('g'), 'g')
+  assert.equal(etiquetaUnidad('porcion'), 'porc.')
+  assert.equal(etiquetaUnidad('u'), 'u')
+  assert.equal(etiquetaUnidad(''), '')
   const hoy = new Date(2026, 11, 3)
   assert.equal(diasHasta('2026-12-05', hoy), 2)
   assert.equal(avisoVencimiento('2026-12-02', hoy), 'vencido')
@@ -41,6 +47,18 @@ test('cantidades y vencimientos en palabras', () => {
   assert.equal(avisoVencimiento('2026-12-04', hoy), 'vence en 1 día')
   assert.equal(avisoVencimiento('2026-12-20', hoy), '')
   assert.equal(avisoVencimiento(null, hoy), '')
+})
+
+test('filtrarExistencias por nombre y unidad del maestro', () => {
+  const lista = [
+    { insumo_id: 'harina', nombre: 'Harina', unidad: 'g' },
+    { insumo_id: 'leche', nombre: 'Leche', unidad: 'ml' },
+    { insumo_id: 'vaso', nombre: 'Vaso', unidad: 'u' },
+  ]
+  assert.equal(filtrarExistencias(lista, { texto: 'hari' }).length, 1)
+  assert.equal(filtrarExistencias(lista, { unidad: 'g' })[0].insumo_id, 'harina')
+  assert.equal(filtrarExistencias(lista, { texto: 'leche', unidad: 'g' }).length, 0)
+  assert.equal(filtrarExistencias(lista, { texto: 'vaso' })[0].unidad, 'u')
 })
 
 test('el registro de temperaturas abre en los últimos 7 días, cruzando meses', () => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
-import { cantidad, cantidadPositiva, enUbicacion, NOMBRE_MOVIMIENTO, mesAnterior } from '../../lib/bodega.js'
+import { cantidad, cantidadPositiva, enUbicacion, filtrarExistencias, NOMBRE_MOVIMIENTO, mesAnterior } from '../../lib/bodega.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
@@ -41,6 +41,7 @@ function ElegirInsumo({ insumos, valor, alCambiar, etiqueta = 'Insumo' }) {
 export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
   const [datos, error, cargar] = useDatos(sucursal && `${BASE}/${sucursal}`)
   const [movs, , cargarMovs] = useDatos(sucursal && `${BASE}/${sucursal}/movimientos?tipo=traslados`)
+  const [busqueda, setBusqueda] = useState('')
   const puede = (...lista) => lista.some((r) => roles.includes(r))
 
   async function hacer(...args) {
@@ -51,7 +52,10 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
 
   if (error && !datos) return <div className="aviso error" role="alert">{error}</div>
   if (!datos) return <p className="chico">Cargando…</p>
-  const conAlgo = datos.productos.filter((p) => Number(enUbicacion(p, 'almacen').saldo) !== 0 || p.guardado)
+  const conAlgo = filtrarExistencias(
+    datos.productos.filter((p) => Number(enUbicacion(p, 'almacen').saldo) !== 0 || p.guardado),
+    { texto: busqueda },
+  )
   const corrige = puede('administracion')
   // Traslados con sus dos movimientos: se muestra la entrada en el destino.
   const traslados = (movs || []).filter((m) => Number(m.cantidad) > 0)
@@ -63,26 +67,31 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
       <section className="panel">
         <h2>Lo que hay en la bodega</h2>
         <p className="chico">Lo comprado entra aquí al registrar «Recibir mercadería». Sale solo cuando alguien lo lleva a la cocina o se da de baja.</p>
-        {conAlgo.length === 0 && <p className="chico">La bodega está vacía.</p>}
+        <label className="filtro-buscar">Buscar insumo
+          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off" data-testid="buscar-bodega" />
+        </label>
+        {conAlgo.length === 0 && <p className="chico">{busqueda.trim() ? 'Ningún insumo coincide con la búsqueda.' : 'La bodega está vacía.'}</p>}
         {conAlgo.length > 0 && (
-          <table className="tabla">
-            <thead><tr><th>Insumo</th><th>En bodega</th><th>En cocina</th><th>Total</th></tr></thead>
-            <tbody>
-              {conAlgo.map((p) => {
-                const b = enUbicacion(p, 'almacen')
-                return (
-                  <tr key={p.insumo_id}>
-                    <td>{p.nombre}
-                      {Number(b.saldo) - Number(b.disponible) > 0 && <div className="alerta chico">Vencido o bloqueado: {cantidad(Number(b.saldo) - Number(b.disponible), p.unidad)}</div>}
-                      {Number(b.saldo) < 0 && <div className="aviso error chico">Salió más de lo que había anotado: cuenten la bodega.</div>}</td>
-                    <td>{cantidad(b.saldo, p.unidad)}</td>
-                    <td>{cantidad(enUbicacion(p, 'operativa').saldo, p.unidad)}</td>
-                    <td>{cantidad(p.saldo, p.unidad)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <div className="tabla-scroll">
+            <table className="tabla">
+              <thead><tr><th>Insumo</th><th>En bodega</th><th>En cocina</th><th>Total</th></tr></thead>
+              <tbody>
+                {conAlgo.map((p) => {
+                  const b = enUbicacion(p, 'almacen')
+                  return (
+                    <tr key={p.insumo_id}>
+                      <td>{p.nombre}
+                        {Number(b.saldo) - Number(b.disponible) > 0 && <div className="alerta chico">Vencido o bloqueado: {cantidad(Number(b.saldo) - Number(b.disponible), p.unidad)}</div>}
+                        {Number(b.saldo) < 0 && <div className="aviso error chico">Salió más de lo que había anotado: cuenten la bodega.</div>}</td>
+                      <td>{cantidad(b.saldo, p.unidad)}</td>
+                      <td>{cantidad(enUbicacion(p, 'operativa').saldo, p.unidad)}</td>
+                      <td>{cantidad(p.saldo, p.unidad)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
       <section className="panel">

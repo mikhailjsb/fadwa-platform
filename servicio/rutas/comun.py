@@ -35,6 +35,16 @@ def conexion(request: Request) -> Iterator[psycopg.Connection]:
             status_code=503,
             detail="base de datos no configurada: fija DATABASE_URL en el despliegue",
         )
+    pool = getattr(request.app.state, "pool", None)
+    if pool is not None:
+        from .. import db_pool
+
+        with pool.connection() as conn:
+            try:
+                yield conn
+            finally:
+                db_pool.preparar_devolucion(conn)
+        return
     with psycopg.connect(database_url) as conn:
         yield conn
 
@@ -153,23 +163,31 @@ def _cookie_segura(request: Request) -> bool:
     return bool(config and config.cookie_segura)
 
 
+def _cookie_samesite(request: Request) -> str:
+    """SameSite de sid/oauth_tx/mfa_tx. Default lax (front hace proxy same-origin)."""
+    config = request.app.state.configuracion
+    if config is None:
+        return "lax"
+    return getattr(config, "cookie_samesite", None) or "lax"
+
+
 def fijar_cookie_sesion(response: Response, request: Request, sid: str) -> None:
-    """spec-api-v1: en producción (Secure) SameSite=None para Vercel↔Railway;
-    en local sin Secure el navegador rechaza SameSite=None: se usa Lax."""
+    """Cookie de sesión HttpOnly; SameSite=Lax por defecto (COOKIE_SAMESITE).
+    Secure cuando COOKIE_SEGURA=1. SameSite=None solo si se configura explícitamente."""
     segura = _cookie_segura(request)
     response.set_cookie(
         NOMBRE_COOKIE_SESION,
         sid,
         httponly=True,
         secure=segura,
-        samesite="none" if segura else "lax",
+        samesite=_cookie_samesite(request),
         path="/",
     )
 
 
 def borrar_cookie_sesion(response: Response, request: Request) -> None:
     # El borrado debe repetir los mismos atributos (Secure/SameSite) o el
-    # navegador no elimina la cookie cross-site de producción.
+    # navegador no elimina la cookie.
     segura = _cookie_segura(request)
     response.set_cookie(
         NOMBRE_COOKIE_SESION,
@@ -177,7 +195,7 @@ def borrar_cookie_sesion(response: Response, request: Request) -> None:
         max_age=0,
         httponly=True,
         secure=segura,
-        samesite="none" if segura else "lax",
+        samesite=_cookie_samesite(request),
         path="/",
     )
 
@@ -192,7 +210,7 @@ def borrar_cookie_oauth_tx(response: Response, request: Request) -> None:
         max_age=0,
         httponly=True,
         secure=segura,
-        samesite="none" if segura else "lax",
+        samesite=_cookie_samesite(request),
         path="/",
     )
 
@@ -202,7 +220,7 @@ def fijar_cookie_mfa_tx(response: Response, request: Request, tx: str, max_age: 
     segura = _cookie_segura(request)
     response.set_cookie(
         NOMBRE_COOKIE_MFA_TX, tx, max_age=max_age, httponly=True, secure=segura,
-        samesite="none" if segura else "lax", path="/",
+        samesite=_cookie_samesite(request), path="/",
     )
 
 
@@ -210,7 +228,21 @@ def borrar_cookie_mfa_tx(response: Response, request: Request) -> None:
     segura = _cookie_segura(request)
     response.set_cookie(
         NOMBRE_COOKIE_MFA_TX, "", max_age=0, httponly=True, secure=segura,
-        samesite="none" if segura else "lax", path="/",
+        samesite=_cookie_samesite(request), path="/",
+    )
+
+
+def fijar_cookie_oauth_tx(response: Response, request: Request, tx: str, max_age: int) -> None:
+    """SEC-A05: cookie de transacción OAuth con los mismos atributos que sid."""
+    segura = _cookie_segura(request)
+    response.set_cookie(
+        NOMBRE_COOKIE_OAUTH_TX,
+        tx,
+        max_age=max_age,
+        httponly=True,
+        secure=segura,
+        samesite=_cookie_samesite(request),
+        path="/",
     )
 
 

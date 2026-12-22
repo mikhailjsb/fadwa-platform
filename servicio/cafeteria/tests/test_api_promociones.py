@@ -46,10 +46,10 @@ def clientes():
         TestClient(app).get("/salud")  # arranque: aplica migraciones
         ids = {}
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)')", (EMP,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
+            c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Herencia SpA (sintética)') ON CONFLICT DO NOTHING", (EMP,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
             c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
-                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true)", (EMP, EMP))
+                      "(%s, 'A', 'CAFETERIA', 'Local A', true), (%s, 'B', 'CAFETERIA', 'Local B', true) ON CONFLICT DO NOTHING", (EMP, EMP))
             c.execute("INSERT INTO insumos VALUES (%s, 'torta', 'Torta', 'porcion', NULL)", (EMP,))
             for usuario, sucursal, rol in (("adm", None, "administracion"), ("ger", None, "gerencia"), ("caja-a", "A", "caja"),
                                            ("adm-b", "B", "administracion")):
@@ -91,8 +91,10 @@ BASE = "/cafeteria/promociones"
 @pytest.mark.rf("RF-082", "SDD-14", "CA-14.07")
 def test_promocion_por_http_politica_propuesta_aprobacion_y_activacion(clientes):
     adm, ger, caja, otra = clientes["adm"], clientes["ger"], clientes["caja-a"], clientes["adm-b"]
-    # Sin margen mínimo aprobado no se propone; solo gerencia lo fija.
+    # Sin margen mínimo aprobado: proponer sigue en 409; candidatos responde 200 con lista vacía (la carta no falla).
     assert adm.post(f"{BASE}/sucursales/A/propuestas", json=CUERPO, headers=h()).status_code == 409
+    r_cand = adm.get(f"{BASE}/sucursales/A/candidatos")
+    assert r_cand.status_code == 200 and r_cand.json() == {"candidatos": []}
     assert adm.post(f"{BASE}/politica", json={"margen_minimo_pct": "30", "ventana_dias": 3}).status_code == 403
     assert ger.post(f"{BASE}/politica", json={"margen_minimo_pct": "100", "ventana_dias": 3}).status_code == 422
     assert ger.post(f"{BASE}/politica", json={"margen_minimo_pct": "30", "ventana_dias": 3}).status_code == 200
