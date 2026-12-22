@@ -6,25 +6,28 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 (sin cambios pendientes)
 
-## [0.7.1] - 2026-12-22
+## [0.8.0] - 2026-12-22
 
-Parche de experiencia de uso; sin cambios de API, contrato ni base de datos.
-
-### Cambiado
-- **Ingreso (`/login`) y «Mi cuenta»:** tarjeta con el logo de Fadwa, borde dorado y los colores del sitio; «Entrar con Google» pasa de enlace suelto a botón con separador; vínculo «← Volver al sitio de la cafetería».
-- **«Mi cuenta» con 2FA obligatorio sin activar:** ya no ofrece «Ir a la caja» ni «Accesos» (el servidor responde 403 hasta activarlo); muestra 3 pasos numerados para enrolar el autenticador y «Salir».
-- **Enlaces** del front con el verde de la marca (antes azul del navegador) y foco visible en dorado.
-
-- **Accesos:** usa la barra común (marca, pantallas, Mi cuenta, Salir); el formulario va en su propia tarjeta («Dar un acceso»); cada cuenta es una tarjeta con insignias (2 pasos, Google) y sus roles como etiquetas con «×» para quitar. Medido a 1440 y 390 px.
+Primera carga de datos reales de inventario, contadores por estación y ajustes de ingreso y accesos. Sin cambios de contrato público ni de esquema de base de datos.
 
 ### Agregado
 - **Contadores de pendientes por estación** (cocina, barra, vitrina) en la barra superior de todas las pantallas del local y en el monitor fijo de cocina (`/cocina?...&pantalla=1`): por estación, unidades por preparar y listas por entregar, con refresco cada 10 s; cada contador lleva a su estación y se tiñe de ámbar si hay algo por preparar. Servicio: `GET /cafeteria/sucursales/{id}/estaciones/resumen` (no cuenta canceladas ni otros locales; prueba en `test_operacion.py`).
-
 - **Mantenedor de inventario:** `POST /cafeteria/sucursales/{id}/inventario/importar` carga insumos y recetas desde un archivo preparado por la persona (los datos NO van en el repositorio). Idempotente; no adivina (unidad inválida, repetidos, insumos o productos inexistentes se informan y quedan fuera); una receta nueva crea una versión del producto con el mismo precio y estación (RF-010) y queda vigente donde lo estaba la anterior; no cambia la unidad de un insumo existente. `scripts/cargar_inventario_real.py` lee los CSV locales, hace simulacro por defecto y envía con `--aplicar`. Prueba en `test_accesos.py`.
+
+### Cambiado
+- **Accesos:** usa la barra común (marca, pantallas, Mi cuenta, Salir); el formulario va en su propia tarjeta («Dar un acceso»); cada cuenta es una tarjeta con insignias (2 pasos, Google) y sus roles como etiquetas con «×» para quitar. Medido a 1440 y 390 px.
 
 ### Corregido
 - El botón «Listo» de la cocina ya no se parte en dos líneas; los números de los contadores usan cifras alineadas (el «0» serif se leía como «o»).
 - **Ingreso con Google sin 2FA activo:** el servidor ya dejaba entrar para enrolarse, pero `/` recibía 403 de `/cafeteria/yo` y volvía a mostrar el formulario de ingreso. Ahora consulta `GET /sesion` (`mfa_pendiente`) y va a «Mi cuenta» con los 3 pasos. Prueba nueva en `tests/cuenta.test.mjs`.
+
+
+## [0.7.1] - 2026-12-22
+Parche de experiencia de uso; sin cambios de API, contrato ni base de datos.
+### Cambiado
+- **Ingreso (`/login`) y «Mi cuenta»:** tarjeta con el logo de Fadwa, borde dorado y los colores del sitio; «Entrar con Google» pasa de enlace suelto a botón con separador; vínculo «← Volver al sitio de la cafetería».
+- **«Mi cuenta» con 2FA obligatorio sin activar:** ya no ofrece «Ir a la caja» ni «Accesos» (el servidor responde 403 hasta activarlo); muestra 3 pasos numerados para enrolar el autenticador y «Salir».
+- **Enlaces** del front con el verde de la marca (antes azul del navegador) y foco visible en dorado.
 
 ### Confirmado (no es un defecto)
 - El súper administrador `admin` ingresa con usuario y clave (`POST /sesion` 200) pero queda en «Mi cuenta» hasta enrolar su 2FA; es el diseño de B-18. Verificado en Firefox contra staging.
