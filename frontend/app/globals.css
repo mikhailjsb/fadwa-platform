@@ -209,6 +209,26 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .salon-lateral h3 { margin-top: 0; }
 .salon-editor { display: grid; gap: .7rem; }
 .salon-estado { display: grid; gap: .5rem; justify-items: start; }
+.plano-envoltorio { position: relative; display: grid; gap: .55rem; }
+.salon-acciones-rapidas {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45rem;
+  padding: .45rem .65rem; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--paper); color: var(--brown);
+}
+.salon-acciones-nombre {
+  font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 1rem;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem;
+}
+.salon-acciones-rapidas .esp { flex: 1; min-width: .5rem; }
+.salon-accion {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.6rem; min-height: 2.6rem; padding: 0; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--paper); color: var(--brown);
+}
+.salon-accion:hover { border-color: var(--teal); color: var(--teal); background: var(--teal-light); }
+.salon-accion.activo { border-color: var(--gold); color: var(--brown); background: rgba(182, 145, 67, .12); outline: 2px solid var(--gold); outline-offset: 1px; }
+.salon-accion.peligro { color: var(--danger); }
+.salon-accion.peligro:hover { border-color: var(--danger); background: #f6e4e1; color: var(--danger); }
 .plano-contenedor { display: flex; justify-content: center; background: linear-gradient(165deg, var(--cream), #efe6d6 55%, var(--cream)); border: 1px solid var(--line); border-radius: 16px; padding: .85rem; box-shadow: inset 0 1px 0 rgba(255, 253, 247, .7); }
 .plano-salon { height: min(78vh, 860px); width: auto; max-width: 100%; touch-action: none; user-select: none; background: transparent; border-radius: 12px; filter: drop-shadow(0 6px 18px rgba(54, 33, 20, .08)); }
 .plano-fondo { fill: var(--paper); }

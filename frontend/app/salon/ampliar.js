@@ -8,6 +8,7 @@ import {
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
   lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas,
 } from '../../lib/salon.js'
+import AccionesRapidas from './acciones.js'
 import PlanoSalon from './plano.js'
 
 /**
@@ -28,6 +29,7 @@ export default function AmpliarPlano({
   const [selFijo, setSelFijo] = useState(null)
   const [variasAlTocar, setVariasAlTocar] = useState(false)
   const [tipoObjetoNuevo, setTipoObjetoNuevo] = useState('meson')
+  const [detalleAbierto, setDetalleAbierto] = useState(false)
   const [aviso, setAviso] = useState(null)
   const [ocupado, setOcupado] = useState(false)
 
@@ -40,6 +42,7 @@ export default function AmpliarPlano({
     setEditar(false)
     setSels([])
     setSelFijo(null)
+    setDetalleAbierto(false)
     setAviso(null)
     setMoverFijos(false)
     setVariasAlTocar(false)
@@ -76,12 +79,30 @@ export default function AmpliarPlano({
       return
     }
     setSelFijo(null)
+    setDetalleAbierto(false)
     setSels((a) => ((junta || variasAlTocar) && editar ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : [id]))
   }
-  const tocarFijo = (i) => { setSels([]); setSelFijo(i) }
+  const tocarFijo = (i) => { setSels([]); setSelFijo(i); setDetalleAbierto(false); setMoverFijos(true) }
   const fijo = selFijo !== null ? elementos[selFijo] : null
   const zonas = elementos.filter((e) => esZona(e.tipo))
   const cambiarFijo = (i, parche) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...parche } : e)))
+
+  function sacarMesaDelPlano(m) {
+    if (m.fusion_de && m.fusion_de.length) return
+    cambiar(m.mesa_id, { pos_x: null, pos_y: null })
+    setSels([])
+    setDetalleAbierto(false)
+    setAviso({ tipo: 'ok', texto: `«${m.nombre}» pasó a Mesas sin ubicar. Su QR y su historial se conservan.` })
+  }
+
+  function borrarSeleccionFija() {
+    if (selFijo === null || !fijo) return
+    const que = esZona(fijo.tipo) ? 'ambiente' : 'objeto'
+    if (!window.confirm(`¿Quitar el ${que} «${fijo.nombre}» del plano?`)) return
+    setElementos((es) => es.filter((_, k) => k !== selFijo))
+    setSelFijo(null)
+    setDetalleAbierto(false)
+  }
 
   async function llamar(metodo, ruta, cuerpo) {
     setOcupado(true)
@@ -179,17 +200,41 @@ export default function AmpliarPlano({
           <button onClick={() => { if (sucio && !window.confirm('Hay cambios sin guardar. ¿Cerrar de todas formas?')) return; descartar(); onCerrar() }} disabled={ocupado} data-testid="cerrar-ampliar-plano">Cerrar</button>
         </div>
         {aviso && <div className={`aviso ${aviso.tipo === 'error' ? 'error' : 'ok'}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
-        {editar && <p className="chico salon-ayuda">Arrastra las mesas (se alinean cada 10 cm). La etiqueta de cada zona queda reservada: no la pises. {enChoque.size > 0 && <strong className="salon-alerta">Hay {enChoque.size} mesas en choque.</strong>}</p>}
+        {editar && <p className="chico salon-ayuda">Toca una mesa, ambiente u objeto: lápiz para editar, basurero para quitar (las mesas van a «Mesas sin ubicar» sin perder el QR). {enChoque.size > 0 && <strong className="salon-alerta">Hay {enChoque.size} mesas en choque.</strong>}</p>}
         {!editar && <p className="chico salon-ayuda">Toca una mesa para abrirla en caja. {puedeEditar ? 'Pulsa «Ordenar salón» para mover, ubicar o juntar mesas.' : 'Para cambiar la distribución pide a administración.'}</p>}
 
         <div className="modal-plano-cuerpo">
-          <div className="plano-contenedor">
-            <PlanoSalon plano={plano} mesas={mesas} elementos={elementos} seleccionadas={idsVista}
-              seleccionElemento={selFijo}
-              onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
-              editable={editar} editarFijos={editar && moverFijos}
-              onMoverMesa={(id, pos) => cambiar(id, pos)}
-              onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))} />
+          <div className="plano-envoltorio">
+            {editar && elegida && (
+              <AccionesRapidas
+                titulo={elegida.nombre}
+                editando={detalleAbierto}
+                onEditar={() => setDetalleAbierto((v) => !v)}
+                onBorrar={() => sacarMesaDelPlano(elegida)}
+                disabled={ocupado || !!(elegida.fusion_de && elegida.fusion_de.length)}
+                borrarTitulo="Sacar del plano hacia Mesas sin ubicar. El QR y el historial se conservan."
+                borrarLabel={`Sacar ${elegida.nombre} hacia Mesas sin ubicar`}
+              />
+            )}
+            {editar && fijo && (
+              <AccionesRapidas
+                titulo={fijo.nombre}
+                editando={detalleAbierto}
+                onEditar={() => setDetalleAbierto((v) => !v)}
+                onBorrar={borrarSeleccionFija}
+                disabled={ocupado}
+                borrarTitulo={esZona(fijo.tipo) ? 'Quitar este ambiente del plano' : 'Quitar este objeto del plano'}
+                borrarLabel={`Quitar ${fijo.nombre} del plano`}
+              />
+            )}
+            <div className="plano-contenedor">
+              <PlanoSalon plano={plano} mesas={mesas} elementos={elementos} seleccionadas={idsVista}
+                seleccionElemento={selFijo}
+                onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
+                editable={editar} editarFijos={editar && moverFijos}
+                onMoverMesa={(id, pos) => cambiar(id, pos)}
+                onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))} />
+            </div>
           </div>
           {zonas.length > 0 && (
             <ul className="leyenda leyenda-ambientes chico" aria-label="Ambientes">
@@ -224,8 +269,8 @@ export default function AmpliarPlano({
               )}
             </section>
 
-            {editar && elegida && (
-              <section className="panel salon-editor">
+            {editar && elegida && detalleAbierto && (
+              <section className="panel salon-editor" data-testid="detalle-mesa">
                 <h3>{elegida.nombre}</h3>
                 <label>Nombre<input value={elegida.nombre} maxLength={40} onChange={(e) => cambiar(elegida.mesa_id, { nombre: e.target.value })} /></label>
                 <div className="fila">
@@ -238,8 +283,6 @@ export default function AmpliarPlano({
                 </div>
                 {elegida.fusion_de && elegida.fusion_de.length > 0 && (
                   <button onClick={separar} disabled={ocupado || sucio || !!elegida.cuenta_id}>Separar las {elegida.fusion_de.length} mesas</button>)}
-                {!(elegida.fusion_de && elegida.fusion_de.length) && (
-                  <button className="peligro" onClick={() => { cambiar(elegida.mesa_id, { activa: false }); setSels([]) }}>Sacar del plano</button>)}
               </section>
             )}
 
@@ -253,8 +296,8 @@ export default function AmpliarPlano({
               </section>
             )}
 
-            {editar && fijo && (
-              <section className="panel salon-editor">
+            {editar && fijo && detalleAbierto && (
+              <section className="panel salon-editor" data-testid="panel-fijo">
                 <h3>{esZona(fijo.tipo) ? 'Ambiente' : 'Objeto'}</h3>
                 <label>Nombre<input value={fijo.nombre} maxLength={60} onChange={(e) => cambiarFijo(selFijo, { nombre: e.target.value })} /></label>
                 {esZona(fijo.tipo) && (
@@ -275,7 +318,6 @@ export default function AmpliarPlano({
                 {!esZona(fijo.tipo) && (
                   <button type="button" onClick={() => cambiarFijo(selFijo, { rotacion: ((fijo.rotacion || 0) + 90) % 360 })}>Girar 90°</button>
                 )}
-                <button className="peligro" type="button" onClick={() => { setElementos((es) => es.filter((_, k) => k !== selFijo)); setSelFijo(null) }}>Quitar</button>
               </section>
             )}
 
