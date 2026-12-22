@@ -60,6 +60,11 @@ export default function Cuenta() {
       {!alta && !listo && (
         <div style={{ display: 'grid', gap: '.8rem' }}>
           <p>Necesitas una app de autenticación (Google Authenticator, Microsoft Authenticator, Authy). Los roles de administración, gerencia y finanzas la exigen para operar.</p>
+          <ol className="pasos" data-testid="pasos-2fa">
+            <li>Abre la app de autenticación en tu teléfono.</li>
+            <li>Pulsa «Activar» y escanea el código QR que aparece.</li>
+            <li>Escribe el código de 6 dígitos y confirma. Después podrás entrar a todas tus pantallas.</li>
+          </ol>
           <label>Clave actual <span className="chico">(solo si ya tienes un autenticador y lo vas a reemplazar)</span>
             <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" />
           </label>
@@ -77,8 +82,10 @@ export default function Cuenta() {
           <button className="primario" disabled={ocupado || !codigoValido(codigo)}>Confirmar y activar</button>
         </form>
       )}
-      <p style={{ marginTop: '1rem', display: 'flex', gap: '1rem', justifyContent: 'space-between' }}>
-        <a href="/caja">Ir a la caja</a><a href="/accesos">Accesos</a><button onClick={salir}>Salir</button>
+      <p style={{ marginTop: '1rem', display: 'flex', gap: '1rem', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* Mientras el 2FA sea obligatorio y no esté activo, el servidor responde 403 en el resto: no se ofrecen enlaces que fallan. */}
+        {(listo || !requerido) && <><a href="/caja">Ir a la caja</a><a href="/accesos">Accesos</a></>}
+        <button onClick={salir}>Salir</button>
       </p>
     </main>
   )
