@@ -1,6 +1,6 @@
 # Arquitectura técnica de Fadwa Platform
 
-Documento de referencia de la arquitectura implementada en `v0.7.0` (corte 2026-12-21; diagramas actualizados en [`diagramas.md`](diagramas.md) y modelo de datos en [`modelo-relacional.md`](modelo-relacional.md)) (monolito modular en FastAPI + PostgreSQL 16 + frontend Next.js 16 + borde público sin estado en `fadwa-landing`). Complementa los ADRs de [`docs/adr/`](../adr/README.md) y el diagnóstico histórico de [`docs/fase-0/ARCHITECTURE_TO_BE.md`](../fase-0/ARCHITECTURE_TO_BE.md).
+Documento de referencia de la arquitectura implementada en `v0.8.0` (corte 2026-12-22; diagramas actualizados en [`diagramas.md`](diagramas.md) y modelo de datos en [`modelo-relacional.md`](modelo-relacional.md)) (monolito modular en FastAPI + PostgreSQL 16 + frontend Next.js 16 + borde público sin estado en `fadwa-landing`). Complementa los ADRs de [`docs/adr/`](../adr/README.md) y el diagnóstico histórico de [`docs/fase-0/ARCHITECTURE_TO_BE.md`](../fase-0/ARCHITECTURE_TO_BE.md).
 
 ## 1. Vista por capas
 

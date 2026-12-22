@@ -1,6 +1,6 @@
 # Bloqueos vigentes
 
-Corte: 2026-12-21 (`v0.7.0`). Solo se mantienen abiertos los bloqueos que realmente dependen de Gerencia, permisos o terceros.
+Corte: 2026-12-22 (`v0.8.0`). Solo se mantienen abiertos los bloqueos que realmente dependen de Gerencia, permisos o terceros.
 
 | ID | Bloqueo | Afecta | Quién desbloquea | Estado |
 |---|---|---|---|---|

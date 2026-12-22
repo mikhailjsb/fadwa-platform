@@ -1,6 +1,6 @@
 # Dossier de aceptación v1.1 (borrador mecánico)
 
-Generado por `scripts/dossier_aceptacion.py` sobre `ea63ebaa` con la corrida `evidence/runs/20261221T160724Z_ea63ebaa.json` ({'PASS': 565, 'FAIL': 0, 'ERROR': 0, 'SKIPPED': 0}). **No es la aceptación**: ningún requisito pasa a ACCEPTED hasta el acta v1.1 de Gerencia (B-16).
+Generado por `scripts/dossier_aceptacion.py` sobre `982742e8` con la corrida `evidence/runs/20261222T142140Z_982742e8.json` ({'PASS': 580, 'FAIL': 0, 'ERROR': 0, 'SKIPPED': 1}). **No es la aceptación**: ningún requisito pasa a ACCEPTED hasta el acta v1.1 de Gerencia (B-16).
 
 La clasificación solo comprueba que las pruebas citadas en la matriz existen y pasan en la corrida vigente y que los archivos de evidencia existen. No juzga si la prueba cubre el requisito: eso lo revisa una persona.
 
@@ -13,11 +13,11 @@ La clasificación solo comprueba que las pruebas citadas en la matriz existen y 
 | RF | Prio | Título | Clase | Citadas OK | Etiquetadas en corrida | Motivo / reserva |
 |---|---|---|---|---|---|---|
 | RF-001 | P0 | Perímetro empresarial | CON_RESERVAS | 2/2 | 2 | nota: PostgreSQL; datos sintéticos; CI pendiente |
-| RF-004 | P0 | Intercambio confiable (outbox) | CON_RESERVAS | 5/5 | 29 | nota: Outbox transaccional; sin proveedor real |
+| RF-004 | P0 | Intercambio confiable (outbox) | CON_RESERVAS | 5/5 | 31 | nota: Outbox transaccional; sin proveedor real |
 | RF-005 | P1 | Financiamiento empresarial | CON_RESERVAS | 2/2 | 5 | nota: Simulación interna; sin solicitud externa ni contratación automática. Pendiente acta v1.1 para ACCEPTED. |
 | RF-012 | P0 | Liquidación | CON_RESERVAS | 4/4 | 6 | nota: Getnet no integrado (VT-03) |
 | RF-014 | P0 | Crédito empresarial | CON_RESERVAS | 2/2 | 8 | nota: Facturación mensual y cobranza SIMULADAS: emisión real bloqueada hasta VT-02; corrección de documentos emitidos sin definir. Pendiente revisión técnica. |
-| RF-015 | P0 | Rechazo y reposición | CON_RESERVAS | 3/3 | 2 | nota: Devolución con reintegro de dinero pendiente (Incremento 3) |
+| RF-015 | P0 | Rechazo y reposición | CON_RESERVAS | 3/3 | 3 | nota: Devolución con reintegro de dinero pendiente (Incremento 3) |
 | RF-020 | P0 | Disparadores de salida | CON_RESERVAS | 1/1 | 8 | nota: Tres disparadores; crédito con guía simulada |
 | RF-023 | P1 | Recepción y aptitud | CON_RESERVAS | 5/5 | 10 | nota: VT-07: plazos sanitarios por protocolo (plazo interno parametrizable por insumo) |
 | RF-040 | P0 | Caja y custodia | CON_RESERVAS | 2/2 | 21 | nota: Turno, movimientos con custodia, arqueo, cierre de turno y cierre diario con reapertura autorizada por Gerencia. Falta subtotal Getnet automático (VT-03) y depósitos |
@@ -33,10 +33,10 @@ La clasificación solo comprueba que las pruebas citadas en la matriz existen y 
 | RF-074 | P0 | Custodia y depósitos de efectivo | CON_RESERVAS | 1/1 | 2 | nota: CANONICO SDD v1.1 (CR-0002). Flujo completo retiro→custodia→depósitos parciales/agrupados→conciliación bancaria segregada/excepción (0135). Pendiente acta v1.1. |
 | RF-081 | P1 | Simulación de precios | CON_RESERVAS | 2/2 | 11 | nota: SDD-14 CA-14.06 en PostgreSQL (0129); nunca modifica carta ni precios. Pendiente acta v1.1. |
 | INV | P0 | Inventario por ubicación, traslados y consolidado (Gerencia 2026-12-11) | LISTO_PARA_FIRMA | 9/9 | 0 |  |
-| RF-002 | P0 | Aislamiento | LISTO_PARA_FIRMA | 4/4 | 19 |  |
+| RF-002 | P0 | Aislamiento | LISTO_PARA_FIRMA | 4/4 | 21 |  |
 | RF-003 | P0 | Núcleo transaccional | LISTO_PARA_FIRMA | 3/3 | 3 |  |
-| RF-010 | P1 | Catálogo y venta | LISTO_PARA_FIRMA | 3/3 | 27 |  |
-| RF-011 | P1 | Ciclo de comanda | LISTO_PARA_FIRMA | 3/3 | 4 |  |
+| RF-010 | P1 | Catálogo y venta | LISTO_PARA_FIRMA | 3/3 | 28 |  |
+| RF-011 | P1 | Ciclo de comanda | LISTO_PARA_FIRMA | 3/3 | 5 |  |
 | RF-013 | P0 | Cuenta virtual autorizada | LISTO_PARA_FIRMA | 3/3 | 2 |  |
 | RF-021 | P0 | Identidad del consumo | LISTO_PARA_FIRMA | 3/3 | 6 |  |
 | RF-022 | P1 | Preparación y porciones | LISTO_PARA_FIRMA | 2/2 | 2 |  |
@@ -47,7 +47,7 @@ La clasificación solo comprueba que las pruebas citadas en la matriz existen y 
 | RF-032 | P0 | Recepción efectiva | LISTO_PARA_FIRMA | 10/10 | 12 |  |
 | RF-033 | P1 | Reclamo y nota de crédito | LISTO_PARA_FIRMA | 6/6 | 6 |  |
 | RF-034 | P1 | Obligaciones de proveedores | LISTO_PARA_FIRMA | 7/7 | 5 |  |
-| RF-050 | P1 | Pedidos por QR | LISTO_PARA_FIRMA | 2/2 | 27 |  |
+| RF-050 | P1 | Pedidos por QR | LISTO_PARA_FIRMA | 2/2 | 34 |  |
 | RF-052 | P2 | Expansión comercial | LISTO_PARA_FIRMA | 2/2 | 2 |  |
 | RF-053 | P2 | Gestión e IA | LISTO_PARA_FIRMA | 2/2 | 2 |  |
 | RF-060 | P0 | Autorización | LISTO_PARA_FIRMA | 4/4 | 34 |  |

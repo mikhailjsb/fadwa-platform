@@ -1,4 +1,4 @@
-# Diagramas del sistema (actualizado 2026-12-21)
+# Diagramas del sistema (actualizado 2026-12-22 · v0.8.0)
 
 Todos los diagramas describen lo que está **implementado y desplegado en staging**; lo planificado va rotulado como tal. Complementan
 [`README.md`](README.md) (capas y módulos) y [`modelo-relacional.md`](modelo-relacional.md) (MER y MR generados del esquema real).
@@ -13,7 +13,7 @@ flowchart LR
         Web["web · fadwa-landing<br/>borde público sin estado"]
         Front["front · Next.js 16<br/>pantallas operativas"]
         API["platform · FastAPI<br/>reglas, permisos, auditoría"]
-        PG[("Postgres 16<br/>152 tablas · 67 migraciones")]
+        PG[("Postgres 16<br/>152 tablas · 68 migraciones")]
         Club["club · sistema de puntos<br/>(sin desplegar)"]
     end
     Web -->|"Bearer · carta y pedidos"| API
@@ -153,6 +153,23 @@ sequenceDiagram
 - El **token largo** es el único secreto del cliente (seguimiento); el **código corto** solo lo usa el personal autenticado de ese local.
 - Alfabeto del código: sin I, L, O, 0 ni 1; único por local.
 
+## 5.2 Inventario real y contadores por estación
+
+```mermaid
+flowchart LR
+    Local["Archivos locales de la cafetería<br/>(datos/, fuera del repositorio)"] --> Script["scripts/cargar_inventario_real.py<br/>simulacro por defecto · reglas conservadoras"]
+    Script -->|"--aplicar · HTTPS · cuenta con permisos"| Imp["POST …/inventario/importar<br/>configurar_estructura + publicar_producto"]
+    Imp --> Ins[("insumos<br/>unidad inmutable")]
+    Imp --> Rec[("producto_versiones + receta_lineas<br/>versión nueva, mismo precio y estación")]
+    Imp --> Inf["Informe: creados, sin cambio y rechazados con motivo"]
+    Inf -. "decide una persona (B-20)" .-> Local
+    Caja["Caja envía a cocina"] --> U[("unidades_consumo<br/>enviada · preparada")]
+    U --> Res["GET …/estaciones/resumen"]
+    Res --> Barra["Barra superior de todas las pantallas<br/>Cocina n · Barra n · Vitrina n"]
+```
+
+Lo ambiguo (unidad sin equivalencia, nombres distintos, líneas sin cantidad) nunca se carga a medias; las existencias quedan en cero hasta un conteo físico.
+
 ## 6. Costos y precios: lo implementado y lo planificado
 
 ```mermaid
@@ -181,8 +198,8 @@ Cada garantía tiene prueba automática; el E2E en Firefox las comprueba contra 
 
 ```mermaid
 flowchart TB
-    L["Local"] --> H["harness.py · 579 PASS<br/>PostgreSQL desechable"]
-    L --> FT["Front · 85 PASS + next build"]
+    L["Local"] --> H["harness.py · 580 PASS<br/>PostgreSQL desechable"]
+    L --> FT["Front · 89 PASS + next build"]
     L --> LT["Landing · 78 OK"]
     S["Staging"] --> E1["e2e_firefox_staging.py · 54 PASS<br/>Firefox visible, cada request registrado"]
     S --> E2["e2e_roles_firefox.py · 10 PASS<br/>ingreso por rol y primer ingreso"]
