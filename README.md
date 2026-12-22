@@ -303,7 +303,7 @@ python scripts/generar_modelo_relacional.py  # MER y MR desde el esquema real
 python scripts/dossier_aceptacion.py         # estado de aceptación por requisito
 ```
 
-Usuarios de demo, TOTP y hoja imprimible de QR: [`docs/runbooks/demo-local.md`](docs/runbooks/demo-local.md) y **[Manual de usuario (PDF)](docs/manual/Manual-de-usuario-Fadwa.pdf)**.
+Usuarios de demo, TOTP y hoja imprimible de QR: [`docs/runbooks/demo-local.md`](docs/runbooks/demo-local.md) y **[Manual de usuario (PDF, versión 0.5)](docs/manual/Manual-de-usuario-Fadwa.pdf)**; la guía vigente es **[Guía de uso 0.9](docs/manual/GUIA_DE_USO_v0.9.md)**.
 
 ---
 

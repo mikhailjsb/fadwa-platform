@@ -10,3 +10,5 @@ Para quién: administración y gerencia (editan); caja y todos los que ven el lo
 6. **Guardar** aplica los cambios a la caja. Si algo falla (mesa fuera del local, cuenta abierta), no se guarda nada a medias.
 
 Medidas del mobiliario: las de los planos de la cafetería; las posiciones son aproximadas y se corrigen arrastrando (activa «Mover también el mobiliario fijo»).
+
+Guía completa con errores frecuentes: [`../manual/GUIA_DE_USO_v0.9.md`](../manual/GUIA_DE_USO_v0.9.md).
