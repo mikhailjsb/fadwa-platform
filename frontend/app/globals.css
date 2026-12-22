@@ -156,3 +156,6 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .contador.con-pendientes .contador-n { color: #7a5b17; }
 .kds-cabecera .contador { font-size: 1.1rem; padding: .4rem 1rem; }
 .kds-cabecera .contador .contador-n { font-size: 1.7rem; }
+.lista li button { white-space: nowrap; flex: none; }
+.contador .contador-n { font-family: var(--sans), system-ui, sans-serif; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; font-size: 1.1rem; }
+.kds-cabecera .contador .contador-n { font-size: 1.6rem; }
