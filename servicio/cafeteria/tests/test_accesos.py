@@ -232,16 +232,24 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
         "ancho_cm": 450, "alto_cm": 900,
         "elementos": [
             {"tipo": "zona", "nombre": "Entrada / Esquina", "x": 0, "y": 0, "ancho": 200, "alto": 200, "color": "menta", "rotacion": 0},
-            {"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 300, "ancho": 90, "alto": 220, "rotacion": 90},
+            {"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 300, "ancho": 90, "alto": 220, "rotacion": 90, "color": "menta"},
             {"tipo": "vitrina_curva", "nombre": "Vitrina curva", "x": 120, "y": 300, "ancho": 100, "alto": 160},
             {"tipo": "cafe_turco", "nombre": "Estación café turco", "x": 230, "y": 300, "ancho": 70, "alto": 70},
             {"tipo": "vajillero", "nombre": "Vajillero", "x": 320, "y": 300, "ancho": 80, "alto": 160},
+            {"tipo": "alfombra", "nombre": "Kilim", "x": 20, "y": 520, "ancho": 160, "alto": 120, "color": "terracota_suave"},
+            {"tipo": "sofa", "nombre": "Banqueta", "x": 200, "y": 520, "ancho": 160, "alto": 70, "color": "arena"},
+            {"tipo": "quitasol", "nombre": "Quitasol", "x": 20, "y": 700, "ancho": 90, "alto": 90},
+            {"tipo": "ventanal", "nombre": "Ventanal", "x": 10, "y": 10, "ancho": 160, "alto": 18},
+            {"tipo": "carro_cafe", "nombre": "Carro de café", "x": 300, "y": 700, "ancho": 60, "alto": 80, "color": "lino"},
         ],
     }
     guardado = gerente.put(base + "/plano", json=plano).json()["elementos"]
     assert guardado[0]["nombre"] == "Entrada / Esquina" and guardado[0]["color"] == "menta"
     assert guardado[1]["rotacion"] == 90 and guardado[2]["tipo"] == "vitrina_curva"
     assert guardado[3]["tipo"] == "cafe_turco" and guardado[4]["tipo"] == "vajillero"
+    assert guardado[5]["tipo"] == "alfombra" and guardado[6]["tipo"] == "sofa"
+    assert guardado[7]["tipo"] == "quitasol" and guardado[8]["tipo"] == "ventanal"
+    assert guardado[9]["tipo"] == "carro_cafe" and guardado[1]["color"] == "menta"
     # mesas: crear, ubicar y mover; todo o nada
     m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
     m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()

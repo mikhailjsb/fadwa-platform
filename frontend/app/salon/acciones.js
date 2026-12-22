@@ -25,19 +25,27 @@ export function IconoBasura({ size = 18 }) {
 
 /**
  * Barra de acciones rápidas al seleccionar mesa, zona u objeto en edición.
- * Lápiz: abre el detalle (nombre, medidas, forma/color). Basurero: quitar del plano
- * (objeto/zona) o enviar la mesa a «Mesas sin ubicar» sin borrar QR ni historial.
+ * Lápiz: abre el detalle. Basurero: quita de inmediato (sin confirm), deteniendo
+ * la propagación para que el arrastre/pointer capture del SVG no se coma el clic.
  */
 export default function AccionesRapidas({
   titulo, onEditar, onBorrar, editando = false,
   borrarTitulo, borrarLabel, disabled = false,
 }) {
+  function disparar(e, fn) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!disabled && fn) fn()
+  }
+
   return (
-    <div className="salon-acciones-rapidas" role="toolbar" aria-label={`Acciones de ${titulo}`} data-testid="acciones-rapidas">
+    <div className="salon-acciones-rapidas" role="toolbar" aria-label={`Acciones de ${titulo}`} data-testid="acciones-rapidas"
+      onPointerDown={(e) => e.stopPropagation()}>
       <span className="salon-acciones-nombre">{titulo}</span>
       <span className="esp" />
       <button type="button" className={`salon-accion ${editando ? 'activo' : ''}`}
-        onClick={onEditar} disabled={disabled}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => disparar(e, onEditar)} disabled={disabled}
         title="Editar nombre, medidas y estilo"
         aria-label={`Editar ${titulo}`}
         aria-pressed={editando}
@@ -45,7 +53,8 @@ export default function AccionesRapidas({
         <IconoLapiz />
       </button>
       <button type="button" className="salon-accion peligro"
-        onClick={onBorrar} disabled={disabled}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => disparar(e, onBorrar)} disabled={disabled}
         title={borrarTitulo}
         aria-label={borrarLabel || borrarTitulo}
         data-testid="accion-borrar">
