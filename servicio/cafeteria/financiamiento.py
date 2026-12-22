@@ -87,7 +87,7 @@ class Financiamiento(Nucleo):
             return {"financiamiento_id": fin_id, "estado": "abierta", "monto_necesario_clp": monto, "solicitud_externa": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "crear_financiamiento", {"titulo": titulo, "monto": monto, "motivo": motivo}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "crear_financiamiento", {"titulo": titulo, "monto": monto, "motivo": motivo}, operacion)
 
     def registrar_oferta(self, actor: Actor, empresa_id: str, financiamiento_id: str, entidad, monto_clp, plazo_meses,
                          tasa_anual_bps, vigente_hasta, *, referencia=None, clave: str | None = None) -> dict:
@@ -114,7 +114,7 @@ class Financiamiento(Nucleo):
                     "solicitud_externa": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_oferta_financiamiento",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_oferta_financiamiento",
                                   {"fin": financiamiento_id, "entidad": entidad, "monto": monto, "plazo": plazo, "tasa": tasa,
                                    "vigente": vigente.isoformat(), "referencia": referencia}, operacion)
 
@@ -154,7 +154,7 @@ class Financiamiento(Nucleo):
                     "nota": "Solo queda el registro: no se envió ninguna solicitud ni se contrató financiamiento."}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "decidir_financiamiento",
+            return self._ejecutar(actor, empresa_id, clave, "decidir_financiamiento",
                                   {"fin": financiamiento_id, "decision": decision, "oferta": oferta_id, "motivo": motivo,
                                    "ref": referencia_contable}, operacion)
 

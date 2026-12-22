@@ -117,7 +117,7 @@ class Custodia(Nucleo):
                               "recibido_por": actor.usuario_id})
                 return self._retiros(empresa_id, movimiento_id)[0]
 
-            return self._ejecutar(empresa_id, clave, "recibir_retiro",
+            return self._ejecutar(actor, empresa_id, clave, "recibir_retiro",
                                   {"movimiento": movimiento_id, "monto": monto, "nota": nota}, operacion)
 
     def registrar_deposito(self, actor: Actor, empresa_id: str, *, fecha: date, banco: str, comprobante: str,
@@ -173,7 +173,7 @@ class Custodia(Nucleo):
             return {"deposito_id": deposito_id, "monto_clp": total, "fecha": fecha.isoformat()}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_deposito",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_deposito",
                                   {"fecha": fecha.isoformat(), "banco": banco, "comprobante": comprobante,
                                    "aplicaciones": sorted(limpias), "nota": nota}, operacion)
 
@@ -226,7 +226,7 @@ class Custodia(Nucleo):
 
         with self.c.transaction():
             return self._ejecutar(
-                empresa_id, clave, "conciliar_deposito",
+                actor, empresa_id, clave, "conciliar_deposito",
                 {"deposito": deposito_id, "monto_banco": monto_banco, "ref": ref, "nota": nota},
                 operacion,
             )

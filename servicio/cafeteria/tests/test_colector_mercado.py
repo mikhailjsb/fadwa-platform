@@ -83,6 +83,58 @@ def test_validar_url_sin_dns_bloquea_literales_y_permite_hostname():
     assert validar_url_publica_https("https://example.com/carta", resolver_dns=False).startswith("https://")
 
 
+def test_redirect_ssrf_rechaza_destinos_privados(monkeypatch):
+    """Una fuente pública que redirige a loopback/metadata/privada no debe seguirse."""
+    from servicio.cafeteria import colector_mercado as cm
+
+    class _FakeResp:
+        def __init__(self, status=200, body=b"{}"):
+            self.status = status
+            self._body = body
+
+        def read(self, _n=-1):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakeOpener:
+        def __init__(self, destino: str):
+            self.destino = destino
+            self.visto = None
+
+        def open(self, req, timeout=None):
+            self.visto = req
+            # Simula el handler: revalida el Location como haría _RedirectSeguro.
+            cm.validar_url_publica_https(self.destino)
+            return _FakeResp()
+
+    for destino in (
+        "https://127.0.0.1/secreto",
+        "https://169.254.169.254/latest/meta-data",
+        "https://10.0.0.1/interno",
+    ):
+        opener = _FakeOpener(destino)
+        monkeypatch.setattr(cm, "_opener_seguro", lambda o=opener: o)
+        with pytest.raises(TransicionInvalida):
+            cm._fetch_https_json("https://example.com/ok")
+
+    # El handler de redirección también rechaza en el salto (sin abrir la red).
+    handler = cm._RedirectSeguro()
+    req = __import__("urllib.request").request.Request("https://example.com/inicio")
+    for destino in (
+        "https://127.0.0.1/x",
+        "https://169.254.169.254/y",
+        "https://10.0.0.1/z",
+        "http://example.com/downgrade",
+    ):
+        with pytest.raises(TransicionInvalida):
+            handler.redirect_request(req, None, 302, "Found", {}, destino)
+
+
 @pytest.mark.postgres
 @pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)")
 @pytest.mark.rf("RF-077", "RF-085", "CA-14.02", "CA-14.10")

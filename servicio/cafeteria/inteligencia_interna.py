@@ -25,6 +25,19 @@ from .operacion import Nucleo, TransicionInvalida
 ZONA_CHILE = ZoneInfo("America/Santiago")
 AGRUPACIONES_D14 = ("dia", "semana", "mes", "hora", "tipo")
 CANALES_VALIDOS = ("pos", "qr_publico", "virtual", "credito")
+INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _celda(valor) -> str:
+    """Neutraliza celdas que una planilla interpretaría como fórmula (CSV injection)."""
+    if valor is None:
+        return ""
+    if isinstance(valor, bool):
+        return "Sí" if valor else "No"
+    texto = str(valor)
+    if not isinstance(valor, (int, float, Decimal)) and texto[:1] in INICIO_FORMULA:
+        return "'" + texto
+    return texto
 
 
 def _rango_fechas(desde: date | None, hasta: date | None) -> tuple[datetime, datetime, str, str]:
@@ -453,11 +466,11 @@ class InteligenciaInterna(Nucleo):
             )
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["# origen", rep["metadatos"]["origen"]])
-        w.writerow(["# periodo", f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}"])
-        w.writerow(["# denominador", rep["metadatos"]["denominador"]])
-        w.writerow(["# cobertura_costo_pct", rep["metadatos"]["cobertura_costo_pct"]])
-        w.writerow(["# datos_faltantes", ";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno"])
+        w.writerow([_celda("# origen"), _celda(rep["metadatos"]["origen"])])
+        w.writerow([_celda("# periodo"), _celda(f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}")])
+        w.writerow([_celda("# denominador"), _celda(rep["metadatos"]["denominador"])])
+        w.writerow([_celda("# cobertura_costo_pct"), _celda(rep["metadatos"]["cobertura_costo_pct"])])
+        w.writerow([_celda("# datos_faltantes"), _celda(";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno")])
         w.writerow([
             "posicion", "producto_id", "nombre", "estacion", "unidades_brutas", "unidades_devueltas",
             "unidades_netas", "ventas_netas_clp", "costo_historico_clp", "margen_contribucion_ref_clp",
@@ -465,10 +478,11 @@ class InteligenciaInterna(Nucleo):
         ])
         for r in rep["ranking"]:
             w.writerow([
-                r["posicion"], r["producto_id"], r["nombre"], r["estacion"], r["unidades_brutas"],
-                r["unidades_devueltas"], r["unidades_netas"], r["ventas_netas_clp"],
-                "" if r["costo_historico_clp"] is None else r["costo_historico_clp"],
-                "" if r["margen_contribucion_ref_clp"] is None else r["margen_contribucion_ref_clp"],
-                r["rotacion_diaria"], r["disponibilidad"],
+                _celda(r["posicion"]), _celda(r["producto_id"]), _celda(r["nombre"]), _celda(r["estacion"]),
+                _celda(r["unidades_brutas"]), _celda(r["unidades_devueltas"]), _celda(r["unidades_netas"]),
+                _celda(r["ventas_netas_clp"]),
+                "" if r["costo_historico_clp"] is None else _celda(r["costo_historico_clp"]),
+                "" if r["margen_contribucion_ref_clp"] is None else _celda(r["margen_contribucion_ref_clp"]),
+                _celda(r["rotacion_diaria"]), _celda(r["disponibilidad"]),
             ])
         return buf.getvalue()

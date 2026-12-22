@@ -34,7 +34,7 @@ class FidelizacionLedger(Nucleo):
             return {"socio_id": sid, "saldo_puntos": 0, "opt_out_campanas": bool(opt_out_campanas), "repetido": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_socio_fidelizacion",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_socio_fidelizacion",
                                   {"identificador": ident, "nombre": nom, "nivel": nivel}, operacion)
 
     def configurar_opt_out(self, actor: Actor, empresa_id: str, socio_id: str, opt_out: bool) -> dict:
@@ -92,7 +92,7 @@ class FidelizacionLedger(Nucleo):
             return {"movimiento_id": mid, "puntos": puntos, "saldo_puntos": int(nuevo_saldo), "repetido": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "acumular_puntos",
+            return self._ejecutar(actor, empresa_id, clave, "acumular_puntos",
                                   {"socio_id": socio_id, "puntos": puntos, "referencia_venta": ref}, operacion)
 
     def revertir_venta(self, actor: Actor, empresa_id: str, socio_id: str, referencia_venta: str, motivo: str, *,
@@ -144,7 +144,7 @@ class FidelizacionLedger(Nucleo):
             return {"movimiento_id": mid, "puntos": delta, "saldo_puntos": int(nuevo_saldo), "repetido": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "revertir_puntos",
+            return self._ejecutar(actor, empresa_id, clave, "revertir_puntos",
                                   {"socio_id": socio_id, "referencia_venta": ref}, operacion)
 
     def canjear(self, actor: Actor, empresa_id: str, socio_id: str, puntos: int, recompensa: str, *,
@@ -183,7 +183,7 @@ class FidelizacionLedger(Nucleo):
             return {"movimiento_id": mid, "puntos": -puntos, "saldo_puntos": int(nuevo_saldo)}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "canjear_puntos",
+            return self._ejecutar(actor, empresa_id, clave, "canjear_puntos",
                                   {"socio_id": socio_id, "puntos": puntos, "recompensa": rec}, operacion)
 
     def listar_socios(self, actor: Actor, empresa_id: str) -> list[dict]:

@@ -82,7 +82,7 @@ class PersonalSimulado(Nucleo):
                     "cierra_turno_id": abierto[0] if abierto else None}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "registrar_turno_personal",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_turno_personal",
                                   {"sucursal": sucursal_id, "persona": persona_ref, "turno": turno, "inicio": momento.isoformat()}, operacion)
 
     def turnos(self, actor: Actor, empresa_id: str, sucursal_id: str, persona_ref: str | None = None) -> list[dict]:
@@ -135,7 +135,7 @@ class PersonalSimulado(Nucleo):
                     "aviso": "ESTIMACIÓN con porcentajes de simulación, sin valor legal"}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "calcular_remuneraciones", {"periodo": periodo, "personas": sorted(limpias.items())}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "calcular_remuneraciones", {"periodo": periodo, "personas": sorted(limpias.items())}, operacion)
 
     def _filas(self, empresa_id: str, periodo: str) -> list[dict]:
         filas = self.c.execute("SELECT persona_ref, bruto_clp, pension_est_clp, salud_est_clp, liquido_est_clp FROM remuneraciones_simuladas "

@@ -184,7 +184,7 @@ class Credito(Nucleo):
                             "vence_en": vence.isoformat(), "guias": [g[0] for g in elegidas], "simulada": True,
                             "valida_tributariamente": False, "repetida": False}
 
-                return self._ejecutar(empresa_id, clave, "facturar_credito",
+                return self._ejecutar(actor, empresa_id, clave, "facturar_credito",
                                       {"sucursal": sucursal_id, "cliente": cliente_id, "periodo": periodo, "guias": sorted(guias or []),
                                        "plazo": plazo_dias, "folio": folio}, operacion)
         except psycopg.errors.UniqueViolation:
@@ -237,7 +237,7 @@ class Credito(Nucleo):
                               datos={"abono": abono_id, "monto": monto_clp, "medio": medio})
                 return {"abono_id": abono_id, "repetido": False, **self._saldo(empresa_id, factura_id, total)}
 
-            return self._ejecutar(empresa_id, clave, "abonar_credito",
+            return self._ejecutar(actor, empresa_id, clave, "abonar_credito",
                                   {"factura": factura_id, "monto": monto_clp, "medio": medio, "referencia": referencia}, operacion)
 
     def _abonado(self, empresa_id: str, factura_id: str) -> int:

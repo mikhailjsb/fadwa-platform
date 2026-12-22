@@ -49,11 +49,13 @@ class Nucleo:
         self.c = conexion
 
     # ------------------------------------------------------------------ utilidades
-    def _ejecutar(self, empresa_id: str, clave: str | None, comando: str, cuerpo: dict, operacion):
+    def _ejecutar(self, actor: Actor, empresa_id: str, clave: str | None, comando: str, cuerpo: dict, operacion):
         if clave is None:
             return operacion()
         _, respuesta = idempotencia.ejecutar(
-            self.c, empresa_id, clave, {"comando": comando, **cuerpo}, lambda: (200, operacion())
+            self.c, empresa_id, clave, {"comando": comando, **cuerpo},
+            lambda: (200, operacion()),
+            usuario_id=actor.usuario_id,
         )
         return respuesta if isinstance(respuesta, dict) else json.loads(respuesta)
 
@@ -220,7 +222,7 @@ class Nucleo:
             return {"producto_id": producto_id, "version": version, "precio_clp": precio_clp, "cambio": True}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "cambiar_precio",
+            return self._ejecutar(actor, empresa_id, clave, "cambiar_precio",
                                   {"sucursal": sucursal_id, "producto": producto_id, "precio": precio_clp, "motivo": motivo}, operacion)
 
     def estado_carta_publica(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
@@ -332,7 +334,7 @@ class Nucleo:
             return {"sucursal_id": sucursal_id, "revision": revision, "cambio": True}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "publicar_catalogo_publico",
+            return self._ejecutar(actor, empresa_id, clave, "publicar_catalogo_publico",
                                   {"sucursal": sucursal_id, "motivo": motivo}, operacion)
 
     # ------------------------------------------------------------------ cuentas y líneas
@@ -361,7 +363,7 @@ class Nucleo:
             return {"cuenta_id": cuenta_id, "version": 0}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "abrir_cuenta",
+            return self._ejecutar(actor, empresa_id, clave, "abrir_cuenta",
                                   {"sucursal": sucursal_id, "modalidad": modalidad, "mesa": mesa_id,
                                    "responsable": responsable, "cliente": cliente_id}, operacion)
 
@@ -412,7 +414,7 @@ class Nucleo:
                               datos={"items": items, "total_agregado": total})
                 return {"cuenta_id": cuenta_id, "unidades": unidades, "version": cuenta["version"] + 1}
 
-            return self._ejecutar(empresa_id, clave, "agregar_lineas", {"cuenta": cuenta_id, "items": items}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "agregar_lineas", {"cuenta": cuenta_id, "items": items}, operacion)
 
     # ------------------------------------------------------------------ comandas (RF-011)
     def enviar_comanda(self, actor: Actor, empresa_id: str, cuenta_id: str, *, clave: str | None = None) -> dict:
@@ -455,7 +457,7 @@ class Nucleo:
                 self._auditar(actor, empresa_id, cuenta["sucursal_id"], "enviar_comanda", "cuenta", cuenta_id, datos=comandas)
                 return {"cuenta_id": cuenta_id, "comandas": comandas}
 
-            return self._ejecutar(empresa_id, clave, "enviar_comanda", {"cuenta": cuenta_id}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "enviar_comanda", {"cuenta": cuenta_id}, operacion)
 
     def _comanda_de(self, empresa_id, unidad_id):
         return self.c.execute(
@@ -494,7 +496,7 @@ class Nucleo:
                 self._auditar(actor, empresa_id, unidad["sucursal_id"], "cancelar_unidad", "unidad", unidad_id, motivo)
                 return resultado
 
-            return self._ejecutar(empresa_id, clave, "cancelar_unidad", {"unidad": unidad_id, "motivo": motivo}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "cancelar_unidad", {"unidad": unidad_id, "motivo": motivo}, operacion)
 
     def marcar_preparada(self, actor: Actor, empresa_id: str, unidad_id: str) -> dict:
         with self.c.transaction():
@@ -537,7 +539,7 @@ class Nucleo:
                 self._auditar(actor, empresa_id, unidad["sucursal_id"], "confirmar_entrega", "unidad", unidad_id, datos={"salida": salida})
                 return {"unidad_id": unidad_id, "salida": salida, "repetida": False}
 
-            return self._ejecutar(empresa_id, clave, "confirmar_entrega", {"unidad": unidad_id}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "confirmar_entrega", {"unidad": unidad_id}, operacion)
 
     # ------------------------------------------------------------------ pagos y liquidación (RF-012)
     def registrar_pago(self, actor: Actor, empresa_id: str, cuenta_id: str, medio: str, monto_clp: int, referencia_externa: str,
@@ -573,7 +575,7 @@ class Nucleo:
                     return self._estado_pago(empresa_id, pago_id)
                 return self._resolver_pago(actor, empresa_id, cuenta, pago_id, estado)
 
-            return self._ejecutar(empresa_id, clave, "registrar_pago",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_pago",
                                   {"cuenta": cuenta_id, "medio": medio, "monto": monto_clp, "ref": referencia_externa, "estado": estado},
                                   operacion)
 
@@ -666,7 +668,7 @@ class Nucleo:
                               datos={"monto": aplicado, "reversa_id": reversa_id})
                 return {"reversa_id": reversa_id, "repetida": False, **self._saldo(empresa_id, cuenta["id"])}
 
-            return self._ejecutar(empresa_id, clave, "revertir_pago", {"pago": pago_id, "motivo": motivo}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "revertir_pago", {"pago": pago_id, "motivo": motivo}, operacion)
 
     def _saldo(self, empresa_id, cuenta_id) -> dict:
         total, pagado, estado = self.c.execute(
@@ -715,7 +717,7 @@ class Nucleo:
                               datos={"folio": folio, "monto": monto, "simulada": True})
                 return {"guia_id": guia_id, "salidas": salidas, "repetida": False}
 
-            return self._ejecutar(empresa_id, clave, "registrar_guia", {"cuenta": cuenta_id, "folio": folio, "unidades": sorted(unidades)},
+            return self._ejecutar(actor, empresa_id, clave, "registrar_guia", {"cuenta": cuenta_id, "folio": folio, "unidades": sorted(unidades)},
                                   operacion)
 
     # ------------------------------------------------------------------ bajas (RF-015)
@@ -742,7 +744,7 @@ class Nucleo:
                               datos={"merma": merma, "salida_previa": ya_salio})
                 return {"unidad_id": unidad_id, "merma": merma, "salida_previa": ya_salio}
 
-            return self._ejecutar(empresa_id, clave, "dar_de_baja", {"unidad": unidad_id, "motivo": motivo}, operacion)
+            return self._ejecutar(actor, empresa_id, clave, "dar_de_baja", {"unidad": unidad_id, "motivo": motivo}, operacion)
 
     # ------------------------------------------------------------------ inventario
     def inventario_inicial(self, actor: Actor, empresa_id: str, sucursal_id: str, cantidades: dict[str, Decimal | str],

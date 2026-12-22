@@ -459,7 +459,7 @@ def alta_usuario(
                      "google_vinculado": bool(usuario.email)}
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -574,7 +574,7 @@ def vincular_email_usuario(
         return 200, {"id": usuario_id, "nombre": objetivo[1], "google_vinculado": bool(cuerpo_email.email)}
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -597,7 +597,7 @@ def cambiar_clave_usuario(
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     cuerpo = {"usuario_id": usuario_id, **json.loads(cuerpo_clave.model_dump_json())}
     try:
-        previa = idempotencia.respuesta_previa(conexion, sesion.empresa_id, clave, cuerpo)
+        previa = idempotencia.respuesta_previa(conexion, sesion.empresa_id, clave, cuerpo, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     if previa is not None:
@@ -631,7 +631,7 @@ def cambiar_clave_usuario(
         }
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -660,7 +660,7 @@ def revocar_usuario(
         return 200, {"id": usuario_id, "sesiones_revocadas": revocadas}
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -699,7 +699,7 @@ def baja_usuario(
         return 200, {"id": usuario_id, "activo": False}
 
     try:
-        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, cuerpo_respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()

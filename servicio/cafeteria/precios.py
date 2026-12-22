@@ -95,7 +95,7 @@ class Precios(Abastecimiento):
                 return {"referencia_id": ref, "insumo_id": insumo_id, "localidad": localidad,
                         "neto_por_unidad": str(round(_neto_por_unidad(precio, cont, incluye_iva), 4))}
 
-            return self._ejecutar(empresa_id, clave, "registrar_precio_mercado",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_precio_mercado",
                                   {"sucursal": sucursal_id, "insumo": insumo_id, "comercio": comercio, "producto": producto,
                                    "precio": str(precio), "contenido": str(cont), "fecha": fecha.isoformat()}, operacion)
 
@@ -166,7 +166,7 @@ class Precios(Abastecimiento):
                               datos={"proveedor": proveedor_id, "precio": str(precio), "contenido": str(cont)})
                 return {"cotizacion_id": cot, "neto_por_unidad": str(round(_neto_por_unidad(precio, cont, incluye_iva), 4))}
 
-            return self._ejecutar(empresa_id, clave, "registrar_cotizacion",
+            return self._ejecutar(actor, empresa_id, clave, "registrar_cotizacion",
                                   {"proveedor": proveedor_id, "insumo": insumo_id, "precio": str(precio), "contenido": str(cont),
                                    "fecha": dia.isoformat()}, operacion)
 

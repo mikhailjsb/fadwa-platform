@@ -32,7 +32,33 @@ from .operacion import TransicionInvalida
 
 MAX_BYTES = 512 * 1024
 TIMEOUT_SEGUNDOS = 8.0
+MAX_REDIRECTS = 3
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
+
+
+class _RedirectSeguro(urllib.request.HTTPRedirectHandler):
+    """Sigue redirecciones 3xx revalidando cada destino con la política anti-SSRF."""
+
+    max_redirects = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if code not in (301, 302, 303, 307, 308):
+            return None
+        saltos = getattr(req, "_fadwa_redirects", 0) + 1
+        if saltos > self.max_redirects:
+            raise TransicionInvalida(f"demasiadas redirecciones (máximo {self.max_redirects})")
+        destino = validar_url_publica_https(newurl)
+        nueva = urllib.request.Request(
+            destino,
+            headers={k: v for k, v in req.header_items()},
+            method=req.get_method(),
+        )
+        nueva._fadwa_redirects = saltos  # type: ignore[attr-defined]
+        return nueva
+
+
+def _opener_seguro() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_RedirectSeguro)
 
 
 def validar_url_publica_https(url: str, *, resolver_dns: bool = True) -> str:
@@ -191,13 +217,18 @@ def _fetch_https_texto(url: str, bearer: str | None = None) -> tuple[int, Any]:
 
 
 def _leer_bytes(url: str) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, headers={"Accept": "text/html,*/*", "User-Agent": USER_AGENT}, method="GET")
+    url_segura = validar_url_publica_https(url)
+    req = urllib.request.Request(
+        url_segura, headers={"Accept": "text/html,*/*", "User-Agent": USER_AGENT}, method="GET",
+    )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+        with _opener_seguro().open(req, timeout=TIMEOUT_SEGUNDOS) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise TransicionInvalida("la página de la fuente supera el máximo permitido (512 KB)")
             return resp.status, raw
+    except TransicionInvalida:
+        raise
     except urllib.error.HTTPError as err:
         return int(err.code), b""
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -205,12 +236,13 @@ def _leer_bytes(url: str) -> tuple[int, bytes]:
 
 
 def _fetch_https_json(url: str, bearer: str | None = None, cabecera: str = "Authorization") -> tuple[int, Any]:
+    url_segura = validar_url_publica_https(url)
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if bearer:
         headers[cabecera] = f"Bearer {bearer}" if cabecera == "Authorization" else bearer
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    req = urllib.request.Request(url_segura, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+        with _opener_seguro().open(req, timeout=TIMEOUT_SEGUNDOS) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise TransicionInvalida("la respuesta de la fuente comercial supera el máximo permitido (512 KB)")
@@ -218,6 +250,8 @@ def _fetch_https_json(url: str, bearer: str | None = None, cabecera: str = "Auth
                 return resp.status, json.loads(raw.decode("utf-8"))
             except ValueError as exc:
                 raise TransicionInvalida("la fuente api_oficial no devolvió JSON válido") from exc
+    except TransicionInvalida:
+        raise
     except urllib.error.HTTPError as err:
         return int(err.code), None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:

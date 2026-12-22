@@ -86,18 +86,20 @@ def test_documento_simulado_por_http_idempotencia_ambito_y_bloqueo_real(clientes
     r2 = caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", headers=clave)
     assert r1.status_code == 200 and r1.json() == r2.json()
     assert (r1.json()["tipo"], r1.json()["simulado"], r1.json()["valido_tributariamente"]) == ("dte_simulado", True, False)
-    assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[0]}", json={"resultado_emisor": "incierto"}).json()["estado"] == "pendiente_conciliacion"
+    assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[0]}", json={"resultado_emisor": "incierto"}, headers=h()).json()["estado"] == "pendiente_conciliacion"
+    assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[0]}").status_code == 400  # sin Idempotency-Key
     estado = caja.get(f"/cafeteria/documentos-venta/cuentas/{cuenta}").json()
     assert estado["mixto"] is True and estado["completo"] is False and len(estado["pendientes_de_conciliacion"]) == 1
     # Cuerpos malos: 422, no 500; el modo real está bloqueado (409); la caja no concilia (403).
     for malo in ({"modo": "otro"}, {"resultado_emisor": "mágico"}, {"extra": 1}):
-        assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", json=malo).status_code == 422, malo
-    assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", json={"modo": "real"}).status_code == 409
+        assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", json=malo, headers=h()).status_code == 422, malo
+    assert caja.post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", json={"modo": "real"}, headers=h()).status_code == 409
     doc = estado["pagos"][0]["documento_id"]
-    assert caja.post(f"/cafeteria/documentos-venta/{doc}/conciliacion", json={"resultado": "emitido"}).status_code == 403
-    assert caja.post(f"/cafeteria/documentos-venta/{doc}/conciliacion", json={"resultado": "talvez"}).status_code == 422
+    assert caja.post(f"/cafeteria/documentos-venta/{doc}/conciliacion", json={"resultado": "emitido"}, headers=h()).status_code == 403
+    assert caja.post(f"/cafeteria/documentos-venta/{doc}/conciliacion", json={"resultado": "talvez"}, headers=h()).status_code == 422
+    assert caja.post(f"/cafeteria/documentos-venta/{doc}/conciliacion", json={"resultado": "emitido"}).status_code == 400
     # Otra sucursal y rol sin permiso: el recurso no existe / está denegado.
-    assert clientes["caja-b"].post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}").status_code == 404
+    assert clientes["caja-b"].post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", headers=h()).status_code == 404
     assert clientes["caja-b"].get(f"/cafeteria/documentos-venta/cuentas/{cuenta}").status_code == 404
     assert clientes["bodega-a"].get(f"/cafeteria/documentos-venta/cuentas/{cuenta}").status_code == 403
-    assert clientes["bodega-a"].post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}").status_code == 403
+    assert clientes["bodega-a"].post(f"/cafeteria/documentos-venta/pagos/{pagos[1]}", headers=h()).status_code == 403

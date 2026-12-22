@@ -119,7 +119,7 @@ def aplicar_nota_credito_proveedor(
         return 200, resultado
 
     try:
-        codigo, respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()
@@ -171,7 +171,7 @@ def registrar_pago_cuenta_por_pagar(
         return 201, resultado
 
     try:
-        codigo, respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion)
+        codigo, respuesta = idempotencia.ejecutar(conexion, sesion.empresa_id, clave, cuerpo, operacion, usuario_id=sesion.usuario_id)
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail=str(error))
     conexion.commit()

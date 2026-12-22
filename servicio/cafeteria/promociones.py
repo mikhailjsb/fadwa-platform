@@ -232,7 +232,7 @@ class Promociones(Abastecimiento):
                     "lotes": sorted({lt["lote_id"] for lt in e["lotes"]})}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "proponer_promocion",
+            return self._ejecutar(actor, empresa_id, clave, "proponer_promocion",
                                   {"sucursal": sucursal_id, "items": items, "descuento": str(descuento), "demanda": str(demanda),
                                    "incremento": str(incremento), "capacidad": capacidad, "hoy": hoy.isoformat()}, operacion)
 

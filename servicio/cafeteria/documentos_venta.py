@@ -87,14 +87,15 @@ class DocumentosVenta(Nucleo):
                     "valido_tributariamente": False, "repetido": False}
 
         with self.c.transaction():
-            return self._ejecutar(empresa_id, clave, "emitir_documento_venta",
+            return self._ejecutar(actor, empresa_id, clave, "emitir_documento_venta",
                                   {"pago": pago_id, "modo": modo, "resultado": resultado_emisor}, operacion)
 
-    def conciliar(self, actor: Actor, empresa_id: str, documento_id: str, resultado: str) -> dict:
+    def conciliar(self, actor: Actor, empresa_id: str, documento_id: str, resultado: str, *, clave: str | None = None) -> dict:
         """Resuelve una emisión incierta: `emitido` (con folio sintético si es DTE) o `rechazado`. Una sola vez."""
         if resultado not in ("emitido", "rechazado"):
             raise TransicionInvalida("el resultado debe ser emitido o rechazado")
-        with self.c.transaction():
+
+        def operacion() -> dict:
             fila = self.c.execute("SELECT sucursal_id, estado, tipo, pago_id FROM documentos_venta WHERE empresa_id = %s AND id = %s FOR UPDATE",
                                   (empresa_id, documento_id)).fetchone()
             if fila is None:
@@ -111,7 +112,11 @@ class DocumentosVenta(Nucleo):
                            (empresa_id, documento_id, "conciliado" if resultado == "emitido" else "rechazado", resultado, actor.usuario_id))
             self._auditar(actor, empresa_id, sucursal_id, "conciliar_documento_venta", "pago", pago_id,
                           datos={"documento": documento_id, "resultado": resultado})
-        return {"documento_id": documento_id, "estado": resultado, "folio_simulado": folio}
+            return {"documento_id": documento_id, "estado": resultado, "folio_simulado": folio}
+
+        with self.c.transaction():
+            return self._ejecutar(actor, empresa_id, clave, "conciliar_documento_venta",
+                                  {"documento": documento_id, "resultado": resultado}, operacion)
 
     def de_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str) -> dict:
         """Documentos de una venta y qué pagos siguen sin tratamiento (trazabilidad venta -> pago -> documento)."""
