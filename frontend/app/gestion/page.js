@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGestionVisibles } from '../../lib/navegacion.js'
 import { PanelInteligencia } from './inteligencia.js'
 import { PanelFidelizacion } from './fidelizacion.js'
 import { PanelFinanciamiento } from './financiamiento.js'
@@ -14,14 +15,24 @@ import { PanelTesoreriaExterna } from './tesoreria_externa.js'
 import { PanelCredito } from './credito.js'
 import { PanelContabilidadPersonal } from './contabilidad_personal.js'
 
-// Centro administrativo y gerencial: integra inteligencia interna (SDD-12 / D-14), fidelización (RF-051),
-// financiamiento (RF-005), inteligencia de mercado y eventos (SDD-14), salud de integraciones (RF-063)
-// y paneles de integraciones simuladas (RF-014, RF-041..RF-045, sujetos a VT-01..VT-04).
+function sincronizarUrlGestion(seccion, pestana) {
+  if (typeof window === 'undefined') return
+  const q = new URLSearchParams()
+  if (seccion) q.set('seccion', seccion)
+  if (pestana) q.set('pestana', pestana)
+  const next = q.toString() ? `?${q}` : ''
+  window.history.replaceState(null, '', `/gestion${next}`)
+}
+
+// Centro administrativo y gerencial: inteligencia, fidelización, financiamiento,
+// mercado, salud de integraciones y paneles simulados. Agrupado por sección de pilar.
 export default function Gestion() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
+  const [seccion, setSeccion] = useState('clientes')
   const [pestana, setPestana] = useState('inteligencia')
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
+  const urlLeida = useRef(false)
 
   const roles = ambito?.roles || []
   const accede = ['administracion', 'finanzas', 'gerencia', 'auditoria'].some((r) => roles.includes(r))
@@ -30,6 +41,19 @@ export default function Gestion() {
   const veFinanciamiento = ['finanzas', 'gerencia'].some((r) => roles.includes(r))
   const puedeTesoreria = ['administracion', 'finanzas', 'gerencia'].some((r) => roles.includes(r))
   const puedeReintentar = ['administracion', 'gerencia'].some((r) => roles.includes(r))
+
+  useEffect(() => {
+    if (urlLeida.current) return
+    const params = leerParamsGestion(window.location.search)
+    setSeccion(params.seccion)
+    setPestana(params.pestana)
+    urlLeida.current = true
+  }, [])
+
+  useEffect(() => {
+    if (!urlLeida.current) return
+    sincronizarUrlGestion(seccion, pestana)
+  }, [seccion, pestana])
 
   async function ejecutar(intencion, ruta, cuerpo, exito) {
     setAviso({ tipo: '', texto: '' })
@@ -48,17 +72,59 @@ export default function Gestion() {
     return false
   }
 
-  const pestanas = [
+  const pestanasPlanas = [
     ['inteligencia', 'Ventas y márgenes'],
     ['fidelizacion', 'Fidelización y puntos'],
     ...(veFinanciamiento ? [['financiamiento', 'Financiamiento']] : []),
     ['mercado', 'Mercado y eventos'],
     ['competencia', 'Competencia'],
-    ['tesoreria', 'Getnet y DTE (sim.)'],
-    ['credito', 'Crédito empresas (sim.)'],
-    ['contabilidad', 'Nubox y personal (sim.)'],
+    ['tesoreria', 'Getnet y DTE'],
+    ['credito', 'Crédito empresas'],
+    ['contabilidad', 'Nubox y personal'],
     ['operabilidad', 'Integraciones'],
   ]
+  const secciones = seccionesGestionVisibles(pestanasPlanas)
+  const seccionActiva = secciones.find((s) => s.id === seccion) || secciones[0]
+  const productivas = (seccionActiva?.pestanas || []).filter(([, , meta]) => !pestanaEsSimulacion(meta))
+  const simuladas = (seccionActiva?.pestanas || []).filter(([, , meta]) => pestanaEsSimulacion(meta))
+  const clavePestanas = pestanasPlanas.map(([id]) => id).join(',')
+  const claveSeccion = seccionActiva ? `${seccionActiva.id}:${seccionActiva.pestanas.map(([id]) => id).join(',')}` : ''
+
+  // Si la URL pide una pestaña fuera del rol, aterriza en la primera visible de la sección.
+  useEffect(() => {
+    if (!urlLeida.current || !claveSeccion) return
+    const [, lista] = claveSeccion.split(':')
+    const delGrupo = (lista || '').split(',').filter(Boolean)
+    const visibles = new Set(clavePestanas.split(',').filter(Boolean))
+    if (visibles.has(pestana) && delGrupo.includes(pestana)) return
+    if (delGrupo[0]) setPestana(delGrupo[0])
+  }, [claveSeccion, pestana, clavePestanas])
+
+  function elegirSeccion(id) {
+    const s = secciones.find((x) => x.id === id)
+    if (!s) return
+    setSeccion(id)
+    const sigue = s.pestanas.some(([pid]) => pid === pestana)
+    if (!sigue && s.pestanas[0]) setPestana(s.pestanas[0][0])
+    setAviso({ tipo: '', texto: '' })
+  }
+
+  function elegirPestana(id) {
+    setPestana(id)
+    setSeccion(seccionDePestana(id))
+    setAviso({ tipo: '', texto: '' })
+  }
+
+  function BotonesPestana(lista) {
+    return lista.map(([id, nombre, meta]) => (
+      <button key={id} type="button" role="tab" aria-selected={pestana === id}
+        className={pestana === id ? 'primario' : ''}
+        onClick={() => elegirPestana(id)}>
+        {nombre}
+        {pestanaEsSimulacion(meta) && <span className="etiqueta-simulacion">Simulación</span>}
+      </button>
+    ))
+  }
 
   return (
     <>
@@ -71,12 +137,37 @@ export default function Gestion() {
         {ambito && !accede && <div className="aviso error" role="alert">Esta pantalla es para administración, finanzas, gerencia o auditoría.</div>}
         {accede && (
           <div className="bloque">
-            <div className="pestanas" role="tablist">
-              {pestanas.map(([id, nombre]) => (
-                <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? 'primario' : ''}
-                  onClick={() => { setPestana(id); setAviso({ tipo: '', texto: '' }) }}>{nombre}</button>
-              ))}
-            </div>
+            {secciones.length > 1 && (
+              <div className="nav-grupos" role="tablist" aria-label="Áreas de gestión">
+                {secciones.map((s) => (
+                  <button key={s.id} type="button" role="tab"
+                    aria-selected={seccionActiva && seccionActiva.id === s.id}
+                    className={seccionActiva && seccionActiva.id === s.id ? 'primario' : ''}
+                    onClick={() => elegirSeccion(s.id)}>{s.nombre}</button>
+                ))}
+              </div>
+            )}
+
+            {productivas.length > 0 && (
+              <div className="grupo-pestanas">
+                <div className="pestanas pestanas-sub" role="tablist" aria-label="Módulos productivos">
+                  {BotonesPestana(productivas)}
+                </div>
+              </div>
+            )}
+
+            {simuladas.length > 0 && (
+              <div className="grupo-pestanas grupo-simulacion">
+                <p className="chico titulo-grupo-sim">
+                  <span className="etiqueta-simulacion">Simulación</span>
+                  Cifras y flujos orientativos; no sustituyen operaciones reales.
+                </p>
+                <div className="pestanas pestanas-sub" role="tablist" aria-label="Módulos en simulación">
+                  {BotonesPestana(simuladas)}
+                </div>
+              </div>
+            )}
+
             {pestana === 'inteligencia' && sucursal && <PanelInteligencia sucursal={sucursal} />}
             {pestana === 'fidelizacion' && <PanelFidelizacion puedeOperar={puedeOperar} ejecutar={ejecutar} />}
             {pestana === 'financiamiento' && veFinanciamiento && (

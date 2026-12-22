@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { api, ApiCaida } from './api.js'
 import { mensajeError } from './mensajes.js'
-import { pantallasPara } from './roles.js'
+import { hrefDeItem, pilarActivo, pilaresPara } from './roles.js'
 import { Avisos } from './avisos.js'
 import { contadores, contadorWeb, descripcionContador } from './estaciones.js'
 import { nombreEstacion } from './formato.js'
@@ -46,10 +46,6 @@ export function useAmbito() {
   return { ambito, sucursal, setSucursal, error, salir }
 }
 
-function pantallaActiva(pathname, ruta) {
-  return pathname === ruta || (pathname || '').startsWith(`${ruta}/`)
-}
-
 /** Pendientes por estación del local (se actualiza solo). Cada contador lleva a su pantalla; ámbar si hay algo por preparar. */
 export function ResumenEstaciones({ sucursal }) {
   const [resumen, setResumen] = useState(null)
@@ -84,24 +80,82 @@ export function ResumenEstaciones({ sucursal }) {
   )
 }
 
+function MenuPilares({ pilares, pathname, search }) {
+  const [abierto, setAbierto] = useState(null)
+  const ref = useRef(null)
+
+  useEffect(() => {
+    function fuera(e) {
+      if (ref.current && !ref.current.contains(e.target)) setAbierto(null)
+    }
+    function tecla(e) {
+      if (e.key === 'Escape') setAbierto(null)
+    }
+    document.addEventListener('mousedown', fuera)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('mousedown', fuera)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [])
+
+  useEffect(() => { setAbierto(null) }, [pathname, search])
+
+  return (
+    <nav className="pilares" aria-label="Pilares operativos" ref={ref}>
+      {pilares.map((pilar) => {
+        const activo = pilarActivo(pilar, pathname, search)
+        const unico = pilar.items.length === 1
+        if (unico) {
+          const item = pilar.items[0]
+          return (
+            <a key={pilar.id} href={hrefDeItem(item)}
+              className={`enlace pilar-enlace${activo ? ' activo' : ''}`}
+              aria-current={activo ? 'page' : undefined}>{pilar.nombre}</a>
+          )
+        }
+        const expandido = abierto === pilar.id
+        return (
+          <div key={pilar.id} className={`pilar${activo ? ' activo' : ''}${expandido ? ' abierto' : ''}`}>
+            <button type="button" className={`enlace pilar-boton${activo ? ' activo' : ''}`}
+              aria-expanded={expandido} aria-haspopup="true"
+              aria-controls={`pilar-menu-${pilar.id}`}
+              onClick={() => setAbierto(expandido ? null : pilar.id)}>
+              {pilar.nombre}
+              <span className="pilar-chevron" aria-hidden="true">{expandido ? '▴' : '▾'}</span>
+            </button>
+            {expandido && (
+              <div id={`pilar-menu-${pilar.id}`} className="pilar-menu" role="menu">
+                {pilar.items.map((item) => (
+                  <a key={item.id} href={hrefDeItem(item)} role="menuitem" className="pilar-item"
+                    onClick={() => setAbierto(null)}>
+                    <span>{item.nombre}</span>
+                    {item.simulacion && <span className="etiqueta-simulacion">Simulación</span>}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </nav>
+  )
+}
+
 export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }) {
   const pathname = usePathname() || ''
-  const pantallas = ambito ? pantallasPara(ambito.roles) : []
-  // Con varias pantallas el ítem activo basta: no repetir el título junto a «Fadwa · Caja · Caja…».
-  // Con una sola (o sin menú aún), se muestra el título para no dejar la barra sin contexto.
+  const [search, setSearch] = useState('')
+  useEffect(() => { setSearch(window.location.search || '') }, [pathname])
+
+  const pilares = ambito ? pilaresPara(ambito.roles) : []
+  // Varias entradas: menú de pilares. Una sola (o sin menú aún): título de contexto.
+  const totalItems = pilares.reduce((n, p) => n + p.items.length, 0)
+
   return (
     <header className="barra">
       <span className="marca">Fadwa</span>
-      {pantallas.length > 1 ? (
-        <nav className="fila" aria-label="Pantallas">
-          {pantallas.map((p) => {
-            const activa = pantallaActiva(pathname, p.ruta)
-            return (
-              <a key={p.ruta} href={p.ruta} className={`enlace${activa ? ' activo' : ''}`}
-                aria-current={activa ? 'page' : undefined}>{p.nombre}</a>
-            )
-          })}
-        </nav>
+      {totalItems > 1 ? (
+        <MenuPilares pilares={pilares} pathname={pathname} search={search} />
       ) : (
         titulo ? <strong>{titulo}</strong> : null
       )}
