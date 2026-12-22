@@ -6,6 +6,8 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { paginar } from '../../lib/paginar.js'
+import { Paginacion } from '../../lib/Paginacion.js'
 import { BodegaYTraslados, Reportes } from './inventario.js'
 import { Temperaturas } from './temperaturas.js'
 import { Compras } from './compras.js'
@@ -148,6 +150,7 @@ function Existencias({ sucursal, existencias }) {
   const [lotes, setLotes] = useState([])
   const [busqueda, setBusqueda] = useState('')
   const [filtroUnidad, setFiltroUnidad] = useState('')
+  const [pagina, setPagina] = useState(1)
 
   useEffect(() => {
     if (!elegido || !sucursal) return
@@ -155,28 +158,30 @@ function Existencias({ sucursal, existencias }) {
   }, [elegido, sucursal])
 
   if (!existencias.length) return <p className="chico">No hay insumos registrados.</p>
-  const visibles = filtrarExistencias(existencias, { texto: busqueda, unidad: filtroUnidad })
+  const filtradas = filtrarExistencias(existencias, { texto: busqueda, unidad: filtroUnidad })
+  const vista = paginar(filtradas, pagina)
+  const visibles = vista.items
   const unidad = (existencias.find((x) => x.insumo_id === elegido) || {}).unidad
   const unidades = [...new Set(existencias.map((x) => x.unidad).filter(Boolean))].sort()
   return (
-    <div className="columnas">
+    <div className="columnas columnas-inv">
       <section className="panel">
         <h2>Inventario total</h2>
         <p className="chico">Todos los insumos del local: lo de la bodega más lo de la cocina.</p>
         <div className="fila filtros-carta">
           <label className="filtro-buscar">Buscar insumo
-            <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off"
+            <input value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1) }} placeholder="Nombre…" autoComplete="off"
               data-testid="buscar-insumo" />
           </label>
           <label>Unidad
-            <select value={filtroUnidad} onChange={(e) => setFiltroUnidad(e.target.value)} aria-label="Filtrar por unidad" data-testid="filtro-unidad">
+            <select value={filtroUnidad} onChange={(e) => { setFiltroUnidad(e.target.value); setPagina(1) }} aria-label="Filtrar por unidad" data-testid="filtro-unidad">
               <option value="">Todas</option>
               {unidades.map((u) => <option key={u} value={u}>{etiquetaUnidad(u) || u}</option>)}
             </select>
           </label>
         </div>
-        {visibles.length === 0 && <p className="chico">Ningún insumo coincide con el filtro.</p>}
-        {visibles.length > 0 && (
+        {filtradas.length === 0 && <p className="chico">Ningún insumo coincide con el filtro.</p>}
+        {filtradas.length > 0 && (
           <div className="tabla-scroll">
             <table className="tabla">
               <thead><tr><th>Insumo</th><th>Bodega</th><th>Cocina</th><th>Total</th><th>Unidad</th><th>Próximo vencimiento</th></tr></thead>
@@ -202,9 +207,9 @@ function Existencias({ sucursal, existencias }) {
                   )
                 })}
               </tbody>
-            </table>
-          </div>
+            </table></div>
         )}
+        <Paginacion info={vista} onCambiar={setPagina} />
       </section>
       <section className="panel">
         <h2>Lotes {elegido && `de ${nombreInsumo(existencias, elegido)}`}</h2>

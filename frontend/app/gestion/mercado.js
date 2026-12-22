@@ -235,7 +235,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
 
         <p className="chico">Competidores: <strong>{catalogo.competidores.length}</strong> · Fuentes: <strong>{catalogo.fuentes.length}</strong></p>
         {catalogo.fuentes.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>URL</th><th>Método</th><th>Estado</th><th>Vigencia</th><th /></tr></thead>
             <tbody>
               {catalogo.fuentes.map((f) => (
@@ -252,7 +252,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -302,7 +302,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
         )}
 
         {senales.length === 0 ? <p className="chico">Sin señales normalizadas todavía.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Producto</th><th>Categoría / Tipo</th><th>Precio</th><th>Confianza / Estado</th><th /></tr></thead>
             <tbody>
               {senales.map((s) => (
@@ -322,7 +322,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -331,7 +331,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
         {!tendencias || tendencias.observaciones.length === 0
           ? <p className="chico">Sin señales aprobadas en el período. Las recomendaciones nunca modifican precios ni carta.</p>
           : (
-            <table className="tabla">
+            <div className="tabla-scroll"><table className="tabla">
               <thead><tr><th>Categoría / semana</th><th>Observación</th><th>Inferencia</th><th>Recomendación</th></tr></thead>
               <tbody>
                 {tendencias.observaciones.map((o, idx) => (
@@ -343,7 +343,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
       </section>
 
@@ -373,7 +373,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
           </div>
         )}
         {eventos.propuestas.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Actividad</th><th>Punto eq. / Aforo</th><th>Estado</th></tr></thead>
             <tbody>
               {eventos.propuestas.map((p) => (
@@ -386,7 +386,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 

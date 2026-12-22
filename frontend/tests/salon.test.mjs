@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   cuadroUnion, numerarMesas, lugaresLibres, ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre,
-  lugarLibreElemento, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14, ALTO_ETIQUETA_ZONA,
-  esZona, esPiso, sinChoqueConMesas, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA, TIPOS_OBJETO,
-  CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
+  lugarLibreElemento, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14, PLANTILLA_EXPANSION,
+  ALTO_ETIQUETA_ZONA, esZona, esPiso, sinChoqueConMesas, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA,
+  TIPOS_OBJETO, CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
+  ordenarSalonFadwa,
 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
@@ -38,9 +39,11 @@ test('detecta mesas que se pisan y las que tocan mobiliario duro; zonas y alfomb
   // Zonas (espera, patio, etc.) nunca generan choque con mesas.
   assert.equal(mesasEnChoque([mesa({ pos_x: 200, pos_y: 100 })], [{ tipo: 'zona_espera', x: 150, y: 90, ancho: 294, alto: 279 }]).size, 0)
   assert.equal(mesasEnChoque([mesa({ pos_x: 20, pos_y: 10 })], [{ tipo: 'zona', nombre: 'Patio', x: 0, y: 0, ancho: 200, alto: 200 }]).size, 0)
-  // Alfombra / kilim es piso: no bloquea.
+  // Alfombra / kilim y farol: no bloquean.
   assert.equal(mesasEnChoque([mesa({ pos_x: 20, pos_y: 20 })], [{ tipo: 'alfombra', x: 0, y: 0, ancho: 200, alto: 200 }]).size, 0)
-  assert.ok(sinChoqueConMesas('puerta') && sinChoqueConMesas('ventanal') && esPiso('alfombra'))
+  assert.equal(mesasEnChoque([mesa({ pos_x: 20, pos_y: 20 })], [{ tipo: 'alfombra_kilim', x: 0, y: 0, ancho: 200, alto: 200 }]).size, 0)
+  assert.equal(mesasEnChoque([mesa({ pos_x: 10, pos_y: 10 })], [{ tipo: 'farol_arabe', x: 0, y: 0, ancho: 40, alto: 40 }]).size, 0)
+  assert.ok(sinChoqueConMesas('puerta') && sinChoqueConMesas('puerta_acceso') && sinChoqueConMesas('ventanal') && esPiso('alfombra_kilim'))
   assert.equal(mesasEnChoque([mesa({ activa: false }), mesa({ mesa_id: 'M2' })], []).size, 0)
 })
 
@@ -71,35 +74,62 @@ test('estados y mensajes', () => {
   assert.match(mensajeSalon(409, { detail: '«Mesa 1» tiene una cuenta abierta' }), /cuenta abierta/)
 })
 
-test('la plantilla de la Oficina 14 cabe en el local y usa las medidas rotuladas del plano', () => {
-  const { ancho_cm, alto_cm, elementos } = PLANTILLA_OFICINA_14
-  assert.deepEqual([ancho_cm, alto_cm], [450, 980])
+test('la plantilla real Oficina 14 cabe en 6,20 × 11,40 m y ordena las cinco zonas Fadwa', () => {
+  const { ancho_cm, alto_cm, elementos, nombre } = PLANTILLA_OFICINA_14
+  assert.equal(nombre, 'Ordenar plano real Fadwa (Oficina 14)')
+  assert.deepEqual([ancho_cm, alto_cm], [620, 1140])
   for (const e of elementos) assert.ok(e.x + e.ancho <= ancho_cm && e.y + e.alto <= alto_cm, `${e.nombre} ${e.x}+${e.ancho}/${e.y}+${e.alto}`)
   const el = (n) => elementos.find((e) => e.nombre === n)
-  assert.deepEqual([el('Vitrina curva').ancho, el('Vitrina curva').alto], [100, 160])
-  assert.equal(el('Vitrina curva').tipo, 'vitrina_curva')
-  assert.deepEqual([el('Mesón').ancho, el('Mesón').alto], [90, 280])
-  assert.equal(el('Estación café turco').tipo, 'cafe_turco')
-  assert.equal(el('Vajillero').tipo, 'vajillero')
-  assert.equal(el('Cafetera espresso').tipo, 'cafetera')
-  assert.ok(elementos.filter((e) => e.tipo === 'atril').length >= 2)
+  assert.deepEqual([el('Vitrina dulces árabes').ancho, el('Vitrina dulces árabes').alto], [90, 180])
+  assert.equal(el('Vitrina dulces árabes').tipo, 'vitrina_dulces')
+  assert.deepEqual([el('Mesón tipo L').ancho, el('Mesón tipo L').alto], [106, 280])
+  assert.equal(el('Mesón tipo L').tipo, 'meson_l')
+  assert.equal(el('Mesón tipo L').color, 'menta')
+  assert.equal(el('Estación café turco').tipo, 'estacion_cafe_turco')
+  assert.equal(el('Vajillero cultural').tipo, 'vajillero_cultural')
+  assert.deepEqual([el('Vajillero cultural').ancho, el('Vajillero cultural').alto], [45, 140])
+  assert.deepEqual([el('Mesón').ancho, el('Mesón').alto], [70, 260])
+  assert.deepEqual([el('Caja').ancho, el('Caja').alto], [60, 100])
   assert.deepEqual([el('Horno eléctrico').ancho, el('Horno eléctrico').alto], [55, 85])
-  assert.deepEqual([el('Área de espera').ancho, el('Área de espera').alto], [294, 269])
-  assert.ok(esZona(el('Entrada / Esquina').tipo) && el('Entrada / Esquina').color === 'menta')
-  assert.ok(esZona(el('Interior').tipo) && el('Interior').color === 'crema')
-  assert.ok(esZona(el('Zona cultural / taller').tipo))
-  assert.ok(esZona(el('Zona frío').tipo) && esZona(el('Zona caliente').tipo))
-  assert.equal(el('Acceso esquina').tipo, 'puerta')
+  assert.deepEqual([el('Rincón cultural y espera').ancho, el('Rincón cultural y espera').alto], [290, 280])
+  assert.ok(esZona(el('Salón · Área de atención').tipo) && el('Salón · Área de atención').color === 'crema')
+  assert.ok(esZona(el('Barra Fadwa').tipo) && el('Barra Fadwa').color === 'menta')
+  assert.ok(esZona(el('Barista y cocina').tipo))
+  assert.ok(esZona(el('Trastienda y personal').tipo))
+  assert.equal(el('Acceso desde el interior').tipo, 'puerta_acceso')
+  assert.equal(el('Acceso desde estacionamiento').tipo, 'puerta_acceso')
+  assert.equal(el('Alfombra kilim').tipo, 'alfombra_kilim')
+  assert.equal(el('Mesa baja árabe').tipo, 'mesa_baja_arabe')
+  assert.equal(el('Banca con cojines kilim').tipo, 'banca_kilim')
+  assert.equal(el('Baño personal').tipo, 'bano_personal')
+  assert.ok(elementos.some((e) => e.tipo === 'farol_arabe'))
+  assert.ok(elementos.some((e) => e.tipo === 'olivo_terracota'))
   assert.ok(COLORES_AMBIENTE.some((c) => c.id === 'menta'))
   assert.ok(COLORES_AMBIENTE.every((c) => colorAmbiente(c.id).id === c.id))
   const nombresZona = PLANTILLAS_ZONA.map((z) => z.nombre)
-  for (const n of ['Entrada / Esquina', 'Interior', 'Zona cultural / taller', 'Patio', 'Terraza']) {
+  for (const n of ['Rincón cultural y espera', 'Salón · Área de atención', 'Barra Fadwa', 'Patio', 'Terraza']) {
     assert.ok(nombresZona.includes(n), n)
   }
   const tipos = Object.fromEntries(TIPOS_OBJETO)
-  for (const t of ['meson', 'vitrina_curva', 'cafe_turco', 'vajillero', 'atril', 'alfombra', 'sofa', 'sillon', 'quitasol', 'ventanal', 'carro_cafe']) {
+  for (const t of ['meson_l', 'vitrina_dulces', 'estacion_cafe_turco', 'vajillero_cultural', 'alfombra_kilim', 'banca_kilim', 'mesa_baja_arabe', 'farol_arabe', 'olivo_terracota', 'samovar_te', 'puerta_acceso', 'muro']) {
     assert.ok(tipos[t], t)
   }
+})
+
+test('la proyección de expansión Of. 13+14 cabe y trae patio con toldos/quitasoles', () => {
+  const { ancho_cm, alto_cm, elementos, nombre } = PLANTILLA_EXPANSION
+  assert.equal(nombre, 'Proyección expansión (Of. 13 + 14 / Patio)')
+  assert.deepEqual([ancho_cm, alto_cm], [1322, 769])
+  for (const e of elementos) assert.ok(e.x + e.ancho <= ancho_cm && e.y + e.alto <= alto_cm, e.nombre)
+  assert.ok(elementos.some((e) => e.nombre === 'Patio / terraza'))
+  assert.ok(elementos.filter((e) => e.tipo === 'toldo').length >= 2)
+  assert.ok(elementos.filter((e) => e.tipo === 'quitasol').length >= 2)
+  const rincon = elementos.find((e) => e.nombre === 'Rincón cultural y espera')
+  const of13 = elementos.find((e) => e.nombre === 'Salón · Oficina 13')
+  assert.equal(chocan(
+    { x: rincon.x, y: rincon.y, ancho: rincon.ancho, alto: rincon.alto },
+    { x: of13.x, y: of13.y, ancho: of13.ancho, alto: of13.alto },
+  ), false)
 })
 
 test('un ambiente nuevo encuentra lugar; zonas y alfombras no chocan con mesas', () => {
@@ -155,42 +185,75 @@ test('redimensionar alinea a 10 cm y respeta el local sin mover el origen', () =
   assert.equal(e.ancho % 10, 0)
 })
 
-test('el catálogo tiene las cuatro categorías y medidas para cada objeto nuevo', () => {
+test('el catálogo incluye Tradición y cultura junto a Mesas, Espacios, Operación y Arquitectura', () => {
   const ids = CATALOGO.map((c) => c.id)
-  assert.deepEqual(ids, ['mesas', 'espacios', 'operacion', 'decoracion'])
+  assert.deepEqual(ids, ['mesas', 'espacios', 'tradicion', 'operacion', 'arquitectura'])
   assert.ok(CATALOGO[0].items.every((i) => i.clase === 'mesa' && i.asientos >= 2))
   assert.ok(CATALOGO[1].items.every((i) => i.clase === 'zona'))
-  for (const t of ['alfombra', 'sofa', 'sillon', 'quitasol', 'ventanal', 'carro_cafe', 'planta', 'puerta']) {
+  const tradicion = CATALOGO.find((c) => c.id === 'tradicion')
+  assert.equal(tradicion.nombre, 'Tradición y cultura')
+  for (const t of ['estacion_cafe_turco', 'vitrina_dulces', 'vajillero_cultural', 'alfombra_kilim', 'banca_kilim', 'mesa_baja_arabe', 'rincon_cultural', 'farol_arabe', 'olivo_terracota', 'samovar_te']) {
     assert.ok(MEDIDA_OBJETO[t], t)
-    assert.ok(CATALOGO.some((c) => c.items.some((i) => i.tipo === t)), t)
+    assert.ok(tradicion.items.some((i) => i.tipo === t), t)
+  }
+  for (const t of ['meson_l', 'meson_barra', 'caja', 'cafetera', 'horno', 'refrigerador', 'lavafondo', 'estante_l', 'bano_personal']) {
+    assert.ok(CATALOGO.find((c) => c.id === 'operacion').items.some((i) => i.tipo === t), t)
+  }
+  for (const t of ['puerta_acceso', 'ventanal', 'muro', 'toldo', 'quitasol', 'jardinera']) {
+    assert.ok(CATALOGO.find((c) => c.id === 'arquitectura').items.some((i) => i.tipo === t), t)
   }
 })
 
-test('la plantilla base no marca choques falsos entre mesas (no hay mesas) ni zona vs piso', () => {
+test('la plantilla base no marca choques falsos; kilim y faroles no bloquean mesas del salón', () => {
   assert.equal(mesasEnChoque([], PLANTILLA_OFICINA_14.elementos).size, 0)
-  const enEspera = mesa({ mesa_id: 'M1', pos_x: 180, pos_y: 80, ancho_cm: 80, alto_cm: 80 })
-  const enEspera2 = mesa({ mesa_id: 'M2', pos_x: 280, pos_y: 80, ancho_cm: 80, alto_cm: 80 })
-  const enEspera3 = mesa({ mesa_id: 'M3', pos_x: 180, pos_y: 180, ancho_cm: 80, alto_cm: 80 })
-  assert.equal(mesasEnChoque([enEspera, enEspera2, enEspera3], PLANTILLA_OFICINA_14.elementos).size, 0)
+  const enSalon = mesa({ mesa_id: 'M1', pos_x: 30, pos_y: 90, ancho_cm: 80, alto_cm: 80 })
+  const enSalon2 = mesa({ mesa_id: 'M2', pos_x: 140, pos_y: 90, ancho_cm: 80, alto_cm: 80 })
+  const enSalon3 = mesa({ mesa_id: 'M3', pos_x: 30, pos_y: 260, ancho_cm: 80, alto_cm: 80 })
+  assert.equal(mesasEnChoque([enSalon, enSalon2, enSalon3], PLANTILLA_OFICINA_14.elementos).size, 0)
+  // Kilim bajo mesa baja: la alfombra no genera choque; la mesa baja sí es mobiliario duro.
+  assert.equal(mesasEnChoque([mesa({ pos_x: 350, pos_y: 90 })], [{ tipo: 'alfombra_kilim', x: 340, y: 80, ancho: 200, alto: 160 }]).size, 0)
+})
+
+test('ordenar salón Fadwa ubica mesas reales sin colisiones y conserva id/nombre', () => {
+  const originales = [
+    mesa({ mesa_id: 'M7', nombre: 'Ventanal 2', pos_x: 10, pos_y: 10 }),
+    mesa({ mesa_id: 'M3', nombre: 'Esquina', pos_x: null, pos_y: null }),
+    mesa({ mesa_id: 'MX', nombre: 'Guardada', activa: false, pos_x: null, pos_y: null }),
+    mesa({ mesa_id: 'MF', nombre: 'Fusionada', activa: false, fusionada_en: 'M9', pos_x: null, pos_y: null }),
+  ]
+  const r = ordenarSalonFadwa(originales, PLANTILLA_OFICINA_14)
+  assert.deepEqual([r.medidas.ancho_cm, r.medidas.alto_cm], [620, 1140])
+  assert.equal(r.elementos.length, PLANTILLA_OFICINA_14.elementos.length)
+  const porId = Object.fromEntries(r.mesas.map((m) => [m.mesa_id, m]))
+  assert.equal(porId.M7.nombre, 'Ventanal 2')
+  assert.equal(porId.M3.nombre, 'Esquina')
+  assert.ok(porId.M7.pos_x !== null && porId.M3.pos_x !== null)
+  assert.equal(porId.MX.activa, false)
+  assert.equal(porId.MF.fusionada_en, 'M9')
+  assert.equal(mesasEnChoque(r.mesas, r.elementos).size, 0)
+  // Doce mesas activas caben sin choque en los huecos del salón.
+  const muchas = Array.from({ length: 12 }, (_, i) => mesa({ mesa_id: `T${i}`, nombre: `T ${i}`, pos_x: null, pos_y: null }))
+  const r2 = ordenarSalonFadwa(muchas, PLANTILLA_OFICINA_14)
+  assert.equal(mesasEnChoque(r2.mesas, r2.elementos).size, 0)
+  assert.ok(r2.mesas.every((m) => m.pos_x !== null && m.pos_y !== null))
 })
 
 test('ciclo agregar → seleccionar → borrar objeto: desaparece del plano y del payload de guardado', () => {
   const base = PLANTILLA_OFICINA_14.elementos.map((e) => ({ ...e }))
-  const nuevo = { tipo: 'planta', nombre: 'Planta nueva', x: 40, y: 40, ancho: 40, alto: 40, rotacion: 0, color: 'menta' }
+  const nuevo = { tipo: 'olivo_terracota', nombre: 'Olivo nuevo', x: 40, y: 40, ancho: 45, alto: 45, rotacion: 0, color: 'menta' }
   const conNuevo = [...base, nuevo]
   const idx = conNuevo.length - 1
-  assert.equal(conNuevo[idx].nombre, 'Planta nueva')
+  assert.equal(conNuevo[idx].nombre, 'Olivo nuevo')
   const trasBorrar = quitarElemento(conNuevo, idx)
   assert.equal(trasBorrar.length, base.length)
-  assert.equal(trasBorrar.some((e) => e.nombre === 'Planta nueva'), false)
-  const payload = payloadPlano({ ancho_cm: 450, alto_cm: 980 }, trasBorrar)
-  assert.equal(payload.elementos.some((e) => e.nombre === 'Planta nueva'), false)
+  assert.equal(trasBorrar.some((e) => e.nombre === 'Olivo nuevo'), false)
+  const payload = payloadPlano({ ancho_cm: 620, alto_cm: 1140 }, trasBorrar)
+  assert.equal(payload.elementos.some((e) => e.nombre === 'Olivo nuevo'), false)
   assert.equal(payload.elementos.length, base.length)
-  // Borrar zona del medio no deja huecos raros y el payload sigue coherente.
-  const zonaIdx = trasBorrar.findIndex((e) => e.nombre === 'Área de espera')
+  const zonaIdx = trasBorrar.findIndex((e) => e.nombre === 'Rincón cultural y espera')
   assert.ok(zonaIdx >= 0)
   const sinZona = quitarElemento(trasBorrar, zonaIdx)
-  assert.equal(sinZona.some((e) => e.nombre === 'Área de espera'), false)
+  assert.equal(sinZona.some((e) => e.nombre === 'Rincón cultural y espera'), false)
   assert.equal(quitarElemento(sinZona, -1).length, sinZona.length)
   assert.equal(quitarElemento(sinZona, 999).length, sinZona.length)
 })

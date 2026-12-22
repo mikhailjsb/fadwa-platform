@@ -181,7 +181,7 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
         )}
 
         {transacciones.length === 0 ? <p className="chico">Sin transacciones o diferencias abiertas en esta sucursal.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Referencia</th><th>Tipo</th><th>Monto / Comisión</th><th>Estado</th><th /></tr></thead>
             <tbody>
               {transacciones.map((t) => (
@@ -202,12 +202,12 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
 
         <h3>Pagos tarjeta sin liquidar ({sinLiquidar.length})</h3>
         {sinLiquidar.length === 0 ? <p className="chico">Sin pagos de tarjeta pendientes de liquidación en el rango.</p> : (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Pago</th><th>Referencia</th><th>Monto</th><th>Fecha</th></tr></thead>
             <tbody>
               {sinLiquidar.map((p) => (
@@ -219,7 +219,7 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -241,7 +241,7 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
         </form>
         {docsCuenta && (
           documentos.length === 0 ? <p className="chico">La cuenta no tiene documentos asociados.</p> : (
-            <table className="tabla">
+            <div className="tabla-scroll"><table className="tabla">
               <thead><tr><th>Documento</th><th>Pago</th><th>Modo / Estado</th><th>Folio</th><th /></tr></thead>
               <tbody>
                 {documentos.map((d) => (
@@ -261,7 +261,7 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )
         )}
       </section>

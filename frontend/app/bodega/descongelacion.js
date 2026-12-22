@@ -101,7 +101,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
         {!lotes && <p className="chico">Cargando…</p>}
         {lotes && lotes.length === 0 && <p className="chico">No hay lotes registrados para este insumo.</p>}
         {lotes && lotes.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead>
               <tr><th>Lote / vencimiento</th><th>Condición</th><th>Saldo (cong. / asig.)</th><th>Descongelar (simulado)</th></tr>
             </thead>
@@ -149,7 +149,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </div>

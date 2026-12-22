@@ -91,7 +91,7 @@ export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
         {errorHistorial && <div className="aviso error no-imprimir">{errorHistorial}</div>}
         {historial && historial.length === 0 && <p className="chico">Sin lecturas en el período.</p>}
         {historial && historial.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead>
               <tr><th>Fecha</th><th>Hora</th><th>Equipo</th><th>°C</th><th>Rango</th><th>Acción correctiva</th><th>Responsable</th><th className="no-imprimir" /></tr>
             </thead>
@@ -117,7 +117,7 @@ export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         {corrigiendo && (
           <Correccion lectura={corrigiendo} onCancelar={() => setCorrigiendo(null)}

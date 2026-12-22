@@ -70,7 +70,7 @@ export function Pedir({ sucursal, insumos, ejecutar }) {
         <h2>Solicitudes recientes</h2>
         {historial.length === 0 && <p className="chico">Todavía no hay solicitudes.</p>}
         {historial.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Fecha</th><th>Pedido</th><th>Estado</th></tr></thead>
             <tbody>
               {historial.map((s) => (
@@ -82,7 +82,7 @@ export function Pedir({ sucursal, insumos, ejecutar }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </div>

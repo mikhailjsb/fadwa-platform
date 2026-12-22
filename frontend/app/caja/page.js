@@ -631,7 +631,7 @@ function Comprobante({ detalle }) {
     <div className="comprobante solo-imprimir" aria-hidden="true">
       <h2 style={{ textAlign: 'center' }}>Cafetería Fadwa</h2>
       <p className="chico" style={{ textAlign: 'center' }}>{ahora} · cuenta {String(detalle.cuenta_id || detalle.id || '').slice(-6)}</p>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <tbody>
           {lineasComprobante(detalle).map((l) => (
             <tr key={`${l.producto}|${l.precio_clp}`}><td>{l.cantidad} × {l.producto}</td><td style={{ textAlign: 'right' }}>{pesos(l.subtotal_clp)}</td></tr>
@@ -641,7 +641,7 @@ function Comprobante({ detalle }) {
             <tr key={i}><td>Pagado con {p.medio}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}</td><td style={{ textAlign: 'right' }}>{pesos(p.aplicado_clp)}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <p className="chico" style={{ textAlign: 'center', marginTop: '.6rem' }}><strong>{AVISO_COMPROBANTE}</strong></p>
     </div>
   )

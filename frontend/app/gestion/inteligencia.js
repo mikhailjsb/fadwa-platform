@@ -74,7 +74,7 @@ export function PanelInteligencia({ sucursal }) {
                 <span className="alerta"> · Faltantes: {comercial.metadatos.datos_faltantes.join(', ')}</span>
               )}
             </p>
-            <table className="tabla">
+            <div className="tabla-scroll"><table className="tabla">
               <thead>
                 <tr><th>#</th><th>Producto</th><th>Netas (u / $)</th><th>Costo / Margen</th><th>Rotación/día</th><th>Disponibilidad</th></tr>
               </thead>
@@ -95,7 +95,7 @@ export function PanelInteligencia({ sucursal }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </>
         )}
       </section>
@@ -119,14 +119,14 @@ export function PanelInteligencia({ sucursal }) {
               Total bruto D-14: <strong>{d14.totales.unidades} unidades · {pesos(d14.totales.ventas_clp)}</strong> (regla: {d14.regla_d14})
             </p>
             {d14.series.length > 0 ? (
-              <table className="tabla">
+              <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Período / tipo</th><th>Unidades</th><th>Ventas brutas CLP</th></tr></thead>
                 <tbody>
                   {d14.series.map((s) => (
                     <tr key={s.clave}><td>{s.clave}</td><td>{s.unidades}</td><td>{pesos(s.ventas_clp)}</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             ) : <p className="chico">Sin ventas liquidadas en el período seleccionado.</p>}
           </>
         )}

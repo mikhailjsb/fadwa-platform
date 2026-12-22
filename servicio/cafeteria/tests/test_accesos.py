@@ -229,32 +229,39 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
                  {"ancho_cm": 450, "alto_cm": 900, "elementos": [{"tipo": "zona", "nombre": "Patio", "x": 0, "y": 0, "ancho": 100, "alto": 100, "color": "fucsia"}]}):
         assert gerente.put(base + "/plano", json=malo).status_code == 422, malo
     plano = {
-        "ancho_cm": 450, "alto_cm": 900,
+        "ancho_cm": 620, "alto_cm": 1140,
         "elementos": [
-            {"tipo": "zona", "nombre": "Entrada / Esquina", "x": 0, "y": 0, "ancho": 200, "alto": 200, "color": "menta", "rotacion": 0},
-            {"tipo": "meson", "nombre": "Mesón", "x": 10, "y": 300, "ancho": 90, "alto": 220, "rotacion": 90, "color": "menta"},
-            {"tipo": "vitrina_curva", "nombre": "Vitrina curva", "x": 120, "y": 300, "ancho": 100, "alto": 160},
-            {"tipo": "cafe_turco", "nombre": "Estación café turco", "x": 230, "y": 300, "ancho": 70, "alto": 70},
-            {"tipo": "vajillero", "nombre": "Vajillero", "x": 320, "y": 300, "ancho": 80, "alto": 160},
-            {"tipo": "alfombra", "nombre": "Kilim", "x": 20, "y": 520, "ancho": 160, "alto": 120, "color": "terracota_suave"},
-            {"tipo": "sofa", "nombre": "Banqueta", "x": 200, "y": 520, "ancho": 160, "alto": 70, "color": "arena"},
-            {"tipo": "quitasol", "nombre": "Quitasol", "x": 20, "y": 700, "ancho": 90, "alto": 90},
-            {"tipo": "ventanal", "nombre": "Ventanal", "x": 10, "y": 10, "ancho": 160, "alto": 18},
-            {"tipo": "carro_cafe", "nombre": "Carro de café", "x": 300, "y": 700, "ancho": 60, "alto": 80, "color": "lino"},
+            {"tipo": "zona", "nombre": "Rincón cultural y espera", "x": 320, "y": 50, "ancho": 290, "alto": 280, "color": "terracota_suave", "rotacion": 0},
+            {"tipo": "meson_l", "nombre": "Mesón tipo L", "x": 310, "y": 360, "ancho": 106, "alto": 280, "rotacion": 0, "color": "menta"},
+            {"tipo": "vitrina_dulces", "nombre": "Vitrina dulces árabes", "x": 420, "y": 370, "ancho": 90, "alto": 180},
+            {"tipo": "estacion_cafe_turco", "nombre": "Estación café turco", "x": 510, "y": 640, "ancho": 70, "alto": 70},
+            {"tipo": "vajillero_cultural", "nombre": "Vajillero cultural", "x": 565, "y": 360, "ancho": 45, "alto": 140},
+            {"tipo": "alfombra_kilim", "nombre": "Alfombra kilim", "x": 340, "y": 80, "ancho": 200, "alto": 160, "color": "terracota_suave"},
+            {"tipo": "banca_kilim", "nombre": "Banca kilim", "x": 340, "y": 255, "ancho": 160, "alto": 55, "color": "arena"},
+            {"tipo": "mesa_baja_arabe", "nombre": "Mesa baja árabe", "x": 390, "y": 120, "ancho": 80, "alto": 80},
+            {"tipo": "farol_arabe", "nombre": "Farol árabe", "x": 250, "y": 150, "ancho": 35, "alto": 35, "color": "arena"},
+            {"tipo": "olivo_terracota", "nombre": "Olivo", "x": 25, "y": 200, "ancho": 45, "alto": 45, "color": "menta"},
+            {"tipo": "samovar_te", "nombre": "Samovar", "x": 512, "y": 720, "ancho": 55, "alto": 55},
+            {"tipo": "puerta_acceso", "nombre": "Acceso interior", "x": 40, "y": 0, "ancho": 140, "alto": 20},
+            {"tipo": "muro", "nombre": "Muro", "x": 600, "y": 100, "ancho": 20, "alto": 200},
+            {"tipo": "cafe_turco", "nombre": "Café turco legado", "x": 100, "y": 800, "ancho": 70, "alto": 70},
+            {"tipo": "carro_cafe", "nombre": "Carro de café", "x": 200, "y": 800, "ancho": 60, "alto": 80, "color": "lino"},
         ],
     }
     guardado = gerente.put(base + "/plano", json=plano).json()["elementos"]
-    assert guardado[0]["nombre"] == "Entrada / Esquina" and guardado[0]["color"] == "menta"
-    assert guardado[1]["rotacion"] == 90 and guardado[2]["tipo"] == "vitrina_curva"
-    assert guardado[3]["tipo"] == "cafe_turco" and guardado[4]["tipo"] == "vajillero"
-    assert guardado[5]["tipo"] == "alfombra" and guardado[6]["tipo"] == "sofa"
-    assert guardado[7]["tipo"] == "quitasol" and guardado[8]["tipo"] == "ventanal"
-    assert guardado[9]["tipo"] == "carro_cafe" and guardado[1]["color"] == "menta"
+    assert guardado[0]["nombre"] == "Rincón cultural y espera" and guardado[0]["color"] == "terracota_suave"
+    assert guardado[1]["tipo"] == "meson_l" and guardado[1]["color"] == "menta"
+    assert guardado[2]["tipo"] == "vitrina_dulces" and guardado[3]["tipo"] == "estacion_cafe_turco"
+    assert guardado[4]["tipo"] == "vajillero_cultural" and guardado[5]["tipo"] == "alfombra_kilim"
+    assert guardado[6]["tipo"] == "banca_kilim" and guardado[7]["tipo"] == "mesa_baja_arabe"
+    assert guardado[8]["tipo"] == "farol_arabe" and guardado[9]["tipo"] == "olivo_terracota"
+    assert guardado[10]["tipo"] == "samovar_te" and guardado[11]["tipo"] == "puerta_acceso"
+    assert guardado[12]["tipo"] == "muro" and guardado[13]["tipo"] == "cafe_turco"  # compatibilidad con planos previos
     # mesas: crear, ubicar y mover; todo o nada
     m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
     m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()
     assert m1["mesa_id"] != m2["mesa_id"] and m1["forma"] == "redonda" and m2["nombre"] == "Terraza 1"
-    assert gerente.post(base + "/mesas", json={"pos_x": 440, "pos_y": 100}).status_code == 422        # se sale del local
+    assert gerente.post(base + "/mesas", json={"pos_x": 600, "pos_y": 100}).status_code == 422        # se sale del local (ancho 620 cm)
     assert cajera.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100}).status_code == 403
     r = gerente.put(base + "/mesas", json={"mesas": [{"mesa_id": m1["mesa_id"], "pos_x": 150, "pos_y": 300, "rotacion": 45}]})
     assert r.status_code == 200 and next(m for m in r.json()["mesas"] if m["mesa_id"] == m1["mesa_id"])["pos_x"] == 150
@@ -284,7 +291,7 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
     assert gerente.post(base + "/distribuciones/NO/aplicar").status_code == 404
     assert gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 200 and gerente.delete(base + f"/distribuciones/{evento['id']}").status_code == 404
     listado = cajera.get(base).json()
-    assert [d["nombre"] for d in listado["distribuciones"]] == ["Normal"] and listado["plano"]["ancho_cm"] == 450
+    assert [d["nombre"] for d in listado["distribuciones"]] == ["Normal"] and listado["plano"]["ancho_cm"] == 620
     # aplicar una distribución que guarda fuera una mesa con cuenta abierta: se informa y la deja activa
     import json as _json
     with conexion(clientes) as c:

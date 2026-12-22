@@ -187,7 +187,7 @@ export default function Carta() {
               )}
               {!estado && !errorAmbito && <p className="chico">Cargando…</p>}
               {estado && (
-                <table className="tabla">
+                <div className="tabla-scroll"><table className="tabla">
                   <thead><tr><th>Producto</th><th>Estación</th><th>En caja</th><th>Público</th>{cambiaPrecios && <th>Nuevo precio</th>}</tr></thead>
                   <tbody>
                     {estado.productos.map((p) => (
@@ -210,7 +210,7 @@ export default function Carta() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )}
               {estado && estado.productos.length === 0 && <p className="chico">Este local no tiene productos en su carta.</p>}
               <div className="fila" style={{ marginTop: '.8rem' }}>
@@ -241,7 +241,7 @@ export default function Carta() {
               )}
               {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
               {mesas && mesas.length > 0 && (
-                <table className="tabla">
+                <div className="tabla-scroll"><table className="tabla">
                   <thead><tr><th>Mesa</th><th>Estado</th><th></th></tr></thead>
                   <tbody>
                     {mesas.map((m) => (
@@ -255,7 +255,7 @@ export default function Carta() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )}
             </section>
             </>}

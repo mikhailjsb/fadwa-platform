@@ -167,7 +167,7 @@ function Resumen({ turno }) {
     <section className="panel">
       <h2>Turno abierto</h2>
       <p className="chico">Abierto por {turno.abierto_por} · {new Date(turno.abierto_en).toLocaleString('es-CL')} · fecha {turno.fecha_negocio}</p>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <tbody>
           <tr><td>Fondo inicial</td><td>{pesos(turno.fondo_inicial_clp)}</td></tr>
           {Object.entries(t.por_medio_clp).map(([m, v]) => <tr key={m}><td>Ventas en {nombreMedio(m).toLowerCase()}</td><td>{pesos(v)}</td></tr>)}
@@ -176,7 +176,7 @@ function Resumen({ turno }) {
           <tr><td>Retiros</td><td>{pesos(-t.retiros_clp)}</td></tr>
           <tr><th>Efectivo que debería haber</th><th className="total">{pesos(t.efectivo_esperado_clp)}</th></tr>
         </tbody>
-      </table>
+      </table></div>
       {t.recibido_sin_turno_clp !== 0 && <p className="chico">Incluye {pesos(t.recibido_sin_turno_clp)} cobrados con la caja cerrada.</p>}
       <h3 style={{ marginTop: '1rem' }}>Movimientos</h3>
       {turno.movimientos.length === 0 && <p className="chico">Todavía no hay movimientos.</p>}
@@ -273,7 +273,7 @@ function ResultadoCierre({ turno }) {
   return (
     <section className="panel">
       <h2>Turno cerrado</h2>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <thead><tr><th>Medio</th><th>Sistema</th><th>Contado o declarado</th><th>Diferencia</th></tr></thead>
         <tbody>
           {['efectivo', 'tarjeta', 'transferencia'].map((m) => (
@@ -281,7 +281,7 @@ function ResultadoCierre({ turno }) {
               <td>{pesos(q[m].declarado_clp)}</td><td className={q[m].diferencia_clp ? 'alerta' : ''}>{pesos(q[m].diferencia_clp)}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {turno.requiere_revision && <p className="alerta">Quedó para revisión de Administración.</p>}
       <p>Pasa al turno siguiente: <strong>{pesos(turno.entrega_siguiente_clp)}</strong></p>
     </section>
@@ -321,7 +321,7 @@ function ResumenDia({ sucursal, turnoId, cerrado, roles, ejecutar }) {
   return (
     <section className="panel">
       <h2>Resumen del día {dia.fecha} · {diaCerrado ? 'día cerrado' : estadoDia === 'reabierto' ? 'reabierto' : 'abierto'}</h2>
-      <table className="tabla">
+      <div className="tabla-scroll"><table className="tabla">
         <thead><tr><th>Turno</th><th>Estado</th><th>Ventas</th><th>Diferencia efectivo</th></tr></thead>
         <tbody>
           {dia.turnos.map((t) => (
@@ -330,7 +330,7 @@ function ResumenDia({ sucursal, turnoId, cerrado, roles, ejecutar }) {
               <td className={t.diferencia_clp ? 'alerta' : ''}>{t.diferencia_clp === null ? '—' : pesos(t.diferencia_clp)}</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <p className="chico">Ventas del día {pesos(dia.total_ventas_clp)} · Cuentas con saldo pendiente: {dia.saldos_pendientes.cuentas} ({pesos(dia.saldos_pendientes.monto_clp)})
         {dia.cobros_sin_turno.cantidad > 0 && ` · Cobros sin turno: ${pesos(dia.cobros_sin_turno.monto_clp)}`}</p>
       {!diaCerrado && cierra && (

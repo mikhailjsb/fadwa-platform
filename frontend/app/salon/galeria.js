@@ -38,14 +38,14 @@ function PreviewObjeto({ item }) {
   return (
     <svg viewBox={`0 0 ${w + 8} ${h + 8}`} width="56" height="56" aria-hidden="true" className="salon-miniatura">
       <g transform="translate(4 4)">
-        <DibujoObjeto tipo={item.tipo} w={w} h={h} color={colorAmbiente('crema')} />
+        <DibujoObjeto tipo={item.tipo} w={w} h={h} color={colorAmbiente((item.tipo === 'meson_l' || item.tipo === 'meson_barra' || item.tipo === 'meson') ? 'menta' : 'crema')} />
       </g>
     </svg>
   )
 }
 
 /**
- * Galería «Agregar» por categorías: Mesas, Espacios/Zonas, Operación, Decoración.
+ * Galería «Agregar» por categorías: Mesas, Espacios/zonas, Tradición y cultura, Operación, Arquitectura.
  */
 export default function GaleriaAgregar({ onElegir, disabled = false }) {
   return (

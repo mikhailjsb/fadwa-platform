@@ -47,7 +47,7 @@ export function Sugerencia({ sucursal, autoriza, ejecutar, version, alAutorizar 
       {filas === null && <p className="chico">Calculando…</p>}
       {filas && filas.length === 0 && <p className="chico">Nada bajo su mínimo. Si falta configurar insumos, hazlo en «Mínimos y nivel ideal».</p>}
       {filas && filas.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Insumo</th><th>Queda / mínimo / ideal</th><th>Ya pedido</th><th>Camino</th><th>Pedir (unidades de compra)</th></tr></thead>
           <tbody>
             {filas.map((x) => (
@@ -66,7 +66,7 @@ export function Sugerencia({ sucursal, autoriza, ejecutar, version, alAutorizar 
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {autoriza && filas && filas.length > 0 && (
         <div><button className="primario" disabled={!validas} onClick={autorizar}>Autorizar pedido</button></div>
@@ -141,7 +141,7 @@ export function ConfigReposicion({ sucursal, insumos, ejecutar, alGuardar }) {
       {f.minimo !== '' && f.objetivo !== '' && n(f.objetivo) < n(f.minimo) && <p className="alerta chico">El nivel ideal no puede ser menor que el mínimo.</p>}
       <div><button className="primario" disabled={!valida} onClick={guardar}>Guardar</button></div>
       {config.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Insumo</th><th>Mínimo / ideal</th><th>Trae</th><th>Camino</th><th /></tr></thead>
           <tbody>
             {config.map((x) => (
@@ -154,7 +154,7 @@ export function ConfigReposicion({ sucursal, insumos, ejecutar, alGuardar }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )
@@ -172,7 +172,7 @@ export function PedidosContabilidad({ version }) {
       <h2>Pedidos informados a contabilidad</h2>
       {filas.length === 0 && <p className="chico">Todavía no hay pedidos.</p>}
       {filas.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Fecha</th><th>A quién</th><th>Qué</th><th>Estado</th><th>Monto estimado</th></tr></thead>
           <tbody>
             {filas.map((p) => (
@@ -186,7 +186,7 @@ export function PedidosContabilidad({ version }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )
@@ -236,7 +236,7 @@ export function Encargos({ sucursal, puedeCambiar, ejecutar, version }) {
       {filas === null && <p className="chico">Cargando…</p>}
       {filas && filas.length === 0 && <p className="chico">No hay pedidos autorizados por llegar.</p>}
       {filas && filas.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Quién compra</th><th>Qué</th><th>Versión</th><th></th></tr></thead>
           <tbody>
             {filas.map((e) => (
@@ -254,12 +254,12 @@ export function Encargos({ sucursal, puedeCambiar, ejecutar, version }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {editando && (
         <div className="panel bloque">
           <h3>Cambiar pedido a {editando.destino} (versión {editando.version})</h3>
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Insumo</th><th>Cantidad (unidades de compra)</th><th>Quién lo compra</th></tr></thead>
             <tbody>
               {editando.lineas.map((l) => (
@@ -276,7 +276,7 @@ export function Encargos({ sucursal, puedeCambiar, ejecutar, version }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <label>Motivo del cambio<input maxLength={300} value={motivo} onChange={(ev) => setMotivo(ev.target.value)} /></label>
           {intentado && revision.problemas.length > 0 && <ul className="chico alerta">{revision.problemas.map((p) => <li key={p}>{p}</li>)}</ul>}
           <div className="fila"><button className="primario" onClick={guardar}>Guardar cambio</button><button onClick={() => setEditando(null)}>Cancelar</button></div>
@@ -321,7 +321,7 @@ export function PedidosRecibidos() {
       {filas === null && <p className="chico">Cargando…</p>}
       {filas && filas.length === 0 && <p className="chico">No hay pedidos.</p>}
       {filas && filas.length > 0 && (
-        <table className="tabla">
+        <div className="tabla-scroll"><table className="tabla">
           <thead><tr><th>Fecha</th><th>Local</th><th>Qué comprar</th><th>Autorizó</th></tr></thead>
           <tbody>
             {filas.map((p) => (
@@ -334,7 +334,7 @@ export function PedidosRecibidos() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   )

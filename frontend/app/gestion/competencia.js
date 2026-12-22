@@ -71,7 +71,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         <h3>Estado de las fuentes {fuentes && <span className="chico">({fuentes.resumen.total} fuentes, {fuentes.resumen.con_alertas} con alertas)</span>}</h3>
         {fuentes && fuentes.fuentes.length === 0 && <p className="chico">Aún no hay fuentes registradas. Registra un competidor y su fuente en «Mercado y eventos».</p>}
         {fuentes && fuentes.fuentes.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Competidor y fuente</th><th>Estado</th><th>Hoy</th><th>Costo del mes</th><th>Licencia hasta</th><th>Avisos</th></tr></thead>
             <tbody>
               {fuentes.fuentes.map((f) => { const nivel = nivelMasAlto(f.alertas); return (
@@ -84,7 +84,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   <td>{f.alertas.length === 0 ? <span className="chico">Sin avisos</span> : <ul className="lista">{f.alertas.map((a, i) => <li key={i} className={a.nivel === 'bloqueo' ? 'salon-alerta' : ''}>{a.texto}</li>)}</ul>}</td>
                 </tr>) })}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -105,7 +105,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         <h3>Comparativa de precios</h3>
         {comparativa && comparativa.filas.length === 0 && <p className="chico">Todavía no hay precios aprobados de la competencia. Aparecen cuando una señal recolectada se revisa y aprueba.</p>}
         {comparativa && comparativa.filas.length > 0 && (
-          <table className="tabla">
+          <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Producto</th><th>Competidor</th><th>Precio</th><th>Antes</th><th>Cambio</th><th>Contra Fadwa</th><th>Dato</th></tr></thead>
             <tbody>{comparativa.filas.map((f, i) => (
               <tr key={i}>
@@ -117,7 +117,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 <td className="chico">{f.fadwa_precio_clp ? `${pesos(f.fadwa_precio_clp)} · ${textoVsFadwa(f.diferencia_vs_fadwa_pct)}` : textoVsFadwa(null)}</td>
                 <td className="chico">{f.fecha} · confianza {Math.round(f.confianza * 100)} %{f.fuente ? <> · <a href={f.fuente} target="_blank" rel="noopener noreferrer">fuente</a></> : null}</td>
               </tr>))}</tbody>
-          </table>
+          </table></div>
         )}
         {comparativa && comparativa.promociones_sin_precio_regular.length > 0 && (
           <><h4>Promociones sin precio regular conocido</h4><ul className="lista">{comparativa.promociones_sin_precio_regular.map((p, i) => <li key={i}><span>{p.competidor}: {p.producto} a {pesos(p.precio_clp)}{p.vigencia ? ` (${p.vigencia})` : ''}</span><span className="chico">{p.fecha}</span></li>)}</ul></>
@@ -138,8 +138,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <h4>{informe.competidor.nombre} <span className="chico">· {informe.competidor.categoria} · {informe.competidor.zona} · datos al {informe.fecha_corte}</span></h4>
             {informe.hay_datos_sin_licencia_vigente && <div className="aviso error" role="alert">Hay fuentes sin licencia vigente, sin aprobación o sin uso comercial: esos datos no deben usarse para decidir.</div>}
             <p>Precios conocidos: <strong>{informe.precios.length}</strong> · promociones vistas: <strong>{informe.promociones_vistas.length}</strong> · publicaciones en 30 días: <strong>{informe.actividad.publicaciones_30_dias}</strong> · confianza promedio: <strong>{Math.round(informe.calidad.confianza_promedio * 100)} %</strong> ({informe.calidad.pendientes_de_revision} señales por revisar)</p>
-            <table className="tabla"><thead><tr><th>Producto</th><th>Precio</th><th>Cambio</th><th>Fecha</th></tr></thead>
-              <tbody>{informe.precios.map((p, i) => <tr key={i}><td>{p.producto}{p.variante ? ` · ${p.variante}` : ''}</td><td>{pesos(p.precio_clp)}</td><td>{textoVariacion(p.variacion_pct)}</td><td>{p.fecha}</td></tr>)}</tbody></table>
+            <div className="tabla-scroll"><table className="tabla"><thead><tr><th>Producto</th><th>Precio</th><th>Cambio</th><th>Fecha</th></tr></thead>
+              <tbody>{informe.precios.map((p, i) => <tr key={i}><td>{p.producto}{p.variante ? ` · ${p.variante}` : ''}</td><td>{pesos(p.precio_clp)}</td><td>{textoVariacion(p.variacion_pct)}</td><td>{p.fecha}</td></tr>)}</tbody></table></div>
             <h4>Fuentes usadas</h4>
             <ul className="lista">{informe.fuentes.map((f) => <li key={f.fuente_id}><span>{f.url}<br /><span className="chico">{ETIQUETA_METODO[f.metodo] || f.metodo} · {f.licencia} · vigente hasta {f.vigencia_hasta}</span></span><span className={`insignia ${f.datos_vigentes ? 'ok' : 'pendiente'}`}>{f.datos_vigentes ? 'vigente' : f.estado === 'aprobada' ? 'licencia vencida' : f.estado}</span></li>)}</ul>
             <p className="chico">{informe.nota_contacto}</p>
