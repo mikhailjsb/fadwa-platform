@@ -4,8 +4,8 @@ Generado el 2026-12-22 por `scripts/generar_modelo_relacional.py` aplicando las 
 
 - **154 tablas**, **234 claves foráneas**, 71 migraciones aplicadas (última `0147_fk_empresa_negocio`).
 - Tablas sin clave primaria: **0**.
-- Tablas con `empresa_id`: 136; sin una FK que lo respalde: **8** (0 de negocio; las 10 de negocio quedaron cubiertas en `0147`).
-- Tablas más referenciadas: `sucursales` (34), `empresas` (37), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
+- Tablas con `empresa_id`: 136; sin una FK que lo respalde: **8** (0 de negocio).
+- Tablas más referenciadas: `empresas` (37), `sucursales` (34), `insumos` (16), `proveedores` (9), `lotes` (7), `cuentas` (6).
 
 ## 1. Arquitectura e integración
 
@@ -52,6 +52,7 @@ erDiagram
   }
   usuarios {
     text id PK
+    text empresa_id FK
     text nombre
     text rol
   }
@@ -190,6 +191,7 @@ erDiagram
   unidades_negocio ||--o{ sucursales : "empresa_id+unidad_id"
   sucursales ||--o{ ubicaciones : "empresa_id+sucursal_id"
   empresas ||--o{ unidades_negocio : "empresa_id"
+  empresas ||--o{ usuarios : "empresa_id"
 ```
 
 ## 3. Modelo relacional (catálogo completo)
@@ -353,30 +355,20 @@ erDiagram
 
 ## 4. Verificación de integridad
 
-### Integridad `empresa_id` → `empresas(id)`
+### Tablas con `empresa_id` sin clave foránea (8)
 
-Migración `0147_fk_empresa_negocio` (reversible): las 10 tablas de negocio tienen FK hacia `empresas(id)`. El arranque crea la empresa antes de los usuarios cuando hace falta (`asegurar_empresa_para_usuarios`).
+El caso de `usuarios` explica el fallo de staging del 2026-12-21: existían cuentas de `EMP-FADWA-001`, pero la fila en `empresas` no, y las tablas del núcleo (`membresias`, `sucursales`…) exigen esa fila.
 
 | Tabla | Clasificación |
 |---|---|
-| `auditoria_operaciones` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `cambios_rol` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `cartola_movimientos` | negocio · FK en 0147 |
-| `cartolas_bancarias` | negocio · FK en 0147 |
-| `cierres_mensuales` | negocio · FK en 0147 |
-| `claves_idempotencia` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `comisiones_medios` | negocio · FK en 0147 |
-| `conciliaciones_bancarias` | negocio · FK en 0147 |
-| `custodia_depositos` | negocio · FK en 0147 |
-| `empresa_modulos` | negocio · FK en 0147 |
-| `fallos_integracion` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `fidelizacion_reglas` | negocio · FK en 0147 |
-| `notificaciones` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `outbox_eventos` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `push_suscripciones` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `sesiones` | registro histórico o de infraestructura (se tolera, sin FK) |
-| `usuarios` | negocio · FK en 0147 |
-| `versiones_modelo` | negocio · FK en 0147 |
+| `auditoria_operaciones` | registro histórico o de infraestructura (se tolera) |
+| `cambios_rol` | registro histórico o de infraestructura (se tolera) |
+| `claves_idempotencia` | registro histórico o de infraestructura (se tolera) |
+| `fallos_integracion` | registro histórico o de infraestructura (se tolera) |
+| `notificaciones` | registro histórico o de infraestructura (se tolera) |
+| `outbox_eventos` | registro histórico o de infraestructura (se tolera) |
+| `push_suscripciones` | registro histórico o de infraestructura (se tolera) |
+| `sesiones` | registro histórico o de infraestructura (se tolera) |
 
 ### Entidades propuestas en `specs/costos-inventario/data-model.md` y su estado real
 
@@ -394,5 +386,5 @@ Migración `0147_fk_empresa_negocio` (reversible): las 10 tablas de negocio tien
 
 1. El esquema es coherente: cada tabla tiene clave primaria y el núcleo de la cafetería usa claves compuestas `(empresa_id, id)` que impiden mezclar empresas.
 2. La brecha es el *aprovisionamiento*: nada creaba la empresa, la unidad ni el local. Corregido en `servicio/estructura.py` (arranque idempotente).
-3. Completado en `0147_fk_empresa_negocio`: FK de `usuarios` y de las tablas de negocio listadas hacia `empresas` (el arranque asegura la fila de empresa antes de los usuarios).
+3. Pendiente (fase 2, requiere migración reversible): FK de `usuarios` y de las tablas de negocio listadas hacia `empresas`, una vez que toda base tenga su fila de empresa.
 4. Las siete entidades de costos de la especificación aún no existen: hoy el motor y el ETL son funciones puras sin persistencia.

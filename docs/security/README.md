@@ -1,6 +1,6 @@
 # Seguridad y defensa anti-abuso
 
-Referencia de controles de seguridad implementados en `fadwa-platform` (`v0.9.0`). Para reporte de vulnerabilidades ver [`SECURITY.md`](../../SECURITY.md) y el ADR de QR en [`ADR-0020`](../adr/ADR-0020-qr-mesa-firmado-y-pin.md).
+Referencia de controles de seguridad implementados en `fadwa-platform` (`v0.10.0`). Para reporte de vulnerabilidades ver [`SECURITY.md`](../../SECURITY.md) y el ADR de QR en [`ADR-0020`](../adr/ADR-0020-qr-mesa-firmado-y-pin.md).
 
 ## 1. Defensa en profundidad
 
