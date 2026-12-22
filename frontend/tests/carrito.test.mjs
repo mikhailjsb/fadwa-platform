@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agregar, quitar, totalReferencia, aItems, porEstacion } from '../lib/carrito.js'
+import { agregar, quitar, totalReferencia, aItems, cantidadEnCarrito, filtrarCarta, porEstacion } from '../lib/carrito.js'
 
 const cafe = { producto_id: 'P1', nombre: 'Café', precio_clp: 2500, estacion: 'barra', disponible: true }
 const sand = { producto_id: 'P2', nombre: 'Sándwich', precio_clp: 5900, estacion: 'cocina', disponible: true }
@@ -22,4 +22,18 @@ test('la carta se agrupa por estación y oculta lo no disponible', () => {
   const g = porEstacion([cafe, sand, { ...cafe, producto_id: 'P3', disponible: false }])
   assert.deepEqual(g.map((x) => x.estacion), ['cocina', 'barra'])
   assert.equal(g[1].productos.length, 1)
+})
+
+test('filtrarCarta busca por nombre y estación', () => {
+  const carta = [cafe, sand, { ...cafe, producto_id: 'P3', nombre: 'Café con leche', estacion: 'barra' }]
+  assert.equal(filtrarCarta(carta, { texto: 'café' }).length, 2)
+  assert.equal(filtrarCarta(carta, { estacion: 'cocina' }).length, 1)
+  assert.equal(filtrarCarta(carta, { texto: 'sand', estacion: 'barra' }).length, 0)
+  assert.equal(filtrarCarta(carta, { texto: '  SAND  ' })[0].producto_id, 'P2')
+})
+
+test('cantidadEnCarrito refleja lo elegido', () => {
+  const c = agregar(agregar([], cafe), cafe)
+  assert.equal(cantidadEnCarrito(c, 'P1'), 2)
+  assert.equal(cantidadEnCarrito(c, 'P2'), 0)
 })

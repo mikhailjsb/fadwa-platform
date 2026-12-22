@@ -62,6 +62,7 @@ export default function Gestion() {
     <>
       <Barra titulo="Gestión" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Gestión</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}

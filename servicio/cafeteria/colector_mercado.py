@@ -248,15 +248,24 @@ def sincronizar_fuente_oficial(
     if estado != "aprobada" or not uso_comercial:
         raise TransicionInvalida("la fuente debe estar aprobada y contar con licencia de uso comercial")
 
-    url_segura = validar_url_publica_https(url)
+    # Con fetcher inyectado (pruebas) no hay salida a red: basta HTTPS y host no local, sin DNS anti-SSRF.
     if fetcher is not None:
-        llamar = fetcher
-    elif metodo == "web_publica":
-        llamar = _fetch_https_texto
-    elif experimental:
-        llamar = lambda u, b: _fetch_https_json(u, b, "x-access-key")  # noqa: E731 - HikerAPI usa x-access-key
+        limpia = (url or "").strip()
+        parsed = urlparse(limpia)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise TransicionInvalida("el colector oficial solo admite URLs https:// públicas")
+        host = parsed.hostname.lower().rstrip(".")
+        if host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+            raise TransicionInvalida("host local o interno no permitido en el colector de mercado")
+        url_segura, llamar = limpia, fetcher
     else:
-        llamar = _fetch_https_json
+        url_segura = validar_url_publica_https(url)
+        if metodo == "web_publica":
+            llamar = _fetch_https_texto
+        elif experimental:
+            llamar = lambda u, b: _fetch_https_json(u, b, "x-access-key")  # noqa: E731 - HikerAPI usa x-access-key
+        else:
+            llamar = _fetch_https_json
     status, payload = llamar(url_segura, bearer)
     if status in (401, 403, 429):
         return mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=status)

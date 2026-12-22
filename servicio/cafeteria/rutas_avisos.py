@@ -50,11 +50,11 @@ def marcar_leido(aviso_id: str, sesion=Depends(comun.requerir_sesion), conexion=
 
 @router.get("/push/clave")
 def clave_push(request: Request, sesion=Depends(comun.requerir_sesion)) -> dict:
-    """Clave pública VAPID para que el teléfono se suscriba. 404 si las notificaciones al teléfono están apagadas."""
+    """Clave pública VAPID para suscribir el teléfono. Si Web Push no está configurado, 200 con habilitado=false (sin 404)."""
     publica = _clave_publica(request)
     if not publica:
-        raise HTTPException(status_code=404, detail="notificaciones_al_telefono_apagadas")
-    return {"clave_publica": publica}
+        return {"habilitado": False, "clave_publica": None}
+    return {"habilitado": True, "clave_publica": publica}
 
 
 @router.post("/push/suscripcion")

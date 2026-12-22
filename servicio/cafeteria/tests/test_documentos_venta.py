@@ -175,7 +175,7 @@ def test_permisos_y_aislamiento_por_sucursal(dv, c, sucursal):  # noqa: F811
     # Otra sucursal: quien no tiene membresía ahí ve el recurso como inexistente.
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-caja-solo', %s, 'Caja solo', 'caja', 'x')", (EMP,))
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-caja-solo', %s, %s, 'caja')", (EMP, otra))
     with pytest.raises(NoEncontrado):
         dv.emitir(actor(c, "u-caja-solo"), EMP, pago)

@@ -163,6 +163,7 @@ export default function Salon() {
     <>
       <Barra titulo="Salón" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Salón</h1>
         {(errorAmbito) && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo === 'error' ? 'error' : ''}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         {datos && !datos.plano && !editar && (

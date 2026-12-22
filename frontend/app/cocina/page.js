@@ -87,7 +87,7 @@ export default function Cocina() {
     <>
       {pantalla ? (
         <header className="barra kds-cabecera">
-          <strong>{nombreEstacion(estacion)}</strong>
+          <h1 className="titulo-pantalla" style={{ margin: 0, fontSize: '1.6rem' }}>{nombreEstacion(estacion)}</h1>
           <span className="chico">{comandas.length} {comandas.length === 1 ? 'pedido' : 'pedidos'}</span>
           <ResumenEstaciones sucursal={sucursal} />
           <span className="esp" />
@@ -104,6 +104,7 @@ export default function Cocina() {
         </Barra>
       )}
       <main className={`pagina ${pantalla ? 'kds-grande' : ''}`}>
+        {!pantalla && <h1 className="titulo-pantalla">Cocina y barra</h1>}
         {(errorAmbito || error) && <div className="aviso error" role="alert">{errorAmbito || error}</div>}
         {sinRed && !pantalla && <div className="aviso error" role="status">Sin conexión. Lo que ves puede estar desactualizado; se reintenta solo.</div>}
         {cargado && comandas.length === 0 && <p className="chico">No hay pedidos pendientes en {nombreEstacion(estacion).toLowerCase()}.</p>}

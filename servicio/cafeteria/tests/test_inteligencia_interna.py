@@ -107,7 +107,7 @@ def test_ca_12_01_tres_ventas_una_devolucion_un_quiebre_y_precio_historico_inmut
     with pytest.raises(Denegado):
         intel.reporte_comercial(caja, EMP, sucursal)
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-adm-int-otra', %s, 'AdmOtra', 'caja', 'x') ON CONFLICT DO NOTHING", (EMP,))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-adm-int-otra', %s, %s, 'administracion')", (EMP, otra))
     with pytest.raises(NoEncontrado):

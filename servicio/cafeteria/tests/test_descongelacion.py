@@ -161,7 +161,7 @@ def test_permisos_y_aislamiento(des, c, sucursal):  # noqa: F811
         des.descongelar(actor(c, uid), EMP, sucursal, lote, 1, 4)
     # El lote de otra sucursal responde como si no existiera; sin membresía tampoco se ve.
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)",
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING",
               (EMP, otra, otra))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-prod', %s, %s, 'produccion')", (EMP, otra))
     with pytest.raises(NoEncontrado):

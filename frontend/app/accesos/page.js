@@ -50,6 +50,7 @@ export default function Accesos() {
     <>
       <Barra titulo="Accesos" ambito={ambito} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Accesos</h1>
         <p className="chico" style={{ margin: '0 0 1rem' }}>Quién puede usar cada pantalla de la cafetería: un rol por local, o en todos los locales. Solo la administración de plataforma puede cambiarlo.</p>
         {aviso.texto && <div className={aviso.tipo === 'error' ? 'aviso error' : 'aviso'} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         {datos && (

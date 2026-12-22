@@ -43,9 +43,9 @@ def test_cp_06_05_respaldo_y_restauracion_conservan_ventas_kardex_y_cierre_diari
         aplicar_migraciones(_url(origen))
         emp, suc = "EMP-BKP", "SUC-BKP"
         with psycopg.connect(_url(origen), autocommit=True) as c:
-            c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000019-4', 'Fadwa Respaldo')", (emp,))
-            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería')", (emp,))
-            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', 'Local BKP', true)", (emp, suc))
+            c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000019-4', 'Fadwa Respaldo') ON CONFLICT DO NOTHING", (emp,))
+            c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería') ON CONFLICT DO NOTHING", (emp,))
+            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', 'Local BKP', true) ON CONFLICT DO NOTHING", (emp, suc))
             c.execute("INSERT INTO mesas VALUES (%s, %s, 'M1', 'Mesa 1')", (emp, suc))
             c.execute("INSERT INTO insumos VALUES (%s, 'cafe', 'Café', 'g', 30)", (emp,))
             c.execute("UPDATE insumos SET se_guarda_en_bodega = false WHERE empresa_id = %s", (emp,))

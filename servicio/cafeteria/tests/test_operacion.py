@@ -60,7 +60,7 @@ def _sembrar(c):
     for s in sociedades:
         c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, %s, %s)", s)
         c.execute("INSERT INTO empresa_servicios (empresa_id, servicio) VALUES (%s, 'compras')", (s[0],))
-    c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa'), (%s, 'HOTEL', 'Hotel Herencia')", (EMP, EMP))
+    c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa'), (%s, 'HOTEL', 'Hotel Herencia') ON CONFLICT DO NOTHING", (EMP, EMP))
     c.execute("INSERT INTO unidades_negocio VALUES (%s, 'RENTA', 'Renta inmobiliaria')", (EMP2,))
     c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
               "(%s, %s, 'CAFETERIA', 'Fadwa local A', true), (%s, %s, 'CAFETERIA', 'Fadwa local B', true), "
@@ -93,7 +93,7 @@ def _sembrar(c):
     n.publicar_producto(ger, EMP, "cafe", "Café americano", 4000, "barra", {"cafe": 18}, [A, B])
     n.publicar_producto(ger, EMP, "torta", "Porción de torta", 3500, "vitrina", {"torta": 1}, [A, B])
     sb = cargar_actor(c, "u-sb")
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'RENTA', 'Café SB', true)",
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'RENTA', 'Café SB', true) ON CONFLICT DO NOTHING",
               (EMP2, A))
     c.execute("INSERT INTO mesas VALUES (%s, %s, 'A1', 'Mesa A1')", (EMP2, A))
     n.publicar_producto(sb, EMP2, "cafe", "Café", 4000, "barra", {"cafe": 18}, [A])

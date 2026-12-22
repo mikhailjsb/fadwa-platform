@@ -96,7 +96,7 @@ def test_validaciones_permisos_e_idempotencia_de_experiencias(mem, c, sucursal):
 @pytest.mark.rf("RF-084", "RF-002", "SDD-14", "CA-14.09")
 def test_se_recupera_solo_el_ambito_autorizado(mem, c, sucursal):  # noqa: F811
     otra = f"SUC-{uuid.uuid4().hex[:6]}"
-    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true)", (EMP, otra, otra))
+    c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING", (EMP, otra, otra))
     c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u-adm-local', %s, 'Admin local', 'caja', 'x') ON CONFLICT DO NOTHING", (EMP,))
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-adm-local', %s, %s, 'administracion')", (EMP, sucursal))
     aqui, alla = exp(mem, c, sucursal, referencia="AQUI"), exp(mem, c, otra, referencia="ALLA")

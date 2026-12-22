@@ -40,8 +40,8 @@ def db_carta():
     url = _url(nombre)
     aplicar_migraciones(url)
     with psycopg.connect(url, autocommit=True) as c:
-        c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000039-9', 'Carta')", (EMP,))
-        c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería')", (EMP,))
+        c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES (%s, '76000039-9', 'Carta') ON CONFLICT DO NOTHING", (EMP,))
+        c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería') ON CONFLICT DO NOTHING", (EMP,))
         c.execute(
             "INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) "
             "VALUES (%s, %s, 'CAFETERIA', 'Local', true)",

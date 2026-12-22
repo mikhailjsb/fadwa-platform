@@ -89,7 +89,7 @@ def main() -> None:
     with psycopg.connect(_url(servidor, BASE), autocommit=True) as c:
         if not c.execute("SELECT 1 FROM empresas WHERE id = %s", (EMP,)).fetchone():
             with c.transaction():  # todo o nada
-                c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Fadwa demo (sintética)')", (EMP,))
+                c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Fadwa demo (sintética)') ON CONFLICT DO NOTHING", (EMP,))
                 c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
                 c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
                           "(%s, 'CENTRO', 'CAFETERIA', 'Local Centro', true)", (EMP,))

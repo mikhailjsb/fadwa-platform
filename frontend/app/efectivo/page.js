@@ -51,6 +51,7 @@ export default function Efectivo() {
     <>
       <Barra titulo="Efectivo" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
       <main className="pagina">
+        <h1 className="titulo-pantalla">Efectivo</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         {!datos && !aviso.texto && <p className="chico">Cargando…</p>}
