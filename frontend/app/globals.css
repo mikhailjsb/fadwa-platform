@@ -315,3 +315,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 
 .columnas-inv { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .columnas-inv { grid-template-columns: minmax(0, 1fr); } }
+
+/* Paneles densos: menos aire entre párrafos y listas largas acotadas. */
+.panel.bloque { gap: .5rem; margin-bottom: 0; }
+.panel.bloque > p { margin: 0; }
+.pedidos-web { max-height: min(40vh, 22rem); overflow-y: auto; overscroll-behavior: contain; padding-right: .25rem; }
