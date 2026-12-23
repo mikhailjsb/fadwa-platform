@@ -73,6 +73,7 @@ export const SECCIONES_GESTION = [
     id: 'finanzas',
     nombre: 'Finanzas',
     pestanas: [
+      ['pasarelas', 'Pasarelas de pago'],
       ['financiamiento', 'Financiamiento', { simulacion: true }],
       ['tesoreria', 'Getnet y DTE', { simulacion: true }],
       ['contabilidad', 'Nubox y personal', { simulacion: true }],

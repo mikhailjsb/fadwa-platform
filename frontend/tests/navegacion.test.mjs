@@ -39,12 +39,15 @@ test('gestión separa productivos y simulación por sección', () => {
   assert.ok(SECCIONES_GESTION.length <= 5)
   const todas = [
     'inteligencia', 'fidelizacion', 'financiamiento', 'mercado', 'competencia',
-    'tesoreria', 'credito', 'contabilidad', 'operabilidad',
+    'pasarelas', 'tesoreria', 'credito', 'contabilidad', 'operabilidad',
   ]
   const secciones = seccionesGestionVisibles(todas)
   assert.deepEqual(secciones.map((s) => s.id), ['finanzas', 'clientes', 'sistema'])
   const sims = secciones.flatMap((s) => s.pestanas.filter(([, , m]) => pestanaEsSimulacion(m)).map(([id]) => id))
   assert.deepEqual(sims.sort(), ['contabilidad', 'credito', 'financiamiento', 'tesoreria'].sort())
+  const finanzas = secciones.find((s) => s.id === 'finanzas')
+  assert.ok(finanzas.pestanas.some(([id]) => id === 'pasarelas'))
+  assert.equal(pestanaEsSimulacion(finanzas.pestanas.find(([id]) => id === 'pasarelas')[2]), false)
 })
 
 test('leerParamsGestion y bodega interpretan query de pilares', () => {

@@ -6,6 +6,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Response
 
 from ..rutas import comun
+from .exportaciones import respuesta_tabla
 from .inteligencia_interna import InteligenciaInterna
 from .rutas import _nucleo
 
@@ -40,6 +41,17 @@ def estadisticas_d14(
         return intel.estadisticas_d14(actor, empresa, sucursal_id, agrupar_por=agrupar_por, desde=desde, hasta=hasta)
 
 
+@router.get("/sucursales/{sucursal_id}/resumen-diario")
+def resumen_diario(
+    sucursal_id: str,
+    fecha: date | None = Query(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
+        return intel.resumen_diario(actor, empresa, sucursal_id, fecha=fecha)
+
+
 @router.get("/sucursales/{sucursal_id}/exportar.csv")
 def exportar_csv(
     sucursal_id: str,
@@ -61,3 +73,32 @@ def exportar_csv(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/sucursales/{sucursal_id}/exportar.xlsx")
+def exportar_xlsx(
+    sucursal_id: str,
+    desde: date | None = Query(default=None),
+    hasta: date | None = Query(default=None),
+    canal: str | None = Query(default=None, pattern="^(pos|qr_publico|virtual|credito)$"),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> Response:
+    with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
+        encabezado, filas = intel.filas_exportacion(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
+    return respuesta_tabla(f"inteligencia_{sucursal_id}", encabezado, filas, "xlsx", titulo="Ventas y márgenes")
+
+
+@router.get("/sucursales/{sucursal_id}/exportar.pdf")
+def exportar_pdf(
+    sucursal_id: str,
+    desde: date | None = Query(default=None),
+    hasta: date | None = Query(default=None),
+    canal: str | None = Query(default=None, pattern="^(pos|qr_publico|virtual|credito)$"),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> Response:
+    with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
+        encabezado, filas = intel.filas_exportacion(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
+    return respuesta_tabla(f"inteligencia_{sucursal_id}", encabezado, filas, "pdf", titulo="Ventas y márgenes")
+

@@ -367,7 +367,8 @@ function Recibir({ sucursal, insumos, ejecutar }) {
 
   return (
     <section className="panel bloque">
-      <h2>Recibir mercadería</h2>
+      <h2>Ingreso rápido de compra</h2>
+      <p className="chico">Agrega varias líneas (cantidad y costo) y guarda toda la factura o guía de una vez.</p>
       <p className="chico">Registra lo que llegó físicamente. Lo rechazado no entra; lo dudoso queda en cuarentena hasta que administración lo revise. La factura se registra aparte y no suma inventario.</p>
       <div className="campos">
         <label>Orden de compra (opcional)

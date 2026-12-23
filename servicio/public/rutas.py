@@ -9,6 +9,7 @@ from ..core.permisos import NoEncontrado
 from ..rutas import comun
 from . import limite, mesa_qr, pedidos, proyeccion
 from .auth import exigir_bearer_publico
+from .pedidos import PagoPendiente
 
 router = APIRouter(prefix="/api/v1/public", dependencies=[Depends(exigir_bearer_publico)])
 
@@ -150,11 +151,16 @@ def ver_pedido(token: str, request: Request, conexion=Depends(comun.conexion)) -
 
 @router.get("/orders/{token}/pickup-qr", dependencies=[Depends(_limitar_lectura)])
 def qr_de_retiro(token: str, request: Request, conexion=Depends(comun.conexion)) -> Response:
-    """QR (SVG) del código de retiro del pedido: lo escanea el mostrador. Solo quien tiene el token del pedido lo obtiene."""
+    """QR (SVG) del código de retiro. Solo tras pago confirmado; con pago pendiente responde 409."""
     from ..totp_qr import uri_a_svg
     empresa_id, _ = _ambito(request)
     try:
         codigo = _servicio_pedidos(conexion).codigo_de(empresa_id, token)
+    except PagoPendiente as error:
+        raise HTTPException(
+            status_code=409,
+            detail={"codigo": "pago_pendiente", "detalle": error.mensaje},
+        )
     except NoEncontrado:
         raise HTTPException(status_code=404, detail="no_encontrado")
     return Response(content=uri_a_svg(codigo), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

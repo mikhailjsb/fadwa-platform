@@ -15,7 +15,10 @@ class ConflictoIdempotencia(Exception):
 # CE-HH-2026-001 C-01: campos secretos que nunca entran al digest guardado en
 # `claves_idempotencia`. Un SHA-256 sin sal de un JSON que contiene la clave
 # permitía atacar la contraseña offline con acceso de lectura a la tabla.
-CAMPOS_SECRETOS = frozenset({"clave", "clave_actual", "clave_nueva", "password", "totp", "codigo_totp"})
+CAMPOS_SECRETOS = frozenset({
+    "clave", "clave_actual", "clave_nueva", "password", "totp", "codigo_totp",
+    "api_key", "api_secret", "access_token", "secret", "credenciales",
+})
 
 
 def _sin_secretos(valor):

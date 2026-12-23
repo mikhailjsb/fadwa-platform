@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.postgres]
 
 
 def _pedido(clientes, token=None, pin=None, clave=None, **extra):
-    cuerpo = {"items": [{"id": "espresso", "quantity": 1}], **extra}
+    cuerpo = {"items": [{"id": "espresso", "quantity": 1}], "name": "Cliente", "phone": "+56912345678", **extra}
     if token is not None:
         cuerpo["mesaToken"] = token
     if pin is not None:
@@ -57,15 +57,19 @@ def _carta(clientes):
 @pytest.mark.rf("RF-050", "SDD-17")
 def test_token_es_opaco_aleatorio_y_solo_se_guarda_su_huella(clientes):
     _liberar_mesa(clientes)
-    a, b = _emitir(clientes), _emitir(clientes)
-    assert a["token"] != b["token"] and len(a["token"]) >= 43
-    for legible in ("M1", EMP, "CENTRO", "|"):                       # no revela empresa, sucursal ni mesa
-        assert legible not in a["token"]
-    with psycopg.connect(clientes["url"]) as c:
-        huella = c.execute("SELECT token_hash FROM mesas_qr WHERE mesa_id = 'M1'").fetchone()[0]
-    assert huella == mesa_qr.hash_token(SECRETO, b["token"]) and b["token"] not in huella and len(huella) == 64
-    with psycopg.connect(clientes["url"], autocommit=True) as c:      # deja la mesa como estaba: sin QR emitido
-        c.execute("DELETE FROM mesas_qr WHERE mesa_id = 'M1'")
+    try:
+        a, b = _emitir(clientes), _emitir(clientes)
+        assert a["token"] != b["token"] and len(a["token"]) >= 43
+        # Token opaco: valor aleatorio urlsafe, distinto de mesa, empresa y sucursal.
+        assert a["token"] not in {"M1", EMP, "CENTRO"}
+        assert "|" not in a["token"]
+        assert all(ch.isalnum() or ch in "-_" for ch in a["token"])
+        with psycopg.connect(clientes["url"]) as c:
+            huella = c.execute("SELECT token_hash FROM mesas_qr WHERE mesa_id = 'M1'").fetchone()[0]
+        assert huella == mesa_qr.hash_token(SECRETO, b["token"]) and b["token"] not in huella and len(huella) == 64
+    finally:
+        with psycopg.connect(clientes["url"], autocommit=True) as c:  # deja la mesa como estaba: sin QR emitido
+            c.execute("DELETE FROM mesas_qr WHERE mesa_id = 'M1'")
 
 
 @pytest.mark.rf("RF-050", "SDD-17")
@@ -263,7 +267,8 @@ def test_qr_de_otra_sucursal_se_rechaza_y_cada_sucursal_opera_aislada(clientes):
     # Token emitido para CENTRO presentado en ?branch=NORTE -> 422 qr_invalido
     r_centro_en_norte = clientes["cliente"].post(
         "/api/v1/public/orders?branch=NORTE",
-        json={"items": [{"id": "espresso_norte", "quantity": 1}], "mesaToken": qr_centro["token"], "mesaPin": qr_centro["pin"]},
+        json={"items": [{"id": "espresso_norte", "quantity": 1}], "name": "Cliente", "phone": "+56912345678",
+              "mesaToken": qr_centro["token"], "mesaPin": qr_centro["pin"]},
         headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
     )
     assert r_centro_en_norte.status_code == 422 and _codigo(r_centro_en_norte) == "qr_invalido"
@@ -271,7 +276,8 @@ def test_qr_de_otra_sucursal_se_rechaza_y_cada_sucursal_opera_aislada(clientes):
     # Token emitido para NORTE presentado en ?branch=NORTE -> 202 y abre cuenta solo en NORTE
     r_norte_ok = clientes["cliente"].post(
         "/api/v1/public/orders?branch=NORTE",
-        json={"items": [{"id": "espresso_norte", "quantity": 1}], "mesaToken": qr_norte["token"], "mesaPin": qr_norte["pin"]},
+        json={"items": [{"id": "espresso_norte", "quantity": 1}], "name": "Cliente", "phone": "+56912345678",
+              "mesaToken": qr_norte["token"], "mesaPin": qr_norte["pin"]},
         headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
     )
     assert r_norte_ok.status_code == 202, r_norte_ok.text

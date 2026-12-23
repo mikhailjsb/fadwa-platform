@@ -103,7 +103,7 @@ export function pilaresPara(roles = []) {
 
 /** Sección de /gestion asociada a una pestaña interna. */
 export function seccionDePestanaGestion(pestana) {
-  if (['financiamiento', 'tesoreria', 'contabilidad'].includes(pestana)) return 'finanzas'
+  if (['pasarelas', 'financiamiento', 'tesoreria', 'contabilidad'].includes(pestana)) return 'finanzas'
   if (['operabilidad'].includes(pestana)) return 'sistema'
   return 'clientes'
 }
@@ -130,4 +130,11 @@ export function pilarActivo(pilar, pathname, search = '') {
   })
 }
 
-export { PANTALLAS, PILARES, ROLES_GESTION }
+/** Costos, márgenes y utilidades: solo administración, finanzas y gerencia (como en el servicio). */
+const ROLES_COSTOS = ['administracion', 'finanzas', 'gerencia']
+
+export function puedeVerCostos(roles = []) {
+  return ROLES_COSTOS.some((r) => roles.includes(r))
+}
+
+export { PANTALLAS, PILARES, ROLES_GESTION, ROLES_COSTOS }

@@ -1,15 +1,18 @@
-"""Pedidos públicos (RF-050, RF-004): el borde envía, el núcleo real recibe.
+"""Pedidos públicos: el borde envía, el núcleo real recibe.
 
-El pedido crea una cuenta y su comanda con las mismas tablas que usa la caja, de modo que
-cocina y caja lo ven sin camino paralelo. El precio sale de la revisión publicada que vio el
-cliente, no de la carta operativa más nueva (RF-010). Pago en el local: aquí no se cobra.
+El pedido crea una cuenta con las mismas tablas que usa la caja. Con pago online
+obligatorio (#221): unidades quedan `registrada` (sin comanda) y el QR/código de
+retiro solo se expone tras confirmar el pago (pasarela o caja).
 """
 from __future__ import annotations
 
 import re
 import secrets
 
+from ..cafeteria.aviso_pedido import aviso_de_cuenta
 from ..cafeteria.operacion import Nucleo, TransicionInvalida, _id
+from ..cafeteria.pasarelas import Pasarelas
+from ..cafeteria.telefono_cl import normalizar_telefono_cl
 from ..core.permisos import Actor, NoEncontrado
 from . import mesa_qr
 
@@ -19,19 +22,25 @@ MAX_CANTIDAD = 20
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _TOKEN = re.compile(r"^[A-Za-z0-9_.-]{20,300}$")
 _PIN = re.compile(r"^\d{4}$")
-_CAMPOS = {"items", "name", "mesaToken", "mesaPin"}
+_CAMPOS = {"items", "name", "phone", "telefono", "mesaToken", "mesaPin"}
 _CAMPOS_ITEM = {"id", "quantity", "variantId"}
 
 
-def normalizar(cuerpo: dict) -> tuple[list[dict], str, str | None, str | None]:
-    """Valida y normaliza. Mismo contenido lógico → mismo cuerpo (base de la idempotencia).
+class PagoPendiente(Exception):
+    """El pedido existe pero el pago aún no está confirmado: no hay QR ni cocina."""
 
-    La mesa NUNCA viaja como id en claro (ADR-0020): solo `mesaToken` (QR firmado) más `mesaPin` (presencia).
-    Sin token el pedido es de mostrador o para llevar. Devuelve (items, nombre, token, pin).
-    `variantId` opcional elige una variante publicada; el precio sale de esa variante.
+    def __init__(self, mensaje: str = "Pago pendiente de confirmación"):
+        self.mensaje = mensaje
+        super().__init__(mensaje)
+
+
+def normalizar(cuerpo: dict) -> tuple[list[dict], str, str, str | None, str | None]:
+    """Valida y normaliza. Devuelve (items, nombre, telefono_e164, token_mesa, pin).
+
+    Exige celular chileno (+56 9). No admite RUT ni GPS. La mesa NUNCA viaja como id en claro.
     """
     if not isinstance(cuerpo, dict) or set(cuerpo) - _CAMPOS:
-        raise TransicionInvalida("el pedido solo admite items, name, mesaToken y mesaPin")
+        raise TransicionInvalida("el pedido solo admite items, name, phone, mesaToken y mesaPin")
     items = cuerpo.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_LINEAS:
         raise TransicionInvalida("el pedido debe traer entre 1 y 30 productos")
@@ -53,6 +62,10 @@ def normalizar(cuerpo: dict) -> tuple[list[dict], str, str | None, str | None]:
     if any(c > MAX_CANTIDAD for c in agregado.values()):
         raise TransicionInvalida("cantidad inválida")
     nombre = _CONTROL.sub("", str(cuerpo.get("name") or "")).strip()[:40]
+    if not nombre:
+        raise TransicionInvalida("indica tu nombre para el pedido")
+    telefono_raw = cuerpo.get("phone", cuerpo.get("telefono"))
+    telefono = normalizar_telefono_cl(telefono_raw)
     token, pin = cuerpo.get("mesaToken"), cuerpo.get("mesaPin")
     if token in (None, ""):
         if pin not in (None, ""):
@@ -67,10 +80,10 @@ def normalizar(cuerpo: dict) -> tuple[list[dict], str, str | None, str | None]:
         {"id": pid, "quantity": qty, **({"variantId": vid} if vid else {})}
         for (pid, vid), qty in sorted(agregado.items(), key=lambda x: (x[0][0], x[0][1] or ""))
     ]
-    return normalizados, nombre, token, pin
+    return normalizados, nombre, telefono, token, pin
 
 
-# Código de retiro: 5 caracteres de un alfabeto de 31 sin I, L, O, 0 ni 1 (no se confunden al leerlos, dictarlos o teclearlos).
+# Código de retiro: 5 caracteres de un alfabeto de 31 sin I, L, O, 0 ni 1.
 ALFABETO_RETIRO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 LARGO_RETIRO = 5
 _RETIRO = re.compile(r"^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}$")
@@ -81,7 +94,7 @@ def nuevo_codigo_retiro() -> str:
 
 
 def normalizar_codigo_retiro(texto) -> str | None:
-    """Lo que escribe o escanea el personal: mayúsculas, sin espacios ni guiones ni prefijo. None si no tiene forma de código."""
+    """Lo que escribe o escanea el personal: mayúsculas, sin espacios ni guiones ni prefijo."""
     if not isinstance(texto, str):
         return None
     limpio = re.sub(r"[\s\-_.]", "", texto.upper())
@@ -89,7 +102,9 @@ def normalizar_codigo_retiro(texto) -> str | None:
     return limpio if _RETIRO.match(limpio) else None
 
 
-def estado_publico(estados: list[str]) -> str:
+def estado_publico(estados: list[str], *, pago_confirmado: bool = True) -> str:
+    if not pago_confirmado:
+        return "pendiente_pago"
     vivos = [e for e in estados if e not in ("cancelada", "baja")]
     if not vivos:
         return "cancelado"
@@ -97,15 +112,17 @@ def estado_publico(estados: list[str]) -> str:
         return "entregado"
     if all(e in ("preparada", "entregada") for e in vivos):
         return "listo"
+    if all(e == "registrada" for e in vivos):
+        return "pendiente_pago"
     return "en_preparacion"
 
 
 class PedidosPublicos(Nucleo):
     def recibir(self, empresa_id: str, sucursal_id: str, cuerpo: dict, clave: str, secreto_qr: str | None = None) -> dict:
-        items, nombre, token, pin = normalizar(cuerpo)
-        # Presencia: token firmado + PIN. Va ANTES de la transacción para que un PIN fallido quede contado (autocommit).
+        items, nombre, telefono, token, pin = normalizar(cuerpo)
         mesa_id = mesa_qr.verificar(self.c, secreto_qr, empresa_id, sucursal_id, token, pin) if token else None
         actor = Actor(usuario_id=AUTOR, membresias=())
+        exige_pago = Pasarelas(self.c).pago_online_obligatorio(empresa_id)
 
         def operacion():
             revision = self.c.execute(
@@ -115,7 +132,6 @@ class PedidosPublicos(Nucleo):
             if not revision:
                 raise TransicionInvalida("no hay carta publicada")
             if mesa_id is not None:
-                # Una mesa con cuenta abierta no recibe otra por QR; el lock evita que dos pedidos simultáneos la abran a la vez.
                 self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"mesa:{sucursal_id}:{mesa_id}"))
                 if self.c.execute("SELECT 1 FROM cuentas WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND estado = 'abierta'",
                                   (empresa_id, sucursal_id, mesa_id)).fetchone():
@@ -156,6 +172,7 @@ class PedidosPublicos(Nucleo):
                 (empresa_id, sucursal_id, cuenta_id, mesa_id, etiqueta, AUTOR),
             )
             total, por_estacion = 0, {}
+            estado_unidad = "registrada" if exige_pago else "enviada"
             for item, version, precio, estacion, variante_id in lineas:
                 linea_id = _id("LIN")
                 self.c.execute(
@@ -169,51 +186,157 @@ class PedidosPublicos(Nucleo):
                     unidad_id = _id("UC")
                     self.c.execute(
                         "INSERT INTO unidades_consumo (empresa_id, sucursal_id, id, cuenta_id, linea_id, estacion, estado) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, 'enviada')",
-                        (empresa_id, sucursal_id, unidad_id, cuenta_id, linea_id, estacion),
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (empresa_id, sucursal_id, unidad_id, cuenta_id, linea_id, estacion, estado_unidad),
                     )
                     por_estacion.setdefault(estacion, []).append(unidad_id)
                 total += precio * item["quantity"]
             self._tocar_cuenta(empresa_id, cuenta_id, total_delta=total)
             comandas = {}
-            for estacion, unidades in sorted(por_estacion.items()):
-                comanda_id = _id("COM")
-                self.c.execute(
-                    "INSERT INTO comandas (empresa_id, id, sucursal_id, cuenta_id, estacion, creado_por) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)", (empresa_id, comanda_id, sucursal_id, cuenta_id, estacion, AUTOR),
-                )
-                for unidad_id in unidades:
+            if not exige_pago:
+                for estacion, unidades in sorted(por_estacion.items()):
+                    comanda_id = _id("COM")
                     self.c.execute(
-                        "INSERT INTO comanda_eventos (empresa_id, comanda_id, revision, unidad_id, evento, actor) "
-                        "VALUES (%s, %s, 1, %s, 'enviada', %s)", (empresa_id, comanda_id, unidad_id, AUTOR),
+                        "INSERT INTO comandas (empresa_id, id, sucursal_id, cuenta_id, estacion, creado_por) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)", (empresa_id, comanda_id, sucursal_id, cuenta_id, estacion, AUTOR),
                     )
-                self._evento(empresa_id, "ComandaEnviada", comanda_id, cuenta_id,
-                             {"comanda_id": comanda_id, "estacion": estacion, "unidades": unidades, "revision": 1})
-                comandas[estacion] = {"comanda_id": comanda_id, "unidades": unidades}
-            token = secrets.token_urlsafe(24)
-            for _ in range(12):  # colisión de código dentro del mismo local: se sortea otro (31^5 ≈ 28 millones)
+                    for unidad_id in unidades:
+                        self.c.execute(
+                            "INSERT INTO comanda_eventos (empresa_id, comanda_id, revision, unidad_id, evento, actor) "
+                            "VALUES (%s, %s, 1, %s, 'enviada', %s)", (empresa_id, comanda_id, unidad_id, AUTOR),
+                        )
+                    self._evento(empresa_id, "ComandaEnviada", comanda_id, cuenta_id,
+                                 {"comanda_id": comanda_id, "estacion": estacion, "unidades": unidades, "revision": 1})
+                    comandas[estacion] = {"comanda_id": comanda_id, "unidades": unidades}
+            order_token = secrets.token_urlsafe(24)
+            for _ in range(12):
                 codigo = nuevo_codigo_retiro()
                 if self.c.execute(
                     "INSERT INTO pedidos_publicos (empresa_id, token, sucursal_id, cuenta_id, catalogo_revision, codigo_retiro) "
                     "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (empresa_id, sucursal_id, codigo_retiro) WHERE codigo_retiro IS NOT NULL DO NOTHING "
-                    "RETURNING 1", (empresa_id, token, sucursal_id, cuenta_id, revision, codigo),
+                    "RETURNING 1", (empresa_id, order_token, sucursal_id, cuenta_id, revision, codigo),
                 ).fetchone():
                     break
             else:
                 raise RuntimeError("no se pudo asignar un código de retiro único")
+            self.c.execute(
+                "INSERT INTO pedidos_web_contacto (empresa_id, cuenta_id, token, telefono_e164, pago_confirmado, comanda_liberada) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (empresa_id, cuenta_id, order_token, telefono, not exige_pago, not exige_pago),
+            )
             self._auditar(actor, empresa_id, sucursal_id, "recibir_pedido_publico", "cuenta", cuenta_id,
                           datos={"items": items, "total": total, "catalogo_revision": revision,
-                                 "mesa_id": mesa_id, "comandas": comandas})
+                                 "mesa_id": mesa_id, "comandas": comandas, "exige_pago": exige_pago,
+                                 "telefono": True})
             self._evento(empresa_id, "PedidoPublicoRecibido", cuenta_id, cuenta_id,
-                         {"cuenta_id": cuenta_id, "sucursal_id": sucursal_id, "total": total, "mesa_id": mesa_id})
-            respuesta = {"orderToken": token, "pickupCode": codigo, "status": "recibido", "total": total, "currency": "CLP",
-                         "catalogRevision": revision}
-            return respuesta  # la mesa no vuelve al cliente (ADR-0020): ni id ni etiqueta que sirva para operar
+                         {"cuenta_id": cuenta_id, "sucursal_id": sucursal_id, "total": total,
+                          "mesa_id": mesa_id, "pendiente_pago": exige_pago})
+            respuesta = {
+                "orderToken": order_token,
+                "status": "pendiente_pago" if exige_pago else "recibido",
+                "total": total,
+                "currency": "CLP",
+                "catalogRevision": revision,
+            }
+            if not exige_pago:
+                respuesta["pickupCode"] = codigo
+            return respuesta
 
         with self.c.transaction():
             return self._ejecutar(actor, empresa_id, "pub:" + clave, "recibir_pedido_publico",
-                                  {"sucursal": sucursal_id, "items": items, "name": nombre, "mesa": mesa_id},
+                                  {"sucursal": sucursal_id, "items": items, "name": nombre,
+                                   "phone": telefono, "mesa": mesa_id},
                                   operacion)
+
+    def liberar_tras_pago(self, empresa_id: str, cuenta_id: str) -> dict | None:
+        """Tras pago confirmado: marca contacto, envía comanda y habilita el QR. Idempotente."""
+        fila = self.c.execute(
+            "SELECT token, telefono_e164, pago_confirmado, comanda_liberada FROM pedidos_web_contacto "
+            "WHERE empresa_id = %s AND cuenta_id = %s FOR UPDATE",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        if fila is None:
+            return None
+        token, telefono, pagado, liberada = fila
+        if not pagado:
+            self.c.execute(
+                "UPDATE pedidos_web_contacto SET pago_confirmado = true, pago_confirmado_en = clock_timestamp() "
+                "WHERE empresa_id = %s AND cuenta_id = %s",
+                (empresa_id, cuenta_id),
+            )
+        if liberada:
+            codigo = self.c.execute(
+                "SELECT codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND cuenta_id = %s",
+                (empresa_id, cuenta_id),
+            ).fetchone()
+            return {"cuenta_id": cuenta_id, "orderToken": token, "pickupCode": codigo[0] if codigo else None,
+                    "telefono_e164": telefono, "liberada": True, "repetida": True}
+        # Enviar unidades registradas a cocina (misma lógica que enviar_comanda).
+        actor = Actor(usuario_id=AUTOR, membresias=())
+        sucursal_id = self.c.execute(
+            "SELECT sucursal_id FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()[0]
+        filas = self.c.execute(
+            "SELECT id, estacion FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s AND estado = 'registrada' "
+            "ORDER BY estacion, id",
+            (empresa_id, cuenta_id),
+        ).fetchall()
+        por_estacion: dict[str, list[str]] = {}
+        for unidad_id, estacion in filas:
+            por_estacion.setdefault(estacion, []).append(unidad_id)
+        for estacion, unidades in sorted(por_estacion.items()):
+            comanda_id = _id("COM")
+            self.c.execute(
+                "INSERT INTO comandas (empresa_id, id, sucursal_id, cuenta_id, estacion, creado_por) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (empresa_id, comanda_id, sucursal_id, cuenta_id, estacion, AUTOR),
+            )
+            for unidad_id in unidades:
+                self.c.execute(
+                    "UPDATE unidades_consumo SET estado = 'enviada', actualizado_en = now() "
+                    "WHERE empresa_id = %s AND id = %s",
+                    (empresa_id, unidad_id),
+                )
+                self.c.execute(
+                    "INSERT INTO comanda_eventos (empresa_id, comanda_id, revision, unidad_id, evento, actor) "
+                    "VALUES (%s, %s, 1, %s, 'enviada', %s)",
+                    (empresa_id, comanda_id, unidad_id, AUTOR),
+                )
+            self._evento(empresa_id, "ComandaEnviada", comanda_id, cuenta_id,
+                         {"comanda_id": comanda_id, "estacion": estacion, "unidades": unidades, "revision": 1})
+        self.c.execute(
+            "UPDATE pedidos_web_contacto SET pago_confirmado = true, pago_confirmado_en = COALESCE(pago_confirmado_en, clock_timestamp()), "
+            "comanda_liberada = true, liberado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        )
+        codigo = self.c.execute(
+            "SELECT codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        self._evento(empresa_id, "PedidoPublicoPagado", cuenta_id, cuenta_id,
+                     {"cuenta_id": cuenta_id, "pickupCode": codigo[0] if codigo else None})
+        self._auditar(actor, empresa_id, sucursal_id, "liberar_pedido_publico", "cuenta", cuenta_id,
+                      datos={"telefono": True})
+        return {"cuenta_id": cuenta_id, "orderToken": token, "pickupCode": codigo[0] if codigo else None,
+                "telefono_e164": telefono, "liberada": True, "repetida": False}
+
+    def _pago_de(self, empresa_id: str, token: str | None = None, cuenta_id: str | None = None) -> tuple[bool, str | None]:
+        if token:
+            fila = self.c.execute(
+                "SELECT pago_confirmado, cuenta_id FROM pedidos_web_contacto WHERE empresa_id = %s AND token = %s",
+                (empresa_id, token),
+            ).fetchone()
+        else:
+            fila = self.c.execute(
+                "SELECT pago_confirmado, cuenta_id FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+                (empresa_id, cuenta_id),
+            ).fetchone()
+        if fila is None:
+            # Pedidos anteriores a 0149: se consideran liberados (compatibilidad).
+            return True, cuenta_id
+        return bool(fila[0]), fila[1]
 
     def ver(self, empresa_id: str, token: str) -> dict:
         fila = self.c.execute(
@@ -223,48 +346,95 @@ class PedidosPublicos(Nucleo):
         if fila is None:
             raise NoEncontrado("pedido no encontrado")
         cuenta_id, revision, creado_en, codigo = fila
+        pagado, _ = self._pago_de(empresa_id, token=token)
         estados = [e for (e,) in self.c.execute(
             "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
         items = [{"id": p, "title": t, "quantity": int(q)} for p, t, q in self.c.execute(
             "SELECT l.producto_id, p.nombre, l.cantidad FROM lineas_cuenta l "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.producto_id", (empresa_id, cuenta_id)).fetchall()]
-        return {"status": estado_publico(estados), "pickupCode": codigo, "items": items, "catalogRevision": revision,
-                "createdAt": creado_en.isoformat()}
+        out = {"status": estado_publico(estados, pago_confirmado=pagado), "items": items, "catalogRevision": revision,
+               "createdAt": creado_en.isoformat()}
+        if pagado:
+            out["pickupCode"] = codigo
+        return out
 
     def codigo_de(self, empresa_id: str, token: str) -> str:
-        fila = self.c.execute("SELECT codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND token = %s", (empresa_id, token)).fetchone()
+        fila = self.c.execute(
+            "SELECT codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
+            (empresa_id, token),
+        ).fetchone()
         if fila is None or fila[0] is None:
             raise NoEncontrado("pedido sin código de retiro")
+        pagado, _ = self._pago_de(empresa_id, token=token)
+        if not pagado:
+            raise PagoPendiente("Pago pendiente de confirmación")
         return fila[0]
 
     def listar_pendientes(self, empresa_id: str, sucursal_id: str) -> list[dict]:
-        """Para el mostrador: pedidos por internet abiertos de ese local (en preparación, listos o por cobrar), del más antiguo al más nuevo.
-        No expone el token de seguimiento."""
+        """Pedidos web abiertos del local. Incluye pendientes de pago (sin código) para cobrar en caja."""
         filas = self.c.execute(
-            "SELECT p.codigo_retiro, p.cuenta_id, p.creado_en, c.responsable, c.total_clp, c.pagado_clp FROM pedidos_publicos p "
+            "SELECT p.codigo_retiro, p.cuenta_id, p.creado_en, c.responsable, c.total_clp, c.pagado_clp, "
+            "COALESCE(w.pago_confirmado, true), w.telefono_e164 FROM pedidos_publicos p "
             "JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id AND c.estado = 'abierta' "
-            "WHERE p.empresa_id = %s AND p.sucursal_id = %s ORDER BY p.creado_en LIMIT 200", (empresa_id, sucursal_id)).fetchall()
+            "LEFT JOIN pedidos_web_contacto w ON w.empresa_id = p.empresa_id AND w.cuenta_id = p.cuenta_id "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s ORDER BY p.creado_en LIMIT 200",
+            (empresa_id, sucursal_id),
+        ).fetchall()
         salida = []
-        for codigo, cuenta_id, creado_en, nombre, total, pagado in filas:
-            estados = [e for (e,) in self.c.execute("SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
-            estado = estado_publico(estados)
-            salida.append({"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "", "estado": estado, "total_clp": total,
-                           "por_cobrar_clp": max(total - pagado, 0), "creado_en": creado_en.isoformat()})
+        for codigo, cuenta_id, creado_en, nombre, total, pagado_clp, pago_ok, telefono in filas:
+            estados = [e for (e,) in self.c.execute(
+                "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s",
+                (empresa_id, cuenta_id)).fetchall()]
+            estado = estado_publico(estados, pago_confirmado=bool(pago_ok))
+            aviso = aviso_de_cuenta(self.c, empresa_id, cuenta_id)
+            item = {
+                "codigo": codigo if pago_ok else None,
+                "cuenta_id": cuenta_id,
+                "nombre": nombre or "",
+                "estado": estado,
+                "total_clp": total,
+                "por_cobrar_clp": max(total - pagado_clp, 0),
+                "pago_confirmado": bool(pago_ok),
+                "telefono_e164": telefono,
+                "creado_en": creado_en.isoformat(),
+            }
+            if aviso:
+                item["aviso"] = {
+                    "estado": aviso["estado"],
+                    "wa_me": aviso["wa_me"],
+                    "mensaje": aviso["mensaje"],
+                    "id": aviso["id"],
+                }
+            salida.append(item)
         return salida
 
     def buscar_por_codigo(self, empresa_id: str, sucursal_id: str, codigo: str) -> dict:
-        """Para el mostrador: el pedido de ese local con ese código de retiro. No expone el token de seguimiento."""
+        """Pedido de ese local con ese código. No expone el token. Exige pago confirmado."""
         fila = self.c.execute(
-            "SELECT p.cuenta_id, p.creado_en, c.responsable, c.estado, c.total_clp, c.pagado_clp FROM pedidos_publicos p "
+            "SELECT p.cuenta_id, p.creado_en, c.responsable, c.estado, c.total_clp, c.pagado_clp, "
+            "COALESCE(w.pago_confirmado, true), w.telefono_e164 FROM pedidos_publicos p "
             "JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id "
-            "WHERE p.empresa_id = %s AND p.sucursal_id = %s AND p.codigo_retiro = %s", (empresa_id, sucursal_id, codigo)).fetchone()
+            "LEFT JOIN pedidos_web_contacto w ON w.empresa_id = p.empresa_id AND w.cuenta_id = p.cuenta_id "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s AND p.codigo_retiro = %s",
+            (empresa_id, sucursal_id, codigo),
+        ).fetchone()
         if fila is None:
             raise NoEncontrado("pedido no encontrado")
-        cuenta_id, creado_en, nombre, estado_cuenta, total, pagado = fila
-        estados = [e for (e,) in self.c.execute("SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
+        cuenta_id, creado_en, nombre, estado_cuenta, total, pagado, pago_ok, telefono = fila
+        if not pago_ok:
+            raise PagoPendiente("Pago pendiente de confirmación")
+        estados = [e for (e,) in self.c.execute(
+            "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id)).fetchall()]
         items = [{"title": t, "quantity": int(q)} for t, q in self.c.execute(
             "SELECT p.nombre, l.cantidad FROM lineas_cuenta l JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.creado_en, l.id", (empresa_id, cuenta_id)).fetchall()]
-        return {"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "", "estado": estado_publico(estados), "estado_cuenta": estado_cuenta,
-                "total_clp": total, "pagado_clp": pagado, "por_cobrar_clp": max(total - pagado, 0), "items": items, "creado_en": creado_en.isoformat()}
+        aviso = aviso_de_cuenta(self.c, empresa_id, cuenta_id)
+        out = {"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "",
+               "estado": estado_publico(estados, pago_confirmado=True), "estado_cuenta": estado_cuenta,
+               "total_clp": total, "pagado_clp": pagado, "por_cobrar_clp": max(total - pagado, 0),
+               "telefono_e164": telefono, "items": items, "creado_en": creado_en.isoformat()}
+        if aviso:
+            out["aviso"] = {"estado": aviso["estado"], "wa_me": aviso["wa_me"], "mensaje": aviso["mensaje"], "id": aviso["id"]}
+        return out
