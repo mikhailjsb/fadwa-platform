@@ -6,7 +6,7 @@ import {
   textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
   textoPosicion, textoCobertura, textoConclusion,
   textoEstadoCorrida, textoDisparadaPor, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -154,5 +154,15 @@ test('lineasVistaPrevia: lo que leería, y el motivo cuando no se puede leer', (
 test('textoEjemploPrecio', () => {
   assert.equal(textoEjemploPrecio({ producto: 'Capuccino', variante: 'chico', precio_clp: 2800, tipo_precio: 'regular' }), 'Capuccino chico · $2.800')
   assert.equal(textoEjemploPrecio({ producto: 'Desayuno / combo', variante: null, precio_clp: 7500, tipo_precio: 'combo' }), 'Desayuno / combo (combo) · $7.500')
+})
+
+test('lineasContacto: solo lo que hay, y avisa de lo descartado por parecer personal', () => {
+  assert.deepEqual(lineasContacto(null), [])
+  assert.deepEqual(lineasContacto({ telefono: '+56 42 2212345', email_comercial: 'hola@cafeluna.cl', descartados_por_parecer_personales: 0 }),
+    ['Teléfono: +56 42 2212345', 'Correo comercial: hola@cafeluna.cl'])
+  const l = lineasContacto({ direccion: 'Arauco 123, Chillán', horarios: 'Mo-Fr 08:30-20:00', sitio_web: 'https://cafeluna.cl', descartados_por_parecer_personales: 2 })
+  assert.equal(l[0], 'Dirección: Arauco 123, Chillán')
+  assert.equal(l[l.length - 1], '2 datos se descartaron por parecer personales (revisar si corresponde).')
+  assert.match(lineasContacto({ descartados_por_parecer_personales: 1 })[0], /^1 dato se descartó por parecer personal /)
 })
 

@@ -194,3 +194,16 @@ export function textoEjemploPrecio(e) {
   return `${e.producto}${e.variante ? ` ${e.variante}` : ''}${e.tipo_precio && e.tipo_precio !== 'regular' ? ` (${e.tipo_precio})` : ''} · $${Number(e.precio_clp).toLocaleString('es-CL')}`
 }
 
+// Ficha de contacto comercial del competidor (IN-04). Solo datos del negocio; lo personal no se guarda.
+export function lineasContacto(c) {
+  if (!c) return []
+  const l = []
+  if (c.direccion) l.push(`Dirección: ${c.direccion}`)
+  if (c.horarios) l.push(`Horario: ${c.horarios}`)
+  if (c.telefono) l.push(`Teléfono: ${c.telefono}`)
+  if (c.email_comercial) l.push(`Correo comercial: ${c.email_comercial}`)
+  if (c.sitio_web) l.push(`Sitio: ${c.sitio_web}`)
+  if (c.descartados_por_parecer_personales) l.push(`${c.descartados_por_parecer_personales} ${c.descartados_por_parecer_personales === 1 ? 'dato se descartó' : 'datos se descartaron'} por parecer personal${c.descartados_por_parecer_personales === 1 ? '' : 'es'} (revisar si corresponde).`)
+  return l
+}
+
