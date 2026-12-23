@@ -18,6 +18,7 @@ from datetime import date, datetime, time, timedelta
 
 from psycopg.types.json import Json
 
+from .fidelizacion_ledger import saldo_vigente_sql
 from ..core.permisos import Actor, Denegado, NoEncontrado
 from . import asientos_caja, lotes, sin_conexion
 from .operacion import Nucleo, TransicionInvalida
@@ -670,7 +671,7 @@ class Caja(Nucleo):
         unificados = Clientes(self.c).buscar(actor, empresa_id, q, limite=limite, sucursal_id=sucursal_id)
         with self.c.transaction():
             socios = self.c.execute(
-                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas, "
+                f"SELECT id, identificador, nombre, nivel, {saldo_vigente_sql()}, opt_out_campanas, "
                 "telefono_e164, codigo_socio "
                 "FROM fidelizacion_socios WHERE empresa_id = %s "
                 "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s "

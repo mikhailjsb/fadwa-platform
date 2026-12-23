@@ -17,6 +17,14 @@ MIN_PUNTOS_CANJE_PESOS = 200
 MESES_VENCIMIENTO = 12
 
 
+
+def saldo_vigente_sql(alias: str = "fidelizacion_socios") -> str:
+    """Saldo sin los lotes ya vencidos que el barrido todavía no descontó: lo que el socio puede usar ahora."""
+    return (f"GREATEST(0, {alias}.saldo_puntos - COALESCE((SELECT SUM(l.puntos_disponibles) FROM fidelizacion_lotes_puntos l "
+            f"WHERE l.empresa_id = {alias}.empresa_id AND l.socio_id = {alias}.id AND l.puntos_disponibles > 0 "
+            f"AND l.vence_en <= clock_timestamp()), 0))")
+
+
 class FidelizacionLedger(Nucleo):
     """Socios, acumulación/canje/reversa idempotentes con lotes FIFO y opt-out."""
 
@@ -621,7 +629,7 @@ class FidelizacionLedger(Nucleo):
     def listar_socios(self, actor: Actor, empresa_id: str) -> list[dict]:
         actor.exigir("ver_fidelizacion", empresa_id, None)
         filas = self.c.execute(
-            "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas, "
+            f"SELECT id, identificador, nombre, nivel, {saldo_vigente_sql()}, opt_out_campanas, "
             "telefono_e164, run_normalizado, codigo_socio, consentimiento_whatsapp "
             "FROM fidelizacion_socios WHERE empresa_id = %s ORDER BY creado_en DESC, id DESC LIMIT 200",
             (empresa_id,),
@@ -637,6 +645,34 @@ class FidelizacionLedger(Nucleo):
             }
             for r in filas
         ]
+
+    def exportar_socios(self, actor: Actor, empresa_id: str, limite: int = 50_000) -> tuple[list[str], list[list]]:
+        """Filas para el CSV de socios. Datos personales **enmascarados** (teléfono y RUN: solo los últimos 4); el saldo es el
+        vigente y la exportación queda auditada. Exige `gestionar_fidelizacion`."""
+        actor.exigir("gestionar_fidelizacion", empresa_id, None)
+        filas = self.c.execute(
+            f"""
+            SELECT s.codigo_socio, s.nombre, s.nivel, {saldo_vigente_sql('s')}, s.opt_out_campanas, s.consentimiento_whatsapp,
+                   s.telefono_e164, s.run_normalizado, s.creado_en,
+                   COALESCE((SELECT SUM(l.puntos_disponibles) FROM fidelizacion_lotes_puntos l
+                             WHERE l.empresa_id = s.empresa_id AND l.socio_id = s.id AND l.puntos_disponibles > 0
+                               AND l.vence_en > clock_timestamp() AND l.vence_en <= clock_timestamp() + interval '30 days'), 0)
+            FROM fidelizacion_socios s WHERE s.empresa_id = %s ORDER BY s.creado_en, s.id LIMIT %s
+            """,
+            (empresa_id, int(limite)),
+        ).fetchall()
+
+        def ult4(valor):
+            texto = "".join(ch for ch in str(valor or "") if ch.isalnum())
+            return f"****{texto[-4:]}" if texto else ""
+
+        encabezado = ["código socio", "nombre", "nivel", "puntos vigentes", "equivalente CLP", "por vencer 30 días",
+                      "no recibir campañas", "consentimiento WhatsApp", "teléfono", "RUN", "alta"]
+        datos = [[r[0], r[1], r[2], int(r[3]), int(r[3]) * PESOS_POR_PUNTO, int(r[9]), bool(r[4]),
+                  bool(r[5]), ult4(r[6]), ult4(r[7]), r[8].date().isoformat() if r[8] else ""] for r in filas]
+        self._auditar(actor, empresa_id, None, "exportar_fidelizacion", "fidelizacion_socios", empresa_id,
+                      datos={"filas": len(datos), "datos_personales": "enmascarados"})
+        return encabezado, datos
 
     def elegibles_campana(self, actor: Actor, empresa_id: str, canal: str | None = None) -> list[dict]:
         """Socios elegibles para campañas. `canal="whatsapp"` exige además consentimiento explícito (no por defecto)."""

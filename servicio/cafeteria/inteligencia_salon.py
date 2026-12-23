@@ -10,6 +10,7 @@ import statistics
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from .fidelizacion_ledger import saldo_vigente_sql
 from ..core.permisos import Actor, NoEncontrado
 from .inteligencia_interna import _rango_fechas
 from .operacion import Nucleo, TransicionInvalida
@@ -299,7 +300,7 @@ class InteligenciaSalon(Nucleo):
         if por_socio_gasto:
             nombres = {
                 r[0]: r for r in self.c.execute(
-                    "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+                    f"SELECT id, nombre, nivel, {saldo_vigente_sql()} FROM fidelizacion_socios "
                     "WHERE empresa_id = %s AND id = ANY(%s)",
                     (empresa_id, list(por_socio_gasto.keys())),
                 ).fetchall()
