@@ -728,3 +728,11 @@ export const NOMBRE_TIPO = Object.fromEntries([
   ...TIPOS_OBJETO,
   ['zona', 'Ambiente'], ['zona_espera', 'Área de espera'],
 ])
+
+/** Texto para confirmar la eliminación de una o varias mesas. Es definitivo, por eso se dice claro qué pasa y qué no. */
+export function textoConfirmarEliminar(mesas = []) {
+  const nombres = mesas.map((m) => `«${m.nombre}»`)
+  const quien = nombres.length === 1 ? nombres[0] : `${nombres.length} mesas (${nombres.slice(0, 5).join(', ')}${nombres.length > 5 ? '…' : ''})`
+  return `¿Eliminar ${quien}? Es definitivo y no se puede deshacer. Si tiene una cuenta abierta o historial no se eliminará nada; en ese caso quítala del plano y déjala inactiva.`
+}
+

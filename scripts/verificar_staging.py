@@ -28,6 +28,8 @@ RUTAS_API = (
     ("GET", "/cafeteria/mercado/radar/resumen", 401),
     ("GET", "/cafeteria/fidelizacion/socios/exportar.csv", 401),
     ("GET", "/cafeteria/fidelizacion/vencimientos/estado", 401),
+    ("POST", "/cafeteria/sucursales/X/salon/mesas/eliminar", 401),
+    ("DELETE", "/cafeteria/sucursales/X/salon/mesas/M1", 401),
 )
 
 

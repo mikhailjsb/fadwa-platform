@@ -11,6 +11,8 @@ import re
 import uuid
 from typing import Literal
 
+import psycopg
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
@@ -100,6 +102,11 @@ class MesaNueva(BaseModel):
     asientos: StrictInt = Field(default=2, ge=1, le=30)
 
 
+class MesasAEliminar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mesa_ids: list[StrictStr] = Field(min_length=1, max_length=40)
+
+
 class MesasNuevas(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mesas: list[MesaNueva] = Field(min_length=1, max_length=40)
@@ -129,6 +136,49 @@ def _mesas(conexion, empresa, sucursal) -> list[dict]:
         "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id AND c.estado = 'abierta' "
         "WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre", (empresa, sucursal)).fetchall()
     return [dict(zip(COLUMNAS + EXTRA + ("cuenta_id", "saldo_clp"), f)) for f in filas]
+
+
+def _motivo_no_eliminable(conexion, empresa, sucursal, mesa: dict) -> str | None:
+    """Por qué una mesa NO se puede eliminar (None = se puede intentar). Eliminar es para mesas creadas por error o ya sin uso:
+    lo que tiene cuentas, QR en uso o historial se guarda fuera del salón, no se borra."""
+    if _con_cuenta_abierta(conexion, empresa, sucursal, mesa["mesa_id"]):
+        return "tiene una cuenta abierta: ciérrala o trasládala primero"
+    if mesa.get("fusion_de"):
+        return "es una mesa juntada: sepárala primero"
+    if mesa.get("fusionada_en"):
+        return "forma parte de una mesa juntada: sepárala primero"
+    return None
+
+
+def _eliminar_mesas(conexion, empresa, sucursal, actor, mesa_ids: list[str]) -> list[str]:
+    """Elimina mesas sin uso, todo o nada. Lo que tenga historial (cuentas cobradas, QR usados, ciclo de mesa) responde 409 y se
+    sugiere guardarlo fuera del salón: una clave foránea lo impide, y es la red de seguridad si se agregan más tablas con mesas."""
+    ids = list(dict.fromkeys(mesa_ids))
+    existentes = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal)}
+    faltan = [i for i in ids if i not in existentes]
+    if faltan:
+        raise HTTPException(status_code=404, detail="Esa mesa ya no existe. Recarga el plano.")
+    problemas = []
+    for i in ids:
+        motivo = _motivo_no_eliminable(conexion, empresa, sucursal, existentes[i])
+        if motivo:
+            problemas.append(f"{existentes[i]['nombre']}: {motivo}")
+    if problemas:
+        raise HTTPException(status_code=409, detail="No se eliminó nada. " + "; ".join(problemas) + ".")
+    try:
+        with conexion.transaction():
+            conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal))
+            for i in ids:
+                conexion.execute("DELETE FROM mesas_qr WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s", (empresa, sucursal, i))
+                conexion.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = %s AND id = %s", (empresa, sucursal, i))
+            _auditar(conexion, empresa, sucursal, actor, "eliminar_mesas", "mesas", sucursal,
+                     {"eliminadas": ids, "nombres": [existentes[i]["nombre"] for i in ids]})
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(
+            status_code=409,
+            detail=("No se eliminó nada: alguna de esas mesas tiene historial (cuentas, QR usado o ciclo de mesa), que se conserva. "
+                    "Quítala del plano y guárdala como inactiva.")) from None
+    return ids
 
 
 def _plano(conexion, empresa, sucursal):
@@ -248,6 +298,24 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
             _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesas", "mesas", sucursal_id, {"creadas": creadas})
         todas = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
         return {"creadas": [todas[i] for i in creadas]}
+
+
+@router.post("/mesas/eliminar")
+def eliminar_mesas(sucursal_id: str, datos: MesasAEliminar, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Elimina varias mesas sin uso de una vez (todo o nada). Para mesas creadas por error; las que tienen historial se guardan fuera del salón."""
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        actor.exigir("configurar_estructura", empresa, sucursal_id)
+        ids = _eliminar_mesas(conexion, empresa, sucursal_id, actor, datos.mesa_ids)
+        return {"eliminadas": ids, "mesas": _mesas(conexion, empresa, sucursal_id)}
+
+
+@router.delete("/mesas/{mesa_id}")
+def eliminar_mesa(sucursal_id: str, mesa_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Elimina una mesa sin uso. Con cuenta abierta, juntada o con historial responde 409 y explica qué hacer."""
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        actor.exigir("configurar_estructura", empresa, sucursal_id)
+        ids = _eliminar_mesas(conexion, empresa, sucursal_id, actor, [mesa_id])
+        return {"eliminadas": ids, "mesas": _mesas(conexion, empresa, sucursal_id)}
 
 
 @router.post("/mesas/fusionar")
