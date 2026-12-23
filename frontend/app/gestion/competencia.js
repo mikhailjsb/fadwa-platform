@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento, textoAlertaPrecio, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
+import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento, textoAlertaPrecio, textoHashtag, textoTramo, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
 
@@ -18,6 +18,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [umbral, setUmbral] = useState('10')
   const [elegido, setElegido] = useState('')
   const [informe, setInforme] = useState(null)
+  const [actividad, setActividad] = useState(null)
   const [zona, setZona] = useState('Chillán')
   const [categoria, setCategoria] = useState('cafetería')
   const [resultado, setResultado] = useState('')
@@ -43,7 +44,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   async function verInforme(id) {
     setElegido(id)
     setInforme(null)
+    setActividad(null)
     if (!id) return
+    api(`${BASE}/competidores/${encodeURIComponent(id)}/actividad`).then((a) => { if (a && a.estado === 200) setActividad(a.datos) }).catch(() => {})
     const r = await api(`${BASE}/competidores/${encodeURIComponent(id)}/informe`).catch(() => null)
     if (r && r.estado === 200) setInforme(r.datos)
     else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
@@ -143,6 +146,17 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <h4>Fuentes usadas</h4>
             <ul className="lista">{informe.fuentes.map((f) => <li key={f.fuente_id}><span>{f.url}<br /><span className="chico">{ETIQUETA_METODO[f.metodo] || f.metodo} · {f.licencia} · vigente hasta {f.vigencia_hasta}</span></span><span className={`insignia ${f.datos_vigentes ? 'ok' : 'pendiente'}`}>{f.datos_vigentes ? 'vigente' : f.estado === 'aprobada' ? 'licencia vencida' : f.estado}</span></li>)}</ul>
             <p className="chico">{informe.nota_contacto}</p>
+            {actividad && (
+              <div data-testid="actividad-competidor">
+                <h4>Actividad en redes (últimos 30 días)</h4>
+                {actividad.frecuencia.muestra_insuficiente
+                  ? <p className="chico">Muestra insuficiente: {actividad.frecuencia.publicaciones} de {actividad.frecuencia.minimo} publicaciones necesarias. Se completa a medida que el sistema revisa sus cuentas aprobadas.</p>
+                  : <><p><strong>Cuándo publica:</strong></p><ul className="lista">{actividad.frecuencia.mejores_tramos.map((t, i) => <li key={i}><span>{textoTramo(t)}</span></li>)}</ul></>}
+                {actividad.hashtags.length > 0 && <><p><strong>Hashtags más usados:</strong></p><ul className="lista">{actividad.hashtags.map((h) => <li key={h.hashtag}><span>{textoHashtag(h)}</span></li>)}</ul></>}
+                {actividad.interaccion.publicaciones_con_dato > 0 && <p className="chico">Interacción pública total: {actividad.interaccion.total} en {actividad.interaccion.publicaciones_con_dato} publicaciones (indicador, no ventas). {actividad.interaccion.nota_temas}</p>}
+                <p className="chico">{actividad.nota}</p>
+              </div>
+            )}
           </div>
         )}
       </section>
