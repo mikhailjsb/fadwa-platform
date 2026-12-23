@@ -46,6 +46,26 @@ def segundos_hasta(ahora: datetime, hora: str) -> float:
     return (destino - ahora).total_seconds()
 
 
+def estado(conexion: psycopg.Connection, empresa_id: str, *, ahora: datetime | None = None) -> dict:
+    """Estado del barrido para la pantalla: si está encendido, cuándo toca y qué venció la última vez."""
+    ahora = (ahora or datetime.now(ZONA_CHILE)).astimezone(ZONA_CHILE)
+    cfg = configuracion_desde_entorno()
+    ultimo = conexion.execute(
+        "SELECT max(creado_en), -COALESCE(sum(puntos) FILTER (WHERE creado_en > now() - interval '24 hours'), 0), "
+        "count(*) FILTER (WHERE creado_en > now() - interval '24 hours') FROM fidelizacion_movimientos "
+        "WHERE empresa_id = %s AND tipo = 'vencimiento'", (empresa_id,)).fetchone()
+    por_vencer = conexion.execute(
+        "SELECT COALESCE(sum(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos WHERE empresa_id = %s AND puntos_disponibles > 0 "
+        "AND vence_en <= clock_timestamp()", (empresa_id,)).fetchone()[0]
+    return {
+        "habilitado": cfg is not None, "hora": (cfg or {}).get("hora"),
+        "proxima": (ahora + timedelta(seconds=segundos_hasta(ahora, cfg["hora"]))).isoformat() if cfg else None,
+        "ultimo_vencimiento": ultimo[0].astimezone(ZONA_CHILE).isoformat() if ultimo[0] else None,
+        "puntos_vencidos_24h": int(ultimo[1]), "movimientos_24h": int(ultimo[2]),
+        "puntos_vencidos_sin_descontar": int(por_vencer),
+    }
+
+
 def configuracion_desde_entorno() -> dict | None:
     if os.environ.get("FIDELIZACION_BARRIDO") != "1":
         return None

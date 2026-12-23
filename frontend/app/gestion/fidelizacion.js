@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { enteroPositivo } from '../../lib/gestion.js'
+import { lineasEstadoBarrido } from '../../lib/competencia.js'
 import {
   etiquetaConsentimientoWhatsapp,
   formatearRun,
@@ -22,13 +23,16 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
   const [dirQ, setDirQ] = useState('')
   const [directorio, setDirectorio] = useState([])
   const [dirError, setDirError] = useState('')
+  const [barrido, setBarrido] = useState(null)
   const intento = useRef(crypto.randomUUID())
 
   const cargar = useCallback(async () => {
-    const [r1, r2] = await Promise.all([
+    const [r1, r2, r3] = await Promise.all([
       api(`${BASE}/socios`).catch(() => null),
       api(`${BASE}/campanas/elegibles`).catch(() => null),
+      api(`${BASE}/vencimientos/estado`).catch(() => null),
     ])
+    if (r3 && r3.estado === 200) setBarrido(r3.datos)
     if (r1 && r1.estado === 200) {
       setSocios(r1.datos.socios || [])
       if (!mov.socio_id && r1.datos.socios?.[0]) setMov((m) => ({ ...m, socio_id: r1.datos.socios[0].socio_id }))
@@ -202,6 +206,13 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
           </table></div>
         )}
       </section>
+
+      {barrido && (
+        <section className="panel" data-testid="estado-barrido">
+          <h3>Vencimiento de puntos</h3>
+          <ul className="lista">{lineasEstadoBarrido(barrido).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
+        </section>
+      )}
 
       <section className="panel">
         <div className="fila" style={{ justifyContent: 'space-between' }}>

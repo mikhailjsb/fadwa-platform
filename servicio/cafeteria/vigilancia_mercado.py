@@ -238,6 +238,34 @@ def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: t
     return hilo
 
 
+def estado(mi: InteligenciaMercado, actor: Actor, empresa_id: str, *, ahora: datetime | None = None) -> dict:
+    """Qué hizo la vigilancia: lo deja visible sin mirar los logs del servidor. Se arma con lo ya guardado (sin tablas nuevas)."""
+    actor.exigir("ver_inteligencia_mercado", empresa_id, None)
+    ahora = (ahora or datetime.now(ZONA_CHILE)).astimezone(ZONA_CHILE)
+    cfg = configuracion_desde_entorno()
+    horarios = (cfg or {}).get("horarios") or HORARIOS_POR_DEFECTO
+    por_estado = dict(mi.c.execute("SELECT estado, count(*) FROM mi_fuentes WHERE empresa_id = %s GROUP BY estado", (empresa_id,)).fetchall())
+    rec = dict(mi.c.execute(
+        "SELECT estado, count(*) FROM mi_recolecciones WHERE empresa_id = %s AND creado_en > now() - interval '24 hours' GROUP BY estado",
+        (empresa_id,)).fetchall())
+    ultima = mi.c.execute("SELECT max(creado_en) FROM mi_recolecciones WHERE empresa_id = %s", (empresa_id,)).fetchone()[0]
+    error = mi.c.execute(
+        "SELECT creado_en, error_detalle FROM mi_recolecciones WHERE empresa_id = %s AND error_detalle IS NOT NULL "
+        "ORDER BY creado_en DESC LIMIT 1", (empresa_id,)).fetchone()
+    senales = mi.c.execute("SELECT count(*), count(*) FILTER (WHERE requiere_revision AND estado_revision = 'pendiente') "
+                           "FROM mi_senales WHERE empresa_id = %s", (empresa_id,)).fetchone()
+    return {
+        "habilitada": cfg is not None, "horarios": list(horarios), "zona": (cfg or {}).get("zona"),
+        "proxima_franja": proximo_horario(ahora, tuple(horarios)).isoformat() if cfg is not None else None,
+        "ultima_recoleccion": ultima.astimezone(ZONA_CHILE).isoformat() if ultima else None,
+        "fuentes": {"aprobadas": int(por_estado.get("aprobada", 0)), "pendientes": int(por_estado.get("pendiente", 0)),
+                    "suspendidas": int(por_estado.get("suspendida", 0)), "revocadas": int(por_estado.get("revocada", 0))},
+        "recolecciones_24h": {k: int(rec.get(k, 0)) for k in ("ejecutada", "diferida", "fallida", "suspendida")},
+        "senales": {"total": int(senales[0]), "en_revision": int(senales[1])},
+        "ultimo_error": None if error is None else {"en": error[0].astimezone(ZONA_CHILE).isoformat(), "detalle": (error[1] or "")[:200]},
+    }
+
+
 def configuracion_desde_entorno() -> dict | None:
     """None si no está habilitada (MERCADO_VIGILANCIA=1). Zona, categorías y franjas horarias (hora de Chile) vienen del entorno."""
     if os.environ.get("MERCADO_VIGILANCIA") != "1":
