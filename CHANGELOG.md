@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.14.0] - 2026-12-23
+
+Ciclo comercial cerrado (decisiones accionables, panel de Chillán y captura rápida; migración `0157`), impacto en margen neto sin IVA y con sensibilidad, e ingeniería de menú (migración `0158`). Las migraciones `0157` y `0158` no se aplican en producción sin orden.
+
 ### Agregado
 - **Ingeniería de menú** como quinto tipo de decisión comercial (migración `0158`, reversible; solo amplía el `CHECK` del tipo y **no se aplica en producción sin orden**). Con costo de receta y ventas propias del POS clasifica cada producto (regla de Kasavana-Smith: popular = al menos 70 % del reparto parejo; margen alto = sobre el promedio ponderado por unidades) en **estrella, caballo de batalla, puzzle o perro**, y propone solo lo accionable, máximo 2 por grupo:
   - **Caballos** (se venden mucho y dejan poco): un escalón de precio (múltiplo de $100, a lo más +10 %), con el rango de margen neto según cuánto baje la demanda; no se propone si ni con demanda sensible se paga, y no duplica una propuesta de precio basada en el mercado.
