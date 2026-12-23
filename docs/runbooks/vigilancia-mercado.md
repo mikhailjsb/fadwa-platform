@@ -10,6 +10,7 @@ Variables del servicio `platform` (Railway):
 | `MERCADO_VIGILANCIA` | `1` | Enciende el hilo (apagado por defecto) |
 | `MERCADO_HORARIOS` | `09:00,16:00` | Franjas, hora de Chile; acepta una o más |
 | `MERCADO_ZONA` | `Chillán` | Zona para el descubrimiento |
+| `MERCADO_URLS_SEMILLA` | `https://a.cl/carta,https://b.cl` | Sitios de cafeterías a vigilar, además de los descubiertos. Quedan pendientes de aprobación |
 | `MERCADO_CATEGORIAS` | `cafeteria,panaderia,pasteleria,tienda_cafe` | Categorías a descubrir (una vez al día, en la primera franja) |
 
 Requiere `TAREAS_DE_FONDO` distinto de `0`. Si el servicio se reinicia y se perdió la última franja, se pone al día al arrancar.
@@ -30,3 +31,7 @@ Límites que se mantienen (RF-085): HTTPS, anti-SSRF, `robots.txt`, tamaño y ti
 ## Operación
 - Disparo a demanda: `POST /cafeteria/mercado/vigilancia/ejecutar` (`{"descubrir": true|false}`).
 - Estado de las fuentes: pestaña Competencia de `/gestion` o `GET /cafeteria/mercado/fuentes/estado`.
+
+## Límite conocido del descubrimiento (probado en Chillán, 2026-12-23)
+OpenStreetMap encontró 25 cafeterías en Chillán y solo 1 con sitio web (una página de Facebook, que `robots.txt` no deja leer). El descubrimiento abierto da **nombres y ubicación**, no cartas. Para tener precios hace falta indicar los sitios: `MERCADO_URLS_SEMILLA` (carta propia de cada cafetería) o una fuente `api_oficial` / `osintgram_experimental` aprobada para sus cuentas sociales. Facebook, Instagram y los agregadores de delivery no se registran como fuente web.
+Entre categorías hay una pausa de 8 s: el servidor público de mapas devuelve 429/502 si se le consulta seguido, y se prueban tres servidores en orden.
