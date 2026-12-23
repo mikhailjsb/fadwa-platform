@@ -24,6 +24,15 @@ TIPOS = {
     "consumos": ("venta", "entrega_virtual", "guia_emitida"),
     "mermas": ("merma",),
     "ajustes": ("ajuste", "reclamo", "correccion"),
+    "produccion": ("ajuste",),  # tandas de producción se registran como ajuste con motivo «Producción…»
+}
+
+# Motivos de merma rápida en UI → tipo persistido en bajas_inventario (CHECK: vencido|danado).
+MOTIVOS_MERMA = {
+    "vencimiento": ("vencido", "Vencimiento"),
+    "rotura": ("danado", "Rotura"),
+    "preparacion": ("danado", "Preparación"),
+    "cortesia": ("danado", "Cortesía"),
 }
 
 
@@ -104,6 +113,140 @@ class Inventario(Abastecimiento):
                   "costo_unitario_clp", "usuario", "lote_id", "traslado_id", "origen", "destino", "motivo", "excepcional", "anula_a",
                   "anulado")
         return [dict(zip(campos, f)) for f in filas]
+
+    def kardex(self, actor: Actor, empresa_id: str, sucursal_id: str, insumo_id: str, desde: date, hasta: date,
+               *, limite: int = 5000) -> dict:
+        """Kardex cronológico de un insumo: saldo acumulado global del local tras cada movimiento."""
+        actor.exigir("ver", empresa_id, sucursal_id)
+        if hasta < desde:
+            raise TransicionInvalida("la fecha final es anterior a la inicial")
+        nombre, unidad = self._insumo(empresa_id, insumo_id)
+        inicio = datetime.combine(desde, time.min, lotes.ZONA)
+        fin = datetime.combine(hasta + timedelta(days=1), time.min, lotes.ZONA)
+        # Saldo inicial antes del período (todas las ubicaciones del local).
+        (saldo_inicial,) = self.c.execute(
+            "SELECT COALESCE(sum(cantidad), 0) FROM movimientos_kardex "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND insumo_id = %s AND causa <> 'regularizacion' "
+            "AND creado_en < %s",
+            (empresa_id, sucursal_id, insumo_id, inicio),
+        ).fetchone()
+        filas = self.c.execute(
+            "SELECT m.id, m.creado_en, m.causa, m.ubicacion_id, ub.nombre, m.cantidad, m.costo_unitario_clp, "
+            "u.nombre, m.lote_id, m.traslado_id, m.baja_id, m.ajuste_id, m.recepcion_id, m.salida_id, "
+            "COALESCE(t.nota, b.motivo, a.motivo, "
+            "  CASE WHEN m.causa = 'merma' THEN s.referencia END, "
+            "  CASE WHEN m.causa = 'recepcion' THEN concat_ws(' · ', p.razon_social, r.guia_o_documento) END, "
+            "  CASE WHEN m.causa = 'ajuste' AND a.motivo IS NULL THEN 'Ajuste' END) "
+            "FROM movimientos_kardex m "
+            "JOIN ubicaciones ub ON ub.empresa_id = m.empresa_id AND ub.sucursal_id = m.sucursal_id AND ub.id = m.ubicacion_id "
+            "LEFT JOIN usuarios u ON u.id = m.actor "
+            "LEFT JOIN traslados_inventario t ON t.empresa_id = m.empresa_id AND t.id = m.traslado_id "
+            "LEFT JOIN bajas_inventario b ON b.empresa_id = m.empresa_id AND b.id = m.baja_id "
+            "LEFT JOIN ajustes_inventario a ON a.empresa_id = m.empresa_id AND a.id = m.ajuste_id "
+            "LEFT JOIN salidas_inventario s ON s.empresa_id = m.empresa_id AND s.id = m.salida_id "
+            "LEFT JOIN recepciones r ON r.empresa_id = m.empresa_id AND r.id = m.recepcion_id "
+            "LEFT JOIN proveedores p ON p.empresa_id = r.empresa_id AND p.id = r.proveedor_id "
+            "WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.insumo_id = %s AND m.causa <> 'regularizacion' "
+            "AND m.creado_en >= %s AND m.creado_en < %s "
+            "ORDER BY m.id ASC LIMIT %s",
+            (empresa_id, sucursal_id, insumo_id, inicio, fin, limite),
+        ).fetchall()
+        etiqueta = {
+            "inventario_inicial": "Inventario inicial", "recepcion": "Compra / entrada",
+            "liberacion_cuarentena": "Cuarentena liberada", "traslado": "Traslado",
+            "venta": "Venta / receta", "entrega_virtual": "Entrega virtual", "guia_emitida": "Guía de crédito",
+            "merma": "Merma", "ajuste": "Ajuste / producción", "reclamo": "Reclamo", "correccion": "Corrección",
+        }
+        corrido = Decimal(saldo_inicial)
+        movimientos = []
+        for f in filas:
+            cantidad = Decimal(f[5])
+            corrido += cantidad
+            ref = f[9] or f[10] or f[11] or f[12] or f[13] or None
+            movimientos.append({
+                "id": f[0], "creado_en": f[1], "causa": f[2], "tipo": etiqueta.get(f[2], f[2]),
+                "ubicacion_id": f[3], "ubicacion": f[4], "cantidad": cantidad, "saldo": corrido,
+                "costo_unitario_clp": f[6], "usuario": f[7], "lote_id": f[8],
+                "referencia": ref, "motivo": f[14],
+            })
+        (saldo_actual,) = self.c.execute(
+            "SELECT COALESCE(sum(cantidad), 0) FROM movimientos_kardex "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND insumo_id = %s AND causa <> 'regularizacion'",
+            (empresa_id, sucursal_id, insumo_id),
+        ).fetchone()
+        return {
+            "sucursal_id": sucursal_id, "insumo_id": insumo_id, "nombre": nombre, "unidad": unidad,
+            "desde": desde.isoformat(), "hasta": hasta.isoformat(),
+            "saldo_inicial": Decimal(saldo_inicial), "saldo_final_periodo": corrido,
+            "saldo_actual": Decimal(saldo_actual), "movimientos": movimientos,
+        }
+
+    def producir(self, actor: Actor, empresa_id: str, sucursal_id: str, producto_id: str, cantidad, *,
+                 ubicacion_id: str | None = None, clave: str | None = None) -> dict:
+        """Tanda de producción: descuenta insumos de la receta vigente y suma el producto terminado si es un insumo."""
+        actor.exigir("trasladar_inventario", empresa_id, sucursal_id)
+        unidades = _dec(cantidad, "cantidad", MINIMO)
+        with self.c.transaction():
+            carta = self.c.execute(
+                "SELECT c.version, p.nombre FROM carta_sucursal c "
+                "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+                "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.producto_id = %s",
+                (empresa_id, sucursal_id, producto_id),
+            ).fetchone()
+            if carta is None:
+                raise NoEncontrado("recurso no encontrado")
+            version, nombre_prod = carta
+            receta = self.c.execute(
+                "SELECT insumo_id, cantidad FROM receta_lineas WHERE empresa_id = %s AND producto_id = %s AND version = %s",
+                (empresa_id, producto_id, version),
+            ).fetchall()
+            if not receta:
+                raise TransicionInvalida("ese producto no tiene receta cargada")
+            donde = lotes.ubicacion_valida(self.c, empresa_id, sucursal_id, ubicacion_id, "operativa")
+
+            def operacion():
+                motivo = f"Producción: {unidades} × {nombre_prod}"
+                consumidos = []
+                for insumo_id, por_unidad in receta:
+                    total = Decimal(por_unidad) * unidades
+                    lotes.bloquear(self.c, empresa_id, sucursal_id, insumo_id)
+                    hay = max(lotes.disponible_en(self.c, empresa_id, sucursal_id, insumo_id, donde), Decimal(0))
+                    if total > hay:
+                        nom, uni = self._insumo(empresa_id, insumo_id)
+                        raise TransicionInvalida(
+                            f"no hay suficiente {nom} en cocina: se necesitan {_cifra(total)} {uni}, hay {_cifra(hay)}")
+                    # Baja operativa (merma de insumos de receta) con motivo de producción.
+                    baja_id = lotes.nuevo_id("BAJ")
+                    self.c.execute(
+                        "INSERT INTO bajas_inventario (empresa_id, id, sucursal_id, ubicacion_id, insumo_id, "
+                        "cantidad, tipo, motivo, actor) VALUES (%s, %s, %s, %s, %s, %s, 'danado', %s, %s)",
+                        (empresa_id, baja_id, sucursal_id, donde, insumo_id, total, motivo, actor.usuario_id),
+                    )
+                    lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, total, "merma", actor.usuario_id,
+                                   baja_id=baja_id, ubicacion_id=donde)
+                    consumidos.append({"insumo_id": insumo_id, "cantidad": str(total), "baja_id": baja_id})
+                # Si el producto terminado también es un insumo, entra a cocina (ajuste sin conteo previo).
+                terminado = None
+                if self.c.execute("SELECT 1 FROM insumos WHERE empresa_id = %s AND id = %s",
+                                  (empresa_id, producto_id)).fetchone():
+                    costo = lotes.costo_vigente(self.c, empresa_id, producto_id)
+                    self.c.execute(
+                        "INSERT INTO movimientos_kardex (empresa_id, sucursal_id, insumo_id, ubicacion_id, cantidad, "
+                        "causa, sin_lote, costo_unitario_clp, actor) "
+                        "VALUES (%s, %s, %s, %s, %s, 'ajuste', true, %s, %s)",
+                        (empresa_id, sucursal_id, producto_id, donde, unidades, costo, actor.usuario_id),
+                    )
+                    terminado = {"insumo_id": producto_id, "cantidad": str(unidades)}
+                self._auditar(actor, empresa_id, sucursal_id, "produccion_tanda", "producto", producto_id, motivo,
+                              datos={"cantidad": str(unidades), "consumidos": consumidos, "terminado": terminado})
+                return {
+                    "producto_id": producto_id, "nombre": nombre_prod, "cantidad": str(unidades),
+                    "ubicacion_id": donde, "consumidos": consumidos, "terminado": terminado,
+                }
+
+            return self._ejecutar(actor, empresa_id, clave, "produccion_tanda",
+                                  {"sucursal": sucursal_id, "producto": producto_id, "cantidad": str(unidades),
+                                   "ubicacion": donde}, operacion)
 
     # ------------------------------------------------------------------ traslados (INV §4)
     def _insumo(self, empresa_id: str, insumo_id: str) -> tuple[str, str]:

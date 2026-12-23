@@ -406,7 +406,7 @@ export default function Caja() {
           </section>
 
           {vista ? (
-            <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado}
+            <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado} sucursal={sucursal}
               onSumar={(p) => setCarrito((c) => agregar(c, p))} onRestar={(id) => setCarrito((c) => quitar(c, id))}
               onAgregar={agregarALaCuenta} onEnviar={enviarACocina} onCancelar={cancelar} onCobrar={cobrar} />
           ) : (
@@ -508,11 +508,38 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
   )
 }
 
-function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar }) {
+function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal }) {
   const [busqueda, setBusqueda] = useState('')
   const [abiertaCat, setAbiertaCat] = useState('')
+  const [favoritos, setFavoritos] = useState([])
+  const [mostrarCobro, setMostrarCobro] = useState(false)
+  const buscarRef = useRef(null)
   const cuentaClave = detalle.cuenta_id || detalle.id
-  useEffect(() => { setBusqueda(''); setAbiertaCat('') }, [cuentaClave])
+  useEffect(() => { setBusqueda(''); setAbiertaCat(''); setMostrarCobro(false) }, [cuentaClave])
+  useEffect(() => {
+    if (!sucursal) return
+    api(`/cafeteria/caja/${sucursal}/productos-rapidos`).then((r) => {
+      if (r.estado === 200) setFavoritos(r.datos.productos || [])
+    }).catch(() => {})
+  }, [sucursal])
+  useEffect(() => {
+    function onTecla(e) {
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && e.key !== 'Escape' && e.key !== 'F2' && e.key !== 'F4') return
+      if (e.key === 'F2') {
+        e.preventDefault()
+        buscarRef.current?.focus()
+      } else if (e.key === 'F4') {
+        e.preventDefault()
+        setMostrarCobro(true)
+        document.getElementById('panel-cobro')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      } else if (e.key === 'Escape') {
+        setBusqueda('')
+        setMostrarCobro(false)
+      }
+    }
+    window.addEventListener('keydown', onTecla)
+    return () => window.removeEventListener('keydown', onTecla)
+  }, [])
   const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
   const abierta = detalle.estado === 'abierta'
   const esperaPagoWeb = detalle.pedido_web === true && detalle.pago_confirmado === false
@@ -520,6 +547,11 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
   const buscando = busqueda.trim().length > 0
   const coincidencias = buscando ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible) : []
   const unidadesCarrito = carrito.reduce((s, x) => s + x.cantidad, 0)
+  const mapaCarta = new Map(carta.map((p) => [p.producto_id, p]))
+  const favoritosVisibles = favoritos
+    .map((f) => mapaCarta.get(f.producto_id) || f)
+    .filter((p) => p.disponible !== false)
+    .slice(0, 10)
 
   return (
     <section className="panel cuenta-venta">
@@ -528,6 +560,7 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
         <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
       </div>
       <p className="chico">Total {pesos(detalle.total_clp)} · Pagado {pesos(detalle.pagado_clp)} · Estado: {detalle.estado}</p>
+      <p className="chico leyenda-atajos" title="Atajos de teclado">Atajos: <kbd>F2</kbd> buscar · <kbd>F4</kbd> cobrar · <kbd>Esc</kbd> limpiar</p>
       {esperaPagoWeb && (
         <p className="aviso" role="status" data-testid="espera-pago-web">
           Pedido de internet: espera pago confirmado antes de enviarlo a cocina.
@@ -582,11 +615,26 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
             )}
           </div>
 
+          {favoritosVisibles.length > 0 && (
+            <div className="favoritos-pos" data-testid="favoritos-pos">
+              <h3 style={{ margin: '0 0 .4rem' }}>Más vendidos</h3>
+              <div className="grilla-favoritos">
+                {favoritosVisibles.map((p) => (
+                  <button key={p.producto_id} type="button" className="fav-pos" onClick={() => onSumar(p)}
+                    title={`Agregar ${p.nombre}`} disabled={ocupado}>
+                    <strong>{p.nombre}</strong>
+                    <span className="chico">{pesos(p.precio_clp)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="carta-caja" data-testid="carta-caja">
             <div className="carta-caja-cabecera">
               <h3 style={{ margin: 0 }}>Carta</h3>
               <label className="filtro-buscar">Buscar en toda la carta
-                <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej.: latte, sándwich, sopa…"
+                <input ref={buscarRef} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej.: latte, sándwich, sopa…"
                   autoComplete="off" data-testid="buscar-producto" />
               </label>
             </div>
@@ -632,7 +680,7 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
               </div>
             )}
           </div>
-          <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} />
+          <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} sucursal={sucursal} destacado={mostrarCobro} />
         </>
       )}
 
@@ -686,17 +734,35 @@ function imprimirComprobante() {
   window.print()
 }
 
-function Cobro({ saldo, ocupado, onCobrar }) {
+const BILLETES_CLP = [1000, 2000, 5000, 10000, 20000]
+
+function Cobro({ saldo, ocupado, onCobrar, sucursal, destacado }) {
   const [medio, setMedio] = useState('efectivo')
   const [monto, setMonto] = useState('')
   const [referencia, setReferencia] = useState('')
+  const [clienteQ, setClienteQ] = useState('')
+  const [clientes, setClientes] = useState(null)
   // Referencia del efectivo fija hasta que el pago se registre: un reintento no crea otro pago.
   const [refEfectivo, setRefEfectivo] = useState(() => `EF-${globalThis.crypto.randomUUID()}`)
   if (saldo !== null && saldo <= 0) return null
   const valor = monto === '' ? saldo : Number(monto) // con saldo desconocido hay que escribir el monto
   const necesitaRef = medio !== 'efectivo'
+  const vuelto = medio === 'efectivo' && saldo !== null && valor > saldo ? valor - saldo : 0
+
+  async function buscarCliente(e) {
+    e.preventDefault()
+    if (!sucursal || clienteQ.trim().length < 2) return
+    try {
+      const r = await api(`/cafeteria/caja/${sucursal}/clientes?q=${encodeURIComponent(clienteQ.trim())}`)
+      if (r.estado === 200) setClientes(r.datos)
+      else setClientes({ club: [], credito: [], error: mensajeError(r.estado, r.datos) })
+    } catch {
+      setClientes({ club: [], credito: [], error: 'Sin conexión' })
+    }
+  }
+
   return (
-    <form className="panel" style={{ display: 'grid', gap: '.6rem' }}
+    <form id="panel-cobro" className={`panel cobro-pos ${destacado ? 'cobro-destacado' : ''}`} style={{ display: 'grid', gap: '.6rem' }}
       onSubmit={async (e) => {
         e.preventDefault()
         if (await onCobrar(medio, valor, necesitaRef ? referencia : refEfectivo)) {
@@ -710,13 +776,44 @@ function Cobro({ saldo, ocupado, onCobrar }) {
         ))}
       </div>
       <label>{saldo === null ? 'Monto recibido (el total no se conoce sin conexión: escríbelo)' : `Monto recibido (vacío = saldo ${pesos(saldo)})`}
-        <input inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, ''))} />
+        <input inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, ''))} data-testid="monto-cobro" />
       </label>
+      {medio === 'efectivo' && saldo !== null && (
+        <div className="billetes-rapidos" data-testid="billetes-rapidos">
+          <button type="button" onClick={() => setMonto(String(saldo))}>Exacto</button>
+          {BILLETES_CLP.filter((b) => b >= saldo).map((b) => (
+            <button type="button" key={b} onClick={() => setMonto(String(b))}>{pesos(b)}</button>
+          ))}
+          {vuelto > 0 && <span className="chico" data-testid="vuelto-estimado">Vuelto {pesos(vuelto)}</span>}
+        </div>
+      )}
       {necesitaRef && (
         <label>N.º de comprobante o voucher
           <input value={referencia} onChange={(e) => setReferencia(e.target.value)} required />
         </label>
       )}
+      <div className="cliente-cobro" data-testid="cliente-cobro">
+        <label>Cliente / club / fiado
+          <span className="fila" style={{ gap: '.4rem' }}>
+            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Nombre, celular o RUT" autoComplete="off" />
+            <button type="button" onClick={buscarCliente} disabled={clienteQ.trim().length < 2}>Buscar</button>
+          </span>
+        </label>
+        {clientes && (
+          <ul className="lista chico">
+            {(clientes.club || []).map((s) => (
+              <li key={s.socio_id}><span>{s.nombre || s.identificador} · Club {s.nivel || ''}</span><span>{s.saldo_puntos} pts</span></li>
+            ))}
+            {(clientes.credito || []).map((c) => (
+              <li key={c.cliente_id}>
+                <span>{c.nombre} · {c.rut}{c.autorizado ? '' : ' (sin crédito)'}</span>
+                <span>Saldo {pesos(c.saldo_pendiente_clp)}</span>
+              </li>
+            ))}
+            {!clientes.club?.length && !clientes.credito?.length && <li>{clientes.error || 'Sin coincidencias'}</li>}
+          </ul>
+        )}
+      </div>
       <button className="primario" disabled={ocupado || !(valor > 0)}>Registrar pago de {pesos(valor)}</button>
     </form>
   )

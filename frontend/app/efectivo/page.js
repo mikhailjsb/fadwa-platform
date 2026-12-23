@@ -6,6 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { fechaChile, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { aplicacionesValidas, conciliacionValida, montoEnteroPositivo } from '../../lib/efectivo.js'
+import { CortesDesdeFinanzas } from '../caja/corte.js'
 
 const BASE = '/cafeteria/custodia'
 const BANCO_DEPOSITO = 'Banco Santander'
@@ -55,6 +56,9 @@ export default function Efectivo() {
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
         {!datos && !aviso.texto && <p className="chico">Cargando…</p>}
+        {ambito && sucursal && ['administracion', 'finanzas', 'gerencia', 'auditoria'].some((r) => ambito.roles.includes(r)) && (
+          <CortesDesdeFinanzas sucursal={sucursal} roles={ambito.roles} />
+        )}
         {datos && (
           <div className="bloque">
             <section className="panel">
