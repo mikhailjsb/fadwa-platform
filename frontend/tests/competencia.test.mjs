@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto,
   textoParidad, textoPosicion, resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
-  textoTramo, textoHashtag,
+  textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
 } from '../lib/competencia.js'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
@@ -68,4 +68,28 @@ test('resumenAprobacion y fuentesPorAprobar', () => {
     { estado: 'aprobada', registrado_por: 'sistema:vigilancia-mercado' },
   ]
   assert.equal(fuentesPorAprobar(fs).length, 1)
+})
+
+test('lineasEstadoVigilancia: apagada, y encendida con fuentes, lecturas y avisos', () => {
+  assert.deepEqual(lineasEstadoVigilancia(null), [])
+  assert.match(lineasEstadoVigilancia({ habilitada: false })[0], /apagada/)
+  const l = lineasEstadoVigilancia({
+    habilitada: true, horarios: ['09:00', '16:00'], proxima_franja: '2026-12-23T16:00:00-03:00', ultima_recoleccion: '2026-12-23T09:01:00-03:00',
+    fuentes: { aprobadas: 2, pendientes: 3, suspendidas: 1 }, recolecciones_24h: { ejecutada: 4, diferida: 1, fallida: 0, suspendida: 0 },
+    senales: { total: 114, en_revision: 2 }, ultimo_error: { en: '2026-12-23T09:00:00-03:00', detalle: 'robots.txt no permite' },
+  })
+  assert.equal(l[0], 'Revisa a las 09:00 y 16:00 (hora de Chile); próxima: 23-12-2026 16:00.')
+  assert.equal(l[1], 'Última lectura de una fuente: 23-12-2026 09:01.')
+  assert.equal(l[2], 'Fuentes: 2 aprobadas, 3 por aprobar, 1 suspendidas.')
+  assert.equal(l[3], 'Últimas 24 h: 4 lecturas correctas, 1 diferidas.')
+  assert.equal(l[4], 'Precios guardados: 114 (2 esperan revisión).')
+  assert.match(l[5], /Último aviso \(23-12-2026 09:00\): robots/)
+})
+
+test('lineasEstadoBarrido: apagado, y con puntos vencidos sin descontar', () => {
+  assert.match(lineasEstadoBarrido({ habilitado: false })[0], /apagado/)
+  const l = lineasEstadoBarrido({ habilitado: true, hora: '03:30', proxima: '2026-12-24T03:30:00-03:00', ultimo_vencimiento: null, puntos_vencidos_24h: 0, puntos_vencidos_sin_descontar: 40 })
+  assert.equal(l[0], 'Corre cada día a las 03:30 (hora de Chile); próxima: 24-12-2026 03:30.')
+  assert.equal(l[1], 'Aún no ha vencido ningún punto.')
+  assert.match(l[2], /^40 puntos vencidos esperan/)
 })

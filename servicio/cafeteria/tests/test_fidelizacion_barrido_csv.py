@@ -119,3 +119,25 @@ def test_configuracion_y_espera_del_barrido(monkeypatch):
     z = ZoneInfo("America/Santiago")
     assert ft.segundos_hasta(datetime(2026, 12, 23, 3, 0, tzinfo=z), "03:30") == 1800
     assert ft.segundos_hasta(datetime(2026, 12, 23, 4, 0, tzinfo=z), "03:30") == 23.5 * 3600
+
+
+def test_estado_del_barrido_muestra_lo_vencido_sin_descontar_y_lo_descontado(c, sucursal, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FIDELIZACION_BARRIDO", "1")
+    adm = actor(c, "u-admin")
+    fl = FidelizacionLedger(c)
+    sid = _socio(fl, adm)
+    fl.acumular(adm, EMP, sid, 300, f"V-{k()}", clave=k())
+    _vencer(c, sid)
+    antes = ft.estado(c, EMP)
+    assert antes["habilitado"] and antes["hora"] == "03:30" and antes["proxima"]
+    assert antes["puntos_vencidos_sin_descontar"] >= 300
+    ft.barrer(c, EMP)
+    despues = ft.estado(c, EMP)
+    assert despues["puntos_vencidos_24h"] >= 300 and despues["ultimo_vencimiento"] and despues["movimientos_24h"] >= 1
+    assert despues["puntos_vencidos_sin_descontar"] == 0
+
+
+def test_estado_del_barrido_apagado(c, sucursal, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("FIDELIZACION_BARRIDO", raising=False)
+    e = ft.estado(c, EMP)
+    assert e["habilitado"] is False and e["proxima"] is None

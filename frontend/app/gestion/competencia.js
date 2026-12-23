@@ -6,7 +6,7 @@ import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import {
   ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
-  resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
+  resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
   textoAlertaPrecio, textoParidad, textoPosicion, textoTramo, textoHashtag,
 } from '../../lib/competencia.js'
 
@@ -230,11 +230,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <li><span>Fuentes</span><strong>{kpis.fuentes_aprobadas} aprobadas · {kpis.fuentes_pendientes} pendientes</strong></li>
             </ul>
           )}
-          {vigilancia?.ultima && (
-            <p className="chico">
-              Última vigilancia: {vigilancia.ultima.estado} · {new Date(vigilancia.ultima.iniciada_en).toLocaleString('es-CL')}
-              {vigilancia.vigilancia_habilitada ? ' · automática activa' : ' · automática apagada'}
-            </p>
+          {vigilancia && (
+            <ul className="lista">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
           )}
           {resumen?.alertas?.length > 0 && (
             <>
@@ -351,7 +348,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           {puedeGestionar && (
             <div className="panel" data-testid="vigilancia" style={{ marginBottom: '.75rem' }}>
               <h4>Vigilancia automática de la competencia</h4>
-              <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día. Tú apruebas las fuentes nuevas.</p>
+              <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). Tú apruebas las fuentes nuevas.</p>
+              {vigilancia && <ul className="lista" data-testid="estado-vigilancia">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>}
               <div className="fila" style={{ flexWrap: 'wrap' }}>
                 <button type="button" className="primario" disabled={ocupado} onClick={ejecutarVigilancia} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
               </div>
@@ -370,9 +368,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </div>
           )}
           {vigilancia?.ultima && (
-            <p className="chico" data-testid="estado-vigilancia">
+            <p className="chico">
               Última corrida: {vigilancia.ultima.estado} · por {vigilancia.ultima.disparada_por} · {new Date(vigilancia.ultima.iniciada_en).toLocaleString('es-CL')}
-              {vigilancia.vigilancia_habilitada ? ' · automática activa' : ' · automática apagada'}
             </p>
           )}
 
@@ -446,7 +443,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <option value="">Elegir competidor…</option>
               {catalogo.competidores.map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
             </select>
-            {elegido && <a className="boton" href={urlApi(`${BASE}/competidores/${encodeURIComponent(elegido)}/informe?formato=csv`)}>Descargar informe</a>}
+            {elegido && <a className="boton" href={urlApi(`${BASE}/competidores/${encodeURIComponent(elegido)}/informe?formato=csv`)} data-testid="exportar-informe">Descargar para planilla</a>}
           </div>
           {historial && (
             <div className="tabla-scroll"><table className="tabla">

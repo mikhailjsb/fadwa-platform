@@ -216,6 +216,13 @@ def descubrir(datos: DescubrimientoDatos,
             mi, actor, empresa, datos.zona, datos.categoria, limite=datos.limite)
 
 
+@router.get("/vigilancia/estado")
+def estado_vigilancia(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Última recolección, próxima franja, fuentes por estado, recolecciones de 24 h, último error y última corrida."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return vigilancia_mercado.estado(mi, actor, empresa)
+
+
 @router.post("/vigilancia/ejecutar")
 def ejecutar_vigilancia(datos: VigilanciaEjecutar,
                         sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
@@ -228,12 +235,6 @@ def ejecutar_vigilancia(datos: VigilanciaEjecutar,
             categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
             descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()),
             disparada_por=actor.usuario_id)
-
-
-@router.get("/vigilancia/estado")
-def estado_vigilancia(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
-        return vigilancia_mercado.estado_ultima_corrida(mi, actor, empresa)
 
 
 @router.post("/fuentes/aprobar-descubiertas")

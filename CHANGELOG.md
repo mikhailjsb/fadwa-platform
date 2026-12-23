@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Radar Comercial Fadwa — Fase 1:** migración `0154_radar_comercial` (catálogo canónico, sinónimos, emparejamientos con carta, historial inmutable `mi_precios_observados`, perfil público del competidor, alertas y corridas de vigilancia). Endpoints `/cafeteria/mercado/radar/*` (resumen, paridad ponderada por POS, oportunidades con costo de receta, promociones, surtido, emparejamientos con confirmación humana, historial por competidor, carga CSV de carta). Pestaña Competencia en `/gestion` con subpestañas Resumen / Paridad / Oportunidades / Promociones / Surtido / Fuentes / Emparejar; alta de `web_publica`, aprobar descubiertas, vigilancia a demanda y CSV. Normalización de tildes en descubrimiento (`cafetería` → `cafeteria`); extractor: «Torta de chocolate» ya no cae en «Chocolate caliente». Las recomendaciones no cambian precios.
+- **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.
+
 ### Corregido
 - **Descubrimiento de competidores** (#248): 12 s por servidor de mapas y 40 s como tope por categoría (antes 3 × 30 s dejaban el ciclo colgado en Railway); el mensaje distingue «tiempo de espera agotado».
 - **Nombre del competidor** (#250): un sitio registrado por su dominio toma el nombre comercial de su propia página (`og:site_name`, JSON-LD o `<title>` sin «Carta»/«Menú»); nunca pisa un nombre puesto por una persona.
