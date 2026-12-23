@@ -194,7 +194,7 @@ export function textoEjemploPrecio(e) {
   return `${e.producto}${e.variante ? ` ${e.variante}` : ''}${e.tipo_precio && e.tipo_precio !== 'regular' ? ` (${e.tipo_precio})` : ''} · $${Number(e.precio_clp).toLocaleString('es-CL')}`
 }
 
-// Ficha de contacto comercial del competidor (IN-04). Solo datos del negocio; lo personal no se guarda.
+// Ficha de contacto comercial del competidor. Solo datos del negocio; lo personal no se guarda.
 export function lineasContacto(c) {
   if (!c) return []
   const l = []
@@ -204,6 +204,78 @@ export function lineasContacto(c) {
   if (c.email_comercial) l.push(`Correo comercial: ${c.email_comercial}`)
   if (c.sitio_web) l.push(`Sitio: ${c.sitio_web}`)
   if (c.descartados_por_parecer_personales) l.push(`${c.descartados_por_parecer_personales} ${c.descartados_por_parecer_personales === 1 ? 'dato se descartó' : 'datos se descartaron'} por parecer personal${c.descartados_por_parecer_personales === 1 ? '' : 'es'} (revisar si corresponde).`)
+  return l
+}
+
+export const ETIQUETA_TIPO_DECISION = {
+  ajuste_precio: 'Ajuste de precio',
+  combo_hora_valle: 'Combo en hora valle',
+  reactivacion_club: 'Reactivación Club Fadwa',
+  contraoferta_promo: 'Contraoferta a promoción',
+}
+
+export const ETIQUETA_ESTADO_DECISION = {
+  propuesta: 'Propuesta',
+  aprobada: 'Aprobada',
+  en_ejecucion: 'En ejecución',
+  medida: 'Medida',
+  descartada: 'Descartada',
+}
+
+export function textoTipoDecision(tipo) {
+  return ETIQUETA_TIPO_DECISION[tipo] || tipo || '—'
+}
+
+export function textoEstadoDecision(estado) {
+  return ETIQUETA_ESTADO_DECISION[estado] || estado || '—'
+}
+
+/** Impacto estimado o aviso honesto si faltan ventas POS. */
+export function textoImpactoDecision(d) {
+  if (!d) return '—'
+  if (d.impacto_mensual_estimado_clp == null || d.base_calculo === 'estimado_sin_pos' || d.requiere_datos_pos) {
+    return 'Sin ventas POS aún para estimar monto'
+  }
+  return `${pesos(d.impacto_mensual_estimado_clp)} / mes`
+}
+
+export function textoCoberturaPanel(c) {
+  if (!c || !c.total_competidores_activos) return 'Aún no hay panel de Chillán cargado.'
+  return `${c.competidores_con_precios_vigentes} de ${c.total_competidores_activos} con precios capturados (${String(c.cobertura_pct).replace('.', ',')} %).`
+}
+
+export function resumenSiembraPanel(r) {
+  if (!r) return ''
+  return `Panel Chillán: ${r.creados} nuevas, ${r.ya_existian} ya estaban (${r.total_panel} en total).`
+}
+
+export function resumenCaptura(r) {
+  if (!r) return ''
+  if (r.guardado === false) {
+    return `Vista previa: ${r.items_con_precio || 0} con precio de ${r.items_extraidos || 0} leídos. Confirma para guardar.`
+  }
+  return `Captura: ${r.precios_guardados || 0} precios guardados` + (r.items_con_precio != null ? ` de ${r.items_con_precio} con precio.` : '.')
+}
+
+export function evidenciaDecisionLineas(d) {
+  if (!d || !d.evidencia) return []
+  const e = d.evidencia
+  const l = []
+  const comp = e.competencia || {}
+  if (comp.mediana_mercado_clp != null) l.push(`Mercado (mediana): ${pesos(comp.mediana_mercado_clp)} · ${comp.muestra || 0} competidores`)
+  if (comp.competidor && comp.precio_promo_clp != null) l.push(`${comp.competidor}: promo ${comp.producto || ''} a ${pesos(comp.precio_promo_clp)}`)
+  const cm = e.costo_margen || {}
+  if (cm.costo_receta_clp != null) l.push(`Costo receta: ${pesos(cm.costo_receta_clp)}` + (cm.margen_actual_pct != null ? ` · margen ${String(cm.margen_actual_pct).replace('.', ',')} %` : ''))
+  if (cm.precio_sugerido_clp != null) l.push(`Precio sugerido: ${pesos(cm.precio_sugerido_clp)}`)
+  if (cm.precio_respuesta_clp != null) l.push(`Precio respuesta: ${pesos(cm.precio_respuesta_clp)}`)
+  if (Array.isArray(cm.productos) && cm.productos.length) l.push(`Combo: ${cm.productos.map((p) => p.nombre).filter(Boolean).join(', ')}`)
+  const salon = e.salon || {}
+  if (salon.franja_hora != null) {
+    const dias = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+    l.push(`Hora valle: ${dias[salon.franja_dia] || 'día'} ${String(salon.franja_hora).padStart(2, '0')}:00`)
+  }
+  const club = e.club || {}
+  if (club.socios_objetivo_count) l.push(`${club.socios_objetivo_count} socios recuperables (respetando opt-out)`)
   return l
 }
 

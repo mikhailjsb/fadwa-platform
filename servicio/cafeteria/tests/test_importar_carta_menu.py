@@ -122,18 +122,33 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
         aplicar_migraciones(_url(nombre))
         rev = DIRECTORIO_MIGRACIONES / "reversiones"
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            # 0155 y 0154 van después de 0137; 0154 referencia producto_variantes.
+            # Revertir en orden inverso: 0157 → 0156 → 0155 → 0154 → 0137.
+            c.execute((rev / "0157_ciclo_comercial.sql").read_text(encoding="utf-8"))
+            c.execute((rev / "0156_contacto_comercial.sql").read_text(encoding="utf-8"))
+            # 0156 no borra schema_migrations; lo hacemos aquí para poder reaplicar.
+            c.execute("DELETE FROM schema_migrations WHERE version = '0156_contacto_comercial'")
             c.execute((rev / "0155_salon_ciclo_analitica.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0154_radar_comercial.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0137_carta_comercial_variantes.sql").read_text(encoding="utf-8"))
             assert c.execute(
                 "SELECT to_regclass('carta_categorias')"
             ).fetchone()[0] is None
+            assert c.execute(
+                "SELECT to_regclass('mi_decisiones_comerciales')"
+            ).fetchone()[0] is None
         assert aplicar_migraciones(_url(nombre)) == [
             "0137_carta_comercial_variantes",
             "0154_radar_comercial",
             "0155_salon_ciclo_analitica",
+            "0156_contacto_comercial",
+            "0157_ciclo_comercial",
         ]
+        # Idempotencia: reaplicar 0157 no falla.
+        with psycopg.connect(_url(nombre), autocommit=True) as c:
+            c.execute((DIRECTORIO_MIGRACIONES / "0157_ciclo_comercial.sql").read_text(encoding="utf-8"))
+            assert c.execute(
+                "SELECT to_regclass('mi_decisiones_comerciales')"
+            ).fetchone()[0] == "mi_decisiones_comerciales"
         with psycopg.connect(_url(nombre)) as c:
             assert c.execute("SELECT to_regclass('producto_variantes')").fetchone()[0] == "producto_variantes"
             assert c.execute("SELECT to_regclass('mi_emparejamientos')").fetchone()[0] == "mi_emparejamientos"

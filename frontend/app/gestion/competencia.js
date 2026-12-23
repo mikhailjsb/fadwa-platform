@@ -11,10 +11,13 @@ import {
   textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
   textoDisparadaPor, textoEstadoCorrida, textoEstadoFuente, textoEstadoEmpareje,
   textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
+  textoTipoDecision, textoEstadoDecision, textoImpactoDecision, textoCoberturaPanel,
+  resumenSiembraPanel, resumenCaptura, evidenciaDecisionLineas,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
 const SUBS = [
+  { id: 'decisiones', label: 'Decisiones' },
   { id: 'resumen', label: 'Resumen' },
   { id: 'paridad', label: 'Paridad' },
   { id: 'oportunidades', label: 'Oportunidades' },
@@ -26,7 +29,7 @@ const SUBS = [
 
 // Competencia / Radar comercial: solo informativo; ninguna vista cambia precios ni la carta.
 export function PanelCompetencia({ sucursal, puedeGestionar }) {
-  const [sub, setSub] = useState('resumen')
+  const [sub, setSub] = useState('decisiones')
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [resumen, setResumen] = useState(null)
@@ -54,6 +57,15 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [contacto, setContacto] = useState(null)
   const [resVigilancia, setResVigilancia] = useState('')
   const [posicion, setPosicion] = useState(null)
+  const [decisiones, setDecisiones] = useState(null)
+  const [panelChillan, setPanelChillan] = useState(null)
+  const [capturaModo, setCapturaModo] = useState('texto')
+  const [capturaCompetidor, setCapturaCompetidor] = useState('')
+  const [capturaTexto, setCapturaTexto] = useState('')
+  const [capturaCanal, setCapturaCanal] = useState('carta_fisica')
+  const [capturaPrevia, setCapturaPrevia] = useState(null)
+  const [capturaArchivo, setCapturaArchivo] = useState(null)
+  const [audiencia, setAudiencia] = useState(null)
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -68,8 +80,10 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       api(`${BASE}/radar/emparejamientos`).catch(() => null),
       api(`${BASE}/vigilancia/estado`).catch(() => null),
       api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/decisiones?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/panel-chillan`).catch(() => null),
     ]
-    const [r, p, o, pr, su, f, k, e, v, pm] = await Promise.all(peticiones)
+    const [r, p, o, pr, su, f, k, e, v, pm, dec, panel] = await Promise.all(peticiones)
     if (r && r.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
     if (r && r.estado === 200) setResumen(r.datos)
     if (p && p.estado === 200) setParidad(p.datos)
@@ -81,6 +95,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     if (e && e.estado === 200) setEmparejamientos(e.datos)
     if (v && v.estado === 200) setVigilancia(v.datos)
     if (pm && pm.estado === 200) setPosicion(pm.datos)
+    if (dec && dec.estado === 200) setDecisiones(dec.datos)
+    if (panel && panel.estado === 200) setPanelChillan(panel.datos)
   }, [sucursal])
 
   useEffect(() => { cargar() }, [cargar])
@@ -209,6 +225,161 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     }
   }
 
+  async function sembrarPanel() {
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/panel-chillan/sembrar`, { metodo: 'POST', cuerpo: {} })
+      setResultado(r.estado === 200 ? resumenSiembraPanel(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setSub('fuentes')
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function actualizarDecisiones() {
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/decisiones/generar?sucursal_id=${encodeURIComponent(sucursal)}`, { metodo: 'POST', cuerpo: {} })
+      setResultado(r.estado === 200
+        ? `Decisiones actualizadas: ${r.datos.creadas} nuevas, ${r.datos.actualizadas} refrescos.`
+        : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setDecisiones(r.datos)
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function cambiarEstadoDecision(id, estado, motivo = '') {
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/decisiones/${encodeURIComponent(id)}/estado`, {
+        metodo: 'POST', cuerpo: { estado, motivo },
+      })
+      setResultado(r.estado === 200
+        ? `Decisión ${textoEstadoDecision(r.datos.estado).toLowerCase()}.`
+        : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function medirDecision(id) {
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/decisiones/${encodeURIComponent(id)}/medir`, { metodo: 'POST', cuerpo: {} })
+      setResultado(r.estado === 200 ? 'Resultado medido con datos reales del período.' : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function verSocios(id) {
+    setAudiencia(null)
+    const r = await api(`${BASE}/radar/decisiones/${encodeURIComponent(id)}/audiencia`).catch(() => null)
+    if (r && r.estado === 200) setAudiencia({ decision_id: id, ...r.datos })
+    else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
+  }
+
+  async function capturaPorTexto(ev) {
+    ev.preventDefault()
+    if (!capturaCompetidor || !capturaTexto.trim()) return
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/captura/texto`, {
+        metodo: 'POST',
+        cuerpo: { competidor_id: capturaCompetidor, texto: capturaTexto, canal: capturaCanal },
+      })
+      setResultado(r.estado === 200 ? resumenCaptura(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setCapturaTexto('')
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function leerArchivoCaptura(archivo) {
+    if (!archivo) return setCapturaArchivo(null)
+    const buf = await archivo.arrayBuffer()
+    const bytes = new Uint8Array(buf)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i])
+    setCapturaArchivo({
+      nombre: archivo.name,
+      tipo_mime: archivo.type || 'image/jpeg',
+      contenido_base64: btoa(bin),
+    })
+    setCapturaPrevia(null)
+  }
+
+  async function vistaPreviaImagen() {
+    if (!capturaCompetidor || !capturaArchivo) return
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/captura/imagen`, {
+        metodo: 'POST',
+        cuerpo: {
+          competidor_id: capturaCompetidor,
+          contenido_base64: capturaArchivo.contenido_base64,
+          tipo_mime: capturaArchivo.tipo_mime,
+          canal: capturaCanal,
+          solo_vista_previa: true,
+          confirmar: false,
+        },
+      })
+      if (r.estado === 200) {
+        setCapturaPrevia(r.datos)
+        setResultado(resumenCaptura(r.datos))
+      } else {
+        setResultado(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function confirmarImagen() {
+    if (!capturaCompetidor || !capturaArchivo) return
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/radar/captura/imagen`, {
+        metodo: 'POST',
+        cuerpo: {
+          competidor_id: capturaCompetidor,
+          contenido_base64: capturaArchivo.contenido_base64,
+          tipo_mime: capturaArchivo.tipo_mime,
+          canal: capturaCanal,
+          solo_vista_previa: false,
+          confirmar: true,
+        },
+      })
+      setResultado(r.estado === 200 ? resumenCaptura(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setCapturaArchivo(null)
+        setCapturaPrevia(null)
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   async function verHistorial(id) {
     setElegido(id)
     setHistorial(null)
@@ -249,6 +420,108 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       </nav>
 
       {resultado && <p role="status" className="chico">{resultado}</p>}
+
+      {sub === 'decisiones' && (
+        <section className="panel" data-testid="radar-decisiones">
+          <h3>Decisiones comerciales</h3>
+          <p className="chico">Propuestas listas para aprobar, ejecutar y medir. No cambian precios solas.</p>
+          {decisiones?.kpis && (
+            <ul className="lista" data-testid="kpis-ciclo">
+              <li><span>Impacto estimado / mes</span><strong>{decisiones.kpis.impacto_estimado_mensual_clp ? pesos(decisiones.kpis.impacto_estimado_mensual_clp) : '—'}</strong></li>
+              <li><span>RevPASH en horas valle</span><strong>{decisiones.kpis.revpash_horas_valle_clp != null ? pesos(decisiones.kpis.revpash_horas_valle_clp) : '—'}</strong></li>
+              <li><span>Socios recuperables</span><strong>{decisiones.kpis.socios_recuperables_count ?? 0}</strong></li>
+              <li><span>Panel Chillán cubierto</span><strong>{textoCoberturaPanel(decisiones.kpis.cobertura_panel_chillan)}</strong></li>
+            </ul>
+          )}
+          {puedeGestionar && (
+            <div className="fila" style={{ flexWrap: 'wrap', marginBottom: '.75rem' }}>
+              <button type="button" className="primario" disabled={ocupado} onClick={actualizarDecisiones} data-testid="actualizar-decisiones">
+                {ocupado ? 'Actualizando…' : 'Actualizar decisiones'}
+              </button>
+              {decisiones?.sin_precios_competidores && (
+                <button type="button" disabled={ocupado} onClick={sembrarPanel} data-testid="cta-panel-chillan">
+                  Cargar panel de Chillán y capturar primera carta
+                </button>
+              )}
+            </div>
+          )}
+          {(!decisiones || decisiones.decisiones.length === 0) && (
+            <p className="chico">Aún no hay decisiones. Carga el panel de Chillán, captura una carta y pulsa «Actualizar decisiones».</p>
+          )}
+          {(decisiones?.decisiones || []).map((d) => (
+            <article key={d.decision_id} className="panel" data-testid={`decision-${d.decision_id}`} style={{ marginBottom: '.75rem' }}>
+              <div className="fila" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <h4 style={{ margin: 0 }}>{d.titulo}</h4>
+                <span className="fila" style={{ gap: '.35rem' }}>
+                  <span className="insignia pendiente">{textoTipoDecision(d.tipo)}</span>
+                  <span className={`insignia ${d.estado === 'medida' || d.estado === 'aprobada' || d.estado === 'en_ejecucion' ? 'ok' : 'pendiente'}`}>{textoEstadoDecision(d.estado)}</span>
+                </span>
+              </div>
+              <p className="chico">{d.resumen}</p>
+              <p><strong>Acción:</strong> {d.accion_sugerida}</p>
+              <p><strong>Impacto:</strong> {textoImpactoDecision(d)}</p>
+              {evidenciaDecisionLineas(d).length > 0 && (
+                <ul className="lista">{evidenciaDecisionLineas(d).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
+              )}
+              {d.resultado_real && (
+                <p className="chico" data-testid="resultado-real">
+                  Resultado: {d.resultado_real.socios_que_volvieron_30d != null
+                    ? `${d.resultado_real.socios_que_volvieron_30d} socios volvieron en 30 días`
+                    : d.resultado_real.delta_venta_franja_clp != null
+                      ? `Variación de venta en franja ${pesos(d.resultado_real.delta_venta_franja_clp)}`
+                      : d.resultado_real.unidades_post != null
+                        ? `${d.resultado_real.unidades_post} unidades posteriores`
+                        : 'medido'}
+                </p>
+              )}
+              {puedeGestionar && (
+                <div className="fila" style={{ flexWrap: 'wrap' }}>
+                  {d.estado === 'propuesta' && (
+                    <>
+                      <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'aprobada')} data-testid={`aprobar-${d.decision_id}`}>Aprobar</button>
+                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                    </>
+                  )}
+                  {d.estado === 'aprobada' && (
+                    <>
+                      <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'en_ejecucion')} data-testid={`ejecutar-${d.decision_id}`}>Pasar a ejecución</button>
+                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                    </>
+                  )}
+                  {d.estado === 'en_ejecucion' && (
+                    <>
+                      <button type="button" className="primario" disabled={ocupado} onClick={() => medirDecision(d.decision_id)} data-testid={`medir-${d.decision_id}`}>Medir resultado</button>
+                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                    </>
+                  )}
+                  {d.tipo === 'reactivacion_club' && (
+                    <>
+                      <button type="button" disabled={ocupado} onClick={() => verSocios(d.decision_id)} data-testid={`audiencia-${d.decision_id}`}>Ver socios</button>
+                      <a className="boton" href={urlApi(`${BASE}/radar/decisiones/${encodeURIComponent(d.decision_id)}/audiencia?formato=csv`)} data-testid={`csv-${d.decision_id}`}>Exportar CSV</a>
+                    </>
+                  )}
+                </div>
+              )}
+            </article>
+          ))}
+          {audiencia && (
+            <div className="panel" data-testid="audiencia-club">
+              <h4>Socios elegibles ({audiencia.total})</h4>
+              <p className="chico">Se respetó la exclusión de campañas. Listos para contactar o exportar.</p>
+              <div className="tabla-scroll"><table className="tabla">
+                <thead><tr><th>Nombre</th><th>Nivel</th><th>Días sin visita</th><th>Puntos</th><th>Canal</th></tr></thead>
+                <tbody>{(audiencia.socios || []).map((s) => (
+                  <tr key={s.socio_id}>
+                    <td>{s.nombre}</td><td>{s.nivel}</td><td>{s.dias_sin_visita ?? '—'}</td>
+                    <td>{s.saldo_puntos}</td>
+                    <td>{s.canal_habilitado === 'whatsapp' ? 'WhatsApp' : s.canal_habilitado === 'correo' ? 'Correo' : 'Otro'}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            </div>
+          )}
+        </section>
+      )}
 
       {posicion && (
         <section className="panel" data-testid="posicion-mercado">
@@ -483,33 +756,116 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
           {puedeGestionar && (
             <>
-              <h4>Alta de fuente web pública</h4>
-              <form className="campos" onSubmit={registrarFuenteWeb}>
-                <label>Competidor
-                  <select required value={fuenteNueva.competidor_id} onChange={(e) => setFuenteNueva((x) => ({ ...x, competidor_id: e.target.value }))}>
-                    <option value="">Elegir…</option>
-                    {catalogo.competidores.map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
-                  </select>
-                </label>
-                <label>URL HTTPS<input required value={fuenteNueva.url} placeholder="https://…" onChange={(e) => setFuenteNueva((x) => ({ ...x, url: e.target.value }))} /></label>
-                <label>Vigencia<input required type="date" value={fuenteNueva.vigencia_hasta} onChange={(e) => setFuenteNueva((x) => ({ ...x, vigencia_hasta: e.target.value }))} /></label>
-                <button className="primario" disabled={ocupado} type="submit">Registrar web pública</button>
-              </form>
+              <div className="panel" data-testid="panel-chillan" style={{ marginBottom: '.75rem' }}>
+                <h4>Panel de cafeterías de Chillán</h4>
+                <p className="chico">Nueve competidores directos verificados. La siembra es idempotente: no duplica si ya existen.</p>
+                <button type="button" className="primario" disabled={ocupado} onClick={sembrarPanel} data-testid="sembrar-panel-chillan">
+                  {ocupado ? 'Cargando…' : 'Cargar 9 cafeterías de Chillán'}
+                </button>
+                {panelChillan?.competidores?.length > 0 && (
+                  <div className="tabla-scroll" style={{ marginTop: '.5rem' }}>
+                    <table className="tabla">
+                      <thead><tr><th>Cafetería</th><th>Dirección</th><th>Precios</th><th>Última captura</th></tr></thead>
+                      <tbody>{panelChillan.competidores.map((c) => (
+                        <tr key={c.clave}>
+                          <td><strong>{c.nombre}</strong>{c.cuenta_instagram ? <><br /><span className="chico">{c.cuenta_instagram}</span></> : null}</td>
+                          <td className="chico">{c.direccion}</td>
+                          <td>{c.precios_capturados}</td>
+                          <td className="chico">{c.ultimo_precio_en ? new Date(c.ultimo_precio_en).toLocaleString('es-CL') : 'Sin precios aún'}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
-              <h4>Carga CSV de carta competidora</h4>
-              <p className="chico">Columnas: producto, precio; opcionales: tamaño, tipo, categoría, enlace. La fuente debe estar aprobada.</p>
-              <form className="campos" onSubmit={cargarCsv}>
-                <label>Fuente aprobada
-                  <select required value={csvFuente} onChange={(e) => setCsvFuente(e.target.value)}>
+              <div className="panel" data-testid="captura-rapida" style={{ marginBottom: '.75rem' }}>
+                <h4>Captura rápida de carta o promoción</h4>
+                <p className="chico">Pega texto, sube foto/PDF o usa URL/CSV. Revisa antes de guardar cuando uses imagen.</p>
+                <div className="fila" style={{ gap: '.35rem', flexWrap: 'wrap', marginBottom: '.5rem' }}>
+                  <button type="button" className={capturaModo === 'texto' ? 'primario' : ''} onClick={() => setCapturaModo('texto')}>Pegar texto</button>
+                  <button type="button" className={capturaModo === 'imagen' ? 'primario' : ''} onClick={() => setCapturaModo('imagen')}>Subir foto o PDF</button>
+                  <button type="button" className={capturaModo === 'url_csv' ? 'primario' : ''} onClick={() => setCapturaModo('url_csv')}>URL pública / CSV</button>
+                </div>
+                <label>Competidor
+                  <select value={capturaCompetidor} onChange={(e) => setCapturaCompetidor(e.target.value)}>
                     <option value="">Elegir…</option>
-                    {(catalogo.fuentes || []).filter((f) => f.estado === 'aprobada').map((f) => (
-                      <option key={f.fuente_id} value={f.fuente_id}>{f.url} ({textoMetodo(f.metodo)})</option>
+                    {(panelChillan?.competidores || catalogo.competidores || []).map((c) => (
+                      <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>
                     ))}
                   </select>
                 </label>
-                <label>CSV<textarea value={csvTexto} onChange={(e) => setCsvTexto(e.target.value)} rows={5} placeholder={'producto,precio,tamaño\nLatte,3500,grande'} style={{ width: '100%', fontFamily: 'inherit' }} /></label>
-                <button className="primario" disabled={ocupado || !csvFuente || !csvTexto.trim()} type="submit">Cargar carta</button>
-              </form>
+                {(capturaModo === 'texto' || capturaModo === 'imagen') && (
+                  <label>Canal
+                    <select value={capturaCanal} onChange={(e) => setCapturaCanal(e.target.value)}>
+                      <option value="carta_fisica">Carta física</option>
+                      <option value="instagram">Instagram / story</option>
+                      <option value="delivery">Delivery</option>
+                      <option value="web">Web</option>
+                    </select>
+                  </label>
+                )}
+                {capturaModo === 'texto' && (
+                  <form className="campos" onSubmit={capturaPorTexto}>
+                    <label>Texto de carta o promoción
+                      <textarea value={capturaTexto} onChange={(e) => setCapturaTexto(e.target.value)} rows={5}
+                        placeholder={'Latte grande $3.500\nCapuccino $3.200\nCombo desayuno $7.900'}
+                        style={{ width: '100%', fontFamily: 'inherit' }} />
+                    </label>
+                    <button className="primario" disabled={ocupado || !capturaCompetidor || !capturaTexto.trim()} type="submit">Guardar precios del texto</button>
+                  </form>
+                )}
+                {capturaModo === 'imagen' && (
+                  <div className="campos">
+                    <label>Foto o PDF de la carta
+                      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={(e) => leerArchivoCaptura(e.target.files?.[0] || null)} />
+                    </label>
+                    <div className="fila" style={{ flexWrap: 'wrap' }}>
+                      <button type="button" disabled={ocupado || !capturaCompetidor || !capturaArchivo} onClick={vistaPreviaImagen}>Leer y previsualizar</button>
+                      <button type="button" className="primario" disabled={ocupado || !capturaCompetidor || !capturaArchivo || !capturaPrevia?.items_con_precio}
+                        onClick={confirmarImagen} data-testid="confirmar-captura-imagen">Confirmar y guardar</button>
+                    </div>
+                    {capturaPrevia?.vista_previa?.length > 0 && (
+                      <ul className="lista" data-testid="previa-imagen">
+                        {capturaPrevia.vista_previa.map((it, i) => (
+                          <li key={i}><span className="chico">{textoEjemploPrecio({ producto: it.producto, variante: it.variante, precio_clp: it.precio_clp || 0, tipo_precio: it.tipo_precio })}{it.precio_clp == null ? ' · sin precio legible' : ''}</span></li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                {capturaModo === 'url_csv' && (
+                  <>
+                    <h5>Alta de fuente web pública</h5>
+                    <form className="campos" onSubmit={registrarFuenteWeb}>
+                      <label>Competidor
+                        <select required value={fuenteNueva.competidor_id} onChange={(e) => setFuenteNueva((x) => ({ ...x, competidor_id: e.target.value }))}>
+                          <option value="">Elegir…</option>
+                          {catalogo.competidores.map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
+                        </select>
+                      </label>
+                      <label>URL HTTPS<input required value={fuenteNueva.url} placeholder="https://…" onChange={(e) => setFuenteNueva((x) => ({ ...x, url: e.target.value }))} /></label>
+                      <label>Vigencia<input required type="date" value={fuenteNueva.vigencia_hasta} onChange={(e) => setFuenteNueva((x) => ({ ...x, vigencia_hasta: e.target.value }))} /></label>
+                      <button className="primario" disabled={ocupado} type="submit">Registrar web pública</button>
+                    </form>
+                    <h5>Carga CSV de carta competidora</h5>
+                    <p className="chico">Columnas: producto, precio; opcionales: tamaño, tipo, categoría, enlace. La fuente debe estar aprobada.</p>
+                    <form className="campos" onSubmit={cargarCsv}>
+                      <label>Fuente aprobada
+                        <select required value={csvFuente} onChange={(e) => setCsvFuente(e.target.value)}>
+                          <option value="">Elegir…</option>
+                          {(catalogo.fuentes || []).filter((f) => f.estado === 'aprobada').map((f) => (
+                            <option key={f.fuente_id} value={f.fuente_id}>{f.url} ({textoMetodo(f.metodo)})</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>CSV<textarea value={csvTexto} onChange={(e) => setCsvTexto(e.target.value)} rows={5} placeholder={'producto,precio,tamaño\nLatte,3500,grande'} style={{ width: '100%', fontFamily: 'inherit' }} /></label>
+                      <button className="primario" disabled={ocupado || !csvFuente || !csvTexto.trim()} type="submit">Cargar carta</button>
+                    </form>
+                  </>
+                )}
+              </div>
 
               <h4>Encontrar competidores por zona</h4>
               <form className="fila" onSubmit={descubrir}>

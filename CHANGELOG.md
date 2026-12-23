@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Ciclo comercial cerrado — Fase 2:** migración `0157_ciclo_comercial` (decisiones comerciales, bitácora de transiciones, panel curado de Chillán y canal de captura; reversible, **no se aplica en producción sin orden**). Motor que cruza Competencia + Recetas/Costos + Salón/RevPASH + Club Fadwa para proponer ajustes de precio, combos en hora valle, reactivación del Club y contraofertas a promociones, con impacto en CLP/mes solo cuando hay ventas POS reales. Panel de 9 cafeterías de Chillán con siembra idempotente, captura rápida por texto o foto/PDF (visión con vista previa) y CSV/URL. Subpestaña «Decisiones» por defecto en Competencia, con KPIs, aprobar/ejecutar/medir/descartar y exportación de audiencia Club. Las recomendaciones no cambian precios.
+
 ## [0.13.0] - 2026-12-23
 
 Eliminar mesas creadas por error, aprobar o rechazar fuentes una a una con vista previa y contacto comercial público del competidor (migración `0156`, que no se aplica en producción sin orden).

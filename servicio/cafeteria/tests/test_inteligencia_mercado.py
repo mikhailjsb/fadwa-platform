@@ -215,7 +215,10 @@ def test_migracion_0134_se_revierte_y_se_vuelve_a_aplicar():
         aplicar_migraciones(_url(nombre))
         with psycopg.connect(_url(nombre)) as conexion:
             rev = Path(DIRECTORIO_MIGRACIONES) / "reversiones"
-            # 0154 depende de las tablas de 0134: revertir primero el radar, luego la base MI.
+            # 0157/0156/0154 dependen de 0134: revertir en orden inverso.
+            conexion.execute((rev / "0157_ciclo_comercial.sql").read_text(encoding="utf-8"))
+            conexion.execute((rev / "0156_contacto_comercial.sql").read_text(encoding="utf-8"))
+            conexion.execute("DELETE FROM schema_migrations WHERE version = '0156_contacto_comercial'")
             conexion.execute((rev / "0154_radar_comercial.sql").read_text(encoding="utf-8"))
             conexion.execute((rev / "0134_inteligencia_mercado.sql").read_text(encoding="utf-8"))
             conexion.commit()
@@ -225,6 +228,8 @@ def test_migracion_0134_se_revierte_y_se_vuelve_a_aplicar():
         assert aplicar_migraciones(_url(nombre)) == [
             "0134_inteligencia_mercado",
             "0154_radar_comercial",
+            "0156_contacto_comercial",
+            "0157_ciclo_comercial",
         ]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
