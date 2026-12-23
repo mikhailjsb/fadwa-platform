@@ -19,6 +19,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
+from .fidelizacion_ledger import saldo_vigente_sql
 from ..core.permisos import Actor, NoEncontrado
 from .operacion import Nucleo, TransicionInvalida
 
@@ -378,7 +379,7 @@ class InteligenciaInterna(Nucleo):
         if por_socio:
             nombres = {
                 r[0]: r for r in self.c.execute(
-                    "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+                    f"SELECT id, nombre, nivel, {saldo_vigente_sql()} FROM fidelizacion_socios "
                     "WHERE empresa_id = %s AND id = ANY(%s)",
                     (empresa_id, list(por_socio.keys())),
                 ).fetchall()

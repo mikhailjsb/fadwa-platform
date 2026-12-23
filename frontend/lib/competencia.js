@@ -36,3 +36,32 @@ export function nivelMasAlto(alertas = []) {
 
 export const ETIQUETA_NIVEL = { ok: 'Al día', atencion: 'Atención', bloqueo: 'Bloqueada' }
 export const ETIQUETA_METODO = { api_oficial: 'API oficial', manual: 'Carga manual', web_publica: 'Web pública', osintgram_experimental: 'Redes (experimental)' }
+
+export function textoTramo(t) {
+  return `${t.dia} ${t.hora} · ${t.publicaciones} ${t.publicaciones === 1 ? 'publicación' : 'publicaciones'} (${String(t.porcentaje).replace('.', ',')} %)`
+}
+
+export function textoHashtag(h) {
+  const v = h.variacion_pct == null ? 'nuevo' : `${h.variacion_pct > 0 ? '+' : ''}${String(h.variacion_pct).replace('.', ',')} %`
+  return `${h.hashtag} · ${h.conteo} ${h.conteo === 1 ? 'vez' : 'veces'} · ${v}`
+}
+
+export function resumenVigilancia(r) {
+  if (!r) return ''
+  const desc = (r.descubrimiento || []).reduce((n, d) => n + (d.competidores_nuevos || 0), 0)
+  const partes = [`${r.fuentes_sincronizadas} ${r.fuentes_sincronizadas === 1 ? 'fuente revisada' : 'fuentes revisadas'}`]
+  if (desc) partes.push(`${desc} ${desc === 1 ? 'competidor nuevo' : 'competidores nuevos'}`)
+  if (r.fuentes_pendientes_de_aprobacion) partes.push(`${r.fuentes_pendientes_de_aprobacion} por aprobar`)
+  const errores = (r.errores || []).length
+  return partes.join(' · ') + (errores ? `. ${errores} ${errores === 1 ? 'aviso' : 'avisos'} (una fuente no respondió)` : '.')
+}
+
+export function resumenAprobacion(r) {
+  if (!r) return ''
+  const mal = (r.rechazadas || []).length
+  return `${r.aprobadas} ${r.aprobadas === 1 ? 'fuente aprobada' : 'fuentes aprobadas'}` + (mal ? `, ${mal} no se pudo aprobar` : '') + '.'
+}
+
+export function fuentesPorAprobar(fuentes = []) {
+  return fuentes.filter((f) => f.estado === 'pendiente' && f.registrado_por === 'sistema:vigilancia-mercado')
+}

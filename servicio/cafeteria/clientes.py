@@ -10,6 +10,7 @@ import json
 import re
 import secrets
 
+from .fidelizacion_ledger import saldo_vigente_sql
 from ..core.permisos import Actor, NoEncontrado
 from .. import fidelizacion as fid_reglas
 from .fidelizacion_match import socio_id_por_telefono, variantes_identificador_telefono
@@ -97,8 +98,8 @@ class Clientes(Nucleo):
 
     def _ficha(self, empresa_id: str, socio_id: str, *, actor: Actor | None = None) -> dict:
         fila = self.c.execute(
-            """
-            SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas,
+            f"""
+            SELECT id, identificador, nombre, nivel, {saldo_vigente_sql()}, opt_out_campanas,
                    telefono_e164, run_normalizado, email, codigo_socio,
                    consentimiento_whatsapp, consentimiento_whatsapp_en,
                    notas_preferencias, creado_en, actualizado_en
@@ -544,7 +545,7 @@ class Clientes(Nucleo):
                 club = None
                 if destino_socio:
                     s = self.c.execute(
-                        "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+                        f"SELECT id, nombre, nivel, {saldo_vigente_sql()} FROM fidelizacion_socios "
                         "WHERE empresa_id = %s AND id = %s",
                         (empresa_id, destino_socio),
                     ).fetchone()

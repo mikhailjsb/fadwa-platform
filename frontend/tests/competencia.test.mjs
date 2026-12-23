@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto } from '../lib/competencia.js'
+import { textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto, resumenVigilancia, resumenAprobacion, fuentesPorAprobar, textoTramo, textoHashtag } from '../lib/competencia.js'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
   assert.equal(textoVariacion(-16.7), '−16,7 %')
@@ -28,4 +28,30 @@ test('el resumen del descubrimiento y el nivel de una fuente', () => {
   assert.equal(nivelMasAlto([]), 'ok')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }]), 'atencion')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }, { nivel: 'bloqueo' }]), 'bloqueo')
+})
+
+test('textoTramo y textoHashtag', () => {
+  assert.equal(textoTramo({ dia: 'martes', hora: '10:00', publicaciones: 24, porcentaje: 88.9 }), 'martes 10:00 · 24 publicaciones (88,9 %)')
+  assert.equal(textoTramo({ dia: 'sábado', hora: '18:00', publicaciones: 1, porcentaje: 3.7 }), 'sábado 18:00 · 1 publicación (3,7 %)')
+  assert.equal(textoHashtag({ hashtag: '#kuchen', conteo: 8, variacion_pct: null }), '#kuchen · 8 veces · nuevo')
+  assert.equal(textoHashtag({ hashtag: '#navidad', conteo: 6, variacion_pct: 50 }), '#navidad · 6 veces · +50 %')
+})
+
+test('resumenVigilancia cuenta fuentes, competidores nuevos, pendientes y avisos', () => {
+  assert.equal(resumenVigilancia(null), '')
+  assert.equal(resumenVigilancia({ fuentes_sincronizadas: 1, descubrimiento: [], errores: [], fuentes_pendientes_de_aprobacion: 0 }), '1 fuente revisada.')
+  assert.equal(
+    resumenVigilancia({ fuentes_sincronizadas: 3, descubrimiento: [{ competidores_nuevos: 2 }, { competidores_nuevos: 1 }], errores: ['x'], fuentes_pendientes_de_aprobacion: 4 }),
+    '3 fuentes revisadas · 3 competidores nuevos · 4 por aprobar. 1 aviso (una fuente no respondió)')
+})
+
+test('resumenAprobacion y fuentesPorAprobar', () => {
+  assert.equal(resumenAprobacion({ aprobadas: 1, rechazadas: [] }), '1 fuente aprobada.')
+  assert.equal(resumenAprobacion({ aprobadas: 5, rechazadas: [{}, {}] }), '5 fuentes aprobadas, 2 no se pudo aprobar.')
+  const fs = [
+    { estado: 'pendiente', registrado_por: 'sistema:vigilancia-mercado' },
+    { estado: 'pendiente', registrado_por: 'u-ger' },
+    { estado: 'aprobada', registrado_por: 'sistema:vigilancia-mercado' },
+  ]
+  assert.equal(fuentesPorAprobar(fs).length, 1)
 })

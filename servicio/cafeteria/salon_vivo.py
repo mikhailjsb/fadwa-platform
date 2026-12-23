@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..core.permisos import Actor, NoEncontrado
+from .fidelizacion_ledger import saldo_vigente_sql
 from .fidelizacion_match import socio_id_por_telefono
 from .operacion import Nucleo, TransicionInvalida
 
@@ -57,10 +58,6 @@ ROLES_EQUIPO_SALON = frozenset({"caja", "produccion", "administracion", "gerenci
 # Datos personales del cliente en el plano: solo atención y gestión.
 ROLES_PII_SALON = frozenset({"caja", "administracion", "finanzas", "gerencia"})
 
-SQL_SALDO_VIGENTE = (
-    "SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
-    "WHERE empresa_id=%s AND socio_id=%s AND puntos_disponibles > 0 AND vence_en > clock_timestamp()"
-)
 SQL_PUNTOS_POR_VENCER_30D = """
 SELECT COALESCE(SUM(puntos_disponibles), 0)
 FROM fidelizacion_lotes_puntos
@@ -301,19 +298,12 @@ class SalonVivo(Nucleo):
         return any(m.rol in ROLES_PII_SALON for m in aplicables)
 
     def _saldo_vigente(self, empresa_id: str, socio_id: str) -> int:
-        """Puntos no vencidos en lotes. Si el socio no tiene lotes, usa el saldo migrado."""
-        vigente = int(self.c.execute(SQL_SALDO_VIGENTE, (empresa_id, socio_id)).fetchone()[0] or 0)
-        n_lotes = self.c.execute(
-            "SELECT count(*) FROM fidelizacion_lotes_puntos WHERE empresa_id = %s AND socio_id = %s",
+        """Saldo usable ahora (misma regla que caja/ficha: descuenta lotes vencidos aún no barridos)."""
+        fila = self.c.execute(
+            f"SELECT {saldo_vigente_sql()} FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
             (empresa_id, socio_id),
-        ).fetchone()[0]
-        if int(n_lotes or 0) == 0:
-            fila = self.c.execute(
-                "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
-                (empresa_id, socio_id),
-            ).fetchone()
-            return int(fila[0] or 0) if fila else 0
-        return vigente
+        ).fetchone()
+        return int(fila[0] or 0) if fila else 0
 
     def _puntos_por_vencer_30d(self, empresa_id: str, socio_id: str) -> int:
         fila = self.c.execute(SQL_PUNTOS_POR_VENCER_30D, (empresa_id, socio_id)).fetchone()
@@ -322,43 +312,20 @@ class SalonVivo(Nucleo):
     def _saldos_vigentes_lote(self, empresa_id: str, socio_ids: list[str]) -> dict[str, int]:
         if not socio_ids:
             return {}
-        vigentes = {
+        return {
             r[0]: int(r[1] or 0)
             for r in self.c.execute(
-                "SELECT socio_id, COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
-                "WHERE empresa_id = %s AND socio_id = ANY(%s) AND puntos_disponibles > 0 "
-                "AND vence_en > clock_timestamp() GROUP BY socio_id",
+                f"SELECT id, {saldo_vigente_sql()} FROM fidelizacion_socios "
+                "WHERE empresa_id = %s AND id = ANY(%s)",
                 (empresa_id, socio_ids),
             ).fetchall()
         }
-        con_lotes = {
-            r[0]
-            for r in self.c.execute(
-                "SELECT DISTINCT socio_id FROM fidelizacion_lotes_puntos "
-                "WHERE empresa_id = %s AND socio_id = ANY(%s)",
-                (empresa_id, socio_ids),
-            ).fetchall()
-        }
-        migrados = {
-            r[0]: int(r[1] or 0)
-            for r in self.c.execute(
-                "SELECT id, saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = ANY(%s)",
-                (empresa_id, socio_ids),
-            ).fetchall()
-        }
-        out = {}
-        for sid in socio_ids:
-            if sid in con_lotes:
-                out[sid] = vigentes.get(sid, 0)
-            else:
-                out[sid] = migrados.get(sid, 0)
-        return out
 
     def _socio(self, empresa_id: str, socio_id: str | None, *, con_pii: bool) -> dict | None:
         if not socio_id:
             return None
         f = self.c.execute(
-            "SELECT id, nombre, nivel, saldo_puntos, identificador FROM fidelizacion_socios "
+            f"SELECT id, nombre, nivel, {saldo_vigente_sql()}, identificador FROM fidelizacion_socios "
             "WHERE empresa_id = %s AND id = %s",
             (empresa_id, socio_id),
         ).fetchone()
@@ -371,7 +338,7 @@ class SalonVivo(Nucleo):
             "AT TIME ZONE 'America/Santiago'",
             (empresa_id, socio_id),
         ).fetchone()[0]
-        saldo = self._saldo_vigente(empresa_id, socio_id)
+        saldo = int(f[3] or 0)
         por_vencer = self._puntos_por_vencer_30d(empresa_id, socio_id)
         base = {"socio_id": f[0], "es_club": True, "visitas_mes": int(visitas)}
         if not con_pii:
@@ -492,7 +459,7 @@ class SalonVivo(Nucleo):
         por_vencer: dict[str, int] = {}
         if socio_ids:
             for f in self.c.execute(
-                "SELECT id, nombre, nivel, saldo_puntos, identificador FROM fidelizacion_socios "
+                f"SELECT id, nombre, nivel, {saldo_vigente_sql()}, identificador FROM fidelizacion_socios "
                 "WHERE empresa_id = %s AND id = ANY(%s)",
                 (empresa_id, socio_ids),
             ).fetchall():
@@ -671,7 +638,7 @@ class SalonVivo(Nucleo):
         except TransicionInvalida:
             variantes = []
         filas = self.c.execute(
-            "SELECT id, identificador, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+            f"SELECT id, identificador, nombre, nivel, {saldo_vigente_sql()} FROM fidelizacion_socios "
             "WHERE empresa_id = %s AND ("
             " lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s "
             " OR identificador = ANY(%s)"
@@ -679,7 +646,6 @@ class SalonVivo(Nucleo):
             (empresa_id, like, like, variantes, limite),
         ).fetchall()
         ids = [r[0] for r in filas]
-        saldos = self._saldos_vigentes_lote(empresa_id, ids)
         por_vencer = {}
         if ids:
             for sid, n in self.c.execute(
@@ -696,7 +662,7 @@ class SalonVivo(Nucleo):
                 "identificador": enmascarar_telefono(r[1]) if (r[1] or "").startswith("+") else r[1],
                 "nombre": r[2],
                 "nivel": r[3],
-                "saldo_puntos": saldos.get(r[0], int(r[4] or 0)),
+                "saldo_puntos": int(r[4] or 0),
                 "puntos_por_vencer_30d": por_vencer.get(r[0], 0),
             }
             for r in filas

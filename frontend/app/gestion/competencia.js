@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento, textoAlertaPrecio, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
+import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenAprobacion, resumenDescubrimiento, resumenVigilancia, fuentesPorAprobar, textoAlertaPrecio, textoHashtag, textoTramo, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
 
@@ -18,11 +18,14 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [umbral, setUmbral] = useState('10')
   const [elegido, setElegido] = useState('')
   const [informe, setInforme] = useState(null)
+  const [actividad, setActividad] = useState(null)
   const [zona, setZona] = useState('Chillán')
   const [categoria, setCategoria] = useState('cafetería')
   const [resultado, setResultado] = useState('')
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [motivo, setMotivo] = useState('Sitios comerciales públicos revisados')
+  const [resVigilancia, setResVigilancia] = useState('')
 
   const cargar = useCallback(async () => {
     const u = Math.min(Math.max(Number(umbral) || 10, 1), 100)
@@ -43,7 +46,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   async function verInforme(id) {
     setElegido(id)
     setInforme(null)
+    setActividad(null)
     if (!id) return
+    api(`${BASE}/competidores/${encodeURIComponent(id)}/actividad`).then((a) => { if (a && a.estado === 200) setActividad(a.datos) }).catch(() => {})
     const r = await api(`${BASE}/competidores/${encodeURIComponent(id)}/informe`).catch(() => null)
     if (r && r.estado === 200) setInforme(r.datos)
     else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
@@ -61,6 +66,32 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       setOcupado(false)
     }
   }
+
+  async function ejecutarVigilancia() {
+    setOcupado(true)
+    setResVigilancia('')
+    try {
+      const r = await api(`${BASE}/vigilancia/ejecutar`, { metodo: 'POST', cuerpo: { descubrir: true } })
+      setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function aprobarDescubiertas() {
+    setOcupado(true)
+    setResVigilancia('')
+    try {
+      const r = await api(`${BASE}/fuentes/aprobar-descubiertas`, { metodo: 'POST', cuerpo: { motivo: motivo.trim() } })
+      setResVigilancia(r.estado === 200 ? resumenAprobacion(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const porAprobar = fuentesPorAprobar(catalogo.fuentes || [])
 
   return (
     <div className="competencia" data-testid="panel-competencia">
@@ -143,9 +174,42 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <h4>Fuentes usadas</h4>
             <ul className="lista">{informe.fuentes.map((f) => <li key={f.fuente_id}><span>{f.url}<br /><span className="chico">{ETIQUETA_METODO[f.metodo] || f.metodo} · {f.licencia} · vigente hasta {f.vigencia_hasta}</span></span><span className={`insignia ${f.datos_vigentes ? 'ok' : 'pendiente'}`}>{f.datos_vigentes ? 'vigente' : f.estado === 'aprobada' ? 'licencia vencida' : f.estado}</span></li>)}</ul>
             <p className="chico">{informe.nota_contacto}</p>
+            {actividad && (
+              <div data-testid="actividad-competidor">
+                <h4>Actividad en redes (últimos 30 días)</h4>
+                {actividad.frecuencia.muestra_insuficiente
+                  ? <p className="chico">Muestra insuficiente: {actividad.frecuencia.publicaciones} de {actividad.frecuencia.minimo} publicaciones necesarias. Se completa a medida que el sistema revisa sus cuentas aprobadas.</p>
+                  : <><p><strong>Cuándo publica:</strong></p><ul className="lista">{actividad.frecuencia.mejores_tramos.map((t, i) => <li key={i}><span>{textoTramo(t)}</span></li>)}</ul></>}
+                {actividad.hashtags.length > 0 && <><p><strong>Hashtags más usados:</strong></p><ul className="lista">{actividad.hashtags.map((h) => <li key={h.hashtag}><span>{textoHashtag(h)}</span></li>)}</ul></>}
+                {actividad.interaccion.publicaciones_con_dato > 0 && <p className="chico">Interacción pública total: {actividad.interaccion.total} en {actividad.interaccion.publicaciones_con_dato} publicaciones (indicador, no ventas). {actividad.interaccion.nota_temas}</p>}
+                <p className="chico">{actividad.nota}</p>
+              </div>
+            )}
           </div>
         )}
       </section>
+
+      {puedeGestionar && (
+        <section className="panel" data-testid="vigilancia">
+          <h3>Vigilancia automática de la competencia</h3>
+          <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). No hay captura manual: tú solo apruebas las fuentes nuevas.</p>
+          <div className="fila">
+            <button className="primario" onClick={ejecutarVigilancia} disabled={ocupado} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
+          </div>
+          {porAprobar.length > 0 && (
+            <div data-testid="aprobar-fuentes">
+              <p><strong>{porAprobar.length}</strong> {porAprobar.length === 1 ? 'fuente descubierta espera' : 'fuentes descubiertas esperan'} tu aprobación:</p>
+              <ul className="lista">{porAprobar.slice(0, 8).map((f) => <li key={f.fuente_id}><span className="chico">{f.url}</span></li>)}</ul>
+              {porAprobar.length > 8 && <p className="chico">y {porAprobar.length - 8} más…</p>}
+              <div className="fila">
+                <label>Motivo de la aprobación<input value={motivo} onChange={(e) => setMotivo(e.target.value)} minLength={5} maxLength={300} /></label>
+                <button className="primario" onClick={aprobarDescubiertas} disabled={ocupado || motivo.trim().length < 5}>Aprobar todas</button>
+              </div>
+            </div>
+          )}
+          {resVigilancia && <p role="status">{resVigilancia}</p>}
+        </section>
+      )}
 
       {puedeGestionar && (
         <section className="panel" data-testid="descubrir">
