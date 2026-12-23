@@ -4,7 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
-(sin cambios pendientes)
+### Agregado
+- **Pasarelas de pago** (#222): pestaña en `/gestion`, migración `0149`, endpoints `/cafeteria/pasarelas` con credenciales cifradas y enmascaradas (Getnet, Webpay Plus, Mercado Pago, Khipu, Flow); webhook real en `/api/v1/public/webhooks/pasarelas/{proveedor}` (firma HMAC; nunca 404); `PASARELAS_SECRETO_MAESTRO` obligatorio fuera de pruebas/demo.
+- **Barrera pago → QR** (#221): el código/QR de retiro y la comanda solo se liberan tras pago confirmado; `enviar_comanda` rechaza pedidos web impagos con 409; celular chileno `+56 9` obligatorio en el pedido web; aviso de «pedido listo» con enlace WhatsApp en caja.
 
 ## [0.10.1] - 2026-12-22
 

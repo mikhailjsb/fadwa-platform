@@ -1,6 +1,7 @@
 """Pedidos públicos (RF-050, RF-004): idempotencia, precio de la revisión publicada, cocina real.
 
-Reutiliza la base y la app de test_api_publica. Pago en el local: el pedido no registra cobro.
+Reutiliza la base y la app de test_api_publica. Con pago online obligatorio (#221) el QR y la
+comanda solo aparecen tras confirmar el pago.
 """
 from __future__ import annotations
 
@@ -16,12 +17,33 @@ from servicio.public.tests.test_api_publica import (  # noqa: F401  (fixture reu
 
 pytestmark = [pytest.mark.postgres]
 
+TELEFONO = "+56912345678"
+
 
 def _post(clientes, cuerpo, clave=None, auth=True):
+    cuerpo = dict(cuerpo)
+    if isinstance(cuerpo.get("items"), list):
+        cuerpo.setdefault("name", "Cliente")
+        cuerpo.setdefault("phone", TELEFONO)
     headers = _auth() if auth else {}
     if clave is not False:
         headers["Idempotency-Key"] = clave or uuid.uuid4().hex
     return clientes["cliente"].post("/api/v1/public/orders", json=cuerpo, headers=headers)
+
+
+def _liberar(clientes, token: str) -> dict:
+    from servicio.public.pedidos import PedidosPublicos
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        cuenta = c.execute(
+            "SELECT cuenta_id FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
+            (EMP, token),
+        ).fetchone()[0]
+        return PedidosPublicos(c).liberar_tras_pago(EMP, cuenta)
+
+
+def _codigo_tras_pago(clientes, token: str) -> str:
+    _liberar(clientes, token)
+    return clientes["cliente"].get(f"/api/v1/public/orders/{token}", headers=_auth()).json()["pickupCode"]
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -49,7 +71,8 @@ def test_misma_clave_no_duplica_y_distinto_cuerpo_da_409(clientes):
         assert c.execute("SELECT count(*) FROM cuentas WHERE abierta_por = 'servicio:landing'").fetchone()[0] == 1
     body = r1.json()
     _assert_sin_secretos(body)
-    assert body["status"] == "recibido" and body["total"] == 4400
+    assert body["status"] == "pendiente_pago" and body["total"] == 4400
+    assert "pickupCode" not in body
 
 
 @pytest.mark.rf("RF-050", "RF-010")
@@ -79,15 +102,22 @@ def test_pedido_llega_a_la_comanda_real_y_se_sigue_por_token(clientes):
             "ON cu.empresa_id = p.empresa_id AND cu.id = p.cuenta_id WHERE p.token = %s", (token,)).fetchone()
         cuenta, total, pagado = fila
         assert pagado == 0 and total == r.json()["total"]
-        assert c.execute("SELECT count(*) FROM comandas WHERE cuenta_id = %s AND estacion = 'barra'", (cuenta,)).fetchone()[0] == 1
-        assert c.execute("SELECT count(*) FROM unidades_consumo WHERE cuenta_id = %s AND estado = 'enviada'", (cuenta,)).fetchone()[0] == 2
+        # Sin pago: no entra a cocina.
+        assert c.execute("SELECT count(*) FROM comandas WHERE cuenta_id = %s AND estacion = 'barra'", (cuenta,)).fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM unidades_consumo WHERE cuenta_id = %s AND estado = 'registrada'", (cuenta,)).fetchone()[0] == 2
         assert c.execute("SELECT count(*) FROM outbox_eventos WHERE agregado_id = %s AND tipo = 'PedidoPublicoRecibido'", (cuenta,)).fetchone()[0] == 1
     seg = clientes["cliente"].get(f"/api/v1/public/orders/{token}", headers=_auth())
     assert seg.status_code == 200
-    assert seg.json()["status"] == "en_preparacion"
+    assert seg.json()["status"] == "pendiente_pago"
+    assert "pickupCode" not in seg.json()
     assert seg.json()["items"] == [{"id": "espresso", "title": "Espresso", "quantity": 2}]
     _assert_sin_secretos(seg.json())
     assert "cuenta" not in json.dumps(seg.json()).lower()
+    _liberar(clientes, token)
+    with psycopg.connect(clientes["url"]) as c:
+        assert c.execute("SELECT count(*) FROM comandas WHERE cuenta_id = %s AND estacion = 'barra'", (cuenta,)).fetchone()[0] == 1
+        assert c.execute("SELECT count(*) FROM unidades_consumo WHERE cuenta_id = %s AND estado = 'enviada'", (cuenta,)).fetchone()[0] == 2
+    assert clientes["cliente"].get(f"/api/v1/public/orders/{token}", headers=_auth()).json()["status"] == "en_preparacion"
     # Avanza la cocina: preparada → listo.
     with psycopg.connect(clientes["url"], autocommit=True) as c:
         c.execute("UPDATE unidades_consumo SET estado = 'preparada' WHERE cuenta_id = %s", (cuenta,))
@@ -176,7 +206,7 @@ def test_ca_17_02_dos_sucursales_con_carta_distinta_enrutan_y_concilian_en_su_lo
     headers = {**_auth(), "Idempotency-Key": uuid.uuid4().hex}
     r_norte = clientes["cliente"].post(
         "/api/v1/public/orders?branch=NORTE",
-        json={"items": [{"id": "matcha-norte", "quantity": 2}], "name": "Camila"},
+        json={"items": [{"id": "matcha-norte", "quantity": 2}], "name": "Camila", "phone": "+56912345678"},
         headers=headers,
     )
     assert r_norte.status_code == 202 and r_norte.json()["total"] == 9600
@@ -205,10 +235,12 @@ def test_el_pedido_trae_un_codigo_de_retiro_corto_sin_letras_ambiguas_y_distinto
     import re
     r = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]})
     cuerpo = r.json()
-    assert re.fullmatch(r"[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}", cuerpo["pickupCode"]), cuerpo["pickupCode"]
-    assert len(cuerpo["pickupCode"]) == 5 and len(cuerpo["orderToken"]) >= 32 and cuerpo["pickupCode"] != cuerpo["orderToken"]   # el código se teclea; el token no
+    assert "pickupCode" not in cuerpo and cuerpo["status"] == "pendiente_pago"
+    codigo = _codigo_tras_pago(clientes, cuerpo["orderToken"])
+    assert re.fullmatch(r"[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{5}", codigo), codigo
+    assert len(codigo) == 5 and len(cuerpo["orderToken"]) >= 32 and codigo != cuerpo["orderToken"]
     seg = clientes["cliente"].get(f"/api/v1/public/orders/{cuerpo['orderToken']}", headers=_auth()).json()
-    assert seg["pickupCode"] == cuerpo["pickupCode"]
+    assert seg["pickupCode"] == codigo
 
 
 @pytest.mark.rf("RF-050", "RF-004")
@@ -216,8 +248,9 @@ def test_los_codigos_de_un_local_no_se_repiten_y_el_mismo_pedido_no_cambia_de_co
     clave = uuid.uuid4().hex
     a = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}, clave=clave).json()
     b = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}, clave=clave).json()
-    assert a == b                                                   # reintento idempotente: mismo token y mismo código
-    codigos = {_post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"] for _ in range(25)}
+    assert a == b
+    tokens = [_post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"] for _ in range(25)]
+    codigos = {_codigo_tras_pago(clientes, t) for t in tokens}
     assert len(codigos) == 25
     with psycopg.connect(clientes["url"]) as c:
         assert c.execute("SELECT count(*) - count(DISTINCT codigo_retiro) FROM pedidos_publicos WHERE codigo_retiro IS NOT NULL").fetchone()[0] == 0
@@ -226,27 +259,32 @@ def test_los_codigos_de_un_local_no_se_repiten_y_el_mismo_pedido_no_cambia_de_co
 @pytest.mark.rf("RF-050")
 def test_una_colision_de_codigo_se_resuelve_con_otro_codigo(clientes, monkeypatch):
     from servicio.public import pedidos
-    primero = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"]
-    secuencia = iter([primero, primero, "ZZZZ2"])                   # dos choques seguidos y luego uno libre
+    primero = _codigo_tras_pago(clientes, _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"])
+    secuencia = iter([primero, primero, "ZZZZ2"])
     monkeypatch.setattr(pedidos, "nuevo_codigo_retiro", lambda: next(secuencia))
-    assert _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"] == "ZZZZ2"
+    token = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"]
+    assert _codigo_tras_pago(clientes, token) == "ZZZZ2"
 
 
 @pytest.mark.rf("RF-050")
 def test_el_qr_del_retiro_solo_lo_entrega_a_quien_tiene_el_token_y_es_un_svg(clientes):
     token = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"]
     cl = clientes["cliente"]
+    bloqueado = cl.get(f"/api/v1/public/orders/{token}/pickup-qr", headers=_auth())
+    assert bloqueado.status_code == 409
+    assert bloqueado.json()["detail"]["codigo"] == "pago_pendiente"
+    _liberar(clientes, token)
     r = cl.get(f"/api/v1/public/orders/{token}/pickup-qr", headers=_auth())
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and r.text.lstrip().startswith(("<?xml", "<svg"))
     assert r.headers["cache-control"] == "no-store"
-    assert cl.get(f"/api/v1/public/orders/{token}/pickup-qr").status_code == 401                    # sin credencial de servicio
+    assert cl.get(f"/api/v1/public/orders/{token}/pickup-qr").status_code == 401
     assert cl.get("/api/v1/public/orders/token-que-no-existe/pickup-qr", headers=_auth()).status_code == 404
 
 
 @pytest.mark.rf("RF-050", "RF-002")
 def test_el_mostrador_encuentra_el_pedido_por_codigo_en_su_local_y_acepta_como_se_escribe_o_escanea(clientes):
     pedido = _post(clientes, {"items": [{"id": "espresso", "quantity": 2}], "name": "Ana"}).json()
-    codigo = pedido["pickupCode"]
+    codigo = _codigo_tras_pago(clientes, pedido["orderToken"])
     caja = _caja(clientes)
     for escrito in (codigo, codigo.lower(), f" {codigo[:2]}-{codigo[2:]} ", f"FADWA:{codigo}"):
         r = caja.get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{escrito}")
@@ -254,19 +292,19 @@ def test_el_mostrador_encuentra_el_pedido_por_codigo_en_su_local_y_acepta_como_s
     d = r.json()
     assert d["codigo"] == codigo and d["items"] == [{"title": "Espresso", "quantity": 2}] and d["total_clp"] == pedido["total"] == d["por_cobrar_clp"]
     assert d["estado"] == "en_preparacion" and d["nombre"].startswith("Pedido web") and d["cuenta_id"].startswith("CTA")
-    assert pedido["orderToken"] not in json.dumps(d)                                                 # nunca el token de seguimiento
+    assert pedido["orderToken"] not in json.dumps(d)
 
 
 @pytest.mark.rf("RF-050", "RF-002")
 def test_busqueda_por_codigo_validaciones_permisos_y_aislamiento(clientes):
-    codigo = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["pickupCode"]
+    codigo = _codigo_tras_pago(clientes, _post(clientes, {"items": [{"id": "espresso", "quantity": 1}]}).json()["orderToken"])
     caja = _caja(clientes)
-    assert caja.get("/cafeteria/sucursales/CENTRO/pedidos-web/ZZZZ9").status_code == 404                # no existe
+    assert caja.get("/cafeteria/sucursales/CENTRO/pedidos-web/ZZZZ9").status_code == 404
     for mal in ("ABC", "ABCDEF1", "OI01L", "%20%20"):
-        assert caja.get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{mal}").status_code == 422, mal      # no tiene forma de código
-    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web/" + codigo).status_code == 404            # local fuera de su ámbito
+        assert caja.get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{mal}").status_code == 422, mal
+    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web/" + codigo).status_code == 404
     from fastapi.testclient import TestClient
-    assert TestClient(clientes["app"]).get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{codigo}").status_code == 401   # sin sesión
+    assert TestClient(clientes["app"]).get(f"/cafeteria/sucursales/CENTRO/pedidos-web/{codigo}").status_code == 401
 
 
 @pytest.mark.rf("RF-050", "RF-002")
@@ -276,12 +314,17 @@ def test_panel_de_pedidos_web_lista_los_abiertos_del_local_sin_token_y_alimenta_
     pedido = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}], "name": "Luz"}).json()
     lista = caja.get("/cafeteria/sucursales/CENTRO/pedidos-web")
     assert lista.status_code == 200
-    mio = [p for p in lista.json() if p["codigo"] == pedido["pickupCode"]]
-    assert len(mio) == 1 and mio[0]["estado"] == "en_preparacion" and mio[0]["por_cobrar_clp"] == pedido["total"] and mio[0]["nombre"].startswith("Pedido web")
-    assert pedido["orderToken"] not in lista.text and "token" not in mio[0]
+    mio = [p for p in lista.json() if p["cuenta_id"] and p["nombre"].startswith("Pedido web Luz")]
+    assert len(mio) >= 1
+    assert mio[-1]["estado"] == "pendiente_pago" and mio[-1]["codigo"] is None and mio[-1]["por_cobrar_clp"] == pedido["total"]
+    assert pedido["orderToken"] not in lista.text and "token" not in mio[-1]
+    # Sin pago no alimenta el contador de cocina.
+    medio = caja.get("/cafeteria/sucursales/CENTRO/estaciones/resumen").json()["web"]
+    assert medio["por_preparar"] == antes["por_preparar"]
+    _liberar(clientes, pedido["orderToken"])
     despues = caja.get("/cafeteria/sucursales/CENTRO/estaciones/resumen").json()["web"]
     assert despues["por_preparar"] == antes["por_preparar"] + 1
-    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web").status_code == 404                      # local fuera de su ámbito
+    assert caja.get("/cafeteria/sucursales/OTRO/pedidos-web").status_code == 404
     from fastapi.testclient import TestClient
     assert TestClient(clientes["app"]).get("/cafeteria/sucursales/CENTRO/pedidos-web").status_code == 401
 

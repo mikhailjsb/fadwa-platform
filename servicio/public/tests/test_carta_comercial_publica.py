@@ -142,11 +142,13 @@ def test_pedido_con_variant_id_usa_precio_de_variante(entorno_comercial):
     r = c.post(
         "/api/v1/public/orders",
         headers={**_auth(), "Idempotency-Key": f"var-{uuid.uuid4().hex}"},
-        json={"items": [{"id": "dulces-7", "quantity": 1, "variantId": variante["id"]}], "name": "Ana"},
+        json={"items": [{"id": "dulces-7", "quantity": 1, "variantId": variante["id"]}],
+              "name": "Ana", "phone": "+56912345678"},
     )
     assert r.status_code == 202, r.text
     assert r.json()["total"] == variante["price"]
     assert r.json()["currency"] == "CLP"
+    assert r.json()["status"] == "pendiente_pago"
 
 
 @pytest.mark.rf("RF-010")

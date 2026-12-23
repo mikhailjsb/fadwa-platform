@@ -3,8 +3,9 @@ Datos sintéticos. Corre solo con DATABASE_URL_TEST."""
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -65,7 +66,8 @@ def test_ca_12_01_tres_ventas_una_devolucion_un_quiebre_y_precio_historico_inmut
     intel.agregar_lineas(adm, EMP, cta_cred, [{"producto_id": prod_vendido, "cantidad": 2}], clave=k())
     intel.registrar_pago(adm, EMP, cta_cred, "transferencia", 6000, f"trf-{k()}", clave=k())
 
-    hoy = date.today()
+    # Misma zona que el servicio (America/Santiago); date.today() en UTC falla 21:00–24:00 CLT.
+    hoy = datetime.now(ZoneInfo("America/Santiago")).date()
     rep_antes = intel.reporte_comercial(ger, EMP, sucursal, desde=hoy, hasta=hoy)
     por_id = {r["producto_id"]: r for r in rep_antes["ranking"]}
 

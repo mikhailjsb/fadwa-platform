@@ -440,12 +440,24 @@ function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
       <ul className="pedidos-web">
         {pedidos.map((p) => (
           <li key={p.cuenta_id} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
-            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo}`}>
-              <strong className="pedido-codigo">{p.codigo || '·····'}</strong>
+            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo || p.cuenta_id}`}>
+              <strong className="pedido-codigo">{p.pago_confirmado === false ? 'pago…' : (p.codigo || '·····')}</strong>
               <span className="pedido-nombre">{String(p.nombre || '').replace(/^Pedido web\s*/i, '') || 'Cliente'}</span>
               <span className="insignia">{ESTADO_WEB[p.estado] || p.estado}</span>
               <span className="chico">{p.por_cobrar_clp > 0 ? `por cobrar ${pesos(p.por_cobrar_clp)}` : 'pagado'}</span>
+              {p.aviso && (
+                <span className="chico" data-testid={`aviso-${p.cuenta_id}`}>
+                  Aviso: {AVISO_ESTADO[p.aviso.estado] || p.aviso.estado}
+                </span>
+              )}
             </button>
+            {p.aviso?.wa_me && (
+              <a className="chico" href={p.aviso.wa_me} target="_blank" rel="noopener noreferrer"
+                data-testid={`wa-listo-${p.cuenta_id}`}
+                onClick={(e) => e.stopPropagation()}>
+                Avisar por WhatsApp
+              </a>
+            )}
           </li>
         ))}
       </ul>
@@ -453,7 +465,13 @@ function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
   )
 }
 
-const ESTADO_WEB = { en_preparacion: 'en preparación', listo: 'listo para entregar', entregado: 'entregado' }
+const ESTADO_WEB = {
+  pendiente_pago: 'pago pendiente',
+  en_preparacion: 'en preparación',
+  listo: 'listo para entregar',
+  entregado: 'entregado',
+}
+const AVISO_ESTADO = { pendiente: 'pendiente', enviado: 'enviado', manual: 'manual' }
 
 function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
   const [nombre, setNombre] = useState('')
@@ -524,6 +542,7 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
   }, [])
   const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
   const abierta = detalle.estado === 'abierta'
+  const esperaPagoWeb = detalle.pedido_web === true && detalle.pago_confirmado === false
   const categorias = categoriasCarta(carta)
   const buscando = busqueda.trim().length > 0
   const coincidencias = buscando ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible) : []
@@ -542,6 +561,11 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
       </div>
       <p className="chico">Total {pesos(detalle.total_clp)} · Pagado {pesos(detalle.pagado_clp)} · Estado: {detalle.estado}</p>
       <p className="chico leyenda-atajos" title="Atajos de teclado">Atajos: <kbd>F2</kbd> buscar · <kbd>F4</kbd> cobrar · <kbd>Esc</kbd> limpiar</p>
+      {esperaPagoWeb && (
+        <p className="aviso" role="status" data-testid="espera-pago-web">
+          Pedido de internet: espera pago confirmado antes de enviarlo a cocina.
+        </p>
+      )}
       {detalle.estimado && <p className="chico alerta">Hay acciones guardadas sin conexión: los montos son una estimación con los últimos precios conocidos. Al volver internet, el sistema los confirma.</p>}
 
       <ul className="lista">
@@ -555,7 +579,14 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
           </li>
         ))}
       </ul>
-      {abierta && porEnviar > 0 && <button className="primario" onClick={onEnviar} disabled={ocupado}>Enviar {porEnviar} a cocina y barra</button>}
+      {abierta && porEnviar > 0 && !esperaPagoWeb && (
+        <button className="primario" onClick={onEnviar} disabled={ocupado}>Enviar {porEnviar} a cocina y barra</button>
+      )}
+      {abierta && porEnviar > 0 && esperaPagoWeb && (
+        <button className="primario" disabled data-testid="enviar-cocina-bloqueado">
+          Enviar a cocina (pago pendiente)
+        </button>
+      )}
 
       {abierta && (
         <>

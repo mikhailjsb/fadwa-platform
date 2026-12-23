@@ -423,6 +423,13 @@ class Nucleo:
             cuenta = self._cuenta(actor, empresa_id, cuenta_id, "enviar_comanda")
 
             def operacion():
+                # Pedido web (#221): no entra a cocina mientras el pago no esté confirmado.
+                web = self.c.execute(
+                    "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+                    (empresa_id, cuenta_id),
+                ).fetchone()
+                if web is not None and not web[0]:
+                    raise TransicionInvalida("Pago pendiente de confirmación")
                 filas = self.c.execute(
                     "SELECT id, estacion FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s AND estado = 'registrada' "
                     "ORDER BY estacion, id",
@@ -500,7 +507,7 @@ class Nucleo:
 
     def marcar_preparada(self, actor: Actor, empresa_id: str, unidad_id: str) -> dict:
         with self.c.transaction():
-            unidad, _ = self._unidad_y_cuenta(actor, empresa_id, unidad_id, "marcar_preparada")
+            unidad, cuenta = self._unidad_y_cuenta(actor, empresa_id, unidad_id, "marcar_preparada")
             if unidad["estado"] == "preparada":
                 return {"unidad_id": unidad_id, "estado": "preparada"}
             if unidad["estado"] != "enviada":
@@ -512,7 +519,12 @@ class Nucleo:
                 "INSERT INTO comanda_eventos (empresa_id, comanda_id, revision, unidad_id, evento, actor) VALUES (%s, %s, %s, %s, 'preparada', %s)",
                 (empresa_id, comanda_id, revision, unidad_id, actor.usuario_id),
             )
-            return {"unidad_id": unidad_id, "estado": "preparada"}
+            from .aviso_pedido import registrar_aviso_listo
+            aviso = registrar_aviso_listo(self.c, empresa_id, cuenta["id"])
+            out = {"unidad_id": unidad_id, "estado": "preparada"}
+            if aviso:
+                out["aviso"] = {"id": aviso["id"], "estado": aviso["estado"], "wa_me": aviso.get("wa_me")}
+            return out
 
     def confirmar_entrega(self, actor: Actor, empresa_id: str, unidad_id: str, *, clave: str | None = None) -> dict:
         """Registra la entrega. Solo en cuenta virtual dispara la salida definitiva (RF-013, RF-020)."""
@@ -615,9 +627,22 @@ class Nucleo:
                          {"cuenta_id": cuenta["id"], "total_clp": cuenta["total_clp"], "pago_final": pago_id})
         self._auditar(actor, empresa_id, cuenta["sucursal_id"], "pago_confirmado", "pago", pago_id,
                       datos={"aplicado": aplicado, "cambio": cambio, "liquida": liquida, "salidas": salidas})
+        # Pedido web (#221): con el saldo cubierto se libera cocina y el QR de retiro.
+        nuevo_pagado = cuenta["pagado_clp"] + aplicado
+        if nuevo_pagado >= cuenta["total_clp"]:
+            self._liberar_pedido_web_si_aplica(empresa_id, cuenta["id"])
         resultado = self._estado_pago(empresa_id, pago_id)
         resultado.update(liquidada=liquida, salidas=salidas)
         return resultado
+
+    def _liberar_pedido_web_si_aplica(self, empresa_id: str, cuenta_id: str) -> None:
+        if self.c.execute(
+            "SELECT 1 FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone() is None:
+            return
+        from ..public.pedidos import PedidosPublicos
+        PedidosPublicos(self.c).liberar_tras_pago(empresa_id, cuenta_id)
 
     def _estado_pago(self, empresa_id, pago_id, repetido=False) -> dict:
         estado, aplicado, cambio, cuenta_id = self.c.execute(
@@ -836,6 +861,13 @@ class Nucleo:
                               for f in unidades]
         cuenta["pagos"] = [dict(zip(("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "revertido"), f))
                            for f in pagos]
+        web = self.c.execute(
+            "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        if web is not None:
+            cuenta["pedido_web"] = True
+            cuenta["pago_confirmado"] = bool(web[0])
         return cuenta
 
     def pendientes_estacion(self, actor: Actor, empresa_id: str, sucursal_id: str, estacion: str) -> list[dict]:
@@ -884,13 +916,17 @@ class Nucleo:
         for estacion, n in pedidos:
             if estacion in resumen:
                 resumen[estacion]["pedidos"] = n
-        # Pedidos hechos por internet que siguen abiertos: «en preparación» mientras falte algo por preparar, «listos» cuando todo está para entregar.
+        # Pedidos hechos por internet que siguen abiertos: «en preparación» mientras falte algo por preparar,
+        # «listos» cuando todo está para entregar. Sin pago confirmado (#221) no cuentan (no están en cocina).
         resumen["web"] = {"por_preparar": 0, "por_entregar": 0}
         for sin_preparar, preparadas in self.c.execute(
-            "SELECT count(*) FILTER (WHERE u.estado NOT IN ('cancelada', 'baja', 'preparada', 'entregada')), count(*) FILTER (WHERE u.estado = 'preparada') "
+            "SELECT count(*) FILTER (WHERE u.estado NOT IN ('cancelada', 'baja', 'preparada', 'entregada', 'registrada')), "
+            "count(*) FILTER (WHERE u.estado = 'preparada') "
             "FROM pedidos_publicos p JOIN cuentas c ON c.empresa_id = p.empresa_id AND c.id = p.cuenta_id AND c.estado = 'abierta' "
             "JOIN unidades_consumo u ON u.empresa_id = p.empresa_id AND u.cuenta_id = p.cuenta_id "
-            "WHERE p.empresa_id = %s AND p.sucursal_id = %s GROUP BY p.cuenta_id", (empresa_id, sucursal_id),
+            "LEFT JOIN pedidos_web_contacto w ON w.empresa_id = p.empresa_id AND w.cuenta_id = p.cuenta_id "
+            "WHERE p.empresa_id = %s AND p.sucursal_id = %s AND COALESCE(w.pago_confirmado, true) "
+            "GROUP BY p.cuenta_id", (empresa_id, sucursal_id),
         ).fetchall():
             if sin_preparar > 0:
                 resumen["web"]["por_preparar"] += 1

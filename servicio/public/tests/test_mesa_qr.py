@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.postgres]
 
 
 def _pedido(clientes, token=None, pin=None, clave=None, **extra):
-    cuerpo = {"items": [{"id": "espresso", "quantity": 1}], **extra}
+    cuerpo = {"items": [{"id": "espresso", "quantity": 1}], "name": "Cliente", "phone": "+56912345678", **extra}
     if token is not None:
         cuerpo["mesaToken"] = token
     if pin is not None:
@@ -267,7 +267,8 @@ def test_qr_de_otra_sucursal_se_rechaza_y_cada_sucursal_opera_aislada(clientes):
     # Token emitido para CENTRO presentado en ?branch=NORTE -> 422 qr_invalido
     r_centro_en_norte = clientes["cliente"].post(
         "/api/v1/public/orders?branch=NORTE",
-        json={"items": [{"id": "espresso_norte", "quantity": 1}], "mesaToken": qr_centro["token"], "mesaPin": qr_centro["pin"]},
+        json={"items": [{"id": "espresso_norte", "quantity": 1}], "name": "Cliente", "phone": "+56912345678",
+              "mesaToken": qr_centro["token"], "mesaPin": qr_centro["pin"]},
         headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
     )
     assert r_centro_en_norte.status_code == 422 and _codigo(r_centro_en_norte) == "qr_invalido"
@@ -275,7 +276,8 @@ def test_qr_de_otra_sucursal_se_rechaza_y_cada_sucursal_opera_aislada(clientes):
     # Token emitido para NORTE presentado en ?branch=NORTE -> 202 y abre cuenta solo en NORTE
     r_norte_ok = clientes["cliente"].post(
         "/api/v1/public/orders?branch=NORTE",
-        json={"items": [{"id": "espresso_norte", "quantity": 1}], "mesaToken": qr_norte["token"], "mesaPin": qr_norte["pin"]},
+        json={"items": [{"id": "espresso_norte", "quantity": 1}], "name": "Cliente", "phone": "+56912345678",
+              "mesaToken": qr_norte["token"], "mesaPin": qr_norte["pin"]},
         headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
     )
     assert r_norte_ok.status_code == 202, r_norte_ok.text

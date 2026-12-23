@@ -75,14 +75,15 @@ def test_http_rate_limit_lectura_y_pedidos_independientes_con_alerta(clientes, c
             for _ in range(2):
                 rp = clientes["cliente"].post(
                     "/api/v1/public/orders",
-                    json={"items": [{"id": "espresso", "quantity": 1}], "mesaToken": "tok-inventado", "mesaPin": "1234"},
+                    json={"items": [{"id": "espresso", "quantity": 1}], "name": "Cliente", "phone": "+56912345678",
+                          "mesaToken": "tok-inventado", "mesaPin": "1234"},
                     headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
                 )
                 assert rp.status_code == 422
                 assert rp.json()["detail"]["codigo"] == "qr_invalido"
             rp3 = clientes["cliente"].post(
                 "/api/v1/public/orders",
-                json={"items": [{"id": "espresso", "quantity": 1}]},
+                json={"items": [{"id": "espresso", "quantity": 1}], "name": "Cliente", "phone": "+56912345678"},
                 headers={**_auth(), "Idempotency-Key": uuid.uuid4().hex},
             )
             assert rp3.status_code == 429
