@@ -174,6 +174,13 @@ def registrar_fuente(datos: FuenteNueva, idempotency_key: str | None = Header(de
         )
 
 
+@router.get("/fuentes/{fuente_id}/vista-previa")
+def vista_previa(fuente_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Qué leería el colector de esta fuente antes de aprobarla. No guarda nada; solo para quien puede aprobar fuentes."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return colector_mercado.vista_previa_fuente(mi, actor, empresa, fuente_id)
+
+
 @router.post("/fuentes/{fuente_id}/aprobar")
 def aprobar_fuente(fuente_id: str, datos: Motivo,
                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:

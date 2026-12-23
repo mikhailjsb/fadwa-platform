@@ -5,6 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Agregado
+- **Aprobar o rechazar fuentes una a una, con vista previa** (#258): `GET /cafeteria/mercado/fuentes/{id}/vista-previa` muestra qué leería el colector de una fuente web (negocio, líneas con precio, precios de cafetería, comparables y 8 ejemplos) **sin guardar nada**, con la misma política que la recolección (HTTPS, anti-SSRF, robots.txt, tamaño y tiempo acotados); un sitio que no deja leer devuelve el motivo y no se evade. Solo para quien puede aprobar fuentes y queda auditado. En «Competencia» cada fuente por aprobar tiene «Ver qué leería», «Aprobar» y «Rechazar» (el rechazo la revoca y las semillas no se vuelven a registrar); «Aprobar todas» sigue disponible.
+
+### Agregado
 - **Eliminar mesas creadas por error** (salón): `DELETE /cafeteria/sucursales/{id}/salon/mesas/{mesa}` y `POST .../mesas/eliminar` (varias, todo o nada; permiso `configurar_estructura`, auditado). Antes solo existía «Quitar del plano», que dejaba la mesa activa en «Mesas sin ubicar» y en el listado de la caja, sin forma de borrarla. Solo se elimina lo que no tiene uso: con cuenta abierta, juntada o con historial (cuentas, QR usado, ciclo de mesa) responde 409, no borra nada y explica qué hacer (guardarla inactiva). En `/salon`: «Eliminar esta mesa», «Eliminar» en cada mesa sin ubicar, «Eliminar las N sin ubicar» y «Eliminar estas N mesas», con confirmación y sin cambios del plano pendientes.
 
 ## [0.12.0] - 2026-12-23

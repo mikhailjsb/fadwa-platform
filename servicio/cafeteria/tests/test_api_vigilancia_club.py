@@ -99,3 +99,8 @@ def test_revisar_ahora_responde_409_si_ya_hay_una_revision_en_curso(clientes):  
             otra.execute("SELECT pg_advisory_unlock(%s)", (vm._CANDADO,))
     assert ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False}).status_code == 200, "liberado el candado, vuelve a funcionar"
 
+
+def test_vista_previa_de_fuente_por_http(clientes):  # noqa: F811
+    assert clientes["cajera-a"].get(f"{M}/fuentes/FNT-X/vista-previa").status_code == 403
+    assert clientes["gerente"].get(f"{M}/fuentes/FNT-NO-EXISTE/vista-previa").status_code == 404
+

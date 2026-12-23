@@ -6,7 +6,7 @@ import {
   textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
   textoPosicion, textoCobertura, textoConclusion,
   textoEstadoCorrida, textoDisparadaPor, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -141,3 +141,18 @@ test('el alta de fuente web pide a api() una clave de idempotencia', () => {
   assert.match(fuente, /clave:\s*claveAltaFuenteWeb\(\)/)
   assert.doesNotMatch(fuente, /headers:\s*\{\s*'Idempotency-Key'/)
 })
+
+test('lineasVistaPrevia: lo que leería, y el motivo cuando no se puede leer', () => {
+  assert.deepEqual(lineasVistaPrevia(null), [])
+  assert.deepEqual(lineasVistaPrevia({ leida: false, motivo: 'robots.txt no permite la consulta automática' }), ['No se pudo leer: robots.txt no permite la consulta automática.'])
+  const l = lineasVistaPrevia({ leida: true, nombre_comercial: 'Café Luna', mensaje: 'Leería 6 precios de cafetería (3 comparables).', lineas_con_precio: 8, de_cafeteria: 6, comparables: 3 })
+  assert.equal(l[0], 'Negocio: Café Luna.')
+  assert.equal(l[1], 'Leería 6 precios de cafetería (3 comparables).')
+  assert.equal(l[2], '8 líneas con precio; 6 de cafetería; 3 con tamaño (comparables).')
+})
+
+test('textoEjemploPrecio', () => {
+  assert.equal(textoEjemploPrecio({ producto: 'Capuccino', variante: 'chico', precio_clp: 2800, tipo_precio: 'regular' }), 'Capuccino chico · $2.800')
+  assert.equal(textoEjemploPrecio({ producto: 'Desayuno / combo', variante: null, precio_clp: 7500, tipo_precio: 'combo' }), 'Desayuno / combo (combo) · $7.500')
+})
+
