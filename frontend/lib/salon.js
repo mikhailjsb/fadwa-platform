@@ -502,10 +502,18 @@ export function insigniaFidelizacion(m) {
   return f.tipo === 'club' ? 'Club' : 'Nuevo'
 }
 
+function textoDetalle(datos) {
+  const d = datos?.detail
+  if (typeof d === 'string' && d.trim()) return d
+  if (d && typeof d === 'object' && typeof d.detalle === 'string' && d.detalle.trim()) return d.detalle
+  return null
+}
+
 export function mensajeSalon(estado, datos) {
+  const detalle = textoDetalle(datos)
   if (estado === 403) return 'Tu rol puede ver el plano pero no cambiarlo.'
-  if (estado === 409) return typeof datos?.detail === 'string' ? datos.detail : 'Hay una cuenta abierta en esa mesa.'
-  if (estado === 422) return typeof datos?.detail === 'string' ? datos.detail : 'Revisa los datos: alguna mesa queda fuera del local.'
+  if (estado === 409) return detalle || 'Hay una cuenta abierta en esa mesa.'
+  if (estado === 422) return detalle || 'Revisa los datos: alguna mesa queda fuera del local.'
   if (estado === 404) return 'Ese dato ya no existe. Recarga el plano.'
   return 'No se pudo guardar. Intenta de nuevo.'
 }

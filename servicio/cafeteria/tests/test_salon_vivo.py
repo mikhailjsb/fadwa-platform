@@ -821,6 +821,137 @@ def test_unir_rechaza_canje_origen_y_socios_distintos(clientes):
     assert "socios distintos" in (socio_rech.json().get("detail") or {}).get("detalle", "").lower()
 
 
+def test_unir_rechaza_destino_sin_socio_y_origenes_con_socios_distintos(clientes):
+    """Destino sin socio + dos orígenes con socios distintos → 409 (no descarta al segundo)."""
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "MS1", "MS2", "MS3")
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "INSERT INTO fidelizacion_socios (empresa_id, id, identificador, nombre, nivel, saldo_puntos) "
+            "VALUES (%s, 'SOC-D1', 'd1@fadwa.cl', 'Socio D1', 'oro', 10), "
+            "(%s, 'SOC-D2', 'd2@fadwa.cl', 'Socio D2', 'plata', 10) ON CONFLICT DO NOTHING",
+            (EMP, EMP),
+        )
+    dest = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MS1"},
+                     headers=_hdr(f"sd-{uuid.uuid4().hex}"))
+    o1 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MS2"},
+                   headers=_hdr(f"so1-{uuid.uuid4().hex}"))
+    o2 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MS3"},
+                   headers=_hdr(f"so2-{uuid.uuid4().hex}"))
+    assert dest.status_code == 200 and o1.status_code == 200 and o2.status_code == 200
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE cuentas SET socio_fidelizacion_id = NULL WHERE empresa_id = %s AND id = %s",
+            (EMP, dest.json()["cuenta_id"]),
+        )
+        c.execute(
+            "UPDATE cuentas SET socio_fidelizacion_id = 'SOC-D1' WHERE empresa_id = %s AND id = %s",
+            (EMP, o1.json()["cuenta_id"]),
+        )
+        c.execute(
+            "UPDATE cuentas SET socio_fidelizacion_id = 'SOC-D2' WHERE empresa_id = %s AND id = %s",
+            (EMP, o2.json()["cuenta_id"]),
+        )
+    rech = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MS1", "MS2", "MS3"], "mesa_destino_id": "MS1"},
+        headers=_hdr(f"un-ds-{uuid.uuid4().hex}"),
+    )
+    assert rech.status_code == 409, rech.text
+    assert "socios distintos" in (rech.json().get("detail") or {}).get("detalle", "").lower()
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        socios = [
+            r[0]
+            for r in c.execute(
+                "SELECT socio_fidelizacion_id FROM cuentas WHERE empresa_id = %s AND id = ANY(%s) AND estado = 'abierta'",
+                (EMP, [dest.json()["cuenta_id"], o1.json()["cuenta_id"], o2.json()["cuenta_id"]]),
+            ).fetchall()
+        ]
+    assert set(socios) == {None, "SOC-D1", "SOC-D2"}
+
+
+def test_liberacion_tras_traslado_no_hereda_cierre_anterior(clientes):
+    """Origen por_limpiar por traslado: al marcar limpia, liberacion no toma un cierre previo."""
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "LT1", "LT2")
+
+    # Visita anterior en LT1: liquidar y marcar limpia.
+    previa = caja.post(
+        "/cafeteria/cuentas",
+        json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "LT1"},
+        headers=_hdr(f"lt-prev-{uuid.uuid4().hex}"),
+    )
+    assert previa.status_code == 200
+    cta_prev = previa.json()["cuenta_id"]
+    assert caja.post(
+        f"/cafeteria/cuentas/{cta_prev}/lineas",
+        json={"items": [{"producto_id": "latte", "cantidad": 1}]},
+        headers=_hdr(f"lt-lin-{uuid.uuid4().hex}"),
+    ).status_code == 200
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        total = int(c.execute(
+            "SELECT total_clp FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_prev),
+        ).fetchone()[0])
+    pago = caja.post(
+        f"/cafeteria/cuentas/{cta_prev}/pagos",
+        json={"medio": "efectivo", "monto_clp": total, "referencia_externa": f"EF-LT-{uuid.uuid4().hex[:6]}"},
+        headers=_hdr(f"lt-pag-{uuid.uuid4().hex}"),
+    )
+    assert pago.status_code == 200 and pago.json().get("liquidada") is True
+    assert caja.post(
+        f"{base}/mesas/LT1/estado", json={"estado": "libre"},
+        headers=_hdr(f"lt-lib-{uuid.uuid4().hex}"),
+    ).status_code == 200
+
+    # Nueva visita en LT1, traslado a LT2: origen queda por_limpiar sin cierre propio.
+    abierta = caja.post(
+        "/cafeteria/cuentas",
+        json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "LT1"},
+        headers=_hdr(f"lt-new-{uuid.uuid4().hex}"),
+    )
+    assert abierta.status_code == 200
+    cta_nueva = abierta.json()["cuenta_id"]
+    tras = caja.post(
+        f"{base}/mesas/LT1/trasladar", json={"mesa_destino_id": "LT2"},
+        headers=_hdr(f"lt-tr-{uuid.uuid4().hex}"),
+    )
+    assert tras.status_code == 200, tras.text
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id = 'LT1'",
+            (EMP,),
+        ).fetchone()[0] is True
+    limpia = caja.post(
+        f"{base}/mesas/LT1/estado", json={"estado": "libre"},
+        headers=_hdr(f"lt-limpia-{uuid.uuid4().hex}"),
+    )
+    assert limpia.status_code == 200, limpia.text
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        ev = c.execute(
+            "SELECT cuenta_id FROM mesa_sesion_eventos "
+            "WHERE empresa_id = %s AND mesa_id = 'LT1' AND tipo = 'liberacion' "
+            "ORDER BY creado_en DESC, id DESC LIMIT 1",
+            (EMP,),
+        ).fetchone()
+        assert ev is not None
+        assert ev[0] is None
+        # La visita anterior conserva su propia liberación; no se pisa con esta.
+        prev_lib = c.execute(
+            "SELECT cuenta_id FROM mesa_sesion_eventos "
+            "WHERE empresa_id = %s AND mesa_id = 'LT1' AND tipo = 'liberacion' AND cuenta_id = %s",
+            (EMP, cta_prev),
+        ).fetchone()
+        assert prev_lib is not None
+        # La cuenta trasladada sigue abierta en el destino.
+        assert c.execute(
+            "SELECT mesa_id, estado FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_nueva),
+        ).fetchone() == ("LT2", "abierta")
+
+
 def test_revertir_pago_tras_unir_cuentas_sin_canje_origen(clientes):
     """Unión limpia + pago + reversa reabre la cuenta destino (regresión)."""
     caja = clientes["caja"]

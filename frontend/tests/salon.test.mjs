@@ -74,6 +74,15 @@ test('estados y mensajes', () => {
   assert.equal(estadoMesa(mesa({ por_limpiar: true })), 'por_limpiar')
   assert.match(mensajeSalon(403), /pero no cambiarlo/)
   assert.match(mensajeSalon(409, { detail: '«Mesa 1» tiene una cuenta abierta' }), /cuenta abierta/)
+  assert.equal(
+    mensajeSalon(409, { detail: { codigo: 'transicion_invalida', detalle: 'no se puede unir: las cuentas tienen socios distintos del Club Fadwa; unifica el socio antes de unir' } }),
+    'no se puede unir: las cuentas tienen socios distintos del Club Fadwa; unifica el socio antes de unir',
+  )
+  assert.equal(
+    mensajeSalon(409, { detail: { codigo: 'transicion_invalida', detalle: 'no se puede unir: hay un pedido web pendiente de pago; confirma o anula el pago antes de unir las cuentas' } }),
+    'no se puede unir: hay un pedido web pendiente de pago; confirma o anula el pago antes de unir las cuentas',
+  )
+  assert.match(mensajeSalon(409, { detail: { codigo: 'transicion_invalida' } }), /cuenta abierta/)
 })
 
 test('estado operativo fino, minutos e insignia Club', async () => {

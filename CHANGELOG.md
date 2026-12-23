@@ -6,10 +6,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ### Corregido (salón / unión de cuentas / analítica)
 - **Unir cuentas y pedidos web:** rechaza con 409 si alguna cuenta tiene pedido QR pendiente de pago; si ya estaba pagado, `ver()` sigue `cuenta_unida_en_id` para no perder el seguimiento.
-- **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas.
+- **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas (incluye destino sin socio y dos orígenes con socios distintos).
 - **Trasladar/unir:** la mesa de origen queda `por_limpiar` (como dice el diálogo de `/salon`).
-- **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'` con la última cuenta liquidada; `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
+- **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'`; asocia `cuenta_id` solo si el último evento de limpieza/cierre de esa mesa es un cierre real. `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
 - **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
+- **Plano `/salon`:** los 409 muestran `detail.detalle` del backend en vez del texto genérico de cuenta abierta.
 
 ### Agregado
 - **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.

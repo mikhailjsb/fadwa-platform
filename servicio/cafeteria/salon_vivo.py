@@ -908,23 +908,20 @@ class SalonVivo(Nucleo):
                     (empresa_id, sucursal_id, mesa_id),
                 )
                 if estaba_por_limpiar:
-                    # Liberación del ciclo: asocia la última cuenta liquidada en la mesa.
-                    ultima = self.c.execute(
-                        "SELECT cuenta_id FROM mesa_sesion_eventos "
+                    # Solo asocia cuenta si el último cierre/limpieza de ESTA mesa
+                    # es un cierre real. Traslado/unión deja 'limpieza': no heredar
+                    # una visita cerrada anterior de la misma mesa.
+                    ultimo = self.c.execute(
+                        "SELECT tipo, cuenta_id FROM mesa_sesion_eventos "
                         "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s "
-                        "AND tipo = 'cierre' AND cuenta_id IS NOT NULL "
+                        "AND tipo IN ('cierre', 'limpieza') "
                         "ORDER BY creado_en DESC, id DESC LIMIT 1",
                         (empresa_id, sucursal_id, mesa_id),
                     ).fetchone()
-                    if ultima is None:
-                        ultima = self.c.execute(
-                            "SELECT id FROM cuentas "
-                            "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s "
-                            "AND estado = 'liquidada' "
-                            "ORDER BY liquidada_en DESC NULLS LAST, id DESC LIMIT 1",
-                            (empresa_id, sucursal_id, mesa_id),
-                        ).fetchone()
-                    cuenta_evento = ultima[0] if ultima else None
+                    if ultimo and ultimo[0] == "cierre" and ultimo[1]:
+                        cuenta_evento = ultimo[1]
+                    else:
+                        cuenta_evento = None
                     tipo_evento = "liberacion"
             else:
                 if cuenta is None:
@@ -1174,18 +1171,20 @@ class SalonVivo(Nucleo):
                         "no se puede unir: la cuenta de origen tiene canjes del Club Fadwa; "
                         "revierte el canje antes de unir"
                     )
-            socio_destino = destino.get("socio_fidelizacion_id")
-            for _, cta in origenes:
-                socio_origen = cta.get("socio_fidelizacion_id")
-                if socio_destino and socio_origen and socio_destino != socio_origen:
-                    raise TransicionInvalida(
-                        "no se puede unir: las cuentas tienen socios distintos del Club Fadwa; "
-                        "unifica el socio antes de unir"
-                    )
+            socios_distintos = {
+                cta.get("socio_fidelizacion_id")
+                for cta in involucradas
+                if cta.get("socio_fidelizacion_id")
+            }
+            if len(socios_distintos) > 1:
+                raise TransicionInvalida(
+                    "no se puede unir: las cuentas tienen socios distintos del Club Fadwa; "
+                    "unifica el socio antes de unir"
+                )
 
             dest_id = destino["cuenta_id"]
             comensales = int(destino.get("comensales") or 0)
-            socio = socio_destino
+            socio = destino.get("socio_fidelizacion_id")
             prefs = destino.get("preferencias_cliente")
             atendido = destino.get("atendido_por")
             pedida = destino.get("cuenta_pedida_en")
