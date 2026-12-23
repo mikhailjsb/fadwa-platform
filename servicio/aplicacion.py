@@ -211,6 +211,12 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
             from .cafeteria import push
             claves_push = push.ClavesVapid.desde_entorno(configuracion.vapid_private_key, configuracion.vapid_subject)
             app.state.hilo_push = push.iniciar_hilo(configuracion.database_url, claves_push)
+        if configuracion.tareas_de_fondo:
+            from .cafeteria import vigilancia_mercado
+            cfg_vigilancia = vigilancia_mercado.configuracion_desde_entorno()
+            if cfg_vigilancia:
+                app.state.hilo_vigilancia = vigilancia_mercado.iniciar_hilo(
+                    configuracion.database_url, aplicacion.nucleo.empresa.id, **cfg_vigilancia)
     logging.getLogger("servicio.sesion").info(
         "nucleo_empresa id=%s nombre=%s sintetica=%s",
         aplicacion.nucleo.empresa.id, aplicacion.nucleo.empresa.nombre, aplicacion.nucleo.empresa.es_sintetico,
