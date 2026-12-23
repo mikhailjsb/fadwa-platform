@@ -13,6 +13,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Plano `/salon`:** los 409 muestran `detail.detalle` del backend en vez del texto genérico de cuenta abierta.
 
 ### Agregado
+- **Posición de mercado y certificación de fuentes** (`GET /cafeteria/mercado/posicion`): por producto y tamaño equivalentes, un precio por competidor (el más reciente), mediana, mínimo y máximo, y dónde está Fadwa (sobre, bajo o en rango ±7 %), con solidez (3 o más competidores = sólida; 2 = baja; 1 = insuficiente) y hallazgos escritos. Deja fuera lo atípico (tortas enteras, bolsas de café). **Cobertura sincera:** cuántos negocios conocidos se ven y por qué falta el resto (sin web, solo red social o delivery, carta ilegible, por aprobar). **Certificación por fuente** (A, B, C, sin datos). Panel en «Competencia» de `/gestion`. Solo informativo: no cambia precios ni carta.
+- **`specs/referencias/fuentes-cafeterias-chillan.csv`:** fuentes certificadas con el colector real (Fuente Alemana, Casa Chocolate, Cioccolata y Santa Fernanda: de 12 sitios probados, 4 entregan precios de cafetería) y las descartadas con su motivo. Las filas `registrar = si` se registran solas como fuentes pendientes; varias URLs de un mismo negocio comparten competidor para que no cuente doble.
+
+### Corregido
+- **Extractor:** tiendas con el nombre en un encabezado y el precio en la línea siguiente («From: $30.800», símbolo `$` y número en `<span>` distintos), tamaños de pastelería («12 porciones», «entera», «familiar»), café en bolsa separado del café de carta, catálogo de pastelería afinado (torta, pie, cheesecake, tiramisú, galleta, alfajor, muffin y berlín dejan de mezclarse), hasta 5 redirecciones.
+
+### Agregado
 - **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.
 - **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
 
