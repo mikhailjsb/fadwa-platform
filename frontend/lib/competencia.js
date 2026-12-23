@@ -180,3 +180,17 @@ export function textoConclusion(filas = []) {
   return 'Aún no hay productos comparables con 2 o más competidores: los hallazgos serían hipótesis.'
 }
 
+// Vista previa de una fuente (#258): qué leería el colector, para decidir antes de aprobar. Nunca guarda nada.
+export function lineasVistaPrevia(p) {
+  if (!p) return []
+  if (!p.leida) return [`No se pudo leer: ${p.motivo}.`]
+  const l = [p.mensaje]
+  if (p.nombre_comercial) l.unshift(`Negocio: ${p.nombre_comercial}.`)
+  l.push(`${p.lineas_con_precio} líneas con precio; ${p.de_cafeteria} de cafetería; ${p.comparables} con tamaño (comparables).`)
+  return l
+}
+
+export function textoEjemploPrecio(e) {
+  return `${e.producto}${e.variante ? ` ${e.variante}` : ''}${e.tipo_precio && e.tipo_precio !== 'regular' ? ` (${e.tipo_precio})` : ''} · $${Number(e.precio_clp).toLocaleString('es-CL')}`
+}
+

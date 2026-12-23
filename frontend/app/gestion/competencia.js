@@ -10,7 +10,7 @@ import {
   ETIQUETA_NOTA, ETIQUETA_SOLIDEZ, textoConclusion, textoCobertura, textoPosicion,
   textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
   textoDisparadaPor, textoEstadoCorrida, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
@@ -94,6 +94,26 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         cuerpo: { zona: zona.trim(), categoria: categoria.trim(), limite: 50 },
       })
       setResultado(r.estado === 200 ? resumenDescubrimiento(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const [previas, setPrevias] = useState({})
+
+  async function verPrevia(id) {
+    setPrevias((p) => ({ ...p, [id]: { cargando: true } }))
+    const r = await api(`${BASE}/fuentes/${encodeURIComponent(id)}/vista-previa`).catch(() => null)
+    setPrevias((p) => ({ ...p, [id]: r && r.estado === 200 ? r.datos : { leida: false, motivo: r ? mensajeError(r.estado, r.datos) : 'no hay conexión con el sistema' } }))
+  }
+
+  async function decidirFuente(id, aprobar) {
+    setOcupado(true)
+    setResVigilancia('')
+    try {
+      const r = await api(`${BASE}/fuentes/${encodeURIComponent(id)}/${aprobar ? 'aprobar' : 'revocar'}`, { metodo: 'POST', cuerpo: { motivo: motivoAprobar.trim() } })
+      setResVigilancia(r.estado === 200 ? (aprobar ? 'Fuente aprobada: se leerá en la próxima revisión.' : 'Fuente rechazada: no se leerá.') : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
     } finally {
       setOcupado(false)
@@ -400,10 +420,28 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               {porAprobar.length > 0 && (
                 <div data-testid="aprobar-fuentes">
                   <p><strong>{porAprobar.length}</strong> {porAprobar.length === 1 ? 'fuente descubierta espera' : 'fuentes descubiertas esperan'} tu aprobación:</p>
-                  <ul className="lista">{porAprobar.slice(0, 8).map((f) => <li key={f.fuente_id}><span className="chico">{f.url}</span></li>)}</ul>
-                  {porAprobar.length > 8 && <p className="chico">y {porAprobar.length - 8} más…</p>}
+                  <ul className="lista" data-testid="fuentes-por-aprobar">{porAprobar.slice(0, 12).map((f) => (
+                    <li key={f.fuente_id} style={{ display: 'block' }}>
+                      <div className="fila" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                        <span className="chico">{f.url}</span>
+                        <span className="fila" style={{ flexWrap: 'wrap' }}>
+                          <button type="button" disabled={ocupado || previas[f.fuente_id]?.cargando} onClick={() => verPrevia(f.fuente_id)} data-testid={`previa-${f.fuente_id}`}>Ver qué leería</button>
+                          <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={() => decidirFuente(f.fuente_id, true)}>Aprobar</button>
+                          <button type="button" className="peligro" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={() => decidirFuente(f.fuente_id, false)}>Rechazar</button>
+                        </span>
+                      </div>
+                      {previas[f.fuente_id] && (previas[f.fuente_id].cargando
+                        ? <p className="chico">Leyendo el sitio…</p>
+                        : (
+                          <div data-testid="vista-previa">
+                            {lineasVistaPrevia(previas[f.fuente_id]).map((l, i) => <p key={i} className="chico">{l}</p>)}
+                            {previas[f.fuente_id].ejemplos?.length > 0 && <ul className="lista">{previas[f.fuente_id].ejemplos.map((e, i) => <li key={i}><span className="chico">{textoEjemploPrecio(e)}</span></li>)}</ul>}
+                            <p className="chico">Solo es una lectura de prueba: no se guarda nada.</p>
+                          </div>))}
+                    </li>))}</ul>
+                  {porAprobar.length > 12 && <p className="chico">y {porAprobar.length - 12} más…</p>}
                   <div className="fila">
-                    <label>Motivo de la aprobación<input value={motivoAprobar} onChange={(e) => setMotivoAprobar(e.target.value)} minLength={5} maxLength={300} /></label>
+                    <label>Motivo (de la aprobación o del rechazo)<input value={motivoAprobar} onChange={(e) => setMotivoAprobar(e.target.value)} minLength={5} maxLength={300} /></label>
                     <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={aprobarDescubiertas}>Aprobar todas</button>
                   </div>
                 </div>
