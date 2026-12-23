@@ -1,0 +1,208 @@
+{
+  "commit": "9f7cc289c88ad0af624b83f8f7ec16ae63a468bd",
+  "arbol_modificado": true,
+  "rama": "cursor/clientes-fidelizacion-integral-5338",
+  "ambiente": "local",
+  "fecha_utc": "2026-12-23T02:27:02+00:00",
+  "duracion_s": 10.692,
+  "python": "3.12.3",
+  "postgres": "configurado",
+  "comando": "-m pytest -q --junitxml=/agent/repos/fadwa-platform/evidence/runs/20261223T022702Z_9f7cc289.xml -o junit_family=xunit1 servicio/cafeteria/tests/test_clientes_fidelizacion_integral.py servicio/cafeteria/tests/test_fidelizacion_ledger.py servicio/cafeteria/tests/test_api_fidelizacion_ledger.py servicio/cafeteria/tests/test_salon_vivo.py servicio/cafeteria/tests/test_api_cortes_kardex.py servicio/cafeteria/tests/test_fidelizacion_match.py",
+  "codigo_salida": 0,
+  "resumen": {
+    "PASS": 19,
+    "FAIL": 0,
+    "ERROR": 0,
+    "SKIPPED": 0
+  },
+  "casos": [
+    {
+      "caso": "servicio.cafeteria.tests.test_clientes_fidelizacion_integral::test_alta_rapida_vinculo_cobro_acumulacion_canje_y_reversa",
+      "requisitos": [
+        "RF-051"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.581,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_clientes_fidelizacion_integral::test_permisos_caja_vs_administracion",
+      "requisitos": [
+        "RF-051"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.026,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_clientes_fidelizacion_integral::test_migracion_0152_idempotente_y_reversible",
+      "requisitos": [
+        "RF-051"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.587,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_clientes_fidelizacion_integral::test_http_caja_alta_vinculo_cobro_canje",
+      "requisitos": [
+        "RF-051"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 1.581,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_fidelizacion_ledger::test_ca_13_01_idempotencia_venta_reversa_opt_out_y_migracion_reconciliada",
+      "requisitos": [
+        "RF-051",
+        "SDD-13"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.516,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_fidelizacion_ledger::test_ca_13_01_canjes_concurrentes_nunca_sobregiran",
+      "requisitos": [
+        "RF-051",
+        "SDD-13"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.037,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_fidelizacion_ledger::test_migracion_0136_se_revierte_y_se_vuelve_a_aplicar",
+      "requisitos": [
+        "RF-051",
+        "SDD-13"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.571,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_api_fidelizacion_ledger::test_http_fidelizacion_ledger_opt_out_y_migracion",
+      "requisitos": [
+        "RF-051",
+        "SDD-13"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 1.517,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_salon_en_vivo_senales_asignacion_y_permisos",
+      "requisitos": [
+        "RF-090"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 1.876,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_inteligencia_salon_kpis_y_export_tz_utc",
+      "requisitos": [
+        "RF-090"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.065,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_derivar_estado_y_enmascarar",
+      "requisitos": [],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.0,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_club_por_celular_y_dashboard_sin_inyectar_socio",
+      "requisitos": [
+        "RF-090"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.187,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_desvincular_club_persiste_tras_get_y_no_muta_version",
+      "requisitos": [
+        "RF-090"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.15,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_salon_oculta_pii_cliente_a_bodega_y_produccion",
+      "requisitos": [
+        "RF-090"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.105,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_salon_vivo::test_migracion_0150_se_revierte_y_se_vuelve_a_aplicar",
+      "requisitos": [],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.537,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_api_cortes_kardex::test_corte_x_parcial_y_corte_z_al_cerrar",
+      "requisitos": [
+        "RF-040"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 1.268,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_api_cortes_kardex::test_productos_rapidos_y_busqueda_clientes_desde_caja",
+      "requisitos": [
+        "RF-040"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.056,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_api_cortes_kardex::test_cajero_no_ve_costos_en_kardex_ni_inteligencia",
+      "requisitos": [
+        "RF-075"
+      ],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.176,
+      "hallazgo": ""
+    },
+    {
+      "caso": "servicio.cafeteria.tests.test_fidelizacion_match::test_variantes_identificador_telefono_cubre_formatos_chilenos",
+      "requisitos": [],
+      "esperado": "PASS",
+      "observado": "PASS",
+      "duracion_s": 0.001,
+      "hallazgo": ""
+    }
+  ]
+}

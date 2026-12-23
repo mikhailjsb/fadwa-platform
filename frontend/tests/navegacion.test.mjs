@@ -48,6 +48,8 @@ test('gestión separa productivos y simulación por sección', () => {
   const finanzas = secciones.find((s) => s.id === 'finanzas')
   assert.ok(finanzas.pestanas.some(([id]) => id === 'pasarelas'))
   assert.equal(pestanaEsSimulacion(finanzas.pestanas.find(([id]) => id === 'pasarelas')[2]), false)
+  const clientes = secciones.find((s) => s.id === 'clientes')
+  assert.equal(clientes.pestanas.find(([id]) => id === 'fidelizacion')[1], 'Fidelización y Club')
 })
 
 test('leerParamsGestion y bodega interpretan query de pilares', () => {

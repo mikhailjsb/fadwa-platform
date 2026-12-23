@@ -12,6 +12,7 @@ import {
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
 import PlanoSalon from './plano.js'
+import { normalizarTelefonoCl } from '../../lib/telefono_cl.js'
 
 // Plano del salón: ver cómo está el local y, quien lo administra, ubicar y mover las mesas (eventos) y guardar distribuciones.
 export default function Salon() {
@@ -38,6 +39,8 @@ export default function Salon() {
   const [clubResultados, setClubResultados] = useState([])
   const [clubBuscando, setClubBuscando] = useState(false)
   const [preferenciasRapidas, setPreferenciasRapidas] = useState('')
+  const [altaClubNombre, setAltaClubNombre] = useState('')
+  const [altaClubTel, setAltaClubTel] = useState('')
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
@@ -128,6 +131,8 @@ export default function Salon() {
     setClubQ('')
     setClubResultados([])
     setPreferenciasRapidas(elegida?.fidelizacion?.preferencias || '')
+    setAltaClubNombre('')
+    setAltaClubTel('')
   }, [elegida?.mesa_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -684,6 +689,59 @@ export default function Salon() {
                               </label>
                             </>
                           )}
+                          <form
+                            className="alta-rapida-club"
+                            data-testid="alta-rapida-club"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              const nombre = altaClubNombre.trim()
+                              const tel = normalizarTelefonoCl(altaClubTel)
+                              if (nombre.length < 2) {
+                                setAviso({ tipo: 'error', texto: 'Escribe el nombre para inscribir al Club.' })
+                                return
+                              }
+                              if (!tel) {
+                                setAviso({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
+                                return
+                              }
+                              operarMesa(
+                                `salon-alta-${elegida.mesa_id}-${tel}`,
+                                `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                {
+                                  telefono: tel,
+                                  nombre,
+                                  preferencias: preferenciasRapidas.trim() || null,
+                                },
+                                `${nombre} quedó inscrito en el Club y vinculado a la mesa.`,
+                              )
+                              setAltaClubNombre('')
+                              setAltaClubTel('')
+                            }}
+                          >
+                            <p className="chico" style={{ margin: 0 }}>Alta rápida</p>
+                            <label>Nombre
+                              <input
+                                value={altaClubNombre}
+                                disabled={ocupado}
+                                autoComplete="name"
+                                onChange={(e) => setAltaClubNombre(e.target.value)}
+                              />
+                            </label>
+                            <label>Celular +56 9
+                              <input
+                                type="tel"
+                                inputMode="tel"
+                                value={altaClubTel}
+                                disabled={ocupado}
+                                placeholder="+56 9 1234 5678"
+                                autoComplete="tel"
+                                onChange={(e) => setAltaClubTel(e.target.value)}
+                              />
+                            </label>
+                            <button type="submit" className="primario" disabled={ocupado || altaClubNombre.trim().length < 2 || !altaClubTel.trim()}>
+                              Inscribir y vincular
+                            </button>
+                          </form>
                           <label>Preferencias rápidas
                             <input
                               type="text"

@@ -85,7 +85,7 @@ export const SECCIONES_GESTION = [
     pestanas: [
       ['inteligencia', 'Ventas y márgenes'],
       ['inteligencia_salon', 'Inteligencia de salón'],
-      ['fidelizacion', 'Fidelización y puntos'],
+      ['fidelizacion', 'Fidelización y Club'],
       ['credito', 'Crédito empresas', { simulacion: true }],
       ['mercado', 'Mercado y eventos'],
       ['competencia', 'Competencia'],

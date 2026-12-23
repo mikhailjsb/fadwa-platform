@@ -1,0 +1,74 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  avisoPuntosGanados,
+  catalogoCanjeable,
+  cuerpoVinculoCliente,
+  etiquetaClub,
+  metricasClub,
+  nombreCanal,
+  nombreNivelClub,
+} from '../lib/clientes.js'
+import { SECCIONES_GESTION } from '../lib/navegacion.js'
+
+test('etiqueta Club Fadwa muestra nivel y puntos', () => {
+  assert.equal(etiquetaClub({ nivel: 'plata', saldo_puntos: 320 }), 'Club Fadwa · Plata · 320 pts')
+  assert.equal(etiquetaClub(null), '')
+  assert.equal(nombreNivelClub('oro'), 'Oro')
+  assert.equal(nombreCanal('salon'), 'Salón')
+})
+
+test('aviso de puntos al cobrar usa el texto de caja', () => {
+  assert.equal(avisoPuntosGanados({ puntos_ganados: 12, saldo_puntos: 80 }), 'Sumaste 12 puntos. Saldo: 80')
+  assert.equal(avisoPuntosGanados({}), '')
+  assert.equal(avisoPuntosGanados(null), '')
+})
+
+test('catálogo canjeable filtra por saldo y beneficios activos', () => {
+  const catalogo = [
+    { codigo: 'te-sobre', nombre: 'Té', puntos: 150, activa: true },
+    { codigo: 'cafe-grano', nombre: 'Café', puntos: 500, activa: true },
+    { codigo: 'viejo', nombre: 'Baja', puntos: 10, activa: false },
+  ]
+  assert.deepEqual(catalogoCanjeable(catalogo, 200).map((b) => b.codigo), ['te-sobre'])
+  assert.deepEqual(catalogoCanjeable(catalogo, 20), [])
+})
+
+test('cuerpo de vínculo prefiere cliente_id y si no socio_id', () => {
+  assert.deepEqual(cuerpoVinculoCliente({ cliente_id: 'CLI-1', club: { socio_id: 'SOC-1' } }), { cliente_id: 'CLI-1' })
+  assert.deepEqual(cuerpoVinculoCliente({ club: { socio_id: 'SOC-9' } }), { socio_id: 'SOC-9' })
+  assert.equal(cuerpoVinculoCliente({}), null)
+})
+
+test('métricas Club leen clientes_club o fidelizacion', () => {
+  const comercial = metricasClub({
+    clientes_club: {
+      pct_ventas_club: 40.5,
+      ticket_club_clp: 8000,
+      ticket_nuevos_clp: 5000,
+      tasa_recurrencia_pct: 25,
+      top_clientes: [{ socio_id: 'S1', nombre: 'Ana' }],
+      canales: { salon: 3, mostrador: 1, web: 0 },
+    },
+  })
+  assert.equal(comercial.pct_ventas_club, 40.5)
+  assert.equal(comercial.top_clientes[0].nombre, 'Ana')
+  const salon = metricasClub({
+    fidelizacion: {
+      pct_ventas_club: 33,
+      ticket_club_clp: 7000,
+      ticket_nuevos_clp: 4100,
+      top_clientes: [{ nombre: 'Luis' }],
+      canales: { salon: 2 },
+      recompra_30d: { pct_recurrentes: 18 },
+    },
+  })
+  assert.equal(salon.tasa_recurrencia_pct, 18)
+  assert.equal(metricasClub({}), null)
+})
+
+test('la pestaña de gestión se llama Fidelización y Club', () => {
+  const clientes = SECCIONES_GESTION.find((s) => s.id === 'clientes')
+  const pestana = clientes.pestanas.find(([id]) => id === 'fidelizacion')
+  assert.equal(pestana[1], 'Fidelización y Club')
+})

@@ -404,6 +404,7 @@ class ClienteMesaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     socio_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     telefono: StrictStr | None = Field(default=None, min_length=8, max_length=20)
+    nombre: StrictStr | None = Field(default=None, min_length=2, max_length=120)
     preferencias: StrictStr | None = Field(default=None, max_length=240)
 
 
@@ -493,5 +494,5 @@ def vincular_cliente_mesa(
         return vivo.vincular_cliente(
             actor, empresa, sucursal_id, mesa_id,
             socio_id=datos.socio_id, telefono=datos.telefono,
-            preferencias=datos.preferencias, clave=clave,
+            nombre=datos.nombre, preferencias=datos.preferencias, clave=clave,
         )

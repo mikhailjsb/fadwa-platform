@@ -1,8 +1,12 @@
 """Ledger de fidelización, canje concurrente sin sobregiro, opt-out y migración reconciliada (RF-051, SDD-13 CA-13.01)."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from ..core.permisos import Actor, NoEncontrado
+from .. import fidelizacion as fid_reglas
 from .operacion import Nucleo, TransicionInvalida, _id
+from .telefono_cl import es_telefono_cl, normalizar_telefono_cl
 
 
 class FidelizacionLedger(Nucleo):
@@ -15,6 +19,8 @@ class FidelizacionLedger(Nucleo):
         nom = (nombre or "").strip()
         if not ident or not nom:
             raise TransicionInvalida("identificador y nombre son obligatorios")
+        if es_telefono_cl(ident):
+            ident = normalizar_telefono_cl(ident).lower()
 
         def operacion():
             existe = self.c.execute(
@@ -36,6 +42,197 @@ class FidelizacionLedger(Nucleo):
         with self.c.transaction():
             return self._ejecutar(actor, empresa_id, clave, "registrar_socio_fidelizacion",
                                   {"identificador": ident, "nombre": nom, "nivel": nivel}, operacion)
+
+    def _recalcular_nivel(self, empresa_id: str, socio_id: str, reglas: dict) -> str | None:
+        """Actualiza el nivel del socio según gasto histórico liquidado y umbrales publicados."""
+        if not reglas or "niveles" not in reglas:
+            return None
+        gasto = self.c.execute(
+            "SELECT COALESCE(SUM(pagado_clp), 0) FROM cuentas "
+            "WHERE empresa_id = %s AND socio_fidelizacion_id = %s AND estado = 'liquidada'",
+            (empresa_id, socio_id),
+        ).fetchone()[0]
+        nivel = fid_reglas.nivel_por_gasto(reglas, int(gasto or 0))
+        clave = nivel["clave"]
+        self.c.execute(
+            "UPDATE fidelizacion_socios SET nivel = %s, actualizado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND id = %s",
+            (clave, empresa_id, socio_id),
+        )
+        return clave
+
+    def acumular_por_liquidacion(
+        self, actor: Actor, empresa_id: str, socio_id: str, monto_clp: int, referencia_venta: str,
+    ) -> dict | None:
+        """Acredita puntos al liquidar una venta. Sin chequeo de permiso (ya validado en cobro). Idempotente."""
+        ref = (referencia_venta or "").strip()
+        if not ref or monto_clp <= 0:
+            return None
+        previa = self.c.execute(
+            "SELECT id, puntos FROM fidelizacion_movimientos "
+            "WHERE empresa_id = %s AND tipo = 'acumulacion' AND referencia_venta = %s",
+            (empresa_id, ref),
+        ).fetchone()
+        socio = self.c.execute(
+            "SELECT saldo_puntos, nivel FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s FOR UPDATE",
+            (empresa_id, socio_id),
+        ).fetchone()
+        if socio is None:
+            return None
+        if previa is not None:
+            return {
+                "movimiento_id": previa[0], "puntos": int(previa[1]), "saldo_puntos": int(socio[0]),
+                "nivel": socio[1], "repetido": True,
+            }
+        activa = fid_reglas.obtener_activa(self.c, empresa_id)
+        if activa is None:
+            return None
+        nivel_clave = socio[1] or "bronce"
+        try:
+            calc = fid_reglas.calcular_puntos_compra(
+                activa.reglas, int(monto_clp), nivel_clave, datetime.now(timezone.utc),
+            )
+        except ValueError:
+            return None
+        puntos = int(calc["puntos"])
+        if puntos <= 0:
+            return {"movimiento_id": None, "puntos": 0, "saldo_puntos": int(socio[0]), "nivel": nivel_clave, "repetido": False}
+        mid = _id("FMO")
+        self.c.execute(
+            "INSERT INTO fidelizacion_movimientos "
+            "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, version_reglas, motivo, actor) "
+            "VALUES (%s, %s, %s, 'acumulacion', %s, %s, %s, %s, %s)",
+            (empresa_id, mid, socio_id, puntos, ref, activa.version,
+             "acumulación automática por cobro", actor.usuario_id),
+        )
+        nuevo_saldo = self.c.execute(
+            "UPDATE fidelizacion_socios SET saldo_puntos = saldo_puntos + %s, actualizado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND id = %s RETURNING saldo_puntos",
+            (puntos, empresa_id, socio_id),
+        ).fetchone()[0]
+        nuevo_nivel = self._recalcular_nivel(empresa_id, socio_id, activa.reglas) or nivel_clave
+        self._auditar(actor, empresa_id, None, "acumular_puntos_cobro", "socio_fidelizacion", socio_id,
+                      datos={"movimiento_id": mid, "puntos": puntos, "referencia_venta": ref, "nivel": nuevo_nivel})
+        return {
+            "movimiento_id": mid, "puntos": puntos, "saldo_puntos": int(nuevo_saldo),
+            "nivel": nuevo_nivel, "repetido": False,
+            "detalle_calculo": calc, "version_reglas": activa.version,
+        }
+
+    def revertir_por_referencia(self, actor: Actor, empresa_id: str, referencia_venta: str, motivo: str) -> dict:
+        """Revierte acumulación y canjes ligados a una venta. Idempotente por tipo+referencia."""
+        ref = (referencia_venta or "").strip()
+        if not ref:
+            return {"revertidos": [], "repetido": True}
+        movs = self.c.execute(
+            "SELECT id, socio_id, tipo, puntos FROM fidelizacion_movimientos "
+            "WHERE empresa_id = %s AND referencia_venta = %s AND tipo IN ('acumulacion', 'canje') "
+            "ORDER BY creado_en",
+            (empresa_id, ref),
+        ).fetchall()
+        if not movs:
+            return {"revertidos": [], "repetido": False}
+        socio_id = movs[0][1]
+        socio = self.c.execute(
+            "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s FOR UPDATE",
+            (empresa_id, socio_id),
+        ).fetchone()
+        if socio is None:
+            return {"revertidos": [], "repetido": False}
+        previa = self.c.execute(
+            "SELECT id, puntos FROM fidelizacion_movimientos "
+            "WHERE empresa_id = %s AND tipo = 'reversa' AND referencia_venta = %s",
+            (empresa_id, ref),
+        ).fetchone()
+        if previa is not None:
+            return {
+                "movimiento_id": previa[0], "puntos": int(previa[1]), "saldo_puntos": int(socio[0]),
+                "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": True,
+            }
+        # Acumulación > 0; canje < 0. La reversa aplica el inverso del neto.
+        neto = sum(int(m[3]) for m in movs)
+        delta = -neto
+        saldo = int(socio[0])
+        if delta == 0:
+            return {
+                "movimiento_id": None, "puntos": 0, "saldo_puntos": saldo,
+                "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": False,
+            }
+        if saldo + delta < 0:
+            raise TransicionInvalida("saldo insuficiente para revertir puntos de la venta")
+        mid = _id("FMO")
+        self.c.execute(
+            "INSERT INTO fidelizacion_movimientos "
+            "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
+            "VALUES (%s, %s, %s, 'reversa', %s, %s, %s, %s)",
+            (empresa_id, mid, socio_id, delta, ref, (motivo or "reversa de venta").strip(), actor.usuario_id),
+        )
+        nuevo_saldo = self.c.execute(
+            "UPDATE fidelizacion_socios SET saldo_puntos = saldo_puntos + %s, actualizado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND id = %s RETURNING saldo_puntos",
+            (delta, empresa_id, socio_id),
+        ).fetchone()[0]
+        self._auditar(actor, empresa_id, None, "revertir_puntos_venta", "socio_fidelizacion", socio_id,
+                      motivo=(motivo or "").strip(),
+                      datos={"movimiento_id": mid, "puntos": delta, "referencia_venta": ref})
+        return {
+            "movimiento_id": mid, "puntos": delta, "saldo_puntos": int(nuevo_saldo),
+            "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": False,
+        }
+
+    def canjear_en_cuenta(
+        self, actor: Actor, empresa_id: str, socio_id: str, puntos: int, recompensa: str, referencia_venta: str,
+    ) -> dict:
+        """Canje idempotente ligado a una cuenta (`referencia_venta`). Permiso canjear_en_caja u operar_fidelizacion."""
+        from ..core.permisos import PERMISOS, Denegado
+        aplicables = [m for m in actor.membresias if m.empresa_id == empresa_id]
+        if not any(
+            "canjear_en_caja" in PERMISOS.get(m.rol, ()) or "operar_fidelizacion" in PERMISOS.get(m.rol, ())
+            for m in aplicables
+        ):
+            raise Denegado("el rol no permite 'canjear_en_caja'")
+        if isinstance(puntos, bool) or not isinstance(puntos, int) or puntos <= 0:
+            raise TransicionInvalida("los puntos a canjear deben ser entero positivo")
+        rec = (recompensa or "").strip()
+        ref = (referencia_venta or "").strip()
+        if not rec or not ref:
+            raise TransicionInvalida("recompensa y referencia de venta son obligatorias")
+        previo = self.c.execute(
+            "SELECT id, puntos FROM fidelizacion_movimientos "
+            "WHERE empresa_id = %s AND tipo = 'canje' AND referencia_venta = %s",
+            (empresa_id, ref),
+        ).fetchone()
+        socio = self.c.execute(
+            "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s FOR UPDATE",
+            (empresa_id, socio_id),
+        ).fetchone()
+        if socio is None:
+            raise NoEncontrado("recurso no encontrado")
+        if previo is not None:
+            return {
+                "movimiento_id": previo[0], "puntos": int(previo[1]), "saldo_puntos": int(socio[0]),
+                "recompensa": rec, "repetido": True,
+            }
+        if int(socio[0]) < puntos:
+            raise TransicionInvalida(f"saldo insuficiente ({socio[0]} < {puntos})")
+        mid = _id("FMO")
+        self.c.execute(
+            "INSERT INTO fidelizacion_movimientos "
+            "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
+            "VALUES (%s, %s, %s, 'canje', %s, %s, %s, %s)",
+            (empresa_id, mid, socio_id, -puntos, ref, f"canje: {rec}", actor.usuario_id),
+        )
+        nuevo_saldo = self.c.execute(
+            "UPDATE fidelizacion_socios SET saldo_puntos = saldo_puntos - %s, actualizado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND id = %s RETURNING saldo_puntos",
+            (puntos, empresa_id, socio_id),
+        ).fetchone()[0]
+        self._auditar(actor, empresa_id, None, "canjear_puntos_caja", "socio_fidelizacion", socio_id,
+                      datos={"movimiento_id": mid, "puntos": -puntos, "recompensa": rec, "referencia_venta": ref})
+        return {
+            "movimiento_id": mid, "puntos": -puntos, "saldo_puntos": int(nuevo_saldo),
+            "recompensa": rec, "repetido": False,
+        }
 
     def configurar_opt_out(self, actor: Actor, empresa_id: str, socio_id: str, opt_out: bool) -> dict:
         actor.exigir("operar_fidelizacion", empresa_id, None)

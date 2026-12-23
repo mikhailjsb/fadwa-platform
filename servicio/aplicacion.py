@@ -128,6 +128,7 @@ from .cafeteria import rutas_inteligencia_mercado  # noqa: E402
 from .cafeteria import rutas_correcciones  # noqa: E402
 from .cafeteria import rutas_financiamiento  # noqa: E402
 from .cafeteria import rutas_fidelizacion_ledger  # noqa: E402
+from .cafeteria import rutas_clientes  # noqa: E402
 from .cafeteria import rutas_conciliacion_getnet  # noqa: E402
 from .cafeteria import rutas_pasarelas  # noqa: E402
 from .cafeteria import rutas_webhooks_pasarelas  # noqa: E402
@@ -359,6 +360,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_correcciones.router)
     app.include_router(rutas_financiamiento.router)
     app.include_router(rutas_fidelizacion_ledger.router)
+    app.include_router(rutas_clientes.router)
     app.include_router(rutas_descongelacion.router)
     app.include_router(rutas_contabilidad.router)
     app.include_router(rutas_personal.router)
