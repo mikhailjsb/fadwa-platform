@@ -122,7 +122,8 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
         aplicar_migraciones(_url(nombre))
         rev = DIRECTORIO_MIGRACIONES / "reversiones"
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            # 0154 referencia producto_variantes: hay que revertir el radar antes de 0137.
+            # 0155 y 0154 van después de 0137; 0154 referencia producto_variantes.
+            c.execute((rev / "0155_salon_ciclo_analitica.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0154_radar_comercial.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0137_carta_comercial_variantes.sql").read_text(encoding="utf-8"))
             assert c.execute(
@@ -131,6 +132,7 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
         assert aplicar_migraciones(_url(nombre)) == [
             "0137_carta_comercial_variantes",
             "0154_radar_comercial",
+            "0155_salon_ciclo_analitica",
         ]
         with psycopg.connect(_url(nombre)) as c:
             assert c.execute("SELECT to_regclass('producto_variantes')").fetchone()[0] == "producto_variantes"
