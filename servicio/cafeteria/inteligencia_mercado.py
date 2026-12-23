@@ -23,6 +23,7 @@ Reglas del dominio (SDD-14):
 from __future__ import annotations
 
 import hashlib
+from urllib.parse import urlsplit, urlunsplit
 import math
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -56,6 +57,15 @@ def _sha256(texto: str) -> str:
 
 def _detectar_inyeccion(texto: str) -> bool:
     return bool(PATRON_INYECCION.search(texto or ""))
+
+
+def normalizar_url_fuente(url: str | None) -> str:
+    """Esquema y dominio en minúsculas (no distinguen mayúsculas); la ruta y los parámetros se conservan tal cual (sí pueden
+    distinguirlas); sin `/` final ni fragmento. Antes todo pasaba a minúsculas y podía apuntar a otra página (#268)."""
+    partes = urlsplit((url or "").strip())
+    if not partes.scheme or not partes.netloc:
+        return (url or "").strip()
+    return urlunsplit((partes.scheme.lower(), partes.netloc.lower(), partes.path.rstrip("/"), partes.query, ""))
 
 
 def validar_salida_ia(salida: dict) -> dict:
@@ -258,7 +268,7 @@ class InteligenciaMercado(Nucleo):
             raise TransicionInvalida("solo objetivos comerciales: prohibido registrar fuentes de perfiles personales")
         if metodo not in METODOS_FUENTE:
             raise TransicionInvalida(f"método de fuente inválido: {metodo}")
-        url_norm = (url or "").strip().lower().rstrip("/")
+        url_norm = normalizar_url_fuente(url)
         if not url_norm.startswith(("https://", "http://")):
             raise TransicionInvalida("la URL de la fuente debe iniciar con https:// o http://")
         if not (licencia or "").strip() or not (responsable or "").strip():
@@ -271,7 +281,7 @@ class InteligenciaMercado(Nucleo):
             ).fetchone() is None:
                 raise NoEncontrado("recurso no encontrado")
             dup = self.c.execute(
-                "SELECT id FROM mi_fuentes WHERE empresa_id = %s AND url = %s", (empresa_id, url_norm)
+                "SELECT id FROM mi_fuentes WHERE empresa_id = %s AND lower(url) = lower(%s)", (empresa_id, url_norm)
             ).fetchone()
             if dup is not None:
                 raise TransicionInvalida(f"fuente duplicada ({dup[0]})")

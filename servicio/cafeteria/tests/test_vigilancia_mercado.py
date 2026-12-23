@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, timedelta
 
 import pytest
 
@@ -301,3 +302,49 @@ def test_el_archivo_de_fuentes_certificadas_es_consistente():
     registradas = vm.cargar_semillas_archivo()
     assert len(registradas) == sum(1 for f in filas if f["registrar"] == "si") >= 4
     assert not any("facebook" in u or "instagram" in u for _, u in registradas)
+
+
+def test_la_url_de_la_fuente_conserva_las_mayusculas_de_la_ruta_y_no_duplica(c, sucursal):  # noqa: F811
+    """#268: antes toda la URL pasaba a minúsculas y la ruta de una carta podía dejar de existir."""
+    from servicio.cafeteria.inteligencia_mercado import normalizar_url_fuente
+    assert normalizar_url_fuente("https://Ejemplo.CL/Carta/Menu/?x=Y#frag") == "https://ejemplo.cl/Carta/Menu?x=Y"
+    assert normalizar_url_fuente("HTTPS://A.cl/") == "https://a.cl" and normalizar_url_fuente("  https://a.cl/B  ") == "https://a.cl/B"
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    admin = actor(c, "u-admin")
+    comp = mi.registrar_competidor(admin, EMP, f"Mayúsculas {suf}", "cafeteria", "Chillán", clave=uuid.uuid4().hex)
+    f = mi.registrar_fuente(admin, EMP, comp["competidor_id"], f"https://Sitio-{suf}.CL/Carta/Desayunos/", "web_publica", "Equipo", "Carta pública",
+                            uso_comercial=True, vigencia_hasta=date.today() + timedelta(days=90), clave=uuid.uuid4().hex)
+    assert f["url"] == f"https://sitio-{suf}.cl/Carta/Desayunos"
+    with pytest.raises(TransicionInvalida, match="duplicada"):
+        mi.registrar_fuente(admin, EMP, comp["competidor_id"], f"https://sitio-{suf}.cl/carta/desayunos", "web_publica", "Equipo", "Carta pública",
+                            uso_comercial=True, vigencia_hasta=date.today() + timedelta(days=90), clave=uuid.uuid4().hex)
+    assert vm.registrar_semillas(mi, vm.actor_sistema(EMP), EMP, ((f"Mayúsculas {suf}", f"https://SITIO-{suf}.cl/Carta/Desayunos/"),), "Chillán") == 0
+
+
+def test_el_arranque_registra_las_semillas_aunque_hoy_ya_hubiera_lecturas(c, sucursal, url, monkeypatch):  # noqa: F811
+    """Una versión nueva puede traer fuentes certificadas nuevas: no deben esperar a la próxima franja."""
+    import threading
+    suf = uuid.uuid4().hex[:6]
+    nueva = f"https://semilla-arranque-{suf}.example/carta"
+    mi = InteligenciaMercado(c)
+    # simula «hoy ya hubo una lectura»: se aprueba y lee una fuente cualquiera
+    _ciclo(mi, _overpass(suf, 1))
+    ids = [f[0] for f in c.execute("SELECT id FROM mi_fuentes WHERE url LIKE %s", (f"%cafe-{suf}-%",)).fetchall()]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", ids)
+    _ciclo(mi, _overpass(suf, 1), html="<h2>Cafés</h2><li>Latte grande $3.500</li>", descubrir=False)
+    assert vm._hay_recoleccion_desde(c, EMP, vm.ultimo_horario(__import__("datetime").datetime.now(vm.ZONA_CHILE), ("00:00",)))
+    listo = threading.Event()
+    real = vm.registrar_semillas
+
+    def espiar(*a, **k):
+        r = real(*a, **k)
+        listo.set()
+        return r
+
+    monkeypatch.setattr(vm, "registrar_semillas", espiar)
+    monkeypatch.setattr(vm, "_correr", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no debía correr el ciclo completo")))
+    hilo = vm.iniciar_hilo(url[0], EMP, zona="Chillán", categorias=(), horarios=("00:00",), urls_semilla=(("Negocio Arranque", nueva),), espera_inicial_segundos=0)
+    assert listo.wait(15), "el hilo no registró las semillas al arrancar"
+    assert c.execute("SELECT estado FROM mi_fuentes WHERE url = %s", (nueva,)).fetchone() == ("pendiente",)
+    assert hilo.daemon

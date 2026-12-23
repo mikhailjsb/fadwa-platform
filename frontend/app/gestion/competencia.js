@@ -119,7 +119,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     setResVigilancia('')
     try {
       const r = await api(`${BASE}/vigilancia/ejecutar`, {
-        metodo: 'POST', cuerpo: { descubrir: true, zona: zona.trim() || null },
+        metodo: 'POST', cuerpo: { descubrir: false, zona: zona.trim() || null },  // el descubrimiento tiene su propio formulario y tarda minutos
       })
       setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
@@ -252,7 +252,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <div className="tabla-scroll"><table className="tabla" data-testid="certificacion">
                 <thead><tr><th>Negocio</th><th>Nota</th><th>Precios</th><th>Comparables</th><th>Última lectura</th></tr></thead>
                 <tbody>{posicion.fuentes.map((f) => (
-                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span></td>
+                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span>{f.ultimo_aviso && <><br /><span className="chico" data-testid="aviso-fuente">Último aviso: {f.ultimo_aviso}</span></>}</td>
                     <td><span className={`insignia ${f.nota === 'A' || f.nota === 'B' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NOTA[f.nota] || f.nota}</span></td>
                     <td>{f.precios}</td><td>{f.comparables}</td><td className="chico">{f.ultima_lectura_horas == null ? '—' : `hace ${f.ultima_lectura_horas} h`}</td></tr>))}</tbody>
               </table></div>
@@ -392,7 +392,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           {puedeGestionar && (
             <div className="panel" data-testid="vigilancia" style={{ marginBottom: '.75rem' }}>
               <h4>Vigilancia automática de la competencia</h4>
-              <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). Tú apruebas las fuentes nuevas.</p>
+              <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). «Revisar ahora» lee de inmediato las fuentes aprobadas. Tú apruebas las fuentes nuevas.</p>
               {vigilancia && <ul className="lista" data-testid="estado-vigilancia">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>}
               <div className="fila" style={{ flexWrap: 'wrap' }}>
                 <button type="button" className="primario" disabled={ocupado} onClick={ejecutarVigilancia} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>

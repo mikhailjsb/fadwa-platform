@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.12.0] - 2026-12-23
+
+Competencia estratégica (posición de mercado, cobertura y certificación de fuentes), vigilancia de mercado más robusta, estado visible de la vigilancia y del barrido, Radar Comercial y analítica del salón. Migraciones `0154` y `0155` (de #245 y #246); no se aplican en producción sin orden.
+
+### Robustez
+- **Un solo ciclo a la vez:** «Revisar ahora» y el hilo comparten un candado de PostgreSQL; una segunda revisión responde 409 («ya hay una revisión en curso») en vez de chocar con la primera.
+- **Corridas colgadas:** una corrida «en curso» de más de 30 minutos (el contenedor se reinició a mitad de un ciclo) se cierra como fallida e interrumpida al iniciar la siguiente; el panel ya no la muestra «en curso» para siempre.
+- **Retención (RF-085):** cada fuente tiene `retencion_dias` (90 por defecto) y nada lo aplicaba. Ahora, al terminar cada ciclo, se borra el texto de las observaciones vencidas y se conservan el hash, el enlace y los datos derivados (precio, producto), que son la historia. Idempotente.
+- **Aviso por fuente:** la certificación muestra el último motivo por el que una fuente no entregó (por ejemplo «robots.txt no permite la consulta automática»), tomado de la última corrida.
+- **`scripts/verificar_staging.py`:** comprueba sin credenciales que un ambiente desplegado tiene la versión esperada y que las rutas nuevas existen (401 y no 404). Sale con código 1 si algo falla.
+
 ### Corregido (salón / unión de cuentas / analítica)
 - **Unir cuentas y pedidos web:** rechaza con 409 si alguna cuenta tiene pedido QR pendiente de pago; si ya estaba pagado, `ver()` sigue `cuenta_unida_en_id` para no perder el seguimiento.
 - **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas (incluye destino sin socio y dos orígenes con socios distintos).
@@ -11,6 +22,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'`; asocia `cuenta_id` solo si el último evento de limpieza/cierre de esa mesa es un cierre real. `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
 - **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
 - **Plano `/salon`:** los 409 muestran `detail.detalle` del backend en vez del texto genérico de cuenta abierta.
+
+### Corregido
+- **URL de la fuente** (#268): solo el esquema y el dominio pasan a minúsculas; la ruta y los parámetros se conservan (una carta puede estar en `/Carta/Desayunos`), se quita el `/` final y la comprobación de duplicados no distingue mayúsculas.
+- **Arranque de la vigilancia:** las fuentes certificadas del archivo se registran siempre al arrancar, aunque hoy ya hubiera lecturas; antes una versión nueva con fuentes nuevas esperaba a la próxima franja.
+- **«Revisar ahora»** lee al instante las fuentes aprobadas y ya no espera el descubrimiento de mapas (podía tardar minutos y colgar la petición); el descubrimiento sigue en la primera franja del día.
 
 ### Agregado
 - **Radar Comercial Fadwa — Fase 1:** migración `0154_radar_comercial` (catálogo canónico, sinónimos, emparejamientos con carta, historial inmutable `mi_precios_observados`, perfil público del competidor, alertas y corridas de vigilancia). Endpoints `/cafeteria/mercado/radar/*` (resumen, paridad ponderada por POS, oportunidades con costo de receta, promociones, surtido, emparejamientos con confirmación humana, historial por competidor, carga CSV de carta). Pestaña Competencia en `/gestion` con subpestañas Resumen / Paridad / Oportunidades / Promociones / Surtido / Fuentes / Emparejar; alta de `web_publica`, aprobar descubiertas, vigilancia a demanda y CSV. Normalización de tildes en descubrimiento (`cafetería` → `cafeteria`); extractor: «Torta de chocolate» ya no cae en «Chocolate caliente». Las recomendaciones no cambian precios.

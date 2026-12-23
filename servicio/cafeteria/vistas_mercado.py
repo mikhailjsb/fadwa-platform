@@ -251,6 +251,16 @@ class VistasMercado(Nucleo):
             "FROM mi_fuentes f JOIN mi_competidores c ON c.empresa_id = f.empresa_id AND c.id = f.competidor_id "
             "LEFT JOIN mi_senales s ON s.empresa_id = f.empresa_id AND s.fuente_id = f.id AND s.tipo_precio = 'regular' "
             "WHERE f.empresa_id = %s GROUP BY f.id, c.nombre, f.url, f.estado, f.empresa_id ORDER BY 5 DESC, c.nombre LIMIT 200", (empresa_id,)).fetchall()
+        avisos: dict[str, str] = {}
+        try:  # el motivo por el que una fuente no entrega: viene de los errores de la última corrida («fuente FNT-…: mensaje»)
+            fila = self.c.execute("SELECT resumen -> 'errores' FROM mi_vigilancia_corridas WHERE empresa_id = %s AND estado <> 'en_curso' "
+                                  "ORDER BY iniciada_en DESC LIMIT 1", (empresa_id,)).fetchone()
+            for e in (fila[0] if fila and fila[0] else []):
+                m = re.match(r"fuente (FNT-\w+): (.+)", str(e))
+                if m:
+                    avisos[m.group(1)] = m.group(2)[:200]
+        except Exception:  # noqa: BLE001 — sin la tabla no hay avisos, y la certificación sigue
+            pass
         salida = []
         for fid, nombre, url, estado, precios, comparables, ultima in filas:
             horas = None if ultima is None else (datetime.now(ZONA) - ultima.astimezone(ZONA)).total_seconds() / 3600
@@ -265,7 +275,7 @@ class VistasMercado(Nucleo):
             else:
                 nota = "C"
             salida.append({"fuente_id": fid, "competidor": nombre, "url": url, "estado": estado, "precios": int(precios), "comparables": int(comparables),
-                           "ultima_lectura_horas": None if horas is None else round(horas, 1), "nota": nota})
+                           "ultima_lectura_horas": None if horas is None else round(horas, 1), "nota": nota, "ultimo_aviso": avisos.get(fid)})
         return salida
 
     # ------------------------------------------------------------------ alertas de cambio
