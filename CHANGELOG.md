@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Ingeniería de menú** como quinto tipo de decisión comercial (migración `0158`, reversible; solo amplía el `CHECK` del tipo y **no se aplica en producción sin orden**). Con costo de receta y ventas propias del POS clasifica cada producto (regla de Kasavana-Smith: popular = al menos 70 % del reparto parejo; margen alto = sobre el promedio ponderado por unidades) en **estrella, caballo de batalla, puzzle o perro**, y propone solo lo accionable, máximo 2 por grupo:
+  - **Caballos** (se venden mucho y dejan poco): un escalón de precio (múltiplo de $100, a lo más +10 %), con el rango de margen neto según cuánto baje la demanda; no se propone si ni con demanda sensible se paga, y no duplica una propuesta de precio basada en el mercado.
+  - **Puzzles** (dejan mucho y se venden poco): empujarlos junto a un producto popular; el alza de ventas es un supuesto (15 %) visible en la evidencia.
+  - **Perros** (venden poco y dejan poco): revisar, rehacer o retirar. No se inventa un monto: depende de merma y complejidad, que aún no se miden.
+  - Sin al menos 4 productos con costo y 50 unidades vendidas en 30 días no propone nada.
+
+### Corregido
+- **«Requiere datos POS»** ya no se marca cuando solo falta un monto: una decisión con ventas reales pero sin monto único estimable (revisar un producto, o responder a una promoción rival) mostraba «Sin ventas POS aún», que era falso. Ahora dice que no hay un monto único y que el resumen explica de qué depende.
+
 ### Corregido (decisiones comerciales: el impacto es margen NETO y no se infla)
 Auditoría de la Fase 2 (#280). Los montos que se le prometen a Gerencia estaban inflados y mezclaban ingresos con margen:
 - **IVA:** el margen se calculaba como precio de carta (con IVA) menos costo, y el IVA entraba como ganancia. Ahora `_carta_y_ventas` usa el precio **neto** (`precio_neto_clp`) y el margen es neto menos costo de receta; el piso de costo también se compara en neto.
