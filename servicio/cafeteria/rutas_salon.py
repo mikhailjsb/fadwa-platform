@@ -413,6 +413,17 @@ class HorarioDiaIn(BaseModel):
     cierre: StrictStr = Field(default="22:00", min_length=4, max_length=5)
     cerrado: StrictBool = False
 
+    @model_validator(mode="after")
+    def _hhmm_y_orden(self):
+        if self.cerrado:
+            return self
+        patron = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+        if not patron.match(self.apertura) or not patron.match(self.cierre):
+            raise ValueError("indica apertura y cierre en formato HH:MM (00:00–23:59)")
+        if self.cierre <= self.apertura:
+            raise ValueError("el cierre debe ser posterior a la apertura")
+        return self
+
 
 class ParametrosSalonIn(BaseModel):
     model_config = ConfigDict(extra="forbid")

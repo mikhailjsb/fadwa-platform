@@ -521,7 +521,13 @@ def test_ciclo_mesa_cuenta_pedida_traslado_union_y_export(clientes):
     assert tras.status_code == 200, tras.text
     vivo = {m["mesa_id"]: m for m in caja.get(base).json()["mesas"]}
     assert vivo["M4"]["cuenta_id"] is None
+    assert vivo["M4"]["estado_operativo"] == "por_limpiar"
     assert vivo["M6"]["cuenta_id"] == a4.json()["cuenta_id"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id = 'M4'",
+            (EMP,),
+        ).fetchone()[0] is True
 
     caja.post("/cafeteria/cuentas/" + a5.json()["cuenta_id"] + "/lineas",
               json={"items": [{"producto_id": "latte", "cantidad": 1}]},
@@ -533,7 +539,13 @@ def test_ciclo_mesa_cuenta_pedida_traslado_union_y_export(clientes):
     assert union.json()["total_clp"] >= 3200
     vivo = {m["mesa_id"]: m for m in caja.get(base).json()["mesas"]}
     assert vivo["M5"]["cuenta_id"] is None
+    assert vivo["M5"]["estado_operativo"] == "por_limpiar"
     assert vivo["M6"]["cuenta_id"] == a4.json()["cuenta_id"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id = 'M5'",
+            (EMP,),
+        ).fetchone()[0] is True
 
     params = caja.get(base + "/parametros")
     assert params.status_code == 200
@@ -541,6 +553,15 @@ def test_ciclo_mesa_cuenta_pedida_traslado_union_y_export(clientes):
     assert ger.put(base + "/parametros", json={"cocina_min": 20},
                    headers=_hdr(f"par-{uuid.uuid4().hex}")).status_code == 200
     assert caja.get(base + "/parametros").json()["cocina_min"] == 20
+    # HH:MM inválido → 422
+    mal = ger.put(
+        base + "/parametros",
+        json={"horarios": [
+            {"apertura": "aa:bb", "cierre": "22:00", "cerrado": False} for _ in range(7)
+        ]},
+        headers=_hdr(f"par-bad-{uuid.uuid4().hex}"),
+    )
+    assert mal.status_code == 422, mal.text
 
     intel = ger.get("/cafeteria/inteligencia/sucursales/A/salon")
     assert intel.status_code == 200
@@ -626,3 +647,294 @@ def test_migracion_0155_vistas_y_reversion():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def _asegurar_mesas(clientes, *mesas):
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        for i, mid in enumerate(mesas):
+            c.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, asientos) "
+                "VALUES (%s, 'A', %s, %s, %s, 300, 80, 80, 2) ON CONFLICT DO NOTHING",
+                (EMP, mid, f"Mesa {mid}", 100 + i * 80),
+            )
+            c.execute(
+                "UPDATE cuentas SET estado = 'anulada' WHERE empresa_id = %s AND sucursal_id = 'A' "
+                "AND mesa_id = %s AND estado = 'abierta'",
+                (EMP, mid),
+            )
+            c.execute(
+                "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = 'A' AND id = %s",
+                (EMP, mid),
+            )
+
+
+def test_unir_rechaza_pedido_web_pendiente_y_sigue_pagado(clientes):
+    """QR pendiente de pago → 409; QR ya pagado → unión ok y ver() sigue el consumo."""
+    from servicio.public.pedidos import PedidosPublicos
+
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "MW1", "MW2", "MW3", "MW4")
+
+    # --- Caso 1: pendiente de pago → 409 ---
+    a1 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MW1"},
+                   headers=_hdr(f"w1-{uuid.uuid4().hex}"))
+    a2 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MW2"},
+                   headers=_hdr(f"w2-{uuid.uuid4().hex}"))
+    assert a1.status_code == 200 and a2.status_code == 200
+    cta_pend = a1.json()["cuenta_id"]
+    tok_pend = f"tok-pend-{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE cuentas SET canal_servicio = 'web_mesa' WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_pend),
+        )
+        c.execute(
+            "INSERT INTO pedidos_web_contacto "
+            "(empresa_id, cuenta_id, token, telefono_e164, pago_confirmado, comanda_liberada) "
+            "VALUES (%s, %s, %s, '+56987654321', false, false)",
+            (EMP, cta_pend, tok_pend),
+        )
+    rech = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MW1", "MW2"], "mesa_destino_id": "MW2"},
+        headers=_hdr(f"un-pend-{uuid.uuid4().hex}"),
+    )
+    assert rech.status_code == 409, rech.text
+    assert "pendiente de pago" in (rech.json().get("detail") or {}).get("detalle", "").lower()
+
+    # --- Caso 2: ya pagado → unión + seguimiento intacto ---
+    a3 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MW3"},
+                   headers=_hdr(f"w3-{uuid.uuid4().hex}"))
+    a4 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MW4"},
+                   headers=_hdr(f"w4-{uuid.uuid4().hex}"))
+    assert a3.status_code == 200 and a4.status_code == 200
+    cta_pag = a3.json()["cuenta_id"]
+    dest = a4.json()["cuenta_id"]
+    tok_pag = f"tok-pag-{uuid.uuid4().hex[:10]}"
+    caja.post(
+        f"/cafeteria/cuentas/{cta_pag}/lineas",
+        json={"items": [{"producto_id": "latte", "cantidad": 1}]},
+        headers=_hdr(f"lin-w-{uuid.uuid4().hex}"),
+    )
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE cuentas SET canal_servicio = 'web_mesa' WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_pag),
+        )
+        c.execute(
+            "INSERT INTO pedidos_publicos "
+            "(empresa_id, token, sucursal_id, cuenta_id, catalogo_revision, codigo_retiro) "
+            "VALUES (%s, %s, 'A', %s, 1, 'AB2CD')",
+            (EMP, tok_pag, cta_pag),
+        )
+        c.execute(
+            "INSERT INTO pedidos_web_contacto "
+            "(empresa_id, cuenta_id, token, telefono_e164, pago_confirmado, comanda_liberada) "
+            "VALUES (%s, %s, %s, '+56987654322', true, true)",
+            (EMP, cta_pag, tok_pag),
+        )
+    ok = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MW3", "MW4"], "mesa_destino_id": "MW4"},
+        headers=_hdr(f"un-pag-{uuid.uuid4().hex}"),
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["cuenta_id"] == dest
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT cuenta_unida_en_id FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_pag),
+        ).fetchone()[0] == dest
+        assert c.execute(
+            "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id = 'MW3'",
+            (EMP,),
+        ).fetchone()[0] is True
+        vista = PedidosPublicos(c).ver(EMP, tok_pag)
+    assert vista["items"], vista
+    assert any(i["id"] == "latte" for i in vista["items"])
+    assert vista["status"] != "cancelado"
+
+
+def test_unir_rechaza_canje_origen_y_socios_distintos(clientes):
+    """Canje en origen o dos socios distintos → 409 legible."""
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "MF1", "MF2", "MF3", "MF4")
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "INSERT INTO fidelizacion_socios (empresa_id, id, identificador, nombre, nivel, saldo_puntos) "
+            "VALUES (%s, 'SOC-U1', 'u1@fadwa.cl', 'Socio U1', 'oro', 500), "
+            "(%s, 'SOC-U2', 'u2@fadwa.cl', 'Socio U2', 'plata', 500) ON CONFLICT DO NOTHING",
+            (EMP, EMP),
+        )
+
+    # Canje en origen
+    o1 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MF1"},
+                   headers=_hdr(f"f1-{uuid.uuid4().hex}"))
+    d1 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MF2"},
+                   headers=_hdr(f"f2-{uuid.uuid4().hex}"))
+    assert o1.status_code == 200 and d1.status_code == 200
+    cta_o = o1.json()["cuenta_id"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE cuentas SET descuento_fidelizacion_clp = 1000, total_clp = greatest(total_clp, 1000), "
+            "socio_fidelizacion_id = 'SOC-U1' WHERE empresa_id = %s AND id = %s",
+            (EMP, cta_o),
+        )
+        c.execute(
+            "INSERT INTO fidelizacion_movimientos "
+            "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
+            "VALUES (%s, %s, 'SOC-U1', 'canje', -200, %s, 'canje test', 'test')",
+            (EMP, f"FMO-{uuid.uuid4().hex[:12]}", f"{cta_o}:pesos"),
+        )
+    canje_rech = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MF1", "MF2"], "mesa_destino_id": "MF2"},
+        headers=_hdr(f"un-canje-{uuid.uuid4().hex}"),
+    )
+    assert canje_rech.status_code == 409, canje_rech.text
+    assert "canje" in (canje_rech.json().get("detail") or {}).get("detalle", "").lower()
+
+    # Socios distintos
+    o2 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MF3"},
+                   headers=_hdr(f"f3-{uuid.uuid4().hex}"))
+    d2 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MF4"},
+                   headers=_hdr(f"f4-{uuid.uuid4().hex}"))
+    assert o2.status_code == 200 and d2.status_code == 200
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE cuentas SET socio_fidelizacion_id = 'SOC-U1' WHERE empresa_id = %s AND id = %s",
+            (EMP, o2.json()["cuenta_id"]),
+        )
+        c.execute(
+            "UPDATE cuentas SET socio_fidelizacion_id = 'SOC-U2' WHERE empresa_id = %s AND id = %s",
+            (EMP, d2.json()["cuenta_id"]),
+        )
+    socio_rech = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MF3", "MF4"], "mesa_destino_id": "MF4"},
+        headers=_hdr(f"un-soc-{uuid.uuid4().hex}"),
+    )
+    assert socio_rech.status_code == 409, socio_rech.text
+    assert "socios distintos" in (socio_rech.json().get("detail") or {}).get("detalle", "").lower()
+
+
+def test_revertir_pago_tras_unir_cuentas_sin_canje_origen(clientes):
+    """Unión limpia + pago + reversa reabre la cuenta destino (regresión)."""
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "MR1", "MR2")
+
+    a1 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MR1"},
+                   headers=_hdr(f"r1-{uuid.uuid4().hex}"))
+    a2 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "MR2"},
+                   headers=_hdr(f"r2-{uuid.uuid4().hex}"))
+    assert a1.status_code == 200 and a2.status_code == 200
+    dest = a2.json()["cuenta_id"]
+    for cta in (a1.json()["cuenta_id"], dest):
+        assert caja.post(
+            f"/cafeteria/cuentas/{cta}/lineas",
+            json={"items": [{"producto_id": "latte", "cantidad": 1}]},
+            headers=_hdr(f"lin-r-{uuid.uuid4().hex}"),
+        ).status_code == 200
+    union = caja.post(
+        f"{base}/mesas/unir-cuentas",
+        json={"mesa_ids": ["MR1", "MR2"], "mesa_destino_id": "MR2"},
+        headers=_hdr(f"un-r-{uuid.uuid4().hex}"),
+    )
+    assert union.status_code == 200, union.text
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        total = int(c.execute(
+            "SELECT total_clp FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, dest),
+        ).fetchone()[0])
+    pago = caja.post(
+        f"/cafeteria/cuentas/{dest}/pagos",
+        json={"medio": "efectivo", "monto_clp": total, "referencia_externa": f"EF-R-{uuid.uuid4().hex[:6]}"},
+        headers=_hdr(f"pag-r-{uuid.uuid4().hex}"),
+    )
+    assert pago.status_code == 200 and pago.json().get("liquidada") is True
+    pago_id = pago.json()["pago_id"]
+    from servicio.cafeteria.operacion import Nucleo
+    from servicio.core.permisos import cargar_actor
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        # Reversa exige rol con permiso (caja no); se prueba el núcleo tras la unión.
+        actor = cargar_actor(c, clientes["ids"]["fin"])
+        rev = Nucleo(c).revertir_pago(
+            actor, EMP, pago_id, "regresión unión de cuentas", clave=f"rev-r-{uuid.uuid4().hex}",
+        )
+        assert rev.get("repetida") is False
+        estado, pagado = c.execute(
+            "SELECT estado, pagado_clp FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, dest),
+        ).fetchone()
+    assert estado == "abierta"
+    assert int(pagado) == 0
+
+
+def test_liberacion_puebla_vista_y_evento(clientes):
+    """Liquidar + marcar limpia registra liberacion y llena liberacion_en / permanencia."""
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    _asegurar_mesas(clientes, "ML1")
+
+    abierta = caja.post(
+        "/cafeteria/cuentas",
+        json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "ML1"},
+        headers=_hdr(f"lib-{uuid.uuid4().hex}"),
+    )
+    assert abierta.status_code == 200
+    cuenta = abierta.json()["cuenta_id"]
+    lin = caja.post(
+        f"/cafeteria/cuentas/{cuenta}/lineas",
+        json={"items": [{"producto_id": "latte", "cantidad": 1}]},
+        headers=_hdr(f"lin-lib-{uuid.uuid4().hex}"),
+    )
+    assert lin.status_code == 200, lin.text
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        total = int(c.execute(
+            "SELECT total_clp FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cuenta),
+        ).fetchone()[0])
+    pago = caja.post(
+        f"/cafeteria/cuentas/{cuenta}/pagos",
+        json={"medio": "efectivo", "monto_clp": total, "referencia_externa": f"EF-{uuid.uuid4().hex[:8]}"},
+        headers=_hdr(f"pag-lib-{uuid.uuid4().hex}"),
+    )
+    assert pago.status_code == 200, pago.text
+    assert pago.json().get("liquidada") is True
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id = 'ML1'",
+            (EMP,),
+        ).fetchone()[0] is True
+
+    limpia = caja.post(
+        f"{base}/mesas/ML1/estado",
+        json={"estado": "libre"},
+        headers=_hdr(f"est-lib-{uuid.uuid4().hex}"),
+    )
+    assert limpia.status_code == 200, limpia.text
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        ev = c.execute(
+            "SELECT tipo, cuenta_id FROM mesa_sesion_eventos "
+            "WHERE empresa_id = %s AND mesa_id = 'ML1' AND tipo = 'liberacion' "
+            "ORDER BY creado_en DESC LIMIT 1",
+            (EMP,),
+        ).fetchone()
+        assert ev is not None
+        assert ev[0] == "liberacion"
+        assert ev[1] == cuenta
+        fila = c.execute(
+            "SELECT liberacion_en, permanencia_hasta_liberacion_min "
+            "FROM v_ds_visita_salon WHERE empresa_id = %s AND cuenta_id = %s",
+            (EMP, cuenta),
+        ).fetchone()
+        assert fila is not None
+        assert fila[0] is not None
+        assert fila[1] is not None and float(fila[1]) >= 0

@@ -118,11 +118,27 @@ SELECT
         CASE
             WHEN EXISTS (
                 SELECT 1 FROM pedidos_web_contacto pw
-                WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id
-            ) AND c.mesa_id IS NOT NULL THEN 'web_mesa'
+                WHERE pw.empresa_id = c.empresa_id AND (
+                    pw.cuenta_id = c.id
+                    OR EXISTS (
+                        SELECT 1 FROM cuentas origen
+                        WHERE origen.empresa_id = c.empresa_id
+                          AND origen.cuenta_unida_en_id = c.id
+                          AND pw.cuenta_id = origen.id
+                    )
+                )
+            ) AND COALESCE(c.mesa_id, c.mesa_origen_id) IS NOT NULL THEN 'web_mesa'
             WHEN EXISTS (
                 SELECT 1 FROM pedidos_web_contacto pw
-                WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id
+                WHERE pw.empresa_id = c.empresa_id AND (
+                    pw.cuenta_id = c.id
+                    OR EXISTS (
+                        SELECT 1 FROM cuentas origen
+                        WHERE origen.empresa_id = c.empresa_id
+                          AND origen.cuenta_unida_en_id = c.id
+                          AND pw.cuenta_id = origen.id
+                    )
+                )
             ) THEN 'web_retiro'
             WHEN c.mesa_id IS NOT NULL THEN 'mesa'
             ELSE 'mostrador'
@@ -167,7 +183,7 @@ SELECT
     (
         SELECT min(ev.creado_en)
         FROM mesa_sesion_eventos ev
-        WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'limpieza'
+        WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'liberacion'
     ) AS liberacion_en,
     c.total_clp,
     c.pagado_clp,
@@ -181,12 +197,12 @@ SELECT
         WHEN c.abierta_en IS NOT NULL AND (
             SELECT min(ev.creado_en)
             FROM mesa_sesion_eventos ev
-            WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'limpieza'
+            WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'liberacion'
         ) IS NOT NULL
         THEN EXTRACT(EPOCH FROM ((
             SELECT min(ev.creado_en)
             FROM mesa_sesion_eventos ev
-            WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'limpieza'
+            WHERE ev.empresa_id = c.empresa_id AND ev.cuenta_id = c.id AND ev.tipo = 'liberacion'
         ) - c.abierta_en)) / 60.0
         ELSE NULL
     END AS permanencia_hasta_liberacion_min
@@ -213,11 +229,27 @@ SELECT
         CASE
             WHEN EXISTS (
                 SELECT 1 FROM pedidos_web_contacto pw
-                WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id
-            ) AND c.mesa_id IS NOT NULL THEN 'web_mesa'
+                WHERE pw.empresa_id = c.empresa_id AND (
+                    pw.cuenta_id = c.id
+                    OR EXISTS (
+                        SELECT 1 FROM cuentas origen
+                        WHERE origen.empresa_id = c.empresa_id
+                          AND origen.cuenta_unida_en_id = c.id
+                          AND pw.cuenta_id = origen.id
+                    )
+                )
+            ) AND COALESCE(c.mesa_id, c.mesa_origen_id) IS NOT NULL THEN 'web_mesa'
             WHEN EXISTS (
                 SELECT 1 FROM pedidos_web_contacto pw
-                WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id
+                WHERE pw.empresa_id = c.empresa_id AND (
+                    pw.cuenta_id = c.id
+                    OR EXISTS (
+                        SELECT 1 FROM cuentas origen
+                        WHERE origen.empresa_id = c.empresa_id
+                          AND origen.cuenta_unida_en_id = c.id
+                          AND pw.cuenta_id = origen.id
+                    )
+                )
             ) THEN 'web_retiro'
             WHEN c.mesa_id IS NOT NULL THEN 'mesa'
             ELSE 'mostrador'

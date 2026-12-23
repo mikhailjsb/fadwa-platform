@@ -373,6 +373,21 @@ class PedidosPublicos(Nucleo):
             return True, cuenta_id
         return bool(fila[0]), fila[1]
 
+    def _cuenta_seguimiento(self, empresa_id: str, cuenta_id: str) -> str:
+        """Sigue `cuenta_unida_en_id` hasta la cuenta viva tras unir mesas."""
+        visto: set[str] = set()
+        actual = cuenta_id
+        while actual and actual not in visto:
+            visto.add(actual)
+            fila = self.c.execute(
+                "SELECT cuenta_unida_en_id FROM cuentas WHERE empresa_id = %s AND id = %s",
+                (empresa_id, actual),
+            ).fetchone()
+            if fila is None or not fila[0]:
+                return actual
+            actual = fila[0]
+        return cuenta_id
+
     def ver(self, empresa_id: str, token: str) -> dict:
         fila = self.c.execute(
             "SELECT cuenta_id, catalogo_revision, creado_en, codigo_retiro FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
@@ -380,7 +395,8 @@ class PedidosPublicos(Nucleo):
         ).fetchone()
         if fila is None:
             raise NoEncontrado("pedido no encontrado")
-        cuenta_id, revision, creado_en, codigo = fila
+        cuenta_origen, revision, creado_en, codigo = fila
+        cuenta_id = self._cuenta_seguimiento(empresa_id, cuenta_origen)
         pagado, _ = self._pago_de(empresa_id, token=token)
         estados = [e for (e,) in self.c.execute(
             "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (empresa_id, cuenta_id)).fetchall()]
@@ -459,13 +475,14 @@ class PedidosPublicos(Nucleo):
         cuenta_id, creado_en, nombre, estado_cuenta, total, pagado, pago_ok, telefono = fila
         if not pago_ok:
             raise PagoPendiente("Pago pendiente de confirmación")
+        cuenta_viva = self._cuenta_seguimiento(empresa_id, cuenta_id)
         estados = [e for (e,) in self.c.execute(
             "SELECT estado FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s",
-            (empresa_id, cuenta_id)).fetchall()]
+            (empresa_id, cuenta_viva)).fetchall()]
         items = [{"title": t, "quantity": int(q)} for t, q in self.c.execute(
             "SELECT p.nombre, l.cantidad FROM lineas_cuenta l JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
-            "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.creado_en, l.id", (empresa_id, cuenta_id)).fetchall()]
-        aviso = aviso_de_cuenta(self.c, empresa_id, cuenta_id)
+            "WHERE l.empresa_id = %s AND l.cuenta_id = %s ORDER BY l.creado_en, l.id", (empresa_id, cuenta_viva)).fetchall()]
+        aviso = aviso_de_cuenta(self.c, empresa_id, cuenta_viva)
         out = {"codigo": codigo, "cuenta_id": cuenta_id, "nombre": nombre or "",
                "estado": estado_publico(estados, pago_confirmado=True), "estado_cuenta": estado_cuenta,
                "total_clp": total, "pagado_clp": pagado, "por_cobrar_clp": max(total - pagado, 0),

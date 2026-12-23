@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido (salón / unión de cuentas / analítica)
+- **Unir cuentas y pedidos web:** rechaza con 409 si alguna cuenta tiene pedido QR pendiente de pago; si ya estaba pagado, `ver()` sigue `cuenta_unida_en_id` para no perder el seguimiento.
+- **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas.
+- **Trasladar/unir:** la mesa de origen queda `por_limpiar` (como dice el diálogo de `/salon`).
+- **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'` con la última cuenta liquidada; `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
+- **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
+
 ### Corregido (fidelización, fidelidad con la referencia PHP)
 - **Vencimiento a 12 meses de calendario:** el lote vencía a 360 días (30 × 12), unos 5 a 6 días antes; ahora usa meses de calendario como `DATE_ADD` del PHP.
 - **Puntos vencidos ya no resucitan:** el canje creaba un «lote puente» con la diferencia entre el saldo y los lotes vigentes, que incluía lo vencido, y le daba 12 meses nuevos. Ahora lo vencido se descuenta con un movimiento inmutable `vencimiento` (migración `0153`, reversible) antes de validar el saldo; el puente solo cubre saldo migrado sin lotes.

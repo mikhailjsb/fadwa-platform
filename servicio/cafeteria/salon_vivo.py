@@ -6,6 +6,7 @@ de la sucursal (con respaldo 45/75, 10 y 15 minutos).
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -13,6 +14,8 @@ from ..core.permisos import Actor, NoEncontrado
 from .fidelizacion_ledger import saldo_vigente_sql
 from .fidelizacion_match import socio_id_por_telefono
 from .operacion import Nucleo, TransicionInvalida
+
+_HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 ESTADOS_FINOS = (
     "libre",
@@ -807,15 +810,17 @@ class SalonVivo(Nucleo):
         if not isinstance(horarios, list) or len(horarios) != 7:
             raise TransicionInvalida("los horarios deben tener 7 días (lunes a domingo)")
         out = []
-        for i, dia in enumerate(horarios):
+        for dia in horarios:
             if not isinstance(dia, dict):
                 raise TransicionInvalida("cada día del horario debe indicar apertura y cierre")
             cerrado = bool(dia.get("cerrado"))
             apertura = str(dia.get("apertura") or "08:00")
             cierre = str(dia.get("cierre") or "22:00")
             if not cerrado:
-                if len(apertura) < 4 or len(cierre) < 4:
-                    raise TransicionInvalida("indica apertura y cierre en formato HH:MM")
+                if not _HHMM.match(apertura) or not _HHMM.match(cierre):
+                    raise TransicionInvalida("indica apertura y cierre en formato HH:MM (00:00–23:59)")
+                if cierre <= apertura:
+                    raise TransicionInvalida("el cierre debe ser posterior a la apertura")
             out.append({"apertura": apertura, "cierre": cierre, "cerrado": cerrado})
         return out
 
@@ -884,6 +889,10 @@ class SalonVivo(Nucleo):
                 cuenta.get("cuenta_pedida_en") if cuenta else None,
             )
 
+            estaba_por_limpiar = bool(mesa[1])
+            cuenta_evento = cuenta["cuenta_id"] if cuenta else None
+            tipo_evento = "estado"
+
             if estado == "por_limpiar":
                 if cuenta is not None:
                     raise TransicionInvalida("cierra la cuenta antes de marcar la mesa por limpiar")
@@ -892,12 +901,31 @@ class SalonVivo(Nucleo):
                     (empresa_id, sucursal_id, mesa_id),
                 )
             elif estado == "libre":
+                if cuenta is not None:
+                    raise TransicionInvalida("la mesa tiene cuenta abierta: no puede quedar libre")
                 self.c.execute(
                     "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
                     (empresa_id, sucursal_id, mesa_id),
                 )
-                if cuenta is not None:
-                    raise TransicionInvalida("la mesa tiene cuenta abierta: no puede quedar libre")
+                if estaba_por_limpiar:
+                    # Liberación del ciclo: asocia la última cuenta liquidada en la mesa.
+                    ultima = self.c.execute(
+                        "SELECT cuenta_id FROM mesa_sesion_eventos "
+                        "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s "
+                        "AND tipo = 'cierre' AND cuenta_id IS NOT NULL "
+                        "ORDER BY creado_en DESC, id DESC LIMIT 1",
+                        (empresa_id, sucursal_id, mesa_id),
+                    ).fetchone()
+                    if ultima is None:
+                        ultima = self.c.execute(
+                            "SELECT id FROM cuentas "
+                            "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s "
+                            "AND estado = 'liquidada' "
+                            "ORDER BY liquidada_en DESC NULLS LAST, id DESC LIMIT 1",
+                            (empresa_id, sucursal_id, mesa_id),
+                        ).fetchone()
+                    cuenta_evento = ultima[0] if ultima else None
+                    tipo_evento = "liberacion"
             else:
                 if cuenta is None:
                     raise TransicionInvalida("la mesa no tiene cuenta abierta")
@@ -920,7 +948,7 @@ class SalonVivo(Nucleo):
 
             self._registrar_evento(
                 empresa_id, sucursal_id, mesa_id,
-                cuenta_id=cuenta["cuenta_id"] if cuenta else None, tipo="estado",
+                cuenta_id=cuenta_evento, tipo=tipo_evento,
                 valor=estado, valor_previo=previo, actor=actor,
             )
             self._auditar(
@@ -1008,9 +1036,9 @@ class SalonVivo(Nucleo):
                 "WHERE empresa_id = %s AND id = %s",
                 (mesa_destino_id, mesa_origen_id, zona, asientos, empresa_id, cuenta["cuenta_id"]),
             )
-            # Origen queda libre y limpia: el grupo ya no está ahí.
+            # Origen queda por limpiar: el grupo se fue y hay que sanitizar antes de sentar otro.
             self.c.execute(
-                "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                "UPDATE mesas SET por_limpiar = true WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
                 (empresa_id, sucursal_id, mesa_origen_id),
             )
             self.c.execute(
@@ -1021,6 +1049,11 @@ class SalonVivo(Nucleo):
                 empresa_id, sucursal_id, mesa_origen_id,
                 cuenta_id=cuenta["cuenta_id"], tipo="traslado",
                 valor=mesa_destino_id, valor_previo=mesa_origen_id, actor=actor,
+            )
+            self._registrar_evento(
+                empresa_id, sucursal_id, mesa_origen_id,
+                cuenta_id=cuenta["cuenta_id"], tipo="limpieza",
+                valor="por_limpiar", valor_previo=mesa_origen_id, actor=actor,
             )
             self._registrar_evento(
                 empresa_id, sucursal_id, mesa_destino_id,
@@ -1072,6 +1105,24 @@ class SalonVivo(Nucleo):
             (cuenta_destino_id, empresa_id, cuenta_origen_id),
         )
 
+    def _pedido_web_pendiente(self, empresa_id: str, cuenta_id: str) -> bool:
+        fila = self.c.execute(
+            "SELECT pago_confirmado FROM pedidos_web_contacto "
+            "WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        return fila is not None and not bool(fila[0])
+
+    def _tiene_canje_fidelizacion(self, empresa_id: str, cuenta_id: str, descuento_clp: int) -> bool:
+        if int(descuento_clp or 0) > 0:
+            return True
+        return self.c.execute(
+            "SELECT 1 FROM fidelizacion_movimientos "
+            "WHERE empresa_id = %s AND tipo = 'canje' "
+            "AND referencia_venta IN (%s, %s) LIMIT 1",
+            (empresa_id, cuenta_id, f"{cuenta_id}:pesos"),
+        ).fetchone() is not None
+
     def unir_cuentas(
         self,
         actor: Actor,
@@ -1107,12 +1158,38 @@ class SalonVivo(Nucleo):
                 if cta is None:
                     raise TransicionInvalida(f"la mesa {mid} no tiene cuenta abierta")
                 origenes.append((mid, cta))
+
+            involucradas = [destino] + [c for _, c in origenes]
+            for cta in involucradas:
+                if self._pedido_web_pendiente(empresa_id, cta["cuenta_id"]):
+                    raise TransicionInvalida(
+                        "no se puede unir: hay un pedido web pendiente de pago; "
+                        "confirma o anula el pago antes de unir las cuentas"
+                    )
+            for _, cta in origenes:
+                if self._tiene_canje_fidelizacion(
+                    empresa_id, cta["cuenta_id"], int(cta.get("descuento_fidelizacion_clp") or 0)
+                ):
+                    raise TransicionInvalida(
+                        "no se puede unir: la cuenta de origen tiene canjes del Club Fadwa; "
+                        "revierte el canje antes de unir"
+                    )
+            socio_destino = destino.get("socio_fidelizacion_id")
+            for _, cta in origenes:
+                socio_origen = cta.get("socio_fidelizacion_id")
+                if socio_destino and socio_origen and socio_destino != socio_origen:
+                    raise TransicionInvalida(
+                        "no se puede unir: las cuentas tienen socios distintos del Club Fadwa; "
+                        "unifica el socio antes de unir"
+                    )
+
             dest_id = destino["cuenta_id"]
             comensales = int(destino.get("comensales") or 0)
-            socio = destino.get("socio_fidelizacion_id")
+            socio = socio_destino
             prefs = destino.get("preferencias_cliente")
             atendido = destino.get("atendido_por")
             pedida = destino.get("cuenta_pedida_en")
+            canal_destino = destino.get("canal_servicio")
             for mid, cta in origenes:
                 self._mover_consumo_a_cuenta(empresa_id, cta["cuenta_id"], dest_id)
                 comensales += int(cta.get("comensales") or 0)
@@ -1124,6 +1201,10 @@ class SalonVivo(Nucleo):
                     atendido = cta["atendido_por"]
                 if pedida is None and cta.get("cuenta_pedida_en"):
                     pedida = cta["cuenta_pedida_en"]
+                # Conserva canal web si la origen ya era pedido QR / web.
+                canal_origen = cta.get("canal_servicio")
+                if canal_destino not in ("web_mesa", "web_retiro") and canal_origen in ("web_mesa", "web_retiro"):
+                    canal_destino = canal_origen
                 self.c.execute(
                     "UPDATE cuentas SET estado = 'anulada', mesa_id = NULL, cuenta_unida_en_id = %s, "
                     "total_clp = 0, pagado_clp = 0, version = version + 1 "
@@ -1131,13 +1212,18 @@ class SalonVivo(Nucleo):
                     (dest_id, empresa_id, cta["cuenta_id"]),
                 )
                 self.c.execute(
-                    "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    "UPDATE mesas SET por_limpiar = true WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
                     (empresa_id, sucursal_id, mid),
                 )
                 self._registrar_evento(
                     empresa_id, sucursal_id, mid,
                     cuenta_id=cta["cuenta_id"], tipo="union_cuentas",
                     valor=dest_id, valor_previo=cta["cuenta_id"], actor=actor,
+                )
+                self._registrar_evento(
+                    empresa_id, sucursal_id, mid,
+                    cuenta_id=cta["cuenta_id"], tipo="limpieza",
+                    valor="por_limpiar", valor_previo=mid, actor=actor,
                 )
             # Conserva los totales ya neteados de cada cuenta (cancelaciones y canjes incluidos).
             total_neto = int(destino.get("total_clp") or 0) + sum(int(c.get("total_clp") or 0) for _, c in origenes)
@@ -1156,10 +1242,11 @@ class SalonVivo(Nucleo):
                 "preferencias_cliente = COALESCE(preferencias_cliente, %s), "
                 "atendido_por = COALESCE(atendido_por, %s), "
                 "cuenta_pedida_en = COALESCE(cuenta_pedida_en, %s), "
+                "canal_servicio = COALESCE(%s, canal_servicio), "
                 "version = version + 1 WHERE empresa_id = %s AND id = %s",
                 (
                     total_neto, pagado, descuento, comensales, comensales or None,
-                    socio, prefs, atendido, pedida, empresa_id, dest_id,
+                    socio, prefs, atendido, pedida, canal_destino, empresa_id, dest_id,
                 ),
             )
             self._registrar_evento(
