@@ -126,3 +126,15 @@ def test_brunch_de_cafeteria_se_reconoce():
     items = ex.extraer_items(html, URL)
     assert len(items) == 4 and all(i["en_rubro"] and i["confianza"] >= 0.75 for i in items)
     assert {i["categoria"] for i in items} == {"Desayunos y combos"}
+
+
+@pytest.mark.parametrize("html,esperado", [
+    ("<title>Carta - Carta Fuente alemana</title>", "Fuente alemana"),
+    ("<title>Casa Chocolatée | Carta</title>", "Casa Chocolatée"),
+    ('<meta property="og:site_name" content="Café Alma Ata"><title>Menú</title>', "Café Alma Ata"),
+    ('<script type="application/ld+json">{"@type": "CafeOrCoffeeShop", "name": "La Cafetería"}</script><title>x</title>', "La Cafetería"),
+    ("<title>Menú digital</title>", "host.cl"),
+    ("", "host.cl"),
+])
+def test_nombre_comercial_desde_la_propia_pagina(html, esperado):
+    assert ex.nombre_comercial(html, "host.cl") == esperado

@@ -278,3 +278,39 @@ def candidatas_carta(base_url: str, html: str, *, maximo: int = 3) -> list[str]:
         if len(vistos) >= maximo:
             break
     return vistos
+
+
+_META_SITIO = re.compile(r"<meta[^>]+(?:property|name)=[\"']og:site_name[\"'][^>]*content=[\"']([^\"']+)[\"']|"
+                         r"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*(?:property|name)=[\"']og:site_name[\"']", re.I)
+_TITULO = re.compile(r"<title[^>]*>(.*?)</title>", re.S | re.I)
+_GENERICAS = re.compile(r"\b(?:carta|men[uú]|menu|inicio|home|productos|bienvenid[oa]s?|oficial|digital|online)\b", re.I)
+_TIPOS_NEGOCIO = ("Organization", "LocalBusiness", "CafeOrCoffeeShop", "Restaurant", "FoodEstablishment", "Bakery")
+
+
+def nombre_comercial(html: str, por_defecto: str = "") -> str:
+    """Nombre del negocio según su propia página: og:site_name, JSON-LD de organización o <title> sin «Carta»/«Menú»."""
+    texto = html or ""
+    m = _META_SITIO.search(texto)
+    if m:
+        nombre = _limpio(m.group(1) or m.group(2))
+        if nombre:
+            return nombre[:80]
+    for bloque in _JSONLD.findall(texto):
+        try:
+            datos = json.loads(unescape(bloque).strip())
+        except (ValueError, TypeError):
+            continue
+        nodos = datos if isinstance(datos, list) else datos.get("@graph", [datos]) if isinstance(datos, dict) else []
+        for nodo in nodos:
+            tipo = nodo.get("@type") if isinstance(nodo, dict) else None
+            tipos = tipo if isinstance(tipo, list) else [tipo]
+            if isinstance(nodo, dict) and any(x in _TIPOS_NEGOCIO for x in tipos) and isinstance(nodo.get("name"), str) and nodo["name"].strip():
+                return _limpio(nodo["name"])[:80]
+    t = _TITULO.search(texto)
+    if t:
+        for parte in re.split(r"\s[|\-–—·:]\s", _limpio(t.group(1))):
+            limpia = " ".join(_GENERICAS.sub(" ", parte).split()).strip(" -–—·:|")
+            if len(limpia) >= 3:
+                return limpia[:80]
+    return por_defecto
+

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -48,7 +49,8 @@ DOMINIOS_NO_WEB = ("facebook.com", "instagram.com", "tiktok.com", "twitter.com",
 def es_sitio_propio(url: str) -> bool:
     host = (urllib.parse.urlparse(url or "").hostname or "").lower()
     return bool(host) and not any(host == d or host.endswith("." + d) for d in DOMINIOS_NO_WEB)
-TIMEOUT_SEGUNDOS = 30.0
+TIMEOUT_POR_SERVIDOR = 12.0   # un servidor lento no debe frenar al siguiente (visto: 3 × 30 s en Railway)
+PRESUPUESTO_CONSULTA = 40.0   # tope total por categoría entre todos los servidores
 MAX_BYTES = 2 * 1024 * 1024
 LIMITE_MAXIMO = 200
 USER_AGENT = "FadwaMarketDiscovery/1.0 (+https://cafeteriafadwa.com; open-data-only)"
@@ -128,7 +130,7 @@ def _consultar(url: str, consulta: str) -> tuple[int, Any]:
     req = urllib.request.Request(url, data=cuerpo, method="POST",
                                  headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_POR_SERVIDOR) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise TransicionInvalida("la respuesta del descubrimiento supera el máximo permitido")
@@ -136,7 +138,9 @@ def _consultar(url: str, consulta: str) -> tuple[int, Any]:
     except urllib.error.HTTPError as err:
         return int(err.code), None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise TransicionInvalida(f"no se pudo consultar el descubrimiento abierto: {type(exc).__name__}") from exc
+        agotado = isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+        raise TransicionInvalida("tiempo de espera agotado consultando el descubrimiento abierto" if agotado
+                                 else f"no se pudo consultar el descubrimiento abierto: {type(exc).__name__}") from exc
 
 
 def _fetch_overpass(consulta: str) -> tuple[int, Any]:
@@ -144,7 +148,10 @@ def _fetch_overpass(consulta: str) -> tuple[int, Any]:
     (el descubrimiento queda diferido). Un error que no es de saturación (p. ej. consulta inválida, 400) no se reintenta."""
     ultimo: tuple[int, Any] = (503, None)
     falla: TransicionInvalida | None = None
+    inicio = time.monotonic()
     for url in OVERPASS_URLS:
+        if time.monotonic() - inicio > PRESUPUESTO_CONSULTA:
+            break  # sin presupuesto: queda diferido y se reintenta en la próxima franja
         try:
             estado, payload = _consultar(url, consulta)
         except TransicionInvalida as exc:

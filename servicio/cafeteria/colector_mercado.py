@@ -321,6 +321,7 @@ def sincronizar_fuente_oficial(
     if status >= 400:
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
     if metodo == "web_publica" and isinstance(payload, str):
+        _nombrar_competidor(mi, empresa_id, fuente_id, url_segura, payload)
         items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
     else:
         items = parsear_payload_oficial(url_segura, payload)
@@ -332,6 +333,22 @@ def sincronizar_fuente_oficial(
         ) if metodo == "web_publica" else 0
     )
     return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+
+
+def _nombrar_competidor(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, url: str, html: str) -> None:
+    """Un competidor registrado solo por su sitio se llama como su dominio; con la página en mano se le pone su nombre comercial.
+    Solo cambia si el nombre sigue siendo el dominio (nunca pisa uno puesto por una persona)."""
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    nombre = extractor_cafeteria.nombre_comercial(html)
+    if not host or not nombre or nombre.lower() == host.lower():
+        return
+    try:
+        mi.c.execute(
+            "UPDATE mi_competidores SET nombre = %s WHERE empresa_id = %s AND lower(nombre) = lower(%s) AND id = "
+            "(SELECT competidor_id FROM mi_fuentes WHERE empresa_id = %s AND id = %s)",
+            (nombre, empresa_id, host, empresa_id, fuente_id))
+    except Exception:  # noqa: BLE001 — un nombre repetido (índice único) no debe impedir la recolección
+        return
 
 
 def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tuple[int, Any]], bearer: str | None,
