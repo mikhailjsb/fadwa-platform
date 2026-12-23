@@ -46,3 +46,22 @@ export function textoHashtag(h) {
   return `${h.hashtag} · ${h.conteo} ${h.conteo === 1 ? 'vez' : 'veces'} · ${v}`
 }
 
+export function resumenVigilancia(r) {
+  if (!r) return ''
+  const desc = (r.descubrimiento || []).reduce((n, d) => n + (d.competidores_nuevos || 0), 0)
+  const partes = [`${r.fuentes_sincronizadas} ${r.fuentes_sincronizadas === 1 ? 'fuente revisada' : 'fuentes revisadas'}`]
+  if (desc) partes.push(`${desc} ${desc === 1 ? 'competidor nuevo' : 'competidores nuevos'}`)
+  if (r.fuentes_pendientes_de_aprobacion) partes.push(`${r.fuentes_pendientes_de_aprobacion} por aprobar`)
+  const errores = (r.errores || []).length
+  return partes.join(' · ') + (errores ? `. ${errores} ${errores === 1 ? 'aviso' : 'avisos'} (una fuente no respondió)` : '.')
+}
+
+export function resumenAprobacion(r) {
+  if (!r) return ''
+  const mal = (r.rechazadas || []).length
+  return `${r.aprobadas} ${r.aprobadas === 1 ? 'fuente aprobada' : 'fuentes aprobadas'}` + (mal ? `, ${mal} no se pudo aprobar` : '') + '.'
+}
+
+export function fuentesPorAprobar(fuentes = []) {
+  return fuentes.filter((f) => f.estado === 'pendiente' && f.registrado_por === 'sistema:vigilancia-mercado')
+}
