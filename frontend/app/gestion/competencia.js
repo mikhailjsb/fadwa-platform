@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento, textoAlertaPrecio, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
+import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenAprobacion, resumenDescubrimiento, resumenVigilancia, fuentesPorAprobar, textoAlertaPrecio, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
 
@@ -23,6 +23,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [resultado, setResultado] = useState('')
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [motivo, setMotivo] = useState('Sitios comerciales públicos revisados')
+  const [resVigilancia, setResVigilancia] = useState('')
 
   const cargar = useCallback(async () => {
     const u = Math.min(Math.max(Number(umbral) || 10, 1), 100)
@@ -61,6 +63,32 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       setOcupado(false)
     }
   }
+
+  async function ejecutarVigilancia() {
+    setOcupado(true)
+    setResVigilancia('')
+    try {
+      const r = await api(`${BASE}/vigilancia/ejecutar`, { metodo: 'POST', cuerpo: { descubrir: true } })
+      setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function aprobarDescubiertas() {
+    setOcupado(true)
+    setResVigilancia('')
+    try {
+      const r = await api(`${BASE}/fuentes/aprobar-descubiertas`, { metodo: 'POST', cuerpo: { motivo: motivo.trim() } })
+      setResVigilancia(r.estado === 200 ? resumenAprobacion(r.datos) : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  const porAprobar = fuentesPorAprobar(catalogo.fuentes || [])
 
   return (
     <div className="competencia" data-testid="panel-competencia">
@@ -146,6 +174,28 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           </div>
         )}
       </section>
+
+      {puedeGestionar && (
+        <section className="panel" data-testid="vigilancia">
+          <h3>Vigilancia automática de la competencia</h3>
+          <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). No hay captura manual: tú solo apruebas las fuentes nuevas.</p>
+          <div className="fila">
+            <button className="primario" onClick={ejecutarVigilancia} disabled={ocupado} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
+          </div>
+          {porAprobar.length > 0 && (
+            <div data-testid="aprobar-fuentes">
+              <p><strong>{porAprobar.length}</strong> {porAprobar.length === 1 ? 'fuente descubierta espera' : 'fuentes descubiertas esperan'} tu aprobación:</p>
+              <ul className="lista">{porAprobar.slice(0, 8).map((f) => <li key={f.fuente_id}><span className="chico">{f.url}</span></li>)}</ul>
+              {porAprobar.length > 8 && <p className="chico">y {porAprobar.length - 8} más…</p>}
+              <div className="fila">
+                <label>Motivo de la aprobación<input value={motivo} onChange={(e) => setMotivo(e.target.value)} minLength={5} maxLength={300} /></label>
+                <button className="primario" onClick={aprobarDescubiertas} disabled={ocupado || motivo.trim().length < 5}>Aprobar todas</button>
+              </div>
+            </div>
+          )}
+          {resVigilancia && <p role="status">{resVigilancia}</p>}
+        </section>
+      )}
 
       {puedeGestionar && (
         <section className="panel" data-testid="descubrir">
