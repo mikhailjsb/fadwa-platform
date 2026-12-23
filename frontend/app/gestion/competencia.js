@@ -10,7 +10,7 @@ import {
   ETIQUETA_NOTA, ETIQUETA_SOLIDEZ, textoConclusion, textoCobertura, textoPosicion,
   textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
   textoDisparadaPor, textoEstadoCorrida, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
@@ -51,6 +51,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [elegido, setElegido] = useState('')
   const [historial, setHistorial] = useState(null)
   const [actividad, setActividad] = useState(null)
+  const [contacto, setContacto] = useState(null)
   const [resVigilancia, setResVigilancia] = useState('')
   const [posicion, setPosicion] = useState(null)
 
@@ -212,7 +213,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     setElegido(id)
     setHistorial(null)
     setActividad(null)
+    setContacto(null)
     if (!id) return
+    api(`${BASE}/competidores/${encodeURIComponent(id)}/informe`).then((i) => {
+      if (i && i.estado === 200) setContacto({ ...i.datos.contacto, nota: i.datos.nota_contacto, vacio: !i.datos.contacto })
+    }).catch(() => {})
     api(`${BASE}/competidores/${encodeURIComponent(id)}/actividad`).then((a) => {
       if (a && a.estado === 200) setActividad(a.datos)
     }).catch(() => {})
@@ -540,6 +545,15 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 </tr>
               ))}</tbody>
             </table></div>
+          )}
+          {contacto && (
+            <div data-testid="contacto-competidor" style={{ marginTop: '1rem' }}>
+              <h4>Contacto del negocio</h4>
+              {contacto.vacio
+                ? <p className="chico">Aún no se capturó contacto de este negocio: se completa cuando se lee su sitio aprobado.</p>
+                : <ul className="lista">{lineasContacto(contacto).map((l, i) => <li key={i}><span>{l}</span></li>)}</ul>}
+              <p className="chico">{contacto.nota}</p>
+            </div>
           )}
           {actividad && (
             <div data-testid="actividad-competidor" style={{ marginTop: '1rem' }}>

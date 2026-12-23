@@ -5,6 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Agregado
+- **Contacto comercial público del competidor** (IN-04, #201): migración `0156` (teléfono, correo comercial, sitio, fuente, fecha y conteo de datos descartados en `mi_competidor_perfil`; reversible, **no se aplica en producción sin orden**). Al leer el sitio aprobado de un negocio se guardan su teléfono (JSON-LD, enlace `tel:` o junto a «reservas»/«teléfono»), su correo comercial, dirección y horario; **lo que parece personal no se guarda**: los correos de gmail, hotmail, outlook, yahoo, etc. solo se cuentan para revisión humana. No pisa la dirección ni el horario que vienen de OpenStreetMap. Teléfonos chilenos normalizados (+56 9 XXXX XXXX, fijos con su código de área). Se ve en «Competencia» junto al historial de precios y en `GET .../competidores/{id}/informe`.
+
+### Agregado
 - **Aprobar o rechazar fuentes una a una, con vista previa** (#258): `GET /cafeteria/mercado/fuentes/{id}/vista-previa` muestra qué leería el colector de una fuente web (negocio, líneas con precio, precios de cafetería, comparables y 8 ejemplos) **sin guardar nada**, con la misma política que la recolección (HTTPS, anti-SSRF, robots.txt, tamaño y tiempo acotados); un sitio que no deja leer devuelve el motivo y no se evade. Solo para quien puede aprobar fuentes y queda auditado. En «Competencia» cada fuente por aprobar tiene «Ver qué leería», «Aprobar» y «Rechazar» (el rechazo la revoca y las semillas no se vuelven a registrar); «Aprobar todas» sigue disponible.
 
 ### Agregado
