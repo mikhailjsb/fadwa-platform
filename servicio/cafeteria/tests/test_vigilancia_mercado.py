@@ -248,6 +248,9 @@ def k_():
     return uuid.uuid4().hex
 
 
+
+
+
 @pytest.mark.rf("RF-077")
 def test_estado_de_la_vigilancia_resume_fuentes_recolecciones_y_senales(c, sucursal, monkeypatch):  # noqa: F811
     from servicio.core.permisos import Denegado

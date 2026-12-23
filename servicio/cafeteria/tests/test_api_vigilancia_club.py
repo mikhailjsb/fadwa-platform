@@ -56,6 +56,9 @@ def test_csv_de_socios_permisos_cabeceras_y_datos_enmascarados(clientes):  # noq
     assert "****5678" in texto and "****6785" in texto
 
 
+
+
+
 def test_estado_de_vigilancia_y_de_vencimientos_por_http(clientes):  # noqa: F811
     caja, ger = clientes["cajera-a"], clientes["gerente"]
     assert caja.get(f"{M}/vigilancia/estado").status_code == 403
