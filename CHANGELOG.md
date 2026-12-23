@@ -11,15 +11,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'` con la última cuenta liquidada; `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
 - **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
 
+### Agregado
+- **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.
+- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
+
 ### Corregido
 - **Descubrimiento de competidores** (#248): 12 s por servidor de mapas y 40 s como tope por categoría (antes 3 × 30 s dejaban el ciclo colgado en Railway); el mensaje distingue «tiempo de espera agotado».
 - **Nombre del competidor** (#250): un sitio registrado por su dominio toma el nombre comercial de su propia página (`og:site_name`, JSON-LD o `<title>` sin «Carta»/«Menú»); nunca pisa un nombre puesto por una persona.
 - **Pruebas HTTP** (#249) de `vigilancia/ejecutar`, `fuentes/aprobar-descubiertas`, `actividad` y `socios/exportar.csv`: permisos por rol, cuerpo inválido, cabeceras del CSV y datos enmascarados.
 - **Reglas de puntos fijadas contra la referencia PHP** (#256): 1 punto por $100, punto = $5, canje en pesos mínimo 200, vigencia 12 meses; el rechazo bajo el mínimo se prueba en el flujo real del POS.
 - **Versión** (#260): `0.11.0`.
-
-### Agregado
-- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
 
 ## [0.11.0] - 2026-12-23
 

@@ -246,3 +246,31 @@ def test_el_competidor_toma_el_nombre_de_su_pagina_pero_no_pisa_uno_puesto_por_u
 
 def k_():
     return uuid.uuid4().hex
+
+
+
+
+
+@pytest.mark.rf("RF-077")
+def test_estado_de_la_vigilancia_resume_fuentes_recolecciones_y_senales(c, sucursal, monkeypatch):  # noqa: F811
+    from servicio.core.permisos import Denegado
+    monkeypatch.setenv("MERCADO_VIGILANCIA", "1")
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    _ciclo(mi, _overpass(suf, 2))
+    antes = vm.estado(mi, actor(c, "u-ger"), EMP)
+    assert antes["habilitada"] and antes["fuentes"]["pendientes"] >= 2 and antes["proxima_franja"]
+    ids = [f[0] for f in c.execute("SELECT id FROM mi_fuentes WHERE url LIKE %s", (f"%cafe-{suf}-%",)).fetchall()]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", ids)
+    _ciclo(mi, _overpass(suf, 2), html="<h2>Cafés</h2><li>Latte grande $3.500</li>", descubrir=False)
+    ahora = vm.estado(mi, actor(c, "u-ger"), EMP)
+    assert ahora["fuentes"]["aprobadas"] >= 2 and ahora["recolecciones_24h"]["ejecutada"] >= 2
+    assert ahora["ultima_recoleccion"] and ahora["senales"]["total"] >= 2
+    with pytest.raises(Denegado):
+        vm.estado(mi, actor(c, "u-caja"), EMP)
+
+
+def test_estado_apagado_cuando_no_esta_habilitada(c, sucursal, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("MERCADO_VIGILANCIA", raising=False)
+    e = vm.estado(InteligenciaMercado(c), actor(c, "u-ger"), EMP)
+    assert e["habilitada"] is False and e["proxima_franja"] is None

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..rutas import comun
-from . import exportaciones
+from . import exportaciones, fidelizacion_tareas
 from .fidelizacion_ledger import FidelizacionLedger
 from .rutas import _nucleo
 
@@ -116,6 +116,14 @@ def exportar_socios_csv(sesion=Depends(comun.requerir_sesion), conexion=Depends(
 def elegibles(canal: str | None = None, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
         return {"elegibles": fl.elegibles_campana(actor, empresa, canal)}
+
+
+@router.get("/vencimientos/estado")
+def estado_vencimientos(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Estado del barrido de vencimientos: encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar."""
+    with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
+        actor.exigir("ver_fidelizacion", empresa, None)
+        return fidelizacion_tareas.estado(fl.c, empresa)
 
 
 @router.post("/vencimientos/procesar")
