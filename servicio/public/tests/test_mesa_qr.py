@@ -53,6 +53,46 @@ def _carta(clientes):
     _publicar_revision(clientes, motivo="carta para QR")
 
 
+def test_pedido_qr_mesa_registra_apertura_canal_y_limpia(clientes):
+    """Pedido por QR de mesa: evento apertura, canal web_mesa, por_limpiar=false y snapshots."""
+    _liberar_mesa(clientes, "M1")
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE mesas SET por_limpiar = true WHERE empresa_id = %s AND sucursal_id = 'CENTRO' AND id = 'M1'",
+            (EMP,),
+        )
+    try:
+        qr = _emitir(clientes, mesa="M1")
+        r = _pedido(clientes, qr["token"], qr["pin"])
+        assert r.status_code in (200, 202), r.text
+        with psycopg.connect(clientes["url"]) as c:
+            cuenta = c.execute(
+                "SELECT id, canal_servicio, asientos_snapshot, zona_snapshot FROM cuentas "
+                "WHERE empresa_id = %s AND sucursal_id = 'CENTRO' AND mesa_id = 'M1' AND estado = 'abierta'",
+                (EMP,),
+            ).fetchone()
+            assert cuenta is not None
+            assert cuenta[1] == "web_mesa"
+            assert cuenta[2] is not None  # asientos_snapshot
+            eventos = [
+                row[0]
+                for row in c.execute(
+                    "SELECT tipo FROM mesa_sesion_eventos WHERE empresa_id = %s AND cuenta_id = %s ORDER BY id",
+                    (EMP, cuenta[0]),
+                ).fetchall()
+            ]
+            assert "apertura" in eventos
+            limpia = c.execute(
+                "SELECT por_limpiar FROM mesas WHERE empresa_id = %s AND sucursal_id = 'CENTRO' AND id = 'M1'",
+                (EMP,),
+            ).fetchone()[0]
+            assert limpia is False
+    finally:
+        _liberar_mesa(clientes, "M1")
+        with psycopg.connect(clientes["url"], autocommit=True) as c:
+            c.execute("DELETE FROM mesas_qr WHERE mesa_id = 'M1'")
+
+
 # ------------------------------------------------------------------ capa A: firma, caducidad, rotación
 @pytest.mark.rf("RF-050", "SDD-17")
 def test_token_es_opaco_aleatorio_y_solo_se_guarda_su_huella(clientes):

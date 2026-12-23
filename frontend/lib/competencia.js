@@ -1,5 +1,5 @@
 // Textos y reglas de las vistas de competencia (estado de fuentes, comparativa, alertas, informe, descubrimiento).
-import { pesos } from './formato.js'
+import { pesos, fechaHoraChile } from './formato.js'
 
 /** «+5,2 %» / «−16,7 %» / «sin cambios» / «—» (sin dato anterior). Nunca inventa una variación. */
 export function textoVariacion(pct) {
@@ -36,6 +36,61 @@ export function nivelMasAlto(alertas = []) {
 
 export const ETIQUETA_NIVEL = { ok: 'Al día', atencion: 'Atención', bloqueo: 'Bloqueada' }
 export const ETIQUETA_METODO = { api_oficial: 'API oficial', manual: 'Carga manual', web_publica: 'Web pública', osintgram_experimental: 'Redes (experimental)' }
+export const ETIQUETA_ESTADO_FUENTE = { pendiente: 'Pendiente', aprobada: 'Aprobada', suspendida: 'Suspendida', revocada: 'Revocada' }
+export const ETIQUETA_ESTADO_CORRIDA = { en_curso: 'En curso', ok: 'Correcta', parcial: 'Parcial', fallida: 'Fallida' }
+export const ETIQUETA_ESTADO_EMPAREJE = { sugerido: 'Sugerido', confirmado: 'Confirmado', rechazado: 'Rechazado' }
+export const ETIQUETA_SEVERIDAD = { info: 'Informativa', atencion: 'Atención', oportunidad: 'Oportunidad', riesgo: 'Riesgo' }
+export const ETIQUETA_TIPO_PRECIO = { regular: 'Precio regular', promocional: 'Promoción', combo: 'Combo' }
+
+export function textoDisparadaPor(quien) {
+  if (!quien) return '—'
+  if (quien === 'sistema:vigilancia-mercado') return 'Automática'
+  return 'Manual'
+}
+
+export function textoEstadoCorrida(estado) {
+  return ETIQUETA_ESTADO_CORRIDA[estado] || estado || '—'
+}
+
+export function textoEstadoFuente(estado) {
+  return ETIQUETA_ESTADO_FUENTE[estado] || estado || '—'
+}
+
+export function textoEstadoEmpareje(estado) {
+  return ETIQUETA_ESTADO_EMPAREJE[estado] || estado || '—'
+}
+
+export function textoSeveridad(sev) {
+  return ETIQUETA_SEVERIDAD[sev] || sev || '—'
+}
+
+export function textoTipoPrecio(tipo) {
+  return ETIQUETA_TIPO_PRECIO[tipo] || tipo || '—'
+}
+
+export function textoMetodo(metodo) {
+  return ETIQUETA_METODO[metodo] || metodo || '—'
+}
+
+/** Clave de idempotencia para el alta de una fuente web pública. */
+export function claveAltaFuenteWeb() {
+  return `web-${crypto.randomUUID()}`
+}
+
+/** Fadwa vs mediana de mercado: «+6,2 %» = Fadwa más cara. */
+export function textoParidad(pct) {
+  if (pct === null || pct === undefined || Number.isNaN(Number(pct))) return '—'
+  const n = Number(pct)
+  if (n === 0) return 'alineada'
+  return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`
+}
+
+export function textoPosicionRadar(pos) {
+  if (pos === 'sobre_mercado') return 'sobre el mercado'
+  if (pos === 'bajo_mercado') return 'bajo el mercado'
+  if (pos === 'alineado') return 'alineada'
+  return pos || '—'
+}
 
 export function textoTramo(t) {
   return `${t.dia} ${t.hora} · ${t.publicaciones} ${t.publicaciones === 1 ? 'publicación' : 'publicaciones'} (${String(t.porcentaje).replace('.', ',')} %)`
@@ -65,3 +120,63 @@ export function resumenAprobacion(r) {
 export function fuentesPorAprobar(fuentes = []) {
   return fuentes.filter((f) => f.estado === 'pendiente' && f.registrado_por === 'sistema:vigilancia-mercado')
 }
+
+// Líneas de estado de la vigilancia para la tarjeta de /gestion (ver #259).
+export function lineasEstadoVigilancia(e) {
+  if (!e) return []
+  if (!e.habilitada) return ['La vigilancia automática está apagada en este ambiente.']
+  const r = e.recolecciones_24h || {}
+  const f = e.fuentes || {}
+  const l = [
+    `Revisa a las ${(e.horarios || []).join(' y ')} (hora de Chile)${e.proxima_franja ? `; próxima: ${fechaHoraChile(e.proxima_franja)}` : ''}.`,
+    e.ultima_recoleccion ? `Última lectura de una fuente: ${fechaHoraChile(e.ultima_recoleccion)}.` : 'Aún no ha leído ninguna fuente.',
+    `Fuentes: ${f.aprobadas || 0} aprobadas, ${f.pendientes || 0} por aprobar${f.suspendidas ? `, ${f.suspendidas} suspendidas` : ''}.`,
+    `Últimas 24 h: ${r.ejecutada || 0} lecturas correctas${r.diferida ? `, ${r.diferida} diferidas` : ''}${r.fallida ? `, ${r.fallida} fallidas` : ''}${r.suspendida ? `, ${r.suspendida} suspendidas` : ''}.`,
+  ]
+  if (e.senales && e.senales.total) l.push(`Precios guardados: ${e.senales.total}${e.senales.en_revision ? ` (${e.senales.en_revision} esperan revisión)` : ''}.`)
+  if (e.ultimo_error) l.push(`Último aviso (${fechaHoraChile(e.ultimo_error.en)}): ${e.ultimo_error.detalle}`)
+  return l
+}
+
+export function lineasEstadoBarrido(b) {
+  if (!b) return []
+  if (!b.habilitado) return ['El barrido diario de vencimientos está apagado en este ambiente.']
+  const l = [`Corre cada día a las ${b.hora} (hora de Chile); próxima: ${fechaHoraChile(b.proxima)}.`]
+  l.push(b.ultimo_vencimiento ? `Último vencimiento descontado: ${fechaHoraChile(b.ultimo_vencimiento)}; en 24 h: ${b.puntos_vencidos_24h} puntos.` : 'Aún no ha vencido ningún punto.')
+  if (b.puntos_vencidos_sin_descontar > 0) l.push(`${b.puntos_vencidos_sin_descontar} puntos vencidos esperan el próximo barrido (las pantallas ya no los cuentan).`)
+  return l
+}
+
+export const ETIQUETA_SOLIDEZ = { solida: 'Sólida', baja: 'Baja (2 competidores)', insuficiente: 'Insuficiente (1 competidor)' }
+export const ETIQUETA_NOTA = { A: 'A · confiable', B: 'B · aceptable', C: 'C · pocos datos', sin_datos: 'Sin datos', sin_aprobar: 'Sin aprobar' }
+export const ETIQUETA_MOTIVO = {
+  sin_sitio_web: 'sin sitio web propio',
+  solo_red_social_o_delivery: 'solo red social o delivery (sus términos no permiten leerlos)',
+  fuente_pendiente_de_aprobacion: 'fuente por aprobar',
+  fuente_sin_precios_legibles: 'carta no legible (imagen o JavaScript)',
+  fuente_suspendida_o_revocada: 'fuente suspendida o revocada',
+}
+
+// «Capuccino grande»: Fadwa $4.500 · 20 % sobre la mediana ($3.750).
+export function textoPosicion(f) {
+  if (!f || f.fadwa_precio_clp == null) return 'Fadwa no tiene este producto equivalente en su carta'
+  const d = f.diferencia_vs_mediana_pct
+  const abs = String(Math.abs(d)).replace('.', ',')
+  if (f.posicion === 'en_rango') return `En rango (${d > 0 ? '+' : ''}${String(d).replace('.', ',')} % de la mediana)`
+  return `${abs} % ${f.posicion === 'sobre' ? 'sobre' : 'bajo'} la mediana`
+}
+
+export function textoCobertura(c) {
+  if (!c || !c.competidores_conocidos) return 'Aún no hay competidores registrados.'
+  const motivos = Object.entries(c.sin_precios_por_motivo || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${ETIQUETA_MOTIVO[k] || k}`)
+  return `Se ven los precios de ${c.con_precios} de ${c.competidores_conocidos} negocios conocidos (${String(c.cobertura_pct).replace('.', ',')} %).` + (motivos.length ? ` Los demás: ${motivos.join('; ')}.` : '')
+}
+
+export function textoConclusion(filas = []) {
+  const solidas = filas.filter((f) => f.comparable && f.solidez === 'solida').length
+  const bajas = filas.filter((f) => f.comparable && f.solidez === 'baja').length
+  if (solidas) return `${solidas} ${solidas === 1 ? 'producto tiene' : 'productos tienen'} evidencia sólida (3 o más competidores).`
+  if (bajas) return `Aún no hay evidencia sólida: ${bajas} ${bajas === 1 ? 'producto llega' : 'productos llegan'} a 2 competidores y se necesitan 3 o más para afirmar una posición.`
+  return 'Aún no hay productos comparables con 2 o más competidores: los hallazgos serían hipótesis.'
+}
+

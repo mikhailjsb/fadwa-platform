@@ -185,13 +185,14 @@ def test_configuracion_desde_entorno(monkeypatch):
     assert vm.configuracion_desde_entorno() is None
     monkeypatch.setenv("MERCADO_VIGILANCIA", "1")
     assert vm.configuracion_desde_entorno() == {"zona": "Chillán", "categorias": vm.CATEGORIAS_POR_DEFECTO,
-                                                "horarios": ("09:00", "16:00"), "urls_semilla": ()}
+                                                "horarios": ("09:00", "16:00"), "urls_semilla": vm.cargar_semillas_archivo()}
     monkeypatch.setenv("MERCADO_ZONA", "Concepción")
     monkeypatch.setenv("MERCADO_CATEGORIAS", "bar, heladeria")
     monkeypatch.setenv("MERCADO_HORARIOS", "07:30,13:00,18:30")
     monkeypatch.setenv("MERCADO_URLS_SEMILLA", "https://a.cl/carta, http://inseguro.cl , https://b.cl")
     assert vm.configuracion_desde_entorno() == {"zona": "Concepción", "categorias": ("bar", "heladeria"),
-                                                "horarios": ("07:30", "13:00", "18:30"), "urls_semilla": ("https://a.cl/carta", "https://b.cl")}
+                                                "horarios": ("07:30", "13:00", "18:30"),
+                                                "urls_semilla": vm.cargar_semillas_archivo() + ("https://a.cl/carta", "https://b.cl")}
 
 
 @pytest.mark.rf("RF-077")
@@ -221,3 +222,82 @@ def test_lo_fuera_del_rubro_se_guarda_como_observacion_pero_no_genera_senal(c, s
     nombres = sorted(n for (n,) in c.execute("SELECT producto_nombre FROM mi_senales WHERE fuente_id = ANY(%s)", (ids,)).fetchall())
     assert obs == 4, "las cuatro líneas quedan guardadas"
     assert len(nombres) == 2 and not any("Pollo" in n or "Cazuela" in n for n in nombres), "solo cafetería genera señal"
+
+
+@pytest.mark.rf("RF-076")
+def test_el_competidor_toma_el_nombre_de_su_pagina_pero_no_pisa_uno_puesto_por_una_persona(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    u1, u2 = f"https://menu.auto-{suf}.example/carta", f"https://manual-{suf}.example/carta"
+    vm.ejecutar_ciclo(mi, EMP, zona="Chillán", urls_semilla=(u1,), descubrir=False)
+    admin = actor(c, "u-admin")
+    comp = mi.registrar_competidor(admin, EMP, f"Nombre puesto a mano {suf}", "cafeteria", "Chillán", url_publica=u2, clave=k_())
+    f2 = mi.registrar_fuente(admin, EMP, comp["competidor_id"], u2, "web_publica", "Equipo", "Carta pública", uso_comercial=True,
+                             vigencia_hasta=__import__("datetime").date.today() + __import__("datetime").timedelta(days=90), clave=k_())
+    fid1 = c.execute("SELECT id FROM mi_fuentes WHERE url = %s", (u1,)).fetchone()[0]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", [fid1])
+    mi.aprobar_fuente(actor(c, "u-ger"), EMP, f2["fuente_id"], "carta pública aprobada")
+    html = f"<title>Café Auto {suf} | Carta</title><h2>Cafés</h2><li>Latte grande $3.500</li>"
+    _ciclo(mi, _overpass(suf, 0), html=html, descubrir=False)
+    nombres = dict(c.execute("SELECT f.url, comp.nombre FROM mi_fuentes f JOIN mi_competidores comp ON comp.id = f.competidor_id "
+                             "AND comp.empresa_id = f.empresa_id WHERE f.url = ANY(%s)", ([u1, u2],)).fetchall())
+    assert nombres[u1] == f"Café Auto {suf}", "el dominio se reemplaza por el nombre comercial"
+    assert nombres[u2] == f"Nombre puesto a mano {suf}", "un nombre puesto por una persona no se pisa"
+
+
+def k_():
+    return uuid.uuid4().hex
+
+
+
+
+
+@pytest.mark.rf("RF-077")
+def test_estado_de_la_vigilancia_resume_fuentes_recolecciones_y_senales(c, sucursal, monkeypatch):  # noqa: F811
+    from servicio.core.permisos import Denegado
+    monkeypatch.setenv("MERCADO_VIGILANCIA", "1")
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    _ciclo(mi, _overpass(suf, 2))
+    antes = vm.estado(mi, actor(c, "u-ger"), EMP)
+    assert antes["habilitada"] and antes["fuentes"]["pendientes"] >= 2 and antes["proxima_franja"]
+    ids = [f[0] for f in c.execute("SELECT id FROM mi_fuentes WHERE url LIKE %s", (f"%cafe-{suf}-%",)).fetchall()]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", ids)
+    _ciclo(mi, _overpass(suf, 2), html="<h2>Cafés</h2><li>Latte grande $3.500</li>", descubrir=False)
+    ahora = vm.estado(mi, actor(c, "u-ger"), EMP)
+    assert ahora["fuentes"]["aprobadas"] >= 2 and ahora["recolecciones_24h"]["ejecutada"] >= 2
+    assert ahora["ultima_recoleccion"] and ahora["senales"]["total"] >= 2
+    with pytest.raises(Denegado):
+        vm.estado(mi, actor(c, "u-caja"), EMP)
+
+
+def test_estado_apagado_cuando_no_esta_habilitada(c, sucursal, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("MERCADO_VIGILANCIA", raising=False)
+    e = vm.estado(InteligenciaMercado(c), actor(c, "u-ger"), EMP)
+    assert e["habilitada"] is False and e["proxima_franja"] is None
+
+
+@pytest.mark.rf("RF-076")
+def test_varias_urls_de_un_mismo_negocio_comparten_competidor(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    u1, u2 = f"https://carta-{suf}.example/", f"https://tienda-{suf}.example/pasteleria"
+    n = vm.registrar_semillas(mi, vm.actor_sistema(EMP), EMP, ((f"Negocio {suf}", u1), (f"Negocio {suf}", u2)), "Chillán")
+    assert n == 2
+    comps = c.execute("SELECT count(DISTINCT competidor_id), count(*) FROM mi_fuentes WHERE url = ANY(%s)", ([u.lower().rstrip("/") for u in (u1, u2)],)).fetchone()
+    assert comps == (1, 2), "un negocio con dos sitios no cuenta doble en las estadísticas de mercado"
+    assert vm.registrar_semillas(mi, vm.actor_sistema(EMP), EMP, ((f"Negocio {suf}", u1),), "Chillán") == 0
+
+
+def test_el_archivo_de_fuentes_certificadas_es_consistente():
+    import csv
+    filas = list(csv.DictReader(vm.ARCHIVO_SEMILLAS.open(encoding="utf-8", newline="")))
+    assert len(filas) >= 10 and len({f["url"] for f in filas}) == len(filas), "sin URLs repetidas"
+    for f in filas:
+        assert f["url"].startswith("https://") and f["registrar"] in ("si", "no") and f["negocio"] and f["observacion"]
+        assert f["precios_cafeteria"].isdigit() and f["comparables"].isdigit()
+        if f["registrar"] == "si":
+            assert int(f["precios_cafeteria"]) >= 5, f"{f['negocio']}: solo se registra lo que entrega precios de cafetería"
+    registradas = vm.cargar_semillas_archivo()
+    assert len(registradas) == sum(1 for f in filas if f["registrar"] == "si") >= 4
+    assert not any("facebook" in u or "instagram" in u for _, u in registradas)

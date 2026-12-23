@@ -12,6 +12,7 @@ aprobar. El actor del sistema nunca puede aprobar (ni por error) y no toca el PO
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import logging
 import os
@@ -20,16 +21,19 @@ import threading
 import time
 import zlib
 from datetime import date, datetime, time as hora_del_dia, timedelta
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 import psycopg
 
+from psycopg.types.json import Jsonb
+
 from ..core.permisos import Actor, Denegado, Membresia
 from . import colector_mercado, descubrimiento_mercado
 from .inteligencia_mercado import InteligenciaMercado
-from .operacion import TransicionInvalida
+from .operacion import TransicionInvalida, _id
 
 _log = logging.getLogger("servicio.vigilancia_mercado")
 
@@ -75,21 +79,40 @@ def fuentes_vencidas_de_revision(mi: InteligenciaMercado, empresa_id: str, inter
     return [f[0] for f in filas]
 
 
-def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, urls: tuple[str, ...], zona: str) -> int:
-    """Sitios de cafeterías que el negocio indica por configuración (`MERCADO_URLS_SEMILLA`). Complementan al descubrimiento abierto, que
-    en zonas chicas casi no trae sitio web. Quedan como fuente **pendiente**, igual que las descubiertas; nada se recolecta sin aprobar."""
+ARCHIVO_SEMILLAS = Path(__file__).resolve().parents[2] / "specs" / "referencias" / "fuentes-cafeterias-chillan.csv"
+
+
+def cargar_semillas_archivo(ruta: Path | None = None) -> tuple[tuple[str, str], ...]:
+    """(negocio, url) de las filas certificadas (`registrar = si`) del archivo versionado en el repo. Cada fila se probó
+    con el colector real antes de entrar; las que no se registran quedan documentadas con su motivo."""
+    ruta = ruta or ARCHIVO_SEMILLAS
+    if not ruta.exists():
+        return ()
+    with ruta.open(encoding="utf-8", newline="") as f:
+        return tuple((fila["negocio"].strip(), fila["url"].strip()) for fila in csv.DictReader(f)
+                     if (fila.get("registrar") or "").strip().lower() == "si" and fila.get("url", "").startswith("https://"))
+
+
+def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, semillas: tuple, zona: str) -> int:
+    """Sitios de cafeterías indicados por configuración o por el archivo certificado. Complementan al descubrimiento abierto, que en
+    zonas chicas casi no trae sitio web. Quedan como fuente **pendiente**: nada se recolecta sin aprobar. Cada elemento es una URL o
+    un par (negocio, url); varias URLs del mismo negocio comparten competidor, para que un negocio no cuente doble en el mercado."""
     nuevas = 0
-    for url in urls:
+    for item in semillas:
+        negocio, url = item if isinstance(item, (tuple, list)) else (None, item)
         if not descubrimiento_mercado.es_sitio_propio(url) or not url.lower().startswith("https://"):
             continue
-        if mi.c.execute("SELECT 1 FROM mi_fuentes WHERE empresa_id = %s AND url = %s", (empresa_id, url)).fetchone():
-            continue
+        if mi.c.execute("SELECT 1 FROM mi_fuentes WHERE empresa_id = %s AND url = %s", (empresa_id, url.strip().lower().rstrip("/"))).fetchone():
+            continue  # mismo criterio de normalización que `registrar_fuente`
         clave = hashlib.sha256(url.encode()).hexdigest()[:16]
-        host = (urlparse(url).hostname or url).removeprefix("www.")
+        nombre = negocio or (urlparse(url).hostname or url).removeprefix("www.")
         try:
-            comp = mi.registrar_competidor(actor, empresa_id, host, "cafeteria", zona, url_publica=url, clave=f"semilla-{clave}")
-            mi.registrar_fuente(actor, empresa_id, comp["competidor_id"], url, "web_publica", "Inteligencia de negocio",
-                                "Sitio comercial público indicado por configuración; robots.txt respetado; aprobación humana pendiente",
+            existente = mi.c.execute("SELECT id FROM mi_competidores WHERE empresa_id = %s AND lower(nombre) = lower(%s) AND lower(zona) = lower(%s)",
+                                     (empresa_id, nombre, zona)).fetchone()
+            competidor_id = existente[0] if existente else mi.registrar_competidor(
+                actor, empresa_id, nombre, "cafeteria", zona, url_publica=url, clave=f"semilla-{clave}")["competidor_id"]
+            mi.registrar_fuente(actor, empresa_id, competidor_id, url, "web_publica", "Inteligencia de negocio",
+                                "Sitio comercial público certificado con el colector; robots.txt respetado; aprobación humana pendiente",
                                 uso_comercial=True, vigencia_hasta=date.today() + timedelta(days=365),
                                 cuota_diaria_items=descubrimiento_mercado.CUOTA_CARTA, clave=f"semilla-f-{clave}")
             nuevas += 1
@@ -100,14 +123,25 @@ def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, u
 
 def ejecutar_ciclo(
     mi: InteligenciaMercado, empresa_id: str, *, zona: str, categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
-    limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True, urls_semilla: tuple[str, ...] = (),
+    limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True, urls_semilla: tuple = (),
     pausa_entre_categorias: float = 8.0,
     fetcher_descubrimiento: Callable[[str], tuple[int, Any]] | None = None,
     fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
+    disparada_por: str | None = None,
 ) -> dict:
     """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
     actor = actor_sistema(empresa_id)
-    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": []}
+    quien = disparada_por or SISTEMA
+    corrida_id = _id("VIG")
+    try:
+        mi.c.execute(
+            "INSERT INTO mi_vigilancia_corridas (empresa_id, id, disparada_por, estado) "
+            "VALUES (%s, %s, %s, 'en_curso')",
+            (empresa_id, corrida_id, quien),
+        )
+    except Exception:  # noqa: BLE001 — sin tabla aún o error: el ciclo igual corre
+        corrida_id = None
+    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": [], "corrida_id": corrida_id}
     if urls_semilla:
         try:
             resumen["semillas_nuevas"] = registrar_semillas(mi, actor, empresa_id, urls_semilla, zona)
@@ -132,7 +166,41 @@ def ejecutar_ciclo(
     resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
     resumen["fuentes_pendientes_de_aprobacion"] = mi.c.execute(
         "SELECT count(*) FROM mi_fuentes WHERE empresa_id = %s AND estado = 'pendiente'", (empresa_id,)).fetchone()[0]
+    estado_final = "ok" if not resumen["errores"] else ("parcial" if resumen["fuentes_sincronizadas"] else "fallida")
+    if corrida_id:
+        try:
+            mi.c.execute(
+                "UPDATE mi_vigilancia_corridas SET terminada_en = clock_timestamp(), estado = %s, resumen = %s "
+                "WHERE empresa_id = %s AND id = %s",
+                (estado_final, Jsonb({k: v for k, v in resumen.items() if k != "corrida_id"}), empresa_id, corrida_id),
+            )
+        except Exception:  # noqa: BLE001
+            _log.warning("no se pudo cerrar la corrida de vigilancia %s", corrida_id, exc_info=True)
+    resumen["estado_corrida"] = estado_final
     return resumen
+
+
+def estado_ultima_corrida(mi: InteligenciaMercado, actor: Actor, empresa_id: str) -> dict:
+    """Última corrida de vigilancia (manual o programada) para el panel operativo."""
+    actor.exigir("ver_inteligencia_mercado", empresa_id, None)
+    fila = mi.c.execute(
+        "SELECT id, iniciada_en, terminada_en, disparada_por, estado, resumen "
+        "FROM mi_vigilancia_corridas WHERE empresa_id = %s ORDER BY iniciada_en DESC LIMIT 1",
+        (empresa_id,),
+    ).fetchone()
+    if fila is None:
+        return {"ultima": None, "vigilancia_habilitada": configuracion_desde_entorno() is not None}
+    return {
+        "ultima": {
+            "corrida_id": fila[0],
+            "iniciada_en": fila[1].isoformat(),
+            "terminada_en": fila[2].isoformat() if fila[2] else None,
+            "disparada_por": fila[3],
+            "estado": fila[4],
+            "resumen": fila[5],
+        },
+        "vigilancia_habilitada": configuracion_desde_entorno() is not None,
+    }
 
 
 def aprobar_descubiertas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, motivo: str,
@@ -238,6 +306,37 @@ def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: t
     return hilo
 
 
+def estado(mi: InteligenciaMercado, actor: Actor, empresa_id: str, *, ahora: datetime | None = None) -> dict:
+    """Qué hizo la vigilancia: lo deja visible sin mirar los logs del servidor. Se arma con lo ya guardado (sin tablas nuevas)."""
+    actor.exigir("ver_inteligencia_mercado", empresa_id, None)
+    ahora = (ahora or datetime.now(ZONA_CHILE)).astimezone(ZONA_CHILE)
+    cfg = configuracion_desde_entorno()
+    horarios = (cfg or {}).get("horarios") or HORARIOS_POR_DEFECTO
+    por_estado = dict(mi.c.execute("SELECT estado, count(*) FROM mi_fuentes WHERE empresa_id = %s GROUP BY estado", (empresa_id,)).fetchall())
+    rec = dict(mi.c.execute(
+        "SELECT estado, count(*) FROM mi_recolecciones WHERE empresa_id = %s AND creado_en > now() - interval '24 hours' GROUP BY estado",
+        (empresa_id,)).fetchall())
+    ultima = mi.c.execute("SELECT max(creado_en) FROM mi_recolecciones WHERE empresa_id = %s", (empresa_id,)).fetchone()[0]
+    error = mi.c.execute(
+        "SELECT creado_en, error_detalle FROM mi_recolecciones WHERE empresa_id = %s AND error_detalle IS NOT NULL "
+        "ORDER BY creado_en DESC LIMIT 1", (empresa_id,)).fetchone()
+    senales = mi.c.execute("SELECT count(*), count(*) FILTER (WHERE requiere_revision AND estado_revision = 'pendiente') "
+                           "FROM mi_senales WHERE empresa_id = %s", (empresa_id,)).fetchone()
+    corrida = estado_ultima_corrida(mi, actor, empresa_id)
+    return {
+        "habilitada": cfg is not None, "horarios": list(horarios), "zona": (cfg or {}).get("zona"),
+        "proxima_franja": proximo_horario(ahora, tuple(horarios)).isoformat() if cfg is not None else None,
+        "ultima_recoleccion": ultima.astimezone(ZONA_CHILE).isoformat() if ultima else None,
+        "fuentes": {"aprobadas": int(por_estado.get("aprobada", 0)), "pendientes": int(por_estado.get("pendiente", 0)),
+                    "suspendidas": int(por_estado.get("suspendida", 0)), "revocadas": int(por_estado.get("revocada", 0))},
+        "recolecciones_24h": {k: int(rec.get(k, 0)) for k in ("ejecutada", "diferida", "fallida", "suspendida")},
+        "senales": {"total": int(senales[0]), "en_revision": int(senales[1])},
+        "ultimo_error": None if error is None else {"en": error[0].astimezone(ZONA_CHILE).isoformat(), "detalle": (error[1] or "")[:200]},
+        "ultima_corrida": corrida["ultima"],
+        "vigilancia_habilitada": corrida["vigilancia_habilitada"],
+    }
+
+
 def configuracion_desde_entorno() -> dict | None:
     """None si no está habilitada (MERCADO_VIGILANCIA=1). Zona, categorías y franjas horarias (hora de Chile) vienen del entorno."""
     if os.environ.get("MERCADO_VIGILANCIA") != "1":
@@ -245,4 +344,4 @@ def configuracion_desde_entorno() -> dict | None:
     cats = tuple(c.strip() for c in os.environ.get("MERCADO_CATEGORIAS", "").split(",") if c.strip()) or CATEGORIAS_POR_DEFECTO
     return {"zona": os.environ.get("MERCADO_ZONA", "Chillán").strip() or "Chillán", "categorias": cats,
             "horarios": parsear_horarios(os.environ.get("MERCADO_HORARIOS")),
-            "urls_semilla": tuple(u.strip() for u in os.environ.get("MERCADO_URLS_SEMILLA", "").split(",") if u.strip().startswith("https://"))}
+            "urls_semilla": cargar_semillas_archivo() + tuple(u.strip() for u in os.environ.get("MERCADO_URLS_SEMILLA", "").split(",") if u.strip().startswith("https://"))}

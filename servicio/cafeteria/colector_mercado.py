@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -31,9 +32,11 @@ from . import extractor_cafeteria
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
 
+_log = logging.getLogger(__name__)
+
 MAX_BYTES = 2 * 1024 * 1024  # cartas con imágenes en línea pasan de 512 KB; sigue acotado
 TIMEOUT_SEGUNDOS = 8.0
-MAX_REDIRECTS = 3
+MAX_REDIRECTS = 5
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
 
 
@@ -321,12 +324,35 @@ def sincronizar_fuente_oficial(
     if status >= 400:
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
     if metodo == "web_publica" and isinstance(payload, str):
+        _nombrar_competidor(mi, empresa_id, fuente_id, url_segura, payload)
         items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
     else:
         items = parsear_payload_oficial(url_segura, payload)
     res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=items, http_status=status)
-    senales = _registrar_senales(mi, actor, empresa_id, res.get("observaciones", []), items) if metodo == "web_publica" else 0
+    senales = (
+        _registrar_senales(
+            mi, actor, empresa_id, res.get("observaciones", []), items,
+            recoleccion_id=res.get("recoleccion_id"), fuente_id=fuente_id,
+        ) if metodo == "web_publica" else 0
+    )
     return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+
+
+def _nombrar_competidor(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, url: str, html: str) -> None:
+    """Un competidor registrado solo por su sitio se llama como su dominio; con la página en mano se le pone su nombre comercial.
+    Solo cambia si el nombre sigue siendo el dominio (nunca pisa uno puesto por una persona)."""
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    nombre = extractor_cafeteria.nombre_comercial(html)
+    if not host or not nombre or nombre.lower() == host.lower():
+        return
+    try:
+        mi.c.execute(
+            "UPDATE mi_competidores SET nombre = %s WHERE empresa_id = %s AND lower(nombre) = lower(%s) AND id = "
+            "(SELECT competidor_id FROM mi_fuentes WHERE empresa_id = %s AND id = %s)",
+            (nombre, empresa_id, host, empresa_id, fuente_id))
+    except Exception:  # noqa: BLE001 — un nombre repetido (índice único) no debe impedir la recolección
+        _log.warning("no se pudo actualizar el nombre comercial del competidor de la fuente %s", fuente_id, exc_info=True)
+        return
 
 
 def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tuple[int, Any]], bearer: str | None,
@@ -353,23 +379,64 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
     return items or parsear_html_publico(url, html)
 
 
-def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict]) -> int:
-    """Convierte cada observación nueva en una señal de precio estructurada (alimenta comparativa y alertas)."""
-    # Lo fuera del rubro cafetería (platos de restaurante, etc.) queda como observación, pero no genera señal: inundaría la revisión humana.
-    por_ref = {it["referencia_externa"]: it for it in items if "precio_clp" in it and it.get("en_rubro", True)}
-    if not obs_ids or not por_ref:
+def _observacion_por_texto(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, texto: str) -> str | None:
+    from .inteligencia_mercado import _sha256
+    fila = mi.c.execute(
+        "SELECT id FROM mi_observaciones WHERE empresa_id = %s AND fuente_id = %s AND contenido_sha256 = %s",
+        (empresa_id, fuente_id, _sha256((texto or "").strip())),
+    ).fetchone()
+    return fila[0] if fila else None
+
+
+def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict],
+                       *, recoleccion_id: str | None = None, fuente_id: str | None = None) -> int:
+    """Convierte cada ítem leído en señal (si la observación es nueva) e historial inmutable.
+    Un precio que vuelve a un valor ya visto se registra otra vez: la paridad usa la última lectura."""
+    from .radar_comercial import RadarComercial
+
+    if not fuente_id or not recoleccion_id:
         return 0
-    filas = mi.c.execute(
-        "SELECT id, referencia_externa FROM mi_observaciones WHERE empresa_id = %s AND id = ANY(%s)", (empresa_id, obs_ids)
-    ).fetchall()
+    fuente = mi.c.execute(
+        "SELECT competidor_id FROM mi_fuentes WHERE empresa_id = %s AND id = %s",
+        (empresa_id, fuente_id),
+    ).fetchone()
+    if fuente is None:
+        return 0
+    competidor_id = fuente[0]
+    nuevas = set(obs_ids or [])
+    radar = RadarComercial(mi.c)
     creadas = 0
-    for oid, ref in filas:
-        it = por_ref.get(ref)
-        if it is None:
+    for it in items:
+        if "precio_clp" not in it or not it.get("en_rubro", True):
             continue
+        texto = it.get("texto") or extractor_cafeteria.texto_observacion(it)
+        oid = _observacion_por_texto(mi, empresa_id, fuente_id, texto)
+        if oid is None:
+            continue
+        sen = None
+        if oid in nuevas:
+            try:
+                sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+                creadas += 1
+            except TransicionInvalida:
+                sen = None  # salida rechazada por el esquema cerrado: la observación queda, sin señal
         try:
-            mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
-            creadas += 1
-        except TransicionInvalida:
-            continue  # salida rechazada por el esquema cerrado: la observación queda, sin señal
+            radar.registrar_precio_observado(
+                empresa_id,
+                competidor_id=competidor_id,
+                fuente_id=fuente_id,
+                recoleccion_id=recoleccion_id,
+                observacion_id=oid,
+                senal_id=(sen or {}).get("senal_id"),
+                producto_nombre=it.get("producto_canonico") or it.get("producto_nombre") or "Producto",
+                precio_clp=it["precio_clp"],
+                tipo_precio=it.get("tipo_precio") or "regular",
+                confianza=it.get("confianza") or 0.5,
+                nombre_original=it.get("nombre_original"),
+                variante_tamano=it.get("variante_tamano"),
+                categoria=it.get("categoria") or "",
+                enlace=it.get("enlace"),
+            )
+        except Exception:  # noqa: BLE001 — historial no debe tumbar la recolección
+            _log.warning("no se pudo guardar el historial de precio de %s", it.get("producto_canonico"), exc_info=True)
     return creadas

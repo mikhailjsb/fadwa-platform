@@ -271,10 +271,14 @@ def test_migracion_0152_idempotente_sin_colision_legado():
                 "SELECT 1 FROM information_schema.columns "
                 "WHERE table_name = 'fidelizacion_socios' AND column_name = 'telefono_e164'"
             ).fetchone()
+        rev_0155 = (DIRECTORIO_MIGRACIONES / "reversiones" / "0155_salon_ciclo_analitica.sql").read_text(
+            encoding="utf-8"
+        )
         rev = (DIRECTORIO_MIGRACIONES / "reversiones" / "0152_clientes_y_fidelizacion_integral.sql").read_text(
             encoding="utf-8"
         )
         with psycopg.connect(url_db, autocommit=True) as cx:
+            cx.execute(rev_0155)
             cx.execute(rev)
             assert cx.execute(
                 "SELECT 1 FROM information_schema.tables WHERE table_name = 'fidelizacion_lotes_puntos'"

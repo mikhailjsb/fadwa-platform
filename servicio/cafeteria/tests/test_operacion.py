@@ -128,6 +128,12 @@ def k():
 
 def mesa_con(n, c, items, suc=A, uid="u-caja-a", emp=EMP):
     caja = actor(c, uid)
+    # Una sola cuenta abierta por mesa: libera A1 si un caso anterior la dejó ocupada.
+    c.execute(
+        "UPDATE cuentas SET estado = 'anulada' WHERE empresa_id = %s AND sucursal_id = %s "
+        "AND mesa_id = 'A1' AND estado = 'abierta'",
+        (emp, suc),
+    )
     cuenta = n.abrir_cuenta(caja, emp, suc, "ordinaria", mesa_id="A1", clave=k())["cuenta_id"]
     unidades = n.agregar_lineas(caja, emp, cuenta, items, clave=k())["unidades"]
     return cuenta, unidades

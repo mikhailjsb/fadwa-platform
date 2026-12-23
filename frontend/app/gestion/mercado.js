@@ -225,6 +225,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
               <select value={fuente.metodo} onChange={(e) => setFuente((x) => ({ ...x, metodo: e.target.value }))}>
                 <option value="api_oficial">API oficial (JSON/Graph)</option>
                 <option value="manual">Carga manual curada</option>
+                <option value="web_publica">Web pública (carta/promos)</option>
               </select>
             </label>
             <label>Licencia<input value={fuente.licencia} onChange={(e) => setFuente((x) => ({ ...x, licencia: e.target.value }))} /></label>
@@ -246,7 +247,7 @@ export function PanelMercado({ sucursal, puedeGestionar, ejecutar }) {
                   <td>{f.vigencia_hasta}</td>
                   <td className="fila">
                     {puedeGestionar && f.estado === 'pendiente' && <button className="primario" onClick={() => aprobarFuente(f.fuente_id)}>Aprobar</button>}
-                    {puedeGestionar && f.estado === 'aprobada' && f.metodo === 'api_oficial' && <button className="primario" onClick={() => sincronizarFuente(f.fuente_id)}>Sincronizar API</button>}
+                    {puedeGestionar && f.estado === 'aprobada' && (f.metodo === 'api_oficial' || f.metodo === 'web_publica') && <button className="primario" onClick={() => sincronizarFuente(f.fuente_id)}>{f.metodo === 'web_publica' ? 'Sincronizar web' : 'Sincronizar API'}</button>}
                     {puedeGestionar && f.estado !== 'revocada' && <button onClick={() => revocarFuente(f.fuente_id)}>Revocar</button>}
                   </td>
                 </tr>
