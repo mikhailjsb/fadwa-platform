@@ -92,3 +92,36 @@ export function lineasEstadoBarrido(b) {
   return l
 }
 
+export const ETIQUETA_SOLIDEZ = { solida: 'Sólida', baja: 'Baja (2 competidores)', insuficiente: 'Insuficiente (1 competidor)' }
+export const ETIQUETA_NOTA = { A: 'A · confiable', B: 'B · aceptable', C: 'C · pocos datos', sin_datos: 'Sin datos', sin_aprobar: 'Sin aprobar' }
+export const ETIQUETA_MOTIVO = {
+  sin_sitio_web: 'sin sitio web propio',
+  solo_red_social_o_delivery: 'solo red social o delivery (sus términos no permiten leerlos)',
+  fuente_pendiente_de_aprobacion: 'fuente por aprobar',
+  fuente_sin_precios_legibles: 'carta no legible (imagen o JavaScript)',
+  fuente_suspendida_o_revocada: 'fuente suspendida o revocada',
+}
+
+// «Capuccino grande»: Fadwa $4.500 · 20 % sobre la mediana ($3.750).
+export function textoPosicion(f) {
+  if (!f || f.fadwa_precio_clp == null) return 'Fadwa no tiene este producto equivalente en su carta'
+  const d = f.diferencia_vs_mediana_pct
+  const abs = String(Math.abs(d)).replace('.', ',')
+  if (f.posicion === 'en_rango') return `En rango (${d > 0 ? '+' : ''}${String(d).replace('.', ',')} % de la mediana)`
+  return `${abs} % ${f.posicion === 'sobre' ? 'sobre' : 'bajo'} la mediana`
+}
+
+export function textoCobertura(c) {
+  if (!c || !c.competidores_conocidos) return 'Aún no hay competidores registrados.'
+  const motivos = Object.entries(c.sin_precios_por_motivo || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${ETIQUETA_MOTIVO[k] || k}`)
+  return `Se ven los precios de ${c.con_precios} de ${c.competidores_conocidos} negocios conocidos (${String(c.cobertura_pct).replace('.', ',')} %).` + (motivos.length ? ` Los demás: ${motivos.join('; ')}.` : '')
+}
+
+export function textoConclusion(filas = []) {
+  const solidas = filas.filter((f) => f.comparable && f.solidez === 'solida').length
+  const bajas = filas.filter((f) => f.comparable && f.solidez === 'baja').length
+  if (solidas) return `${solidas} ${solidas === 1 ? 'producto tiene' : 'productos tienen'} evidencia sólida (3 o más competidores).`
+  if (bajas) return `Aún no hay evidencia sólida: ${bajas} ${bajas === 1 ? 'producto llega' : 'productos llegan'} a 2 competidores y se necesitan 3 o más para afirmar una posición.`
+  return 'Aún no hay productos comparables con 2 o más competidores: los hallazgos serían hipótesis.'
+}
+

@@ -23,7 +23,7 @@ _PRECIO = re.compile(r"\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,6})|(?<![\d.,])(\d{1,3}(
 _IGNORADOS = re.compile(r"<(script|style|noscript|svg|head)\b.*?</\1>", re.S | re.I)
 _JSONLD = re.compile(r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.S | re.I)
 _ENCABEZADO = re.compile(r"<h([1-4])\b[^>]*>(.*?)</h\1>", re.S | re.I)
-_CORTE = re.compile(r"</?(?:p|div|li|tr|td|th|br|section|article|ul|ol|table|span|dt|dd)\b[^>]*>", re.I)
+_CORTE = re.compile(r"</?(?:p|div|li|tr|td|th|br|section|article|ul|ol|table|dt|dd)\b[^>]*>", re.I)
 _ETIQUETA = re.compile(r"<[^>]+>")
 
 # (nombre para mostrar, categoría, patrón sobre texto sin tildes y en minúsculas)
@@ -43,9 +43,20 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
     ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
     ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
-    ("Torta", "Pastelería", r"\btorta\b|\bpie\b|\bcheesecake\b|\btiramisu\b|\bmil hojas\b"),
-    ("Brownie", "Pastelería", r"\bbrownie\b"),
-    ("Galleta", "Pastelería", r"\bgalletas?\b|\bcookies?\b|\balfajor(?:es)?\b|\bmuffins?\b|\bcupcakes?\b|\bdonuts?\b|\bdonas?\b|\bberlin(?:es)?\b|\bcinnamon\b|\btartaletas?\b|\bpalmeras?\b|\bchurros?\b|\bhot ?cakes?\b"),
+    ("Torta", "Pastelería", r"\btortas?\b|\bmil hojas\b"),
+    ("Pie de limón / frutas", "Pastelería", r"\bpie\b|\bpies\b"),
+    ("Cheesecake", "Pastelería", r"\bcheese ?cake\b"),
+    ("Tiramisú", "Pastelería", r"\btiramisu\b"),
+    ("Brownie", "Pastelería", r"\bbrownies?\b"),
+    ("Galleta", "Pastelería", r"\bgalletas?\b|\bcookies?\b"),
+    ("Alfajor", "Pastelería", r"\balfajor(?:es)?\b"),
+    ("Muffin / cupcake", "Pastelería", r"\bmuffins?\b|\bcupcakes?\b"),
+    ("Berlín / dona", "Pastelería", r"\bberlin(?:es)?\b|\bdonuts?\b|\bdonas?\b"),
+    ("Cinnamon roll", "Pastelería", r"\bcinnamon\b"),
+    ("Tartaleta", "Pastelería", r"\btartaletas?\b"),
+    ("Palmera", "Pastelería", r"\bpalmeras?\b"),
+    ("Churros", "Pastelería", r"\bchurros?\b"),
+    ("Hot cakes", "Pastelería", r"\bhot ?cakes?\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
     ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
     ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
@@ -59,10 +70,13 @@ _TAMANOS = (
     ("grande", re.compile(r"\b(?:grande|large|xl|jumbo)\b")),
     ("doble", re.compile(r"\bdoble\b")),
 )
+_PORCIONES = re.compile(r"\b(\d{1,2})\s?(?:porciones|personas|pers)\b")
+_ENTERA = re.compile(r"\b(?:entera|entero|completa|completo|familiar)\b")
 _VOLUMEN = re.compile(r"\b(\d{2,3})\s?(ml|cc|oz|onz)\b")
 _COMBO = re.compile(r"\bcombo\b|\bdesayuno\b|\bonce\b|\bbrunch\b|\b\d\s?x\s?\d\b|\bpack\b|\bduo\b|\+")
 _PROMO = re.compile(r"\bpromo(?:cion)?\b|\boferta\b|\bdcto\b|\bdescuento\b|\b\d{1,2}\s?%|\bantes\b")
 _VIGENCIA = re.compile(r"\b(?:hasta|valido hasta|solo hasta)\s+(?:el\s+)?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2}[/-]\d{1,2}|\d{1,2} de [a-z]+)")
+_PREFIJO_PRECIO = re.compile(r"^(?:from|desde|precio|price|valor|ahora|oferta|antes|only|solo)\s*:?\s*$", re.I)
 _CARTA_ENLACE = re.compile(r"carta|menu|productos|tienda|promo|ofertas|desayuno|cafe", re.I)
 
 
@@ -85,6 +99,11 @@ def precio_clp(texto: str) -> int | None:
 
 
 def _tamano(plano: str) -> str | None:
+    p = _PORCIONES.search(plano)
+    if p:
+        return f"{p.group(1)} porciones"
+    if _ENTERA.search(plano):
+        return "entera"
     m = _VOLUMEN.search(plano)
     if m:
         return f"{m.group(1)} {'oz' if m.group(2) in ('oz', 'onz') else m.group(2)}"
@@ -94,7 +113,12 @@ def _tamano(plano: str) -> str | None:
     return None
 
 
+_BOLSA = re.compile(r"\b\d{2,4}\s?(?:gr?|grs|gramos|kg)\b|\bbolsa\b|\bgrano\b|\bmolido\b|\bcapsulas?\b")
+
+
 def _producto(plano: str) -> tuple[str | None, str | None]:
+    if re.search(r"\bcafe\b", plano) and _BOLSA.search(plano):
+        return "Café en grano (bolsa)", "Venta de café"  # retail: no se compara con el café de la carta
     for nombre, categoria, patron in _CATALOGO_RE:
         if patron.search(plano):
             return nombre, categoria
@@ -183,7 +207,7 @@ def extraer_html(html: str, url: str) -> list[dict]:
     texto = _IGNORADOS.sub(" ", html or "")
     texto = _ENCABEZADO.sub(lambda m: f"\n@@H@@{_limpio(m.group(2))}\n", texto)
     texto = _CORTE.sub("\n", texto)
-    categoria_pagina, items, previo_texto, ultimo = "", [], "", None
+    categoria_pagina, items, previo_texto, ultimo, encabezado = "", [], "", None, ""
     for crudo in texto.splitlines():
         linea = " ".join(unescape(_ETIQUETA.sub(" ", crudo)).split())
         if not linea:
@@ -192,15 +216,23 @@ def extraer_html(html: str, url: str) -> list[dict]:
             titulo = linea[5:].strip()
             _, cat = _producto(_plano(titulo))
             categoria_pagina = cat if cat and not precio_clp(titulo) else titulo[:40]
-            previo_texto, ultimo = "", None
+            previo_texto, ultimo, encabezado = "", None, titulo
             continue
         marcas = list(_PRECIO.finditer(linea))
         if not marcas:
+            if _PREFIJO_PRECIO.match(linea):
+                continue  # «From:» suelto (tiendas): no es el nombre ni borra el encabezado del producto
             previo_texto = linea
+            if len(linea) > 3:
+                encabezado = ""  # texto libre entre el título y el precio: ya no es el nombre del producto
             continue
         inicio = 0
         for m in marcas:
-            etiqueta = linea[inicio:m.start()].strip() or previo_texto
+            # Tiendas (WooCommerce, Shopify): el nombre del producto es un encabezado y el precio está en la línea siguiente.
+            etiqueta = linea[inicio:m.start()].strip()
+            if _PREFIJO_PRECIO.match(etiqueta):
+                etiqueta = ""  # «From: $30.800» / «Desde $2.500»: el nombre está en el encabezado de arriba
+            etiqueta = etiqueta or previo_texto or (encabezado if inicio == 0 else "")
             valor = precio_clp(m.group(0))
             inicio = m.end()
             if valor is None:
@@ -309,4 +341,12 @@ def nombre_comercial(html: str, por_defecto: str = "") -> str:
             if len(limpia) >= 3:
                 return limpia[:80]
     return por_defecto
+
+
+def clasificar(nombre: str) -> tuple[str | None, str | None, str | None]:
+    """(producto canónico, categoría, tamaño) de un nombre de carta, con las mismas reglas que el extractor. Sirve para
+    poner los productos de Fadwa en el mismo idioma que los de la competencia."""
+    plano = _plano(nombre or "")
+    canon, categoria = _producto(plano)
+    return canon, categoria, _tamano(plano)
 
