@@ -40,6 +40,32 @@ def test_precio_clp_formatos_chilenos_y_rechazo_de_absurdos():
     assert ex.precio_clp("$12") is None and ex.precio_clp("$9.999.999") is None and ex.precio_clp("sin precio") is None
 
 
+@pytest.mark.parametrize("nombre,canon", [
+    ("Desayuno americano", "Brunch / desayuno"),
+    ("Desayuno americano con huevos", "Brunch / desayuno"),
+    ("Sándwich americano", "Sándwich"),
+    ("Americano", "Americano"),
+    ("Queque de chocolate", "Queque"),
+    ("Tarta de chocolate", "Tarta"),
+    ("Panqueques con chocolate", "Brunch / desayuno"),
+    ("Waffle con chocolate", "Brunch / desayuno"),
+    ("Chocolate caliente", "Chocolate caliente"),
+])
+def test_americano_y_chocolate_no_se_comen_desayunos_ni_pasteleria(nombre, canon):
+    assert ex.clasificar(nombre)[0] == canon
+
+
+def test_torta_de_chocolate_no_cae_en_chocolate_caliente():
+    """Orden de patrones: pastelería antes de bebida «chocolate» genérica."""
+    items = ex.extraer_items("<h2>Pastelería</h2><li>Torta de chocolate $4.500</li><li>Chocolate caliente $2.800</li>", URL)
+    torta = [i for i in items if "Torta" in (i["producto_canonico"] or "")]
+    choco = [i for i in items if i["producto_canonico"] == "Chocolate caliente"]
+    assert torta and torta[0]["producto_canonico"] == "Torta" and torta[0]["precio_clp"] == 4500
+    assert torta[0]["nombre_original"].lower().startswith("torta")
+    assert choco and choco[0]["precio_clp"] == 2800
+    assert torta[0]["variante_tamano"] is None  # sin tamaño → no comparable en benchmark
+
+
 def test_carta_html_categorias_tamanos_y_equivalencias():
     items = ex.extraer_items(CARTA, URL)
     cap = _por(items, "Capuccino", "chico") + _por(items, "Capuccino", "grande")

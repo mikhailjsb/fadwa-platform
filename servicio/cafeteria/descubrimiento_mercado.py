@@ -8,7 +8,10 @@ comercial: no se leen ni guardan personas, teléfonos ni correos.
 from __future__ import annotations
 
 import json
+import logging
+import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,6 +21,19 @@ from typing import Any, Callable
 from ..core.permisos import Actor
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
+
+_log = logging.getLogger(__name__)
+
+
+def normalizar_texto(texto: str) -> str:
+    """Minúsculas sin tildes ni signos: «Cafetería» → «cafeteria», para claves y deduplicación."""
+    t = unicodedata.normalize("NFD", (texto or "").casefold())
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip()
+
+
+def normalizar_categoria(categoria: str) -> str:
+    """Clave de categoría OSM: «cafetería» / «Cafetería» → «cafeteria»."""
+    return normalizar_texto(categoria).replace(" ", "_")
 
 # Servidores públicos de Overpass (OpenStreetMap), en orden: si uno está saturado (429, 502, 503, 504) o no responde, se prueba el siguiente.
 OVERPASS_URLS = (
@@ -58,11 +74,12 @@ CATEGORIAS_OSM = {
 
 
 def _filtros(categoria: str) -> list[str]:
-    cat = (categoria or "").strip().lower()
+    cat = normalizar_categoria(categoria)
     if cat in CATEGORIAS_OSM:
         return CATEGORIAS_OSM[cat]
-    if "=" in cat and all(p.replace("_", "").replace(":", "").isalnum() for p in cat.split("=", 1)):
-        return [cat]
+    crudo = (categoria or "").strip()
+    if "=" in crudo and all(p.replace("_", "").replace(":", "").isalnum() for p in crudo.split("=", 1)):
+        return [crudo]
     raise TransicionInvalida(
         "categoría desconocida: usa " + ", ".join(sorted(CATEGORIAS_OSM)) + " o un filtro OSM clave=valor"
     )
@@ -78,7 +95,7 @@ def construir_consulta(zona: str, categoria: str, limite: int) -> str:
 
 
 def parsear_overpass(payload: Any) -> list[dict[str, Any]]:
-    """Extrae solo datos comerciales: nombre, sitio web, categoría y comuna/ciudad."""
+    """Extrae solo datos comerciales: nombre, sitio web, categoría, comuna y perfil público."""
     negocios: list[dict[str, Any]] = []
     if not isinstance(payload, dict):
         return negocios
@@ -90,11 +107,23 @@ def parsear_overpass(payload: Any) -> list[dict[str, Any]]:
         web = str(tags.get("website") or tags.get("contact:website") or "").strip()
         if web and not web.lower().startswith(("http://", "https://")):
             web = "https://" + web
+        lat = el.get("lat") or (el.get("center") or {}).get("lat")
+        lon = el.get("lon") or (el.get("center") or {}).get("lon")
+        partes_dir = [
+            tags.get("addr:street"), tags.get("addr:housenumber"),
+            tags.get("addr:city") or tags.get("addr:suburb"),
+        ]
+        direccion = ", ".join(str(p).strip() for p in partes_dir if p)
+        horarios = str(tags.get("opening_hours") or "").strip()[:200] or None
         negocios.append({
             "osm_id": f"{el.get('type', 'n')[0]}{el['id']}",
             "nombre": nombre[:120],
             "sitio_web": web[:300] or None,
             "ciudad": str(tags.get("addr:city") or "").strip()[:80] or None,
+            "direccion": direccion[:200] or None,
+            "latitud": float(lat) if lat is not None else None,
+            "longitud": float(lon) if lon is not None else None,
+            "horarios": horarios,
         })
     return negocios
 
@@ -155,22 +184,28 @@ def descubrir_competidores(
     if estado >= 400:
         raise TransicionInvalida(f"el descubrimiento abierto respondió HTTP {estado}")
     negocios = parsear_overpass(payload)
+    categoria_norm = normalizar_categoria(categoria)
     nuevos = duplicados = fuentes = 0
     vigencia = date.today() + timedelta(days=365)
     for n in negocios:
         zona_n = n["ciudad"] or zona
-        existe = mi.c.execute(
-            "SELECT 1 FROM mi_competidores WHERE empresa_id = %s AND lower(nombre) = lower(%s) AND lower(zona) = lower(%s)",
-            (empresa_id, n["nombre"], zona_n),
-        ).fetchone()
+        # Deduplicación sin tildes: «Café Sur» ≡ «Cafe Sur» en la misma zona.
+        existe = False
+        for nom, zon in mi.c.execute(
+            "SELECT nombre, zona FROM mi_competidores WHERE empresa_id = %s", (empresa_id,),
+        ).fetchall():
+            if normalizar_texto(nom) == normalizar_texto(n["nombre"]) and normalizar_texto(zon) == normalizar_texto(zona_n):
+                existe = True
+                break
         if existe:
             duplicados += 1
             continue
         comp = mi.registrar_competidor(
-            actor, empresa_id, n["nombre"], categoria, zona_n,
+            actor, empresa_id, n["nombre"], categoria_norm, zona_n,
             url_publica=n["sitio_web"], clave=f"desc-{n['osm_id']}",
         )
         nuevos += 1
+        _guardar_perfil(mi, empresa_id, comp["competidor_id"], n)
         if n["sitio_web"] and n["sitio_web"].lower().startswith("https://") and es_sitio_propio(n["sitio_web"]):
             try:
                 mi.registrar_fuente(
@@ -181,6 +216,27 @@ def descubrir_competidores(
                 fuentes += 1
             except TransicionInvalida:
                 pass
-    return {"estado": "ejecutada", "http_status": estado, "zona": zona, "categoria": categoria,
+    return {"estado": "ejecutada", "http_status": estado, "zona": zona, "categoria": categoria_norm,
             "encontrados": len(negocios), "competidores_nuevos": nuevos, "duplicados": duplicados,
             "fuentes_pendientes": fuentes}
+
+
+def _guardar_perfil(mi: InteligenciaMercado, empresa_id: str, competidor_id: str, n: dict) -> None:
+    """Perfil público OSINT (dirección, coords, horarios). Ignora si la tabla aún no existe."""
+    if not any(n.get(k) for k in ("direccion", "latitud", "longitud", "horarios")):
+        return
+    try:
+        mi.c.execute(
+            "INSERT INTO mi_competidor_perfil "
+            "(empresa_id, competidor_id, direccion, latitud, longitud, horarios, fuente_perfil, actualizado_en) "
+            "VALUES (%s, %s, %s, %s, %s, %s, 'openstreetmap', clock_timestamp()) "
+            "ON CONFLICT (empresa_id, competidor_id) DO UPDATE SET "
+            "direccion = COALESCE(EXCLUDED.direccion, mi_competidor_perfil.direccion), "
+            "latitud = COALESCE(EXCLUDED.latitud, mi_competidor_perfil.latitud), "
+            "longitud = COALESCE(EXCLUDED.longitud, mi_competidor_perfil.longitud), "
+            "horarios = COALESCE(EXCLUDED.horarios, mi_competidor_perfil.horarios), "
+            "actualizado_en = clock_timestamp()",
+            (empresa_id, competidor_id, n.get("direccion"), n.get("latitud"), n.get("longitud"), n.get("horarios")),
+        )
+    except Exception:  # noqa: BLE001
+        _log.warning("no se pudo guardar el perfil público del competidor %s", competidor_id, exc_info=True)

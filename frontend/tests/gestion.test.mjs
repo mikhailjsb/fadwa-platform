@@ -51,10 +51,14 @@ test('validaciones de integraciones simuladas: período, línea Getnet (RF-041) 
   assert.equal(abonoCreditoValido({ factura_id: 'FAC-1', monto_clp: '50.000', referencia: 'ab' }), false)
 })
 
-test('validaciones de mercado autorizado: fuente api_oficial/manual y señal comercial (RF-077, RF-085)', () => {
+test('validaciones de mercado autorizado: fuente api_oficial/manual/web_publica y señal comercial', () => {
   assert.equal(fuenteMercadoValida({
     competidor_id: 'CMP-1', url: 'https://cafe.example/api/menu', metodo: 'api_oficial',
     responsable: 'Admin', licencia: 'Uso comercial', vigencia_hasta: '2027-06-01',
+  }), true)
+  assert.equal(fuenteMercadoValida({
+    competidor_id: 'CMP-1', url: 'https://cafe.example/carta', metodo: 'web_publica',
+    responsable: 'Admin', licencia: 'Sitio comercial público', vigencia_hasta: '2027-06-01',
   }), true)
   assert.equal(fuenteMercadoValida({
     competidor_id: 'CMP-1', url: 'https://cafe.example/osint', metodo: 'osintgram_experimental',

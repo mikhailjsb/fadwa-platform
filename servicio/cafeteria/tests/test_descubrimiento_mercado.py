@@ -33,7 +33,15 @@ def test_parseo_solo_datos_comerciales():
     negocios = parsear_overpass(RESPUESTA)
     assert [n["nombre"] for n in negocios] == ["Café Sur", "Pan Norte", "Sin web"]
     assert negocios[0]["sitio_web"] == "https://cafesur.example.com"
-    assert all(set(n) == {"osm_id", "nombre", "sitio_web", "ciudad"} for n in negocios)
+    keys = {"osm_id", "nombre", "sitio_web", "ciudad", "direccion", "latitud", "longitud", "horarios"}
+    assert all(set(n) == keys for n in negocios)
+
+
+def test_categoria_con_tilde_se_normaliza():
+    from servicio.cafeteria.descubrimiento_mercado import construir_consulta, normalizar_categoria
+    assert normalizar_categoria("cafetería") == "cafeteria"
+    assert normalizar_categoria("Cafetería") == "cafeteria"
+    assert 'amenity"="cafe"' in construir_consulta("Chillán", "cafetería", 10)
 
 
 @pytest.mark.postgres
