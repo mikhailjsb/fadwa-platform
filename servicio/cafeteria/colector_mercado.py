@@ -325,7 +325,12 @@ def sincronizar_fuente_oficial(
     else:
         items = parsear_payload_oficial(url_segura, payload)
     res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=items, http_status=status)
-    senales = _registrar_senales(mi, actor, empresa_id, res.get("observaciones", []), items) if metodo == "web_publica" else 0
+    senales = (
+        _registrar_senales(
+            mi, actor, empresa_id, res.get("observaciones", []), items,
+            recoleccion_id=res.get("recoleccion_id"), fuente_id=fuente_id,
+        ) if metodo == "web_publica" else 0
+    )
     return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
 
 
@@ -353,22 +358,49 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
     return items or parsear_html_publico(url, html)
 
 
-def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict]) -> int:
-    """Convierte cada observación nueva en una señal de precio estructurada (alimenta comparativa y alertas)."""
+def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict],
+                       *, recoleccion_id: str | None = None, fuente_id: str | None = None) -> int:
+    """Convierte cada observación nueva en señal de precio e historial inmutable (mi_precios_observados)."""
+    from .radar_comercial import RadarComercial
+
     por_ref = {it["referencia_externa"]: it for it in items if "precio_clp" in it}
     if not obs_ids or not por_ref:
         return 0
     filas = mi.c.execute(
-        "SELECT id, referencia_externa FROM mi_observaciones WHERE empresa_id = %s AND id = ANY(%s)", (empresa_id, obs_ids)
+        "SELECT o.id, o.referencia_externa, o.fuente_id, f.competidor_id, o.recoleccion_id "
+        "FROM mi_observaciones o JOIN mi_fuentes f ON f.empresa_id = o.empresa_id AND f.id = o.fuente_id "
+        "WHERE o.empresa_id = %s AND o.id = ANY(%s)",
+        (empresa_id, obs_ids),
     ).fetchall()
+    radar = RadarComercial(mi.c)
     creadas = 0
-    for oid, ref in filas:
+    for oid, ref, fid, competidor_id, rid in filas:
         it = por_ref.get(ref)
         if it is None:
             continue
+        sen = None
         try:
-            mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+            sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
             creadas += 1
         except TransicionInvalida:
             continue  # salida rechazada por el esquema cerrado: la observación queda, sin señal
+        try:
+            radar.registrar_precio_observado(
+                empresa_id,
+                competidor_id=competidor_id,
+                fuente_id=fid or fuente_id,
+                recoleccion_id=rid or recoleccion_id,
+                observacion_id=oid,
+                senal_id=(sen or {}).get("senal_id"),
+                producto_nombre=it.get("producto_canonico") or it.get("producto_nombre") or "Producto",
+                precio_clp=it["precio_clp"],
+                tipo_precio=it.get("tipo_precio") or "regular",
+                confianza=it.get("confianza") or 0.5,
+                nombre_original=it.get("nombre_original"),
+                variante_tamano=it.get("variante_tamano"),
+                categoria=it.get("categoria") or "",
+                enlace=it.get("enlace"),
+            )
+        except Exception:  # noqa: BLE001 — historial no debe tumbar la recolección
+            pass
     return creadas

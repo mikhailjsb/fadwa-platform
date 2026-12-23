@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto } from '../lib/competencia.js'
+import {
+  textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto,
+  textoParidad, textoPosicion,
+} from '../lib/competencia.js'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
   assert.equal(textoVariacion(-16.7), '−16,7 %')
@@ -28,4 +31,14 @@ test('el resumen del descubrimiento y el nivel de una fuente', () => {
   assert.equal(nivelMasAlto([]), 'ok')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }]), 'atencion')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }, { nivel: 'bloqueo' }]), 'bloqueo')
+})
+
+test('paridad y posición de mercado en palabras', () => {
+  assert.equal(textoParidad(6.2), '+6,2 %')
+  assert.equal(textoParidad(-3), '−3,0 %')
+  assert.equal(textoParidad(0), 'alineada')
+  assert.equal(textoParidad(null), '—')
+  assert.equal(textoPosicion('sobre_mercado'), 'sobre el mercado')
+  assert.equal(textoPosicion('bajo_mercado'), 'bajo el mercado')
+  assert.equal(textoPosicion('alineado'), 'alineada')
 })

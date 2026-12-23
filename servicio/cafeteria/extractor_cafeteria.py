@@ -38,14 +38,15 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Affogato", "Cafés", r"\baffogato\b|\bafogato\b"),
     ("Cold brew", "Cafés fríos", r"\bcold brew\b|\bcoldbrew\b"),
     ("Café helado", "Cafés fríos", r"\bcafe helado\b|\biced (?:coffee|latte)\b|\bfrappe\b|\bfrappuccino\b"),
-    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b"),
-    ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
-    ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
+    # Pastelería antes de bebidas con «chocolate»: «Torta de chocolate» no debe caer en Chocolate caliente.
     ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
     ("Torta", "Pastelería", r"\btorta\b|\bpie\b|\bcheesecake\b|\btiramisu\b|\bmil hojas\b"),
     ("Brownie", "Pastelería", r"\bbrownie\b"),
     ("Galleta", "Pastelería", r"\bgalleta\b|\bcookie\b|\balfajor\b|\bmuffin\b|\bcupcake\b|\bdonut\b|\bdona\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
+    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b"),
+    ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
+    ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
     ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
     ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
     ("Desayuno / combo", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b"),
@@ -240,12 +241,15 @@ def texto_observacion(it: dict) -> str:
 
 def a_senal(it: dict) -> dict:
     """Salida estructurada que valida `InteligenciaMercado.validar_salida_ia` (campos cerrados, precio entero o None)."""
+    enlace = it.get("enlace") or ""
     salida = {
         "categoria": it["categoria"], "producto_nombre": it["producto_nombre"], "canal": "web_publica",
         "tipo_precio": it["tipo_precio"], "precio_clp": it["precio_clp"], "moneda": "CLP",
-        "extractor_version": EXTRACTOR_VERSION, "confianza": it["confianza"], "enlace": it["enlace"][:300],
+        "extractor_version": EXTRACTOR_VERSION, "confianza": it["confianza"],
         "vigencia_verificable": False,
     }
+    if enlace:
+        salida["enlace"] = enlace[:300]
     if it["variante_tamano"]:
         salida["variante_tamano"] = it["variante_tamano"]
     if it["vigencia_texto"]:

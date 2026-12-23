@@ -24,10 +24,12 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
+from psycopg.types.json import Jsonb
+
 from ..core.permisos import Actor, Denegado, Membresia
 from . import colector_mercado, descubrimiento_mercado
 from .inteligencia_mercado import InteligenciaMercado
-from .operacion import TransicionInvalida
+from .operacion import TransicionInvalida, _id
 
 _log = logging.getLogger("servicio.vigilancia_mercado")
 
@@ -78,10 +80,21 @@ def ejecutar_ciclo(
     limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True,
     fetcher_descubrimiento: Callable[[str], tuple[int, Any]] | None = None,
     fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
+    disparada_por: str | None = None,
 ) -> dict:
     """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
     actor = actor_sistema(empresa_id)
-    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": []}
+    quien = disparada_por or SISTEMA
+    corrida_id = _id("VIG")
+    try:
+        mi.c.execute(
+            "INSERT INTO mi_vigilancia_corridas (empresa_id, id, disparada_por, estado) "
+            "VALUES (%s, %s, %s, 'en_curso')",
+            (empresa_id, corrida_id, quien),
+        )
+    except Exception:  # noqa: BLE001 — sin tabla aún (migración pendiente) o error: el ciclo igual corre
+        corrida_id = None
+    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": [], "corrida_id": corrida_id}
     if descubrir:
         for categoria in categorias:
             try:
@@ -99,7 +112,41 @@ def ejecutar_ciclo(
     resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
     resumen["fuentes_pendientes_de_aprobacion"] = mi.c.execute(
         "SELECT count(*) FROM mi_fuentes WHERE empresa_id = %s AND estado = 'pendiente'", (empresa_id,)).fetchone()[0]
+    estado_final = "ok" if not resumen["errores"] else ("parcial" if resumen["fuentes_sincronizadas"] else "fallida")
+    if corrida_id:
+        try:
+            mi.c.execute(
+                "UPDATE mi_vigilancia_corridas SET terminada_en = clock_timestamp(), estado = %s, resumen = %s "
+                "WHERE empresa_id = %s AND id = %s",
+                (estado_final, Jsonb({k: v for k, v in resumen.items() if k != "corrida_id"}), empresa_id, corrida_id),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    resumen["estado_corrida"] = estado_final
     return resumen
+
+
+def estado_ultima_corrida(mi: InteligenciaMercado, actor: Actor, empresa_id: str) -> dict:
+    """Última corrida de vigilancia (manual o programada) para el panel operativo."""
+    actor.exigir("ver_inteligencia_mercado", empresa_id, None)
+    fila = mi.c.execute(
+        "SELECT id, iniciada_en, terminada_en, disparada_por, estado, resumen "
+        "FROM mi_vigilancia_corridas WHERE empresa_id = %s ORDER BY iniciada_en DESC LIMIT 1",
+        (empresa_id,),
+    ).fetchone()
+    if fila is None:
+        return {"ultima": None, "vigilancia_habilitada": configuracion_desde_entorno() is not None}
+    return {
+        "ultima": {
+            "corrida_id": fila[0],
+            "iniciada_en": fila[1].isoformat(),
+            "terminada_en": fila[2].isoformat() if fila[2] else None,
+            "disparada_por": fila[3],
+            "estado": fila[4],
+            "resumen": fila[5],
+        },
+        "vigilancia_habilitada": configuracion_desde_entorno() is not None,
+    }
 
 
 def aprobar_descubiertas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, motivo: str,

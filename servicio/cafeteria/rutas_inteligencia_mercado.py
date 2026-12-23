@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from ..rutas import comun
 from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
 from .inteligencia_mercado import InteligenciaMercado
+from .radar_comercial import RadarComercial
 from .vistas_mercado import VistasMercado, informe_a_csv
 from .rutas import _nucleo
 
@@ -39,7 +40,7 @@ class CompetidorNuevo(_Estricto):
 class FuenteNueva(_Estricto):
     competidor_id: str = Field(min_length=1, max_length=80)
     url: str = Field(min_length=8, max_length=300)
-    metodo: str = Field(pattern="^(api_oficial|manual|osintgram_experimental)$")
+    metodo: str = Field(pattern="^(api_oficial|manual|osintgram_experimental|web_publica)$")
     responsable: str = Field(min_length=1, max_length=120)
     licencia: str = Field(min_length=1, max_length=120)
     uso_comercial: StrictBool = True
@@ -63,6 +64,15 @@ class VigilanciaEjecutar(_Estricto):
 class AprobacionEnBloque(_Estricto):
     motivo: str = Field(min_length=5, max_length=300)
     fuente_ids: list[str] | None = Field(default=None, max_length=200)
+
+
+class CartaCsv(_Estricto):
+    csv: str = Field(min_length=10, max_length=500_000)
+
+
+class EmparejamientoDecision(_Estricto):
+    aprobar: StrictBool = True
+    motivo: str = Field(default="confirmación humana", min_length=3, max_length=300)
 
 
 class RecoleccionEjecutar(_Estricto):
@@ -215,7 +225,13 @@ def ejecutar_vigilancia(datos: VigilanciaEjecutar,
         return vigilancia_mercado.ejecutar_ciclo(
             mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
             categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
-            descubrir=datos.descubrir)
+            descubrir=datos.descubrir, disparada_por=actor.usuario_id)
+
+
+@router.get("/vigilancia/estado")
+def estado_vigilancia(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return vigilancia_mercado.estado_ultima_corrida(mi, actor, empresa)
 
 
 @router.post("/fuentes/aprobar-descubiertas")
@@ -314,3 +330,70 @@ def informe_del_competidor(competidor_id: str, formato: str = Query(default="jso
     if formato == "csv":
         return PlainTextResponse(informe_a_csv(informe), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="informe-{competidor_id}.csv"', "Cache-Control": "no-store"})
     return informe
+
+
+# ------------------------------------------------------------------ Radar Comercial (Fase 1)
+@router.get("/radar/resumen")
+def radar_resumen(sucursal_id: str = Query(min_length=1, max_length=80),
+                  sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.resumen(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/paridad")
+def radar_paridad(sucursal_id: str = Query(min_length=1, max_length=80),
+                  sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.paridad(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/oportunidades")
+def radar_oportunidades(sucursal_id: str = Query(min_length=1, max_length=80),
+                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.oportunidades(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/promociones")
+def radar_promociones(dias: int = Query(default=14, ge=1, le=90),
+                      sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.promociones(actor, empresa, dias=dias)
+
+
+@router.get("/radar/surtido")
+def radar_surtido(sucursal_id: str = Query(min_length=1, max_length=80),
+                  sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.surtido(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/emparejamientos")
+def radar_emparejamientos(estado: str | None = Query(default=None, pattern="^(sugerido|confirmado|rechazado)$"),
+                          sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.listar_emparejamientos(actor, empresa, estado=estado)
+
+
+@router.post("/radar/emparejamientos/{emparejamiento_id}/confirmar")
+def radar_confirmar_emparejamiento(emparejamiento_id: str, datos: EmparejamientoDecision,
+                                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.confirmar_emparejamiento(actor, empresa, emparejamiento_id, aprobar=datos.aprobar, motivo=datos.motivo)
+
+
+@router.get("/radar/competidores/{competidor_id}/historial")
+def radar_historial(competidor_id: str, producto: str | None = Query(default=None, max_length=120),
+                    limite: int = Query(default=200, ge=1, le=1000),
+                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.historial_competidor(actor, empresa, competidor_id, producto=producto, limite=limite)
+
+
+@router.post("/radar/fuentes/{fuente_id}/carta-csv")
+def radar_cargar_csv(fuente_id: str, datos: CartaCsv,
+                     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Carga rápida de carta competidora (CSV) cuando el sitio no es scrapeable."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        radar = RadarComercial(mi.c)
+        return radar.cargar_csv_carta(mi, actor, empresa, fuente_id, datos.csv)

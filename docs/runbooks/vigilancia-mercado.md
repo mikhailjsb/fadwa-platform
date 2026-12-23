@@ -29,4 +29,6 @@ Límites que se mantienen (RF-085): HTTPS, anti-SSRF, `robots.txt`, tamaño y ti
 
 ## Operación
 - Disparo a demanda: `POST /cafeteria/mercado/vigilancia/ejecutar` (`{"descubrir": true|false}`).
+- Estado de la última corrida: `GET /cafeteria/mercado/vigilancia/estado` (también en Competencia → Fuentes).
 - Estado de las fuentes: pestaña Competencia de `/gestion` o `GET /cafeteria/mercado/fuentes/estado`.
+- Radar (paridad, oportunidades, surtido, emparejamientos, CSV): subpestañas de Competencia o `/cafeteria/mercado/radar/...`.

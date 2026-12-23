@@ -36,3 +36,18 @@ export function nivelMasAlto(alertas = []) {
 
 export const ETIQUETA_NIVEL = { ok: 'Al día', atencion: 'Atención', bloqueo: 'Bloqueada' }
 export const ETIQUETA_METODO = { api_oficial: 'API oficial', manual: 'Carga manual', web_publica: 'Web pública', osintgram_experimental: 'Redes (experimental)' }
+
+/** Fadwa vs mediana de mercado: «+6,2 %» = Fadwa más cara. */
+export function textoParidad(pct) {
+  if (pct === null || pct === undefined || Number.isNaN(Number(pct))) return '—'
+  const n = Number(pct)
+  if (n === 0) return 'alineada'
+  return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`
+}
+
+export function textoPosicion(pos) {
+  if (pos === 'sobre_mercado') return 'sobre el mercado'
+  if (pos === 'bajo_mercado') return 'bajo el mercado'
+  if (pos === 'alineado') return 'alineada'
+  return pos || '—'
+}

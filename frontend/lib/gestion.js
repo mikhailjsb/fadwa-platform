@@ -82,7 +82,7 @@ export function fuenteMercadoValida({ competidor_id, url, metodo, responsable, l
   const u = String(url ?? '').trim()
   return String(competidor_id ?? '').trim().length >= 1
     && /^https:\/\/.+/.test(u)
-    && ['api_oficial', 'manual'].includes(metodo)
+    && ['api_oficial', 'manual', 'web_publica'].includes(metodo)
     && String(responsable ?? '').trim().length >= 1
     && String(licencia ?? '').trim().length >= 1
     && /^\d{4}-\d{2}-\d{2}$/.test(String(vigencia_hasta ?? '').trim())
