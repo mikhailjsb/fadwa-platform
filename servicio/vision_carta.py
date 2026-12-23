@@ -6,12 +6,12 @@ compartido y un prompt/esquema propios para devolver ítems de carta.
 from __future__ import annotations
 
 import base64
-import json
 import re
 from typing import Any
 
 from . import vision
 from .cafeteria import extractor_cafeteria
+from .facturas_proveedor import tipo_real
 
 INSTRUCCIONES_CARTA = """Eres un transcriptor de cartas, menús y stories de cafeterías chilenas.
 Devuelve SOLO un JSON con esta forma exacta:
@@ -48,6 +48,19 @@ ESQUEMA_CARTA = {
     "required": ["items"],
 }
 
+MSG_ARCHIVO_ILEGIBLE = (
+    "No se pudo leer el archivo; prueba con una foto JPG/PNG nítida o pega el texto de la carta"
+)
+
+
+def validar_tipo_archivo(contenido: bytes, tipo_mime: str) -> None:
+    """Exige que los magic bytes coincidan con el tipo declarado."""
+    if tipo_mime not in ("image/jpeg", "image/png", "image/webp", "application/pdf"):
+        raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE)
+    real = tipo_real(contenido or b"")
+    if real is None or real != tipo_mime:
+        raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE)
+
 
 class ProveedorCarta:
     """Envuelve un ProveedorGemini (u otro con `.post`/`.clave`/`.modelos`) para cartas."""
@@ -57,17 +70,24 @@ class ProveedorCarta:
         self.modelo_usado: str | None = None
 
     def extraer_carta(self, contenido: bytes, tipo_mime: str) -> dict:
-        if tipo_mime == "application/pdf":
-            imagenes = vision._png_de_pdf(contenido)
-            mime = "image/jpeg"
-            partes = [{"text": "Transcribe esta carta o menú de cafetería."}]
-            for img in imagenes[:4]:
-                partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})
-        else:
-            partes = [
-                {"text": "Transcribe esta carta o menú de cafetería."},
-                {"inline_data": {"mime_type": tipo_mime, "data": base64.b64encode(contenido).decode()}},
-            ]
+        try:
+            if tipo_mime == "application/pdf":
+                imagenes = vision._png_de_pdf(contenido)
+                if not imagenes:
+                    raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE)
+                mime = "image/jpeg"
+                partes = [{"text": "Transcribe esta carta o menú de cafetería."}]
+                for img in imagenes[:4]:
+                    partes.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})
+            else:
+                partes = [
+                    {"text": "Transcribe esta carta o menú de cafetería."},
+                    {"inline_data": {"mime_type": tipo_mime, "data": base64.b64encode(contenido).decode()}},
+                ]
+        except vision.VisionFallida:
+            raise
+        except Exception as error:  # noqa: BLE001 — PdfiumError u otros al abrir el archivo
+            raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE) from error
         cuerpo = {
             "systemInstruction": {"parts": [{"text": INSTRUCCIONES_CARTA}]},
             "contents": [{"role": "user", "parts": partes}],
@@ -89,6 +109,8 @@ class ProveedorCarta:
                     r = post(url, {"x-goog-api-key": clave}, cuerpo)
                     texto = "".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"])
                     datos = vision._json_de_texto(texto)
+                    if not isinstance(datos, dict):
+                        raise vision.VisionFallida("la respuesta de visión no es un objeto")
                     self.modelo_usado = modelo
                     return datos
                 except vision.VisionFallida as error:
@@ -113,17 +135,19 @@ def proveedor_carta(entorno: dict | None = None) -> ProveedorCarta | None:
     except vision.VisionNoConfigurada:
         return None
     if base is None or not isinstance(base, vision.ProveedorGemini):
-        # OpenAI u otros: aún no hay adaptador de carta; se trata como no configurado.
-        if base is None:
-            return None
         return None
     return ProveedorCarta(base)
 
 
-def normalizar_items_carta(datos: dict) -> list[dict]:
+def normalizar_items_carta(datos) -> list[dict]:
     """JSON del proveedor → lista limpia de ítems de carta (sin inventar precios)."""
+    if not isinstance(datos, dict):
+        return []
+    crudos = datos.get("items")
+    if not isinstance(crudos, list):
+        return []
     salida: list[dict] = []
-    for bruto in (datos.get("items") or [])[:80]:
+    for bruto in crudos[:80]:
         if not isinstance(bruto, dict):
             continue
         producto = " ".join(str(bruto.get("producto") or "").split())[:120]
@@ -164,6 +188,20 @@ def normalizar_items_carta(datos: dict) -> list[dict]:
     return salida
 
 
+def _asegurar_legible(contenido: bytes, tipo_mime: str) -> None:
+    """Abre PDF (y falla claro) antes de exigir proveedor — 422, no 503."""
+    if tipo_mime != "application/pdf":
+        return
+    try:
+        imagenes = vision._png_de_pdf(contenido)
+        if not imagenes:
+            raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE)
+    except vision.VisionFallida:
+        raise
+    except Exception as error:  # noqa: BLE001 — PdfiumError u otros
+        raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE) from error
+
+
 def extraer_de_imagen(
     contenido: bytes,
     tipo_mime: str,
@@ -172,14 +210,19 @@ def extraer_de_imagen(
     entorno: dict | None = None,
 ) -> list[dict]:
     """Extrae ítems de una imagen/PDF. Lanza VisionNoConfigurada / VisionFallida."""
-    if tipo_mime not in ("image/jpeg", "image/png", "image/webp", "application/pdf"):
-        raise vision.VisionFallida("tipo de archivo no soportado para carta")
+    validar_tipo_archivo(contenido, tipo_mime)
+    _asegurar_legible(contenido, tipo_mime)
     p = proveedor if proveedor is not None else proveedor_carta(entorno)
     if p is None:
         raise vision.VisionNoConfigurada(
             "la lectura automática de imágenes no está habilitada en este ambiente"
         )
-    datos = p.extraer_carta(contenido, tipo_mime)
+    try:
+        datos = p.extraer_carta(contenido, tipo_mime)
+    except vision.VisionFallida:
+        raise
+    except Exception as error:  # noqa: BLE001
+        raise vision.VisionFallida(MSG_ARCHIVO_ILEGIBLE) from error
     return normalizar_items_carta(datos)
 
 
@@ -188,7 +231,6 @@ def items_desde_texto(texto: str, *, canal: str = "carta_fisica", maximo: int = 
     crudo = (texto or "").strip()
     if not crudo:
         return []
-    # El extractor HTML ya parte por líneas y precios; envolvemos el texto plano.
     html = "<pre>" + "\n".join(re.sub(r"[<>&]", " ", ln) for ln in crudo.splitlines()) + "</pre>"
     items = extractor_cafeteria.extraer_items(html, f"captura://{canal}", maximo=maximo)
     for it in items:

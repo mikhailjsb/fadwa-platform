@@ -499,6 +499,14 @@ def captura_imagen(datos: CapturaImagen, sesion=Depends(comun.requerir_sesion),
                     "Usa captura por texto o carga CSV."
                 ),
             )
+        except vision.VisionFallida as error:
+            raise HTTPException(
+                status_code=422,
+                detail=str(error) or (
+                    "No se pudo leer el archivo; prueba con una foto JPG/PNG nítida "
+                    "o pega el texto de la carta"
+                ),
+            )
 
 
 @router.get("/radar/decisiones")

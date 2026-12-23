@@ -468,7 +468,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   Resultado: {d.resultado_real.socios_que_volvieron_30d != null
                     ? `${d.resultado_real.socios_que_volvieron_30d} socios volvieron en 30 días`
                     : d.resultado_real.delta_venta_franja_clp != null
-                      ? `delta venta franja ${pesos(d.resultado_real.delta_venta_franja_clp)}`
+                      ? `Variación de venta en franja ${pesos(d.resultado_real.delta_venta_franja_clp)}`
                       : d.resultado_real.unidades_post != null
                         ? `${d.resultado_real.unidades_post} unidades posteriores`
                         : 'medido'}
@@ -513,7 +513,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 <tbody>{(audiencia.socios || []).map((s) => (
                   <tr key={s.socio_id}>
                     <td>{s.nombre}</td><td>{s.nivel}</td><td>{s.dias_sin_visita ?? '—'}</td>
-                    <td>{s.saldo_puntos}</td><td>{s.canal_habilitado}</td>
+                    <td>{s.saldo_puntos}</td>
+                    <td>{s.canal_habilitado === 'whatsapp' ? 'WhatsApp' : s.canal_habilitado === 'correo' ? 'Correo' : 'Otro'}</td>
                   </tr>
                 ))}</tbody>
               </table></div>

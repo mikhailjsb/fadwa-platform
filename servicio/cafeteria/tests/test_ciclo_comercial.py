@@ -83,15 +83,24 @@ def test_captura_imagen_vista_previa_y_vision_apagada(c, sucursal):  # noqa: F81
     cid = c.execute(
         "SELECT competidor_id FROM mi_panel_chillan_semillas WHERE empresa_id = %s LIMIT 1", (EMP,)
     ).fetchone()[0]
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16
 
     with pytest.raises(vision.VisionNoConfigurada) as exc:
         cc.captura_imagen(
-            ger, EMP, competidor_id=cid, contenido=b"fake", tipo_mime="image/jpeg",
+            ger, EMP, competidor_id=cid, contenido=jpeg, tipo_mime="image/jpeg",
             entorno={"VISION_PROVEEDOR": "ninguno"}, confirmar=True,
         )
     msg = str(exc.value)
     assert "no está habilitada" in msg
     assert "GEMINI" not in msg and "API_KEY" not in msg and "MERCADO_" not in msg
+
+    # Magic bytes vs tipo declarado → VisionFallida (ruta HTTP lo traduce a 422).
+    with pytest.raises(vision.VisionFallida) as bad:
+        cc.captura_imagen(
+            ger, EMP, competidor_id=cid, contenido=b"no-es-imagen", tipo_mime="image/jpeg",
+            entorno={"VISION_PROVEEDOR": "ninguno"}, confirmar=True,
+        )
+    assert "No se pudo leer el archivo" in str(bad.value)
 
     payload = {
         "items": [
@@ -107,7 +116,7 @@ def test_captura_imagen_vista_previa_y_vision_apagada(c, sucursal):  # noqa: F81
     proveedor.espera_reintento = 0
     carta = vision_carta.ProveedorCarta(proveedor)
     previa = cc.captura_imagen(
-        ger, EMP, competidor_id=cid, contenido=b"\xff\xd8\xff", tipo_mime="image/jpeg",
+        ger, EMP, competidor_id=cid, contenido=jpeg, tipo_mime="image/jpeg",
         solo_vista_previa=True, confirmar=False, proveedor=carta,
     )
     assert previa["guardado"] is False
@@ -118,10 +127,40 @@ def test_captura_imagen_vista_previa_y_vision_apagada(c, sucursal):  # noqa: F81
     ).fetchone()[0] == 0
 
     guardado = cc.captura_imagen(
-        ger, EMP, competidor_id=cid, contenido=b"\xff\xd8\xff", tipo_mime="image/jpeg",
+        ger, EMP, competidor_id=cid, contenido=jpeg, tipo_mime="image/jpeg",
         solo_vista_previa=False, confirmar=True, proveedor=carta,
     )
     assert guardado["precios_guardados"] == 2
+
+
+def test_vision_carta_json_malformado_y_pdf_corrupto():
+    assert vision_carta.normalizar_items_carta({"items": 5}) == []
+    assert vision_carta.normalizar_items_carta([1, 2, 3]) == []
+    assert vision_carta.normalizar_items_carta(None) == []
+    assert vision_carta.normalizar_items_carta({"items": [{"producto": "X", "precio_clp": 1000}]})
+
+    def fake_post_malo(url, cabeceras, cuerpo):
+        return {"candidates": [{"content": {"parts": [{"text": '{"items": 5}'}]}}]}
+
+    proveedor = vision.ProveedorGemini("clave-test", post=fake_post_malo)
+    proveedor.espera_reintento = 0
+    carta = vision_carta.ProveedorCarta(proveedor)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16
+    # items no-lista → normalizar vacía, sin TypeError.
+    assert vision_carta.extraer_de_imagen(jpeg, "image/jpeg", proveedor=carta) == []
+
+    def fake_post_nodict(url, cabeceras, cuerpo):
+        return {"candidates": [{"content": {"parts": [{"text": "[1,2,3]"}]}}]}
+
+    carta2 = vision_carta.ProveedorCarta(vision.ProveedorGemini("clave-test", post=fake_post_nodict))
+    carta2.proveedor.espera_reintento = 0
+    with pytest.raises(vision.VisionFallida):
+        vision_carta.extraer_de_imagen(jpeg, "image/jpeg", proveedor=carta2)
+
+    pdf_corrupto = b"%PDF-1.4\n%not-a-real-pdf"
+    with pytest.raises(vision.VisionFallida) as exc:
+        vision_carta.extraer_de_imagen(pdf_corrupto, "application/pdf", proveedor=carta)
+    assert "No se pudo leer el archivo" in str(exc.value)
 
 
 def _socio_con_visitas(c, fid, suc, *, dias_atras: int, visitas: int = 2, opt_out: bool = False):
@@ -294,3 +333,169 @@ def test_ajuste_sin_pos_no_inventa_impacto(c, sucursal):  # noqa: F811
     assert ajustes[0]["impacto_mensual_estimado_clp"] is None
     assert ajustes[0]["base_calculo"] == "estimado_sin_pos"
     assert ajustes[0]["requiere_datos_pos"] is True
+
+
+def test_sin_visitas_salon_no_inventa_horas_valle(c, sucursal):  # noqa: F811
+    """Sin visitas liquidadas: no franjas valle, KPI null y sin combo_hora_valle."""
+    cc = CicloComercial(c)
+    admin = actor(c, "u-admin")
+    _carta_fadwa(c, sucursal, nombre="Latte sin salon", precio=3200)
+    c.execute(
+        "INSERT INTO salon_parametros (empresa_id, sucursal_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (EMP, sucursal),
+    )
+    salon = cc._revpash_horas_valle(EMP, sucursal)
+    assert salon["con_datos_salon"] is False
+    assert salon["franjas_valle"] == []
+    assert salon["revpash_horas_valle_clp"] is None
+    gen = cc.generar_decisiones(admin, EMP, sucursal)
+    assert not any(d["tipo"] == "combo_hora_valle" for d in gen["decisiones"])
+    lista = cc.listar_decisiones(admin, EMP, sucursal_id=sucursal)
+    assert lista["kpis"]["revpash_horas_valle_clp"] is None
+
+
+def test_dow_hora_en_zona_santiago_lunes_2330(c, sucursal):  # noqa: F811
+    """Lunes 23:30 CLT con TZ=UTC no debe caer en martes."""
+    cc = CicloComercial(c)
+    _carta_fadwa(c, sucursal, nombre="Té CLT", precio=2500)
+    c.execute(
+        "INSERT INTO salon_parametros (empresa_id, sucursal_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (EMP, sucursal),
+    )
+    if c.execute(
+        "SELECT 1 FROM mesas WHERE empresa_id = %s AND sucursal_id = %s AND id = 'M1'",
+        (EMP, sucursal),
+    ).fetchone() is None:
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, asientos) "
+            "VALUES (%s, %s, 'M1', 'Mesa 1', 4)",
+            (EMP, sucursal),
+        )
+    # Lunes 2026-12-21 23:30 America/Santiago = 2026-12-22 02:30 UTC.
+    cuando = datetime(2026, 12, 22, 2, 30, tzinfo=timezone.utc)
+    cu = f"CU-CLT-{uuid.uuid4().hex[:6]}"
+    c.execute(
+        "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, estado, total_clp, pagado_clp, "
+        "abierta_por, liquidada_en, comensales, mesa_id) "
+        "VALUES (%s, %s, %s, 'ordinaria', 'liquidada', 4000, 4000, 'u-caja', %s, 2, 'M1')",
+        (EMP, sucursal, cu, cuando),
+    )
+    filas = c.execute(
+        "SELECT EXTRACT(DOW FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int, "
+        "EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int "
+        "FROM cuentas WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+        (EMP, sucursal, cu),
+    ).fetchone()
+    assert filas is not None
+    dia_lun = (int(filas[0]) - 1) % 7
+    assert dia_lun == 0 and int(filas[1]) == 23  # lunes 23:00 CLT, no martes
+    # Sin AT TIME ZONE en DOW, UTC haría martes (DOW=2) a las 02:00.
+    filas_utc = c.execute(
+        "SELECT EXTRACT(DOW FROM COALESCE(liquidada_en, abierta_en))::int, "
+        "EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int "
+        "FROM cuentas WHERE id = %s",
+        (cu,),
+    ).fetchone()
+    assert int(filas_utc[0]) == 2 and int(filas_utc[1]) == 23  # contraste: DOW UTC = martes
+    salon = cc._revpash_horas_valle(EMP, sucursal)
+    assert salon["con_datos_salon"] is True
+    admin = actor(c, "u-admin")
+    gen = cc.generar_decisiones(admin, EMP, sucursal)
+    combos = [d for d in gen["decisiones"] if d["tipo"] == "combo_hora_valle"]
+    for d in combos:
+        # No inventar martes 02:00 por mezclar DOW UTC con hora Chile.
+        assert not (d.get("franja_dia") == 1 and d.get("franja_hora") == 2)
+
+
+def test_dedup_multi_sucursal_no_colisiona(c, sucursal, url):  # noqa: F811
+    """Dos sucursales generan sus propias decisiones; dedup incluye sucursal_id."""
+    cc = CicloComercial(c)
+    admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
+    mi = InteligenciaMercado(c)
+    radar = RadarComercial(c)
+    suc2 = f"SUC-{uuid.uuid4().hex[:6]}"
+    c.execute(
+        "INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) "
+        "VALUES (%s, %s, 'CAFETERIA', %s, true) ON CONFLICT DO NOTHING",
+        (EMP, suc2, suc2),
+    )
+    for uid, rol in url[1].items():
+        c.execute(
+            "INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (uid, EMP, None if rol in ("administracion", "finanzas", "gerencia", "compras") else suc2, rol),
+        )
+    c.execute("INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, asientos) VALUES (%s, %s, 'M1', 'Mesa 1', 4)",
+              (EMP, suc2))
+    for suc in (sucursal, suc2):
+        c.execute(
+            "INSERT INTO salon_parametros (empresa_id, sucursal_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (EMP, suc),
+        )
+        pid = _carta_fadwa(c, suc, nombre=f"Flat {suc[-4:]}", precio=2700)
+        cu = f"CU-{suc[-4:]}-{uuid.uuid4().hex[:4]}"
+        cuando = datetime.now(timezone.utc).replace(hour=15, minute=0, second=0, microsecond=0) - timedelta(days=1)
+        c.execute(
+            "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, estado, total_clp, pagado_clp, "
+            "abierta_por, liquidada_en, comensales, mesa_id) "
+            "VALUES (%s, %s, %s, 'ordinaria', 'liquidada', 2700, 2700, 'u-caja', %s, 1, 'M1')",
+            (EMP, suc, cu, cuando),
+        )
+        c.execute(
+            "INSERT INTO lineas_cuenta (empresa_id, id, sucursal_id, cuenta_id, producto_id, producto_version, "
+            "precio_unitario_clp, cantidad, creado_por) VALUES (%s, %s, %s, %s, %s, 1, 2700, 1, 'u-caja')",
+            (EMP, f"L-{uuid.uuid4().hex[:6]}", suc, cu, pid),
+        )
+    cid, fid = _fuente_aprobada(mi, admin, ger, nombre="Rival Multi")
+    rec = mi.ejecutar_recoleccion(admin, EMP, fid, items=[
+        {"referencia_externa": "m1", "texto": "Flat white · $3600", "fecha_publicacion": "2026-12-20T10:00:00+00:00"},
+    ])
+    radar.registrar_precio_observado(
+        EMP, competidor_id=cid, fuente_id=fid, recoleccion_id=rec["recoleccion_id"],
+        observacion_id=rec["observaciones"][0], producto_nombre="Flat white", precio_clp=3600,
+        tipo_precio="regular", confianza=0.9,
+    )
+    gen1 = cc.generar_decisiones(admin, EMP, sucursal)
+    gen2 = cc.generar_decisiones(admin, EMP, suc2)
+    assert gen1["creadas"] >= 1 and gen2["creadas"] >= 1
+    l1 = cc.listar_decisiones(admin, EMP, sucursal_id=sucursal)
+    l2 = cc.listar_decisiones(admin, EMP, sucursal_id=suc2)
+    assert l1["decisiones"] and l2["decisiones"]
+    ids1 = {d["decision_id"] for d in l1["decisiones"]}
+    ids2 = {d["decision_id"] for d in l2["decisiones"]}
+    assert ids1.isdisjoint(ids2)
+    claves = [
+        r[0] for r in c.execute(
+            "SELECT dedup_clave FROM mi_decisiones_comerciales WHERE empresa_id = %s AND sucursal_id = ANY(%s)",
+            (EMP, [sucursal, suc2]),
+        ).fetchall()
+    ]
+    assert all(sucursal in k or suc2 in k for k in claves)
+    assert any(sucursal in k for k in claves) and any(suc2 in k for k in claves)
+
+
+def test_audiencia_opt_out_tras_congelar_baseline(c, sucursal):  # noqa: F811
+    """Socio en baseline que luego marca opt-out sale de la audiencia exportable."""
+    cc = CicloComercial(c)
+    admin = actor(c, "u-admin")
+    pid = _carta_fadwa(c, sucursal, nombre="Club OptOut", precio=3000)
+    sid = _socio_con_visitas(c, pid, sucursal, dias_atras=20, visitas=3, opt_out=False)
+    gen = cc.generar_decisiones(admin, EMP, sucursal)
+    reac = next((d for d in gen["decisiones"] if d["tipo"] == "reactivacion_club"), None)
+    assert reac is not None
+    did = reac["decision_id"]
+    cc.cambiar_estado(admin, EMP, did, nuevo_estado="aprobada")
+    aud1 = cc.audiencia(admin, EMP, did)
+    assert any(s["socio_id"] == sid for s in aud1["socios"])
+    c.execute(
+        "UPDATE fidelizacion_socios SET opt_out_campanas = true WHERE empresa_id = %s AND id = %s",
+        (EMP, sid),
+    )
+    # Fuera de ventana recuperable (última visita hace 60 días) + opt-out.
+    c.execute(
+        "UPDATE cuentas SET liquidada_en = %s WHERE empresa_id = %s AND socio_fidelizacion_id = %s",
+        (datetime.now(timezone.utc) - timedelta(days=60), EMP, sid),
+    )
+    aud2 = cc.audiencia(admin, EMP, did)
+    assert all(s["socio_id"] != sid for s in aud2["socios"])
+    assert aud2["opt_out_respetado"] is True

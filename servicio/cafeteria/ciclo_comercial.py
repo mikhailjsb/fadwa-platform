@@ -437,8 +437,15 @@ class CicloComercial(Nucleo):
                     "precio_clp": it["precio_clp"],
                     "tipo_precio": it["tipo_precio"],
                 })
-            except Exception:  # noqa: BLE001
-                _log.warning("no se pudo guardar precio de captura %s", it.get("producto_canonico"), exc_info=True)
+            except Exception as error:  # noqa: BLE001
+                _log.exception("no se pudo guardar precio de captura %s", it.get("producto_canonico"))
+                raise TransicionInvalida(
+                    f"no se pudo guardar el precio de «{it.get('producto_canonico') or 'ítem'}»: {error}"
+                ) from error
+        if precios == 0:
+            raise TransicionInvalida(
+                "no se pudo guardar ningún precio de la captura; revisa el texto o el archivo e inténtalo de nuevo"
+            )
         return {
             **res,
             "items_recibidos": len(items),
@@ -474,20 +481,16 @@ class CicloComercial(Nucleo):
         actor.exigir("ejecutar_recoleccion_mercado", empresa_id, None)
         if canal not in CANALES_CAPTURA:
             raise TransicionInvalida("canal de captura no reconocido")
-        if not vision.estado(entorno)["activa"] and proveedor is None:
-            # Estado manejado: el caller de rutas traduce a 503 con mensaje claro.
-            raise vision.VisionNoConfigurada(
-                "La lectura automática de imágenes no está habilitada en este ambiente. "
-                "Usa captura por texto o carga CSV."
-            )
+        # Primero magic bytes / lectura (422); luego proveedor ausente (503).
         try:
             items = vision_carta.extraer_de_imagen(
                 contenido, tipo_mime, proveedor=proveedor, entorno=entorno,
             )
-        except vision.VisionNoConfigurada:
-            raise
-        except vision.VisionFallida as error:
-            raise TransicionInvalida(f"no se pudo leer la imagen: {error}") from error
+        except vision.VisionNoConfigurada as error:
+            raise vision.VisionNoConfigurada(
+                "La lectura automática de imágenes no está habilitada en este ambiente. "
+                "Usa captura por texto o carga CSV."
+            ) from error
         con_precio = [it for it in items if it.get("precio_clp")]
         vista = [
             {
@@ -566,9 +569,10 @@ class CicloComercial(Nucleo):
             (empresa_id, sucursal_id),
         ).fetchone()
         horarios = params[0] if params and params[0] else HORARIOS_POR_DEFECTO
+        # DOW y HOUR en la misma zona (Chile): evita cruzar medianoche CLT con UTC.
         filas = self.c.execute(
-            "SELECT EXTRACT(DOW FROM COALESCE(liquidada_en, abierta_en))::int AS dia, "
-            "EXTRACT(HOUR FROM COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago')::int AS hora, "
+            "SELECT EXTRACT(DOW FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int AS dia, "
+            "EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int AS hora, "
             "COALESCE(SUM(total_clp), 0), count(*), COALESCE(SUM(comensales), 0) "
             "FROM v_ds_visita_salon "
             "WHERE empresa_id = %s AND sucursal_id = %s AND estado = 'liquidada' "
@@ -576,6 +580,31 @@ class CicloComercial(Nucleo):
             "GROUP BY 1, 2",
             (empresa_id, sucursal_id, desde),
         ).fetchall()
+        asientos = self.c.execute(
+            "SELECT COALESCE(SUM(asientos), 0) FROM mesas "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND activa",
+            (empresa_id, sucursal_id),
+        ).fetchone()[0]
+        horas_periodo = horas_apertura_periodo(
+            horarios, (desde.date() if hasattr(desde, "date") else desde), date.today(),
+        )
+        venta_total = self.c.execute(
+            "SELECT COALESCE(SUM(total_clp), 0) FROM v_ds_visita_salon "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND estado = 'liquidada' "
+            "AND COALESCE(liquidada_en, abierta_en) >= %s",
+            (empresa_id, sucursal_id, desde),
+        ).fetchone()[0]
+        denom = float(asientos or 0) * float(horas_periodo or 0)
+        revpash = int(round(float(venta_total) / denom)) if denom > 0 and venta_total else None
+        # Sin visitas liquidadas: no inventar franjas valle ni KPI en 0.
+        if not filas:
+            return {
+                "revpash_clp": revpash,
+                "revpash_horas_valle_clp": None,
+                "franjas_valle": [],
+                "asientos_activos": int(asientos or 0),
+                "con_datos_salon": False,
+            }
         # PostgreSQL DOW: 0=domingo … 6=sábado; horarios usa lun=0.
         abiertas: list[tuple[int, int, int, int, int]] = []
         for dia_pg, hora, venta, visitas, comensales in filas:
@@ -592,7 +621,7 @@ class CicloComercial(Nucleo):
                 if not (ap <= int(hora) < ci if ap < ci else (int(hora) >= ap or int(hora) < ci)):
                     continue
             abiertas.append((dia_lun, int(hora), int(venta or 0), int(visitas or 0), int(comensales or 0)))
-        # Completar franjas abiertas sin venta.
+        # Completar solo franjas abiertas del horario que faltan (con datos reales de otras).
         for dia_lun in range(7):
             hconf = horarios[dia_lun] if dia_lun < len(horarios) else None
             if isinstance(hconf, dict) and hconf.get("cerrado"):
@@ -609,25 +638,6 @@ class CicloComercial(Nucleo):
         abiertas.sort(key=lambda x: (x[2], x[3], x[0], x[1]))
         valles = abiertas[:2]
         venta_valle = sum(v[2] for v in valles) if valles else 0
-        # RevPASH aproximado de las franjas valle: venta / (asientos × horas).
-        asientos = self.c.execute(
-            "SELECT COALESCE(SUM(asientos), 0) FROM mesas "
-            "WHERE empresa_id = %s AND sucursal_id = %s AND activa",
-            (empresa_id, sucursal_id),
-        ).fetchone()[0]
-        horas_periodo = horas_apertura_periodo(
-            horarios, (desde.date() if hasattr(desde, "date") else desde), date.today(),
-        )
-        # RevPASH global 30d para KPI.
-        venta_total = self.c.execute(
-            "SELECT COALESCE(SUM(total_clp), 0) FROM v_ds_visita_salon "
-            "WHERE empresa_id = %s AND sucursal_id = %s AND estado = 'liquidada' "
-            "AND COALESCE(liquidada_en, abierta_en) >= %s",
-            (empresa_id, sucursal_id, desde),
-        ).fetchone()[0]
-        denom = float(asientos or 0) * float(horas_periodo or 0)
-        revpash = int(round(float(venta_total) / denom)) if denom > 0 and venta_total else None
-        # RevPASH valle: venta de las 2 franjas / (asientos × 2 horas × ~4 semanas del día).
         semanas = max(1, DIAS_VENTAS // 7)
         denom_valle = float(asientos or 0) * 2.0 * semanas if asientos else 0
         revpash_valle = int(round(venta_valle / denom_valle)) if denom_valle > 0 else None
@@ -639,7 +649,7 @@ class CicloComercial(Nucleo):
                 for d, h, v, vis, com in valles
             ],
             "asientos_activos": int(asientos or 0),
-            "con_datos_salon": bool(filas) or bool(asientos),
+            "con_datos_salon": True,
         }
 
     def _socios_recuperables(self, empresa_id: str, sucursal_id: str | None = None) -> dict:
@@ -896,7 +906,7 @@ class CicloComercial(Nucleo):
             )
             _, creada = self._upsert_decision(
                 empresa_id, sucursal_id=sucursal_id, tipo="ajuste_precio",
-                dedup_clave=f"ajuste_precio:{f['producto_id']}",
+                dedup_clave=f"ajuste_precio:{sucursal_id}:{f['producto_id']}",
                 titulo=titulo, resumen=resumen, accion=accion,
                 prioridad=1 if unidades >= 10 else 2,
                 producto_id=f["producto_id"], competidor_id=competidor,
@@ -972,7 +982,7 @@ class CicloComercial(Nucleo):
             }
             _, creada = self._upsert_decision(
                 empresa_id, sucursal_id=sucursal_id, tipo="combo_hora_valle",
-                dedup_clave=f"combo_hora_valle:{dia}:{hora}",
+                dedup_clave=f"combo_hora_valle:{sucursal_id}:{dia}:{hora}",
                 titulo=titulo, resumen=resumen, accion=accion, prioridad=2,
                 producto_id=productos[0]["producto_id"], franja_dia=dia, franja_hora=hora,
                 impacto=impacto, base_calculo=base, evidencia=evidencia,
@@ -1096,18 +1106,23 @@ class CicloComercial(Nucleo):
                 nota_piso = "Respuesta alineada a la promo rival sin bajar del costo."
             vistos.add(clave_nom)
             unidades = int(propio.get("unidades_vendidas") or 0)
-            if unidades > 0 and propio.get("precio_clp"):
-                # Delta vs precio actual × unidades (aprox. mensual).
-                impacto = int((propio["precio_clp"] - precio_respuesta) * unidades * -0.3)  # incentivo
-                # Si bajamos precio, el impacto de margen puede ser negativo; reportamos venta incremental estimada solo con POS.
-                impacto = abs(int((propio["precio_clp"] - precio_respuesta) * unidades * 0.2)) if unidades else None
-                base = "pos_real" if impacto is not None else "estimado_sin_pos"
+            # Margen neto unitario de la respuesta (puede ser menor al actual si bajamos precio).
+            margen_respuesta = (precio_respuesta - costo) if costo is not None else None
+            if unidades > 0 and margen_respuesta is not None:
+                # Impacto = margen unitario de la respuesta × unidades 30d (neto, puede ser bajo).
+                impacto = int(margen_respuesta * unidades)
+                base = "pos_real"
+                nota_impacto = (
+                    f" Margen neto estimado de la respuesta: {impacto} CLP/mes "
+                    f"({margen_respuesta} CLP/unidad × {unidades} uds)."
+                )
             else:
                 impacto = None
                 base = "estimado_sin_pos"
+                nota_impacto = " Sin ventas POS o sin costo de receta para estimar el margen neto."
             franja_txt = ""
             franja_dia = franja_hora = None
-            if valle:
+            if valle and salon.get("con_datos_salon"):
                 dias = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
                 franja_dia, franja_hora = valle["dia"], valle["hora"]
                 franja_txt = f" Ideal en hora valle ({dias[franja_dia]} {franja_hora:02d}:00)."
@@ -1116,11 +1131,7 @@ class CicloComercial(Nucleo):
                 f"{f.get('competidor') or 'Un competidor'} publicó {nombre} a {precio_promo} CLP "
                 f"({f.get('tipo_precio')}). Nuestro costo de receta es "
                 f"{costo if costo is not None else 'desconocido'}. {nota_piso}{franja_txt}"
-                + (
-                    f" Impacto estimado: {impacto} CLP/mes."
-                    if impacto is not None else
-                    " Sin ventas POS para estimar el monto."
-                )
+                + nota_impacto
             )
             accion = (
                 f"Lanzar contraoferta de {propio['nombre']} a {precio_respuesta} CLP "
@@ -1140,13 +1151,14 @@ class CicloComercial(Nucleo):
                     "precio_actual_clp": propio["precio_clp"],
                     "costo_receta_clp": costo,
                     "precio_respuesta_clp": precio_respuesta,
+                    "margen_respuesta_clp": margen_respuesta,
                 },
-                "salon": {"franja_dia": franja_dia, "franja_hora": franja_hora} if valle else {},
+                "salon": {"franja_dia": franja_dia, "franja_hora": franja_hora} if franja_dia is not None else {},
                 "club": {},
             }
             _, creada = self._upsert_decision(
                 empresa_id, sucursal_id=sucursal_id, tipo="contraoferta_promo",
-                dedup_clave=f"contraoferta_promo:{propio['producto_id']}:{f.get('competidor_id') or 'x'}",
+                dedup_clave=f"contraoferta_promo:{sucursal_id}:{propio['producto_id']}:{f.get('competidor_id') or 'x'}",
                 titulo=titulo, resumen=resumen, accion=accion, prioridad=2,
                 producto_id=propio["producto_id"], competidor_id=f.get("competidor_id"),
                 franja_dia=franja_dia, franja_hora=franja_hora,
@@ -1194,8 +1206,8 @@ class CicloComercial(Nucleo):
             venta = self.c.execute(
                 "SELECT COALESCE(SUM(total_clp), 0), count(*) FROM v_ds_visita_salon "
                 "WHERE empresa_id = %s AND sucursal_id = %s AND estado = 'liquidada' "
-                "AND EXTRACT(DOW FROM COALESCE(liquidada_en, abierta_en))::int = %s "
-                "AND EXTRACT(HOUR FROM COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago')::int = %s "
+                "AND EXTRACT(DOW FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int = %s "
+                "AND EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int = %s "
                 "AND COALESCE(liquidada_en, abierta_en) >= %s",
                 (empresa_id, sucursal_id, (franja_dia + 1) % 7, franja_hora, desde),
             ).fetchone()
@@ -1311,8 +1323,8 @@ class CicloComercial(Nucleo):
                 venta_f = self.c.execute(
                     "SELECT COALESCE(SUM(total_clp), 0), count(*) FROM v_ds_visita_salon "
                     "WHERE empresa_id = %s AND sucursal_id = %s AND estado = 'liquidada' "
-                    "AND EXTRACT(DOW FROM COALESCE(liquidada_en, abierta_en))::int = %s "
-                    "AND EXTRACT(HOUR FROM COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago')::int = %s "
+                    "AND EXTRACT(DOW FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int = %s "
+                    "AND EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int = %s "
                     "AND COALESCE(liquidada_en, abierta_en) >= %s",
                     (empresa_id, sucursal_id, (franja_dia + 1) % 7, franja_hora, iniciada),
                 ).fetchone()
@@ -1360,23 +1372,46 @@ class CicloComercial(Nucleo):
         if fila[2] != "reactivacion_club":
             raise TransicionInvalida("solo las decisiones de reactivación del Club tienen audiencia exportable")
         sucursal_id = fila[1]
-        club = self._socios_recuperables(empresa_id, sucursal_id)
-        # Si ya hay baseline congelado, filtrar a esos IDs.
         baseline = fila[16] or {}
-        ids = set(baseline.get("socio_ids") or [])
-        socios = [s for s in club["socios"] if not ids or s["socio_id"] in ids]
+        ids = list(baseline.get("socio_ids") or [])
+        if ids:
+            # Baseline congelado: consultar IDs directos y respetar opt-out actual.
+            filas = self.c.execute(
+                f"SELECT s.id, s.nombre, s.nivel, {saldo_vigente_sql('s')}, s.consentimiento_whatsapp, "
+                f"(SELECT MAX(cu.liquidada_en) FROM cuentas cu "
+                f" WHERE cu.empresa_id = s.empresa_id AND cu.socio_fidelizacion_id = s.id "
+                f" AND cu.estado = 'liquidada'"
+                f"{' AND cu.sucursal_id = %s' if sucursal_id else ''}) AS ultima "
+                f"FROM fidelizacion_socios s "
+                f"WHERE s.empresa_id = %s AND s.id = ANY(%s) AND NOT s.opt_out_campanas "
+                f"ORDER BY s.nombre",
+                ((sucursal_id, empresa_id, ids) if sucursal_id else (empresa_id, ids)),
+            ).fetchall()
+            socios = [
+                {
+                    "socio_id": r[0], "nombre": r[1], "nivel": r[2],
+                    "saldo_puntos": int(r[3] or 0), "canal_whatsapp": bool(r[4]),
+                    "dias_sin_visita": (_ahora() - r[5]).days if r[5] else None,
+                }
+                for r in filas
+            ]
+        else:
+            club = self._socios_recuperables(empresa_id, sucursal_id)
+            socios = [
+                {
+                    "socio_id": s["socio_id"], "nombre": s["nombre"], "nivel": s["nivel"],
+                    "dias_sin_visita": s["dias_sin_visita"], "saldo_puntos": s["saldo_puntos"],
+                    "canal_whatsapp": s["canal_whatsapp"],
+                }
+                for s in club["socios"]
+            ]
         return {
             "decision_id": decision_id,
             "total": len(socios),
             "socios": [
                 {
-                    "socio_id": s["socio_id"],
-                    "nombre": s["nombre"],
-                    "nivel": s["nivel"],
-                    "dias_sin_visita": s["dias_sin_visita"],
-                    "saldo_puntos": s["saldo_puntos"],
-                    "canal_whatsapp": s["canal_whatsapp"],
-                    "canal_habilitado": "whatsapp" if s["canal_whatsapp"] else "otro",
+                    **s,
+                    "canal_habilitado": "whatsapp" if s.get("canal_whatsapp") else "otro",
                 }
                 for s in socios
             ],
