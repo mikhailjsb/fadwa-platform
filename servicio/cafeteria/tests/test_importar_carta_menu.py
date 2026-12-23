@@ -120,13 +120,17 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
         admin.execute(f'CREATE DATABASE "{nombre}"')
     try:
         aplicar_migraciones(_url(nombre))
+        reversion_0155 = DIRECTORIO_MIGRACIONES / "reversiones" / "0155_salon_ciclo_analitica.sql"
         reversion = DIRECTORIO_MIGRACIONES / "reversiones" / "0137_carta_comercial_variantes.sql"
         with psycopg.connect(_url(nombre), autocommit=True) as c:
+            c.execute(reversion_0155.read_text(encoding="utf-8"))
             c.execute(reversion.read_text(encoding="utf-8"))
             assert c.execute(
                 "SELECT to_regclass('carta_categorias')"
             ).fetchone()[0] is None
-        assert aplicar_migraciones(_url(nombre)) == ["0137_carta_comercial_variantes"]
+        assert aplicar_migraciones(_url(nombre)) == [
+            "0137_carta_comercial_variantes", "0155_salon_ciclo_analitica",
+        ]
         with psycopg.connect(_url(nombre)) as c:
             assert c.execute("SELECT to_regclass('producto_variantes')").fetchone()[0] == "producto_variantes"
     finally:

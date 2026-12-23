@@ -164,13 +164,32 @@ class PedidosPublicos(Nucleo):
 
             cuenta_id = _id("CTA")
             etiqueta = ("Pedido web " + nombre).strip() or "Pedido web"
+            zona_snapshot, asientos_snapshot = None, None
             if mesa_id:
                 etiqueta = f"{etiqueta} · mesa {mesa_id}"[:80]
+                from ..cafeteria.salon_vivo import snapshots_mesa
+                zona_snapshot, asientos_snapshot = snapshots_mesa(self.c, empresa_id, sucursal_id, mesa_id)
+                canal_servicio = "web_mesa"
+            else:
+                canal_servicio = "web_retiro"
             self.c.execute(
-                "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, mesa_id, responsable, abierta_por) "
-                "VALUES (%s, %s, %s, 'ordinaria', %s, %s, %s)",
-                (empresa_id, sucursal_id, cuenta_id, mesa_id, etiqueta, AUTOR),
+                "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, mesa_id, responsable, abierta_por, "
+                "canal_servicio, zona_snapshot, asientos_snapshot) "
+                "VALUES (%s, %s, %s, 'ordinaria', %s, %s, %s, %s, %s, %s)",
+                (empresa_id, sucursal_id, cuenta_id, mesa_id, etiqueta, AUTOR,
+                 canal_servicio, zona_snapshot, asientos_snapshot),
             )
+            if mesa_id:
+                self.c.execute(
+                    "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (empresa_id, sucursal_id, mesa_id),
+                )
+                self.c.execute(
+                    "INSERT INTO mesa_sesion_eventos "
+                    "(empresa_id, sucursal_id, mesa_id, cuenta_id, tipo, valor, actor) "
+                    "VALUES (%s, %s, %s, %s, 'apertura', 'esperando_atencion', %s)",
+                    (empresa_id, sucursal_id, mesa_id, cuenta_id, AUTOR),
+                )
             total, por_estacion = 0, {}
             estado_unidad = "registrada" if exige_pago else "enviada"
             for item, version, precio, estacion, variante_id in lineas:
@@ -226,7 +245,20 @@ class PedidosPublicos(Nucleo):
             )
             # Club Fadwa (#223): si el celular coincide con un socio, la mesa queda marcada como Club.
             from ..cafeteria.fidelizacion_match import vincular_cuenta_si_club
-            vincular_cuenta_si_club(self.c, empresa_id, cuenta_id, telefono)
+            socio_id = vincular_cuenta_si_club(self.c, empresa_id, cuenta_id, telefono)
+            if socio_id and mesa_id:
+                ya = self.c.execute(
+                    "SELECT 1 FROM mesa_sesion_eventos "
+                    "WHERE empresa_id = %s AND cuenta_id = %s AND tipo = 'cliente' AND valor = %s",
+                    (empresa_id, cuenta_id, socio_id),
+                ).fetchone()
+                if ya is None:
+                    self.c.execute(
+                        "INSERT INTO mesa_sesion_eventos "
+                        "(empresa_id, sucursal_id, mesa_id, cuenta_id, tipo, valor, actor) "
+                        "VALUES (%s, %s, %s, %s, 'cliente', %s, %s)",
+                        (empresa_id, sucursal_id, mesa_id, cuenta_id, socio_id, AUTOR),
+                    )
             self._auditar(actor, empresa_id, sucursal_id, "recibir_pedido_publico", "cuenta", cuenta_id,
                           datos={"items": items, "total": total, "catalogo_revision": revision,
                                  "mesa_id": mesa_id, "comandas": comandas, "exige_pago": exige_pago,

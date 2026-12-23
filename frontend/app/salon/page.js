@@ -5,9 +5,10 @@ import { accion, api, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
-  COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento, textoMinutos,
+  COLORES_AMBIENTE, ESTADOS_MANUALES_CUENTA, FORMAS, MEDIDA_OBJETO, MODOS_PLANO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
+  cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
+  lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, numerarMesas, ordenarSalonFadwa, quitarElemento,
+  resumenCargaGarzon, siguientePasoCiclo, textoMinutos,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -17,6 +18,7 @@ import {
   cuerpoAltaCliente,
   cuerpoVinculoCliente,
   identificadorClienteFila,
+  nombreNivelClub,
   normalizarRun,
 } from '../../lib/clientes.js'
 
@@ -50,8 +52,16 @@ export default function Salon() {
   const [altaClubRun, setAltaClubRun] = useState('')
   const [altaClubCorreo, setAltaClubCorreo] = useState('')
   const [altaClubWa, setAltaClubWa] = useState(false)
+  const [modoPlano, setModoPlano] = useState('operacion')
+  const [garzonId, setGarzonId] = useState('')
+  const [rankingPorId, setRankingPorId] = useState({})
+  const [fichaSocio, setFichaSocio] = useState(null)
+  const [trasladoDestino, setTrasladoDestino] = useState('')
+  const [unirCuentas, setUnirCuentas] = useState(false)
+  const [unirDestino, setUnirDestino] = useState('')
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const puedeVerInteligencia = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
 
   const cargar = useCallback(async (conservar = false) => {
     if (!sucursal) return
@@ -86,6 +96,8 @@ export default function Salon() {
               fidelizacion: live.fidelizacion,
               tiempos: live.tiempos,
               por_limpiar: live.por_limpiar,
+              revpash_clp: live.revpash_clp,
+              rotacion_visitas: live.rotacion_visitas,
             }
           })
         })
@@ -105,11 +117,11 @@ export default function Salon() {
   }, [sucursal, editar, cargar])
 
   useEffect(() => {
-    if (!sucursal || !puedeOperar) return
+    if (!sucursal) return
     api(`/cafeteria/sucursales/${sucursal}/salon/equipo`).then((r) => {
       if (r.estado === 200) setEquipo(r.datos.equipo || [])
     }).catch(() => {})
-  }, [sucursal, puedeOperar])
+  }, [sucursal])
 
   // Recalcula minutos en el cliente entre polls.
   const mesasVivas = useMemo(() => mesas.map((m) => {
@@ -127,11 +139,16 @@ export default function Salon() {
   const elegida = mesasVivas.find((m) => m.mesa_id === sel)
   const elegidas = mesasVivas.filter((m) => sels.includes(m.mesa_id))
   const union = elegidas.length >= 2 ? cuadroUnion(elegidas) : null
+  const cargaGarzon = useMemo(() => resumenCargaGarzon(mesasVivas, garzonId), [mesasVivas, garzonId])
+  const destinosLibres = elegida ? mesasLibresDestino(mesasVivas, elegida.mesa_id) : []
+  const candidatasUnion = mesasConCuenta(mesasVivas)
   const setSel = (id) => { setSels(id ? [id] : []); setSelFijo(null); setDetalleAbierto(false) }
   const tocar = (id, junta) => {
     setSelFijo(null)
     setDetalleAbierto(false)
-    setSels((a) => ((junta || variasAlTocar) && editar ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : [id]))
+    const varias = (junta || variasAlTocar) && editar
+    const variasUnion = unirCuentas && !editar
+    setSels((a) => ((varias || variasUnion) ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : [id]))
   }
   const tocarFijo = (i) => { setSels([]); setSelFijo(i); setDetalleAbierto(false); setMoverFijos(true) }
 
@@ -145,7 +162,49 @@ export default function Salon() {
     setAltaClubRun('')
     setAltaClubCorreo('')
     setAltaClubWa(false)
+    setTrasladoDestino('')
+    setFichaSocio(null)
   }, [elegida?.mesa_id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!sucursal || modoPlano === 'operacion' || !puedeVerInteligencia) {
+      setRankingPorId({})
+      return undefined
+    }
+    let cancelado = false
+    const hasta = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+    const d = new Date()
+    d.setDate(d.getDate() - 6)
+    const desde = d.toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+    api(`/cafeteria/inteligencia/sucursales/${sucursal}/salon?desde=${desde}&hasta=${hasta}`).then((r) => {
+      if (cancelado || r.estado !== 200) return
+      const mapa = {}
+      for (const fila of r.datos.ranking_mesas || []) mapa[fila.mesa_id] = fila
+      for (const fila of r.datos.por_mesa || []) mapa[fila.mesa_id] = { ...mapa[fila.mesa_id], ...fila }
+      setRankingPorId(mapa)
+    }).catch(() => { if (!cancelado) setRankingPorId({}) })
+    return () => { cancelado = true }
+  }, [sucursal, modoPlano, puedeVerInteligencia])
+
+  useEffect(() => {
+    const socioId = elegida?.fidelizacion?.club?.socio_id
+    if (!socioId || !puedeOperar) {
+      setFichaSocio(null)
+      return undefined
+    }
+    let cancelado = false
+    ;(async () => {
+      try {
+        let r = await api(`/cafeteria/sucursales/${sucursal}/salon/socios/${encodeURIComponent(socioId)}`)
+        if (r.estado !== 200) r = await api(`/cafeteria/clientes/${encodeURIComponent(socioId)}`)
+        if (!cancelado && r.estado === 200) setFichaSocio(fichaSocioRapida(r.datos))
+        else if (!cancelado) setFichaSocio(fichaSocioRapida(elegida.fidelizacion?.club || elegida.fidelizacion))
+      } catch {
+        if (!cancelado) setFichaSocio(fichaSocioRapida(elegida.fidelizacion?.club || elegida.fidelizacion))
+      }
+    })()
+    return () => { cancelado = true }
+  }, [elegida?.fidelizacion?.club?.socio_id, sucursal, puedeOperar]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!sucursal || !puedeOperar || !elegida?.cuenta_id) return undefined
@@ -186,6 +245,70 @@ export default function Salon() {
       return false
     } finally {
       setOcupado(false)
+    }
+  }
+
+  async function avanzarCiclo(mesa) {
+    const paso = siguientePasoCiclo(estadoOperativo(mesa))
+    if (!paso) return
+    if (paso.tipo === 'caja' || paso.tipo === 'abrir_caja') {
+      window.location.href = '/caja'
+      return
+    }
+    if (paso.tipo === 'cuenta_pedida') {
+      await operarMesa(
+        `salon-cuenta-${mesa.mesa_id}`,
+        `/cafeteria/sucursales/${sucursal}/salon/mesas/${mesa.mesa_id}/cuenta-pedida`,
+        {},
+        'Cuenta pedida. Cobra en caja cuando llegue el pago.',
+      )
+      return
+    }
+    await operarMesa(
+      `salon-ciclo-${mesa.mesa_id}-${paso.estado}`,
+      `/cafeteria/sucursales/${sucursal}/salon/mesas/${mesa.mesa_id}/estado`,
+      { estado: paso.estado },
+      paso.estado === 'libre' ? 'Mesa lista para sentar.' : `Quedó ${etiquetaOperativo(paso.estado).toLowerCase()}.`,
+    )
+  }
+
+  async function trasladarMesa() {
+    if (!elegida?.cuenta_id || !trasladoDestino) return
+    const dest = mesasVivas.find((m) => m.mesa_id === trasladoDestino)
+    if (!dest) return
+    if (!window.confirm(`¿Trasladar la cuenta de «${elegida.nombre}» a «${dest.nombre}»? «${elegida.nombre}» quedará por limpiar.`)) return
+    const ok = await operarMesa(
+      `salon-traslado-${elegida.mesa_id}-${dest.mesa_id}`,
+      `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/trasladar`,
+      { mesa_destino_id: dest.mesa_id },
+      `La cuenta pasó a «${dest.nombre}».`,
+    )
+    if (ok) {
+      setSels([dest.mesa_id])
+      setTrasladoDestino('')
+    }
+  }
+
+  async function confirmarUnirCuentas() {
+    const ids = sels.filter((id) => mesasVivas.find((m) => m.mesa_id === id)?.cuenta_id)
+    const destino = unirDestino || (ids.includes(sel) ? sel : ids[0])
+    if (ids.length < 2 || !destino) {
+      setAviso({ tipo: 'error', texto: 'Elige al menos dos mesas con cuenta y una mesa destino.' })
+      return
+    }
+    const nombres = ids.map((id) => mesasVivas.find((m) => m.mesa_id === id)?.nombre || id).join(', ')
+    const nomDest = mesasVivas.find((m) => m.mesa_id === destino)?.nombre || destino
+    if (!window.confirm(`¿Unir las cuentas de ${nombres} en «${nomDest}»? Las otras mesas quedarán por limpiar.`)) return
+    const ok = await operarMesa(
+      `salon-unir-${ids.join('-')}-${destino}`,
+      `/cafeteria/sucursales/${sucursal}/salon/mesas/unir-cuentas`,
+      { mesa_ids: ids, mesa_destino_id: destino },
+      `Las cuentas quedaron en «${nomDest}».`,
+    )
+    if (ok) {
+      setUnirCuentas(false)
+      setUnirDestino('')
+      setSels([destino])
     }
   }
 
@@ -455,6 +578,13 @@ export default function Salon() {
                   <button onClick={() => { descartar(); setEditar(false) }} disabled={ocupado}>{sucio || planoCambiado ? 'Descartar' : 'Salir de edición'}</button>
                 </>}
               </div>
+              {!editar && (
+                <div className="salon-modos" role="group" aria-label="Modo del plano" data-testid="modo-plano">
+                  {MODOS_PLANO.map(([id, nombre]) => (
+                    <button key={id} type="button" className={modoPlano === id ? 'primario' : ''} onClick={() => setModoPlano(id)}>{nombre}</button>
+                  ))}
+                </div>
+              )}
               {editar && <p className="chico salon-ayuda">Arrastra para mover; con el tirador de esquina redimensionas (cada 10 cm). Lápiz: nombre, color y giro; basurero: quitar (las mesas van a «Mesas sin ubicar» sin perder el QR). Escala: 1 cuadro = 1 m. {enChoque.size > 0 && <strong className="salon-alerta"> Hay {enChoque.size} mesas que se pisan o chocan con el mobiliario (en rojo).</strong>}</p>}
               <div className="plano-envoltorio">
                 {editar && elegida && (
@@ -483,17 +613,36 @@ export default function Salon() {
                   <PlanoSalon plano={plano} mesas={editar ? mesas : mesasVivas} elementos={elementos} seleccionadas={sels} seleccionElemento={selFijo}
                     onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
                     editable={editar} editarFijos={editar && moverFijos}
+                    modoPlano={editar ? 'operacion' : modoPlano} garzonId={editar ? '' : garzonId} rankingPorId={rankingPorId}
                     onMoverMesa={(id, pos) => cambiar(id, pos)}
                     onMoverElemento={(i, pos) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...pos } : e)))}
                     onRedimensionarMesa={(id, parche) => cambiar(id, parche)}
                     onRedimensionarElemento={(i, parche) => setElementos((es) => es.map((e, k) => (k === i ? { ...e, ...parche } : e)))} />
                 </div>
               </div>
-              <ul className="leyenda chico">
-                <li><i className="l-libre" /> Libre</li>
-                <li><i className="l-ocupada" /> Ocupada</li>
-                <li><i className="l-limpiar" /> Por limpiar</li>
-                <li><i className="l-ambar" /> +45 min</li>
+              <ul className="leyenda chico" data-testid="leyenda-salon">
+                {modoPlano === 'operacion' || editar ? (
+                  <>
+                    <li><i className="l-libre" /> Libre</li>
+                    <li><i className="l-espera" /> Esperando atención</li>
+                    <li><i className="l-prep" /> En preparación</li>
+                    <li><i className="l-lista" /> Lista para retiro</li>
+                    <li><i className="l-servida" /> Servida</li>
+                    <li><i className="l-cuenta" /> Cuenta pedida</li>
+                    <li><i className="l-limpiar" /> Por limpiar</li>
+                    <li><i className="l-sla" /> Espera de pedido</li>
+                    <li><i className="l-sla-cocina" /> Demora en cocina</li>
+                    <li><i className="l-ambar" /> +{resumen?.umbrales?.permanencia_ambar_min ?? 45} min</li>
+                    <li><i className="l-alerta75" /> +{resumen?.umbrales?.permanencia_alerta_min ?? 75} min</li>
+                  </>
+                ) : (
+                  <>
+                    <li><i className="l-calor-1" /> Menos</li>
+                    <li><i className="l-calor-3" /> Medio</li>
+                    <li><i className="l-calor-5" /> Más</li>
+                    <li className="chico">{modoPlano === 'calor_permanencia' ? 'Minutos de permanencia' : modoPlano === 'calor_rotacion' ? 'Visitas o mesas ocupadas' : 'RevPASH o saldo por hora'}</li>
+                  </>
+                )}
                 <li><i className="l-choque" /> Choca</li>
                 <li>{puestas.length} mesas · local {medidas.ancho_cm / 100} × {medidas.alto_cm / 100} m</li>
               </ul>
@@ -508,10 +657,34 @@ export default function Salon() {
             </section>
 
             <aside className="salon-lateral">
+              {!editar && (
+                <section className="panel salon-garzon" data-testid="filtro-garzon">
+                  <h3>Carga por garzón</h3>
+                  <label>Quién atiende
+                    <select value={garzonId} onChange={(e) => setGarzonId(e.target.value)} data-testid="selector-garzon">
+                      <option value="">Todo el salón</option>
+                      <option value="_sin_asignar">Sin asignar</option>
+                      {equipo.map((p) => (
+                        <option key={p.usuario_id} value={p.usuario_id}>{p.nombre}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="chico">
+                    {cargaGarzon.mesas_abiertas} mesas abiertas · {cargaGarzon.comensales} comensales · {cargaGarzon.alertas} alertas
+                  </p>
+                  {puedeOperar && (
+                    <button type="button" className={unirCuentas ? 'primario' : ''} data-testid="modo-unir-cuentas"
+                      onClick={() => { setUnirCuentas((v) => !v); setSels([]); setUnirDestino('') }}>
+                      {unirCuentas ? 'Salir de unir cuentas' : 'Unir cuentas'}
+                    </button>
+                  )}
+                  {unirCuentas && <p className="chico">Toca dos o más mesas con cuenta y elige dónde queda el cobro.</p>}
+                </section>
+              )}
               <section className="panel" data-testid="panel-mesa">
                 <h3>{elegida ? elegida.nombre : elegidas.length > 1 ? `${elegidas.length} mesas elegidas` : 'Mesa'}</h3>
-                {!elegida && elegidas.length < 2 && !fijo && <p className="chico">{editar ? 'Toca una mesa, ambiente u objeto del plano. Aparecerán el lápiz y el basurero.' : 'Toca una mesa para ver su estado.'}</p>}
-                {elegidas.length > 1 && (
+                {!elegida && elegidas.length < 2 && !fijo && <p className="chico">{editar ? 'Toca una mesa, ambiente u objeto del plano. Aparecerán el lápiz y el basurero.' : (unirCuentas ? 'Toca las mesas cuyas cuentas quieres unir.' : 'Toca una mesa para ver su estado.')}</p>}
+                {editar && elegidas.length > 1 && (
                   <div className="salon-editor" data-testid="panel-juntar">
                     <p className="chico">{elegidas.map((m) => m.nombre).join(' · ')}</p>
                     <p>Juntadas ocuparían <strong>{union.ancho} × {union.alto} cm</strong> y sumarían <strong>{Math.min(elegidas.reduce((t, m) => t + m.asientos, 0), 30)} asientos</strong>.</p>
@@ -522,7 +695,26 @@ export default function Salon() {
                     <button onClick={() => setSels([])}>Quitar la selección</button>
                   </div>
                 )}
-                {elegida && !editar && (
+                {!editar && unirCuentas && (
+                  <div className="salon-editor" data-testid="panel-unir-cuentas">
+                    <p className="chico">{elegidas.length ? elegidas.map((m) => m.nombre).join(' · ') : 'Ninguna mesa elegida aún.'}</p>
+                    {elegidas.some((m) => !m.cuenta_id) && <p className="salon-alerta">Solo se unen mesas con cuenta abierta.</p>}
+                    <label>Dejar el cobro en
+                      <select value={unirDestino} onChange={(e) => setUnirDestino(e.target.value)} data-testid="destino-union">
+                        <option value="">Elegir mesa…</option>
+                        {elegidas.filter((m) => m.cuenta_id).map((m) => (
+                          <option key={m.mesa_id} value={m.mesa_id}>{m.nombre}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button className="primario" onClick={confirmarUnirCuentas}
+                      disabled={ocupado || elegidas.filter((m) => m.cuenta_id).length < 2 || !(unirDestino || elegidas.some((m) => m.cuenta_id))}
+                      data-testid="confirmar-unir-cuentas">Unir cuentas</button>
+                    <button type="button" onClick={() => { setSels([]); setUnirDestino('') }}>Quitar la selección</button>
+                    {candidatasUnion.length < 2 && <p className="chico">Hace falta al menos dos mesas con cuenta.</p>}
+                  </div>
+                )}
+                {elegida && !editar && !unirCuentas && (
                   <div className="salon-estado" data-testid="ficha-mesa-viva">
                     <p>
                       <span className={`insignia ${estadoOperativo(elegida) === 'libre' ? 'ok' : 'pendiente'}`}>
@@ -533,22 +725,44 @@ export default function Salon() {
                     </p>
                     {elegida.cuenta_id && <p className="chico">Saldo por cobrar {pesos(elegida.saldo_clp)}</p>}
                     {elegida.alerta_sla === 'espera_pedido' && (
-                      <p className="salon-alerta chico">Llevan más de 10 min sin pedido.</p>
+                      <p className="salon-alerta chico">Llevan más de {resumen?.umbrales?.espera_sin_pedido_min ?? 10} min sin pedido.</p>
                     )}
                     {elegida.alerta_sla === 'cocina' && (
-                      <p className="salon-alerta chico">Hay preparación con más de 15 min.</p>
+                      <p className="salon-alerta chico">Hay preparación con más de {resumen?.umbrales?.cocina_min ?? 15} min.</p>
                     )}
                     {elegida.fidelizacion?.tipo === 'club' && (
-                      <p className="chico">
-                        <span className="insignia ok">Club Fadwa</span>
-                        {elegida.fidelizacion.club?.nombre ? ` · ${elegida.fidelizacion.club.nombre}` : ''}
-                        {elegida.fidelizacion.club?.visitas_mes != null ? ` · ${elegida.fidelizacion.club.visitas_mes} visitas este mes` : ''}
-                      </p>
+                      <div className="salon-ficha-club" data-testid="ficha-club">
+                        <p className="chico">
+                          <span className="insignia ok">Club Fadwa</span>
+                          {(fichaSocio?.nombre || elegida.fidelizacion.club?.nombre) ? ` · ${fichaSocio?.nombre || elegida.fidelizacion.club.nombre}` : ''}
+                        </p>
+                        {(fichaSocio?.nivel || elegida.fidelizacion.club?.nivel) && (
+                          <p className="chico">Nivel {nombreNivelClub(fichaSocio?.nivel || elegida.fidelizacion.club.nivel)}</p>
+                        )}
+                        {(fichaSocio?.saldo_puntos ?? elegida.fidelizacion.club?.saldo_puntos) != null && (
+                          <p className="chico">Saldo vigente: {fichaSocio?.saldo_puntos ?? elegida.fidelizacion.club.saldo_puntos} pts</p>
+                        )}
+                        {(fichaSocio?.puntos_por_vencer_30d ?? elegida.fidelizacion.club?.puntos_por_vencer_30d) != null && (
+                          <p className="chico">Por vencer en 30 días: {fichaSocio?.puntos_por_vencer_30d ?? elegida.fidelizacion.club.puntos_por_vencer_30d} pts</p>
+                        )}
+                        {(fichaSocio?.visitas ?? elegida.fidelizacion.club?.visitas_mes) != null && (
+                          <p className="chico">Visitas: {fichaSocio?.visitas ?? elegida.fidelizacion.club.visitas_mes}</p>
+                        )}
+                        {fichaSocio?.gasto_historico_clp != null && (
+                          <p className="chico">Gasto histórico: {pesos(fichaSocio.gasto_historico_clp)}</p>
+                        )}
+                        {(fichaSocio?.favoritos || []).length > 0 && (
+                          <p className="chico">Favoritos: {fichaSocio.favoritos.join(', ')}</p>
+                        )}
+                        {(fichaSocio?.preferencias || elegida.fidelizacion?.preferencias) && (
+                          <p className="chico">Preferencias: {fichaSocio?.preferencias || elegida.fidelizacion.preferencias}</p>
+                        )}
+                      </div>
                     )}
                     {elegida.fidelizacion?.tipo === 'nuevo' && (
                       <p className="chico"><span className="insignia pendiente">Cliente nuevo</span></p>
                     )}
-                    {elegida.fidelizacion?.preferencias && (
+                    {elegida.fidelizacion?.tipo !== 'club' && elegida.fidelizacion?.preferencias && (
                       <p className="chico">Preferencias: {elegida.fidelizacion.preferencias}</p>
                     )}
                     {elegida.fidelizacion?.telefono_enmascarado && (
@@ -562,8 +776,36 @@ export default function Salon() {
                         <li>Entrega: {elegida.tiempos.entrega ? 'sí' : '—'}</li>
                       </ul>
                     )}
+                    {puedeOperar && (() => {
+                      const paso = siguientePasoCiclo(estadoOperativo(elegida))
+                      if (!paso) return null
+                      if (paso.tipo === 'abrir_caja') {
+                        return <p className="chico">Para sentar, abre la mesa en caja.</p>
+                      }
+                      if (paso.tipo === 'caja') {
+                        return <a className="boton salon-ciclo" href="/caja" data-testid="ciclo-caja">{paso.etiqueta}</a>
+                      }
+                      return (
+                        <button type="button" className="primario salon-ciclo" disabled={ocupado}
+                          onClick={() => avanzarCiclo(elegida)} data-testid="ciclo-mesa">
+                          {paso.etiqueta}
+                        </button>
+                      )
+                    })()}
                     {puedeOperar && elegida.cuenta_id && (
                       <div className="salon-editor" style={{ marginTop: '.6rem' }}>
+                        <label>Trasladar a mesa libre
+                          <select value={trasladoDestino} disabled={ocupado || destinosLibres.length === 0}
+                            onChange={(e) => setTrasladoDestino(e.target.value)} data-testid="destino-traslado">
+                            <option value="">{destinosLibres.length ? 'Elegir mesa…' : 'No hay mesas libres'}</option>
+                            {destinosLibres.map((m) => (
+                              <option key={m.mesa_id} value={m.mesa_id}>{m.nombre}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <button type="button" disabled={ocupado || !trasladoDestino} onClick={trasladarMesa} data-testid="trasladar-mesa">
+                          Trasladar mesa
+                        </button>
                         <label>Quién atiende
                           <select
                             value={elegida.atendido_por || ''}
@@ -608,13 +850,15 @@ export default function Salon() {
                             disabled={ocupado}
                             onChange={(e) => operarMesa(
                               `salon-est-${elegida.mesa_id}`,
-                              `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/estado`,
-                              { estado: e.target.value },
+                              e.target.value === 'cuenta_pedida'
+                                ? `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cuenta-pedida`
+                                : `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/estado`,
+                              e.target.value === 'cuenta_pedida' ? {} : { estado: e.target.value },
                               'Estado actualizado.',
                             )}
                             data-testid="fijar-estado"
                           >
-                            {['esperando_atencion', 'en_preparacion', 'lista_retiro', 'servida'].map((e) => (
+                            {ESTADOS_MANUALES_CUENTA.map((e) => (
                               <option key={e} value={e}>{etiquetaOperativo(e)}</option>
                             ))}
                           </select>
@@ -851,20 +1095,6 @@ export default function Salon() {
                           </label>
                         </div>
                       </div>
-                    )}
-                    {puedeOperar && estadoOperativo(elegida) === 'por_limpiar' && (
-                      <button
-                        className="primario"
-                        disabled={ocupado}
-                        onClick={() => operarMesa(
-                          `salon-limpio-${elegida.mesa_id}`,
-                          `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/estado`,
-                          { estado: 'libre' },
-                          'Mesa lista para sentar.',
-                        )}
-                      >
-                        Marcar limpia
-                      </button>
                     )}
                     {elegida.atendido_nombre && (
                       <p className="chico">Atiende: {elegida.atendido_nombre}</p>

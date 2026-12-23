@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
-import { metricasClub, nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
+import { CANALES_SALON, canalesSalonDesde, metricasClub, nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
 
 const BASE = '/cafeteria/inteligencia'
 
@@ -77,9 +77,14 @@ export function PanelInteligenciaSalon({ sucursal }) {
   })
   const csvHref = urlApi(`${BASE}/sucursales/${sucursal}/salon/exportar.csv?${qExport}`)
   const xlsxHref = urlApi(`${BASE}/sucursales/${sucursal}/salon/exportar.xlsx?${qExport}`)
+  const csvVisitasHref = urlApi(`${BASE}/sucursales/${sucursal}/salon/exportar-visitas.csv?${qExport}`)
+  const jsonVisitasHref = urlApi(`${BASE}/sucursales/${sucursal}/salon/exportar-visitas.json?${qExport}`)
   const k = datos?.kpis
   const calor = datos?.mapa_calor
   const clubM = metricasClub(datos)
+  const revpash = k?.revpash_clp ?? k?.venta_hora_mesa_clp
+  const revpashFallback = k?.revpash_clp == null && k?.venta_hora_mesa_clp != null
+  const canalesPeriodo = canalesSalonDesde(datos?.canales || k?.canales || datos?.fidelizacion?.canales || clubM?.canales)
 
   return (
     <div className="bloque" data-testid="inteligencia-salon">
@@ -119,6 +124,8 @@ export function PanelInteligenciaSalon({ sucursal }) {
             </button>
             <a className="boton" href={csvHref} download={`salon_${sucursal}_${desde}_${hasta}.csv`}>CSV</a>
             <a className="boton" href={xlsxHref} download>Excel</a>
+            <a className="boton" href={csvVisitasHref} download={`visitas_salon_${sucursal}_${desde}_${hasta}.csv`} data-testid="exportar-visitas-csv">CSV visitas</a>
+            <a className="boton" href={jsonVisitasHref} download={`visitas_salon_${sucursal}_${desde}_${hasta}.json`} data-testid="exportar-visitas-json">JSON visitas</a>
           </div>
         </div>
       </section>
@@ -129,14 +136,19 @@ export function PanelInteligenciaSalon({ sucursal }) {
           <p className="chico">{datos.periodo.desde} → {datos.periodo.hasta} · {muestraNota(k.muestra)}</p>
           <div className="senales-dia">
             <div>
-              <strong>$ / hora-mesa</strong>
-              <div>{k.venta_hora_mesa_clp != null ? pesos(k.venta_hora_mesa_clp) : '—'}</div>
-              <span className="chico">venta total {pesos(k.venta_total_clp)}</span>
+              <strong>RevPASH</strong>
+              <div>{revpash != null ? pesos(revpash) : '—'}</div>
+              <span className="chico">
+                {revpashFallback ? 'venta por hora-mesa · ' : ''}venta total {pesos(k.venta_total_clp)}
+              </span>
             </div>
             <div>
               <strong>Ticket por persona</strong>
               <div>{k.ticket_persona_clp != null ? pesos(k.ticket_persona_clp) : '—'}</div>
-              <span className="chico">promedio mesa {k.ticket_promedio_clp != null ? pesos(k.ticket_promedio_clp) : '—'}</span>
+              <span className="chico">
+                promedio mesa {k.ticket_promedio_clp != null ? pesos(k.ticket_promedio_clp) : '—'}
+                {' · '}cobertura {k.cobertura_comensales_pct != null ? `${k.cobertura_comensales_pct}%` : '—'}
+              </span>
             </div>
             <div>
               <strong>Servicio p50 / p90</strong>
@@ -228,6 +240,21 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
+      {canalesPeriodo && (
+        <section className="panel bloque" data-testid="canales-salon">
+          <h3>Canales del período</h3>
+          <div className="senales-dia">
+            {CANALES_SALON.map((c) => (
+              <div key={c}>
+                <strong>{nombreCanal(c)}</strong>
+                <div>{canalesPeriodo[c] ?? 0}</div>
+                <span className="chico">visitas</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {datos?.fidelizacion && (
         <section className="panel bloque" data-testid="inteligencia-salon-club">
           <h3>Club Fadwa y clientes nuevos</h3>
@@ -266,16 +293,6 @@ export function PanelInteligenciaSalon({ sucursal }) {
                   <div>{clubM.tasa_recurrencia_pct != null ? `${clubM.tasa_recurrencia_pct}%` : '—'}</div>
                   <span className="chico">socios que volvieron</span>
                 </div>
-                {clubM.canales && (
-                  <div>
-                    <strong>Canales</strong>
-                    <div className="chico">
-                      {nombreCanal('salon')} {clubM.canales.salon ?? 0}
-                      {' · '}{nombreCanal('mostrador')} {clubM.canales.mostrador ?? 0}
-                      {' · '}{nombreCanal('web')} {clubM.canales.web ?? 0}
-                    </div>
-                  </div>
-                )}
               </>
             )}
           </div>

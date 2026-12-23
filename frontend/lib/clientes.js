@@ -4,7 +4,18 @@ const FACTOR_PESO_POR_PUNTO = 5
 const CANJE_PESOS_MINIMO_PTS = 200
 
 const NIVELES = { bronce: 'Bronce', plata: 'Plata', oro: 'Oro' }
-const CANALES = { salon: 'Salón', mostrador: 'Mostrador', web: 'Internet' }
+const CANALES = {
+  mesa: 'Mesa',
+  salon: 'Salón',
+  mostrador: 'Mostrador',
+  llevar: 'Para llevar',
+  web_retiro: 'Web retiro',
+  web_mesa: 'Web mesa',
+  web: 'Internet',
+}
+
+/** Canales de visita del salón, en el orden de pantalla. */
+export const CANALES_SALON = ['mesa', 'mostrador', 'llevar', 'web_retiro', 'web_mesa']
 
 export function nombreNivelClub(nivel) {
   if (!nivel) return ''
@@ -170,6 +181,29 @@ export function cuerpoVinculoCliente(fila) {
 export function nombreCanal(canal) {
   if (!canal) return '—'
   return CANALES[canal] || String(canal)
+}
+
+/** Conteos por canal de salón; acepta claves nuevas o el trío antiguo salon/web. */
+export function canalesSalonDesde(canales) {
+  if (!canales || typeof canales !== 'object') return null
+  const n = (k) => {
+    const v = Number(canales[k])
+    return Number.isFinite(v) ? v : 0
+  }
+  const hayNuevos = ['mesa', 'llevar', 'web_retiro', 'web_mesa'].some((k) => canales[k] != null)
+  if (hayNuevos) {
+    return Object.fromEntries(CANALES_SALON.map((k) => [k, n(k)]))
+  }
+  if (canales.salon != null || canales.mostrador != null || canales.web != null) {
+    return {
+      mesa: n('salon'),
+      mostrador: n('mostrador'),
+      llevar: 0,
+      web_retiro: n('web'),
+      web_mesa: 0,
+    }
+  }
+  return null
 }
 
 /** Unifica métricas Club que pueden venir en comercial o en inteligencia de salón. */

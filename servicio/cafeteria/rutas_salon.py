@@ -391,8 +391,36 @@ class AsignacionIn(BaseModel):
 class EstadoIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     estado: Literal[
-        "libre", "esperando_atencion", "en_preparacion", "lista_retiro", "servida", "por_limpiar"
+        "libre", "esperando_atencion", "en_preparacion", "lista_retiro", "servida",
+        "cuenta_pedida", "por_limpiar"
     ]
+
+
+class TrasladoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mesa_destino_id: StrictStr = Field(min_length=1, max_length=40)
+
+
+class UnirCuentasIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mesa_ids: list[StrictStr] = Field(min_length=2, max_length=12)
+    mesa_destino_id: StrictStr = Field(min_length=1, max_length=40)
+
+
+class HorarioDiaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    apertura: StrictStr = Field(default="08:00", min_length=4, max_length=5)
+    cierre: StrictStr = Field(default="22:00", min_length=4, max_length=5)
+    cerrado: StrictBool = False
+
+
+class ParametrosSalonIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    horarios: list[HorarioDiaIn] | None = Field(default=None, min_length=7, max_length=7)
+    permanencia_ambar_min: StrictInt | None = Field(default=None, ge=5, le=240)
+    permanencia_alerta_min: StrictInt | None = Field(default=None, ge=10, le=480)
+    espera_sin_pedido_min: StrictInt | None = Field(default=None, ge=1, le=120)
+    cocina_min: StrictInt | None = Field(default=None, ge=1, le=180)
 
 
 class ComensalesIn(BaseModel):
@@ -433,6 +461,73 @@ def buscar_socios_salon(
 
     with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
         return {"socios": vivo.buscar_socios_club(actor, empresa, sucursal_id, q)}
+
+
+@router.get("/socios/{socio_id}")
+def ficha_socio_salon(
+    sucursal_id: str,
+    socio_id: str,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Ficha rápida del socio para el salón (saldo vigente, visitas, favoritos)."""
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.ficha_socio_salon(actor, empresa, sucursal_id, socio_id)
+
+
+@router.get("/parametros")
+def obtener_parametros_salon(
+    sucursal_id: str,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.obtener_parametros(actor, empresa, sucursal_id)
+
+
+@router.put("/parametros")
+def actualizar_parametros_salon(
+    sucursal_id: str,
+    datos: ParametrosSalonIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        horarios = [h.model_dump() for h in datos.horarios] if datos.horarios is not None else None
+        return vivo.actualizar_parametros(
+            actor, empresa, sucursal_id,
+            horarios=horarios,
+            permanencia_ambar_min=datos.permanencia_ambar_min,
+            permanencia_alerta_min=datos.permanencia_alerta_min,
+            espera_sin_pedido_min=datos.espera_sin_pedido_min,
+            cocina_min=datos.cocina_min,
+            clave=clave,
+        )
+
+
+@router.post("/mesas/unir-cuentas")
+def unir_cuentas_salon(
+    sucursal_id: str,
+    datos: UnirCuentasIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.unir_cuentas(
+            actor, empresa, sucursal_id, datos.mesa_ids, datos.mesa_destino_id, clave=clave,
+        )
 
 
 @router.post("/mesas/{mesa_id}/responsable")
@@ -504,4 +599,37 @@ def vincular_cliente_mesa(
             consentimiento_whatsapp=datos.consentimiento_whatsapp,
             inscribir_club=datos.inscribir_club,
             preferencias=datos.preferencias, clave=clave,
+        )
+
+
+@router.post("/mesas/{mesa_id}/cuenta-pedida")
+def marcar_cuenta_pedida(
+    sucursal_id: str,
+    mesa_id: str,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.cuenta_pedida(actor, empresa, sucursal_id, mesa_id, clave=clave)
+
+
+@router.post("/mesas/{mesa_id}/trasladar")
+def trasladar_mesa_salon(
+    sucursal_id: str,
+    mesa_id: str,
+    datos: TrasladoIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.trasladar_mesa(
+            actor, empresa, sucursal_id, mesa_id, datos.mesa_destino_id, clave=clave,
         )

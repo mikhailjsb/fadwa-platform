@@ -242,6 +242,11 @@ def test_derivar_estado_y_enmascarar():
     assert derivar_estado(False, "C1", None, ["preparada"]) == "lista_retiro"
     assert derivar_estado(False, "C1", None, ["entregada", "entregada"]) == "servida"
     assert derivar_estado(False, "C1", "servida", ["enviada"]) == "servida"
+    # El override no tapa un avance real de cocina.
+    assert derivar_estado(False, "C1", "esperando_atencion", ["enviada"]) == "en_preparacion"
+    assert derivar_estado(False, "C1", "en_preparacion", ["entregada"]) == "servida"
+    assert derivar_estado(False, "C1", "servida", ["entregada"], cuenta_pedida_en="x") == "cuenta_pedida"
+    assert derivar_estado(True, None, None, [], cuenta_pedida_en="x") == "por_limpiar"
     assert enmascarar_telefono("+56912345678") == "+569****5678"
 
 
@@ -480,6 +485,78 @@ def test_salon_oculta_pii_cliente_a_bodega_y_produccion(clientes):
         assert "saldo_puntos" not in club
 
 
+@pytest.mark.rf("RF-090")
+def test_ciclo_mesa_cuenta_pedida_traslado_union_y_export(clientes):
+    caja, ger = clientes["caja"], clientes["ger"]
+    base = "/cafeteria/sucursales/A/salon"
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        for mid, nom, x in (("M4", "Mesa 4", 400), ("M5", "Mesa 5", 480), ("M6", "Mesa 6", 560)):
+            c.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, asientos) "
+                "VALUES (%s, 'A', %s, %s, %s, 200, 80, 80, 2) ON CONFLICT DO NOTHING",
+                (EMP, mid, nom, x),
+            )
+        c.execute(
+            "UPDATE cuentas SET estado = 'anulada' WHERE empresa_id = %s AND sucursal_id = 'A' "
+            "AND mesa_id IN ('M4', 'M5', 'M6') AND estado = 'abierta'",
+            (EMP,),
+        )
+
+    a4 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "M4"},
+                   headers=_hdr(f"a4-{uuid.uuid4().hex}"))
+    a5 = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "M5"},
+                   headers=_hdr(f"a5-{uuid.uuid4().hex}"))
+    assert a4.status_code == 200 and a5.status_code == 200
+    dup = caja.post("/cafeteria/cuentas", json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "M4"},
+                    headers=_hdr(f"dup-{uuid.uuid4().hex}"))
+    assert dup.status_code == 409
+
+    pedida = caja.post(f"{base}/mesas/M4/cuenta-pedida", headers=_hdr(f"ped-{uuid.uuid4().hex}"))
+    assert pedida.status_code == 200, pedida.text
+    mesa = next(m for m in caja.get(base).json()["mesas"] if m["mesa_id"] == "M4")
+    assert mesa["estado_operativo"] == "cuenta_pedida"
+
+    tras = caja.post(f"{base}/mesas/M4/trasladar", json={"mesa_destino_id": "M6"},
+                     headers=_hdr(f"tr-{uuid.uuid4().hex}"))
+    assert tras.status_code == 200, tras.text
+    vivo = {m["mesa_id"]: m for m in caja.get(base).json()["mesas"]}
+    assert vivo["M4"]["cuenta_id"] is None
+    assert vivo["M6"]["cuenta_id"] == a4.json()["cuenta_id"]
+
+    caja.post("/cafeteria/cuentas/" + a5.json()["cuenta_id"] + "/lineas",
+              json={"items": [{"producto_id": "latte", "cantidad": 1}]},
+              headers=_hdr(f"lin-{uuid.uuid4().hex}"))
+    union = caja.post(f"{base}/mesas/unir-cuentas",
+                      json={"mesa_ids": ["M5", "M6"], "mesa_destino_id": "M6"},
+                      headers=_hdr(f"un-{uuid.uuid4().hex}"))
+    assert union.status_code == 200, union.text
+    assert union.json()["total_clp"] >= 3200
+    vivo = {m["mesa_id"]: m for m in caja.get(base).json()["mesas"]}
+    assert vivo["M5"]["cuenta_id"] is None
+    assert vivo["M6"]["cuenta_id"] == a4.json()["cuenta_id"]
+
+    params = caja.get(base + "/parametros")
+    assert params.status_code == 200
+    assert params.json()["permanencia_ambar_min"] == 45
+    assert ger.put(base + "/parametros", json={"cocina_min": 20},
+                   headers=_hdr(f"par-{uuid.uuid4().hex}")).status_code == 200
+    assert caja.get(base + "/parametros").json()["cocina_min"] == 20
+
+    intel = ger.get("/cafeteria/inteligencia/sucursales/A/salon")
+    assert intel.status_code == 200
+    kpis = intel.json()["kpis"]
+    assert "revpash_clp" in kpis and "cobertura_comensales_pct" in kpis
+    assert "mesa" in intel.json()["fidelizacion"]["canales"]
+    csv = ger.get("/cafeteria/inteligencia/sucursales/A/salon/exportar-visitas.csv")
+    assert csv.status_code == 200 and "text/csv" in csv.headers["content-type"]
+    js = ger.get("/cafeteria/inteligencia/sucursales/A/salon/exportar-visitas.json")
+    assert js.status_code == 200
+    assert "visitas" in js.json() and "lineas" in js.json()
+    ficha = caja.get(base + "/socios/SOC1")
+    assert ficha.status_code == 200
+    assert "saldo_puntos" in ficha.json() and "productos_favoritos" in ficha.json()
+
+
 def test_migracion_0150_se_revierte_y_se_vuelve_a_aplicar():
     from pathlib import Path
 
@@ -491,6 +568,10 @@ def test_migracion_0150_se_revierte_y_se_vuelve_a_aplicar():
     try:
         aplicar_migraciones(_url(nombre))
         with psycopg.connect(_url(nombre)) as cx:
+            # 0155 crea vistas sobre mesa_sesion_eventos: hay que revertirla antes que 0150.
+            cx.execute(
+                (Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0155_salon_ciclo_analitica.sql").read_text(encoding="utf-8")
+            )
             cx.execute(
                 (Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0150_salon_operacion_en_vivo.sql").read_text(encoding="utf-8")
             )
@@ -499,7 +580,49 @@ def test_migracion_0150_se_revierte_y_se_vuelve_a_aplicar():
             assert cx.execute(
                 "SELECT 1 FROM information_schema.columns WHERE table_name = 'cuentas' AND column_name = 'atendido_por'"
             ).fetchone() is None
-        assert aplicar_migraciones(_url(nombre)) == ["0150_salon_operacion_en_vivo"]
+        assert aplicar_migraciones(_url(nombre)) == [
+            "0150_salon_operacion_en_vivo",
+            "0155_salon_ciclo_analitica",
+        ]
+    finally:
+        with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_migracion_0155_vistas_y_reversion():
+    from pathlib import Path
+
+    from servicio.migracion import DIRECTORIO_MIGRACIONES, aplicar_migraciones
+
+    nombre = f"fadwa_rev55_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        aplicar_migraciones(_url(nombre))
+        with psycopg.connect(_url(nombre)) as cx:
+            assert cx.execute("SELECT to_regclass('salon_parametros')").fetchone()[0] == "salon_parametros"
+            assert cx.execute("SELECT to_regclass('v_ds_visita_salon')").fetchone()[0] == "v_ds_visita_salon"
+            assert cx.execute("SELECT to_regclass('v_ds_linea_venta')").fetchone()[0] == "v_ds_linea_venta"
+            assert cx.execute("SELECT to_regclass('v_ds_eventos_mesa')").fetchone()[0] == "v_ds_eventos_mesa"
+            assert cx.execute(
+                "SELECT 1 FROM pg_indexes WHERE indexname = 'cuentas_una_abierta_por_mesa'"
+            ).fetchone()
+            # Consulta mínima de las vistas (vacías, sin error de columnas).
+            assert cx.execute("SELECT count(*) FROM v_ds_visita_salon").fetchone()[0] == 0
+            assert cx.execute("SELECT count(*) FROM v_ds_linea_venta").fetchone()[0] == 0
+            assert cx.execute("SELECT count(*) FROM v_ds_eventos_mesa").fetchone()[0] == 0
+            cx.execute(
+                (Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0155_salon_ciclo_analitica.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
+            cx.commit()
+            assert cx.execute("SELECT to_regclass('salon_parametros')").fetchone()[0] is None
+            assert cx.execute("SELECT to_regclass('v_ds_visita_salon')").fetchone()[0] is None
+            assert cx.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_name = 'cuentas' AND column_name = 'canal_servicio'"
+            ).fetchone() is None
+        assert aplicar_migraciones(_url(nombre)) == ["0155_salon_ciclo_analitica"]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

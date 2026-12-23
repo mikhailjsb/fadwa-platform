@@ -308,14 +308,32 @@ export function estadoMesa(m) {
 
 const ETIQUETAS_OPERATIVO = {
   libre: 'Libre',
-  esperando_atencion: 'Esperando',
+  esperando_atencion: 'Esperando atención',
   en_preparacion: 'En preparación',
-  lista_retiro: 'Lista',
+  lista_retiro: 'Lista para retiro',
   servida: 'Servida',
+  cuenta_pedida: 'Cuenta pedida',
   por_limpiar: 'Por limpiar',
   ocupada: 'Ocupada',
   guardada: 'Guardada',
 }
+
+/** Estados finos visibles en el plano de operación. */
+export const ESTADOS_FINOS_PLANO = [
+  'libre', 'esperando_atencion', 'en_preparacion', 'lista_retiro', 'servida', 'cuenta_pedida', 'por_limpiar',
+]
+
+/** Estados que el selector manual puede fijar con cuenta abierta. */
+export const ESTADOS_MANUALES_CUENTA = [
+  'esperando_atencion', 'en_preparacion', 'lista_retiro', 'servida', 'cuenta_pedida',
+]
+
+export const MODOS_PLANO = [
+  ['operacion', 'Operación'],
+  ['calor_rotacion', 'Calor por rotación'],
+  ['calor_revpash', 'Calor por RevPASH'],
+  ['calor_permanencia', 'Calor por permanencia'],
+]
 
 /** Estado fino del salón (#223). Si no viene del API, se deriva. */
 export function estadoOperativo(m) {
@@ -327,6 +345,142 @@ export function estadoOperativo(m) {
 
 export function etiquetaOperativo(estado) {
   return ETIQUETAS_OPERATIVO[estado] || estado || 'Libre'
+}
+
+/**
+ * Siguiente paso del ciclo en 1 clic.
+ * libre: abrir cuenta solo en caja. cuenta_pedida: liquidar solo en caja.
+ */
+export function siguientePasoCiclo(estado) {
+  if (estado === 'esperando_atencion') {
+    return { tipo: 'estado', estado: 'en_preparacion', etiqueta: 'Pasar a preparación' }
+  }
+  if (estado === 'en_preparacion') {
+    return { tipo: 'estado', estado: 'lista_retiro', etiqueta: 'Marcar lista para retiro' }
+  }
+  if (estado === 'lista_retiro') {
+    return { tipo: 'estado', estado: 'servida', etiqueta: 'Marcar servida' }
+  }
+  if (estado === 'servida') {
+    return { tipo: 'cuenta_pedida', etiqueta: 'Pedir la cuenta' }
+  }
+  if (estado === 'cuenta_pedida') {
+    return { tipo: 'caja', etiqueta: 'Cobrar en caja' }
+  }
+  if (estado === 'por_limpiar') {
+    return { tipo: 'estado', estado: 'libre', etiqueta: 'Marcar limpia' }
+  }
+  if (estado === 'libre') {
+    return { tipo: 'abrir_caja', etiqueta: 'Abrir en caja' }
+  }
+  return null
+}
+
+/** Mesas libres y ubicadas, distintas de la de origen (destino de un traslado). */
+export function mesasLibresDestino(mesas, origenId) {
+  return (mesas || []).filter((m) => (
+    m.mesa_id !== origenId
+    && m.activa !== false
+    && m.pos_x !== null && m.pos_x !== undefined
+    && !m.cuenta_id
+    && estadoOperativo(m) === 'libre'
+  ))
+}
+
+/** Mesas con cuenta abierta (candidatas a unir cuentas). */
+export function mesasConCuenta(mesas) {
+  return (mesas || []).filter((m) => m.cuenta_id && m.activa !== false)
+}
+
+/** True si la mesa está a cargo de ese garzón (vacío = todas). */
+export function mesaDelGarzon(mesa, garzonId) {
+  if (!garzonId) return true
+  if (garzonId === '_sin_asignar') return !mesa.atendido_por
+  return mesa.atendido_por === garzonId
+}
+
+/** Resumen de carga: mesas abiertas, comensales y alertas SLA o permanencia. */
+export function resumenCargaGarzon(mesas, garzonId) {
+  const del = (mesas || []).filter((m) => m.activa !== false && mesaDelGarzon(m, garzonId))
+  const abiertas = del.filter((m) => m.cuenta_id)
+  const comensales = abiertas.reduce((t, m) => t + (Number(m.comensales) || 0), 0)
+  const alertas = del.filter((m) => (
+    m.alerta_sla
+    || m.alerta_permanencia === 'ambar'
+    || m.alerta_permanencia === 'alerta'
+  )).length
+  return { mesas_abiertas: abiertas.length, comensales, alertas }
+}
+
+/**
+ * Intensidad 0–5 para modos calor.
+ * Proxies en vivo si no hay histórico por mesa:
+ * - permanencia: minutos_abierta (o permanencia_media_min del ranking)
+ * - rotación: visitas del ranking; si no hay, 1 si la mesa está ocupada
+ * - RevPASH: revpash_clp / venta_hora_mesa_clp del ranking; si no, saldo_clp / max(horas abiertas, 0,25)
+ */
+export function valorCalorMesa(mesa, modo, rankingPorId = {}) {
+  const rank = rankingPorId[mesa.mesa_id] || {}
+  if (modo === 'calor_permanencia') {
+    if (rank.permanencia_media_min != null) return Number(rank.permanencia_media_min) || 0
+    return Number(mesa.minutos_abierta) || 0
+  }
+  if (modo === 'calor_rotacion') {
+    if (rank.visitas != null) return Number(rank.visitas) || 0
+    if (mesa.rotacion_visitas != null) return Number(mesa.rotacion_visitas) || 0
+    return mesa.cuenta_id ? 1 : 0
+  }
+  if (modo === 'calor_revpash') {
+    if (rank.revpash_clp != null) return Number(rank.revpash_clp) || 0
+    if (rank.venta_hora_mesa_clp != null) return Number(rank.venta_hora_mesa_clp) || 0
+    if (rank.venta_clp != null && rank.permanencia_media_min) {
+      const horas = (Number(rank.permanencia_media_min) / 60) * Math.max(Number(rank.visitas) || 1, 1)
+      if (horas > 0) return Number(rank.venta_clp) / horas
+    }
+    if (mesa.revpash_clp != null) return Number(mesa.revpash_clp) || 0
+    const saldo = Number(mesa.saldo_clp) || 0
+    const mins = Number(mesa.minutos_abierta)
+    if (!mesa.cuenta_id || !Number.isFinite(mins) || mins <= 0) return saldo > 0 ? saldo : 0
+    return saldo / Math.max(mins / 60, 0.25)
+  }
+  return 0
+}
+
+export function nivelCalorMesa(valor, maximo) {
+  if (!maximo || !valor) return 0
+  const r = valor / maximo
+  if (r >= 0.85) return 5
+  if (r >= 0.65) return 4
+  if (r >= 0.45) return 3
+  if (r >= 0.25) return 2
+  return 1
+}
+
+/** Unifica la ficha rápida del socio (endpoint de salón o ficha de cliente). */
+export function fichaSocioRapida(datos) {
+  if (!datos) return null
+  const club = datos.club || {}
+  const favoritosBrutos = datos.favoritos || club.favoritos || datos.productos_favoritos || []
+  const favoritos = (Array.isArray(favoritosBrutos) ? favoritosBrutos : [])
+    .map((f) => (typeof f === 'string' ? f : (f.nombre || f.titulo || f.producto || '')))
+    .filter(Boolean)
+  return {
+    socio_id: datos.socio_id || club.socio_id || datos.cliente_id || null,
+    nombre: datos.nombre || club.nombre || null,
+    nivel: club.nivel || datos.nivel || null,
+    saldo_puntos: club.saldo_puntos ?? datos.saldo_puntos ?? null,
+    puntos_por_vencer_30d: club.puntos_por_vencer_30d ?? datos.puntos_por_vencer_30d ?? null,
+    visitas: datos.visitas_totales ?? datos.visitas ?? club.visitas ?? club.visitas_totales ?? club.visitas_mes ?? datos.visitas_mes ?? null,
+    gasto_historico_clp: datos.gasto_historico_clp ?? club.gasto_historico_clp ?? datos.gasto_clp ?? null,
+    favoritos,
+    preferencias: datos.preferencias || datos.notas_preferencias || club.preferencias || null,
+  }
+}
+
+export function textoAlertaSla(alerta) {
+  if (alerta === 'espera_pedido') return 'Espera de pedido'
+  if (alerta === 'cocina') return 'Demora en cocina'
+  return ''
 }
 
 /** Clase CSS de alerta de permanencia: normal | ambar | alerta. */
