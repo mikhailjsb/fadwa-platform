@@ -218,7 +218,7 @@ def descubrir(datos: DescubrimientoDatos,
 
 @router.get("/vigilancia/estado")
 def estado_vigilancia(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    """Última recolección, próxima franja, fuentes por estado, recolecciones de 24 h, último error y última corrida."""
+    """Contrato de #262 más `ultima_corrida` (mi_vigilancia_corridas) para el radar."""
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
         return vigilancia_mercado.estado(mi, actor, empresa)
 

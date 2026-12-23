@@ -175,7 +175,7 @@ def ejecutar_ciclo(
                 (estado_final, Jsonb({k: v for k, v in resumen.items() if k != "corrida_id"}), empresa_id, corrida_id),
             )
         except Exception:  # noqa: BLE001
-            pass
+            _log.warning("no se pudo cerrar la corrida de vigilancia %s", corrida_id, exc_info=True)
     resumen["estado_corrida"] = estado_final
     return resumen
 
@@ -332,7 +332,7 @@ def estado(mi: InteligenciaMercado, actor: Actor, empresa_id: str, *, ahora: dat
         "recolecciones_24h": {k: int(rec.get(k, 0)) for k in ("ejecutada", "diferida", "fallida", "suspendida")},
         "senales": {"total": int(senales[0]), "en_revision": int(senales[1])},
         "ultimo_error": None if error is None else {"en": error[0].astimezone(ZONA_CHILE).isoformat(), "detalle": (error[1] or "")[:200]},
-        "ultima": corrida["ultima"],
+        "ultima_corrida": corrida["ultima"],
         "vigilancia_habilitada": corrida["vigilancia_habilitada"],
     }
 

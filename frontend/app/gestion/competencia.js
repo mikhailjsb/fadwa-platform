@@ -9,6 +9,8 @@ import {
   resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
   ETIQUETA_NOTA, ETIQUETA_SOLIDEZ, textoConclusion, textoCobertura, textoPosicion,
   textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
+  textoDisparadaPor, textoEstadoCorrida, textoEstadoFuente, textoEstadoEmpareje,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
@@ -141,7 +143,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           campos_permitidos: [],
           es_perfil_personal: false,
         },
-        headers: { 'Idempotency-Key': `web-${Date.now()}` },
+        clave: claveAltaFuenteWeb(),
       })
       setResultado(r.estado === 200 ? 'Fuente web pública registrada (pendiente de aprobación).' : mensajeError(r.estado, r.datos))
       if (r.estado === 200) {
@@ -280,7 +282,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <h4>Alertas recientes</h4>
               <ul className="lista">{resumen.alertas.map((a) => (
                 <li key={a.alerta_id}><span>{a.titulo}<br /><span className="chico">{a.detalle}</span></span>
-                  <span className="insignia pendiente">{a.severidad}</span></li>
+                  <span className="insignia pendiente">{textoSeveridad(a.severidad)}</span></li>
               ))}</ul>
             </>
           )}
@@ -355,7 +357,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <ul className="lista">{promociones.promociones.map((p) => (
                 <li key={p.precio_id}><span>{p.competidor}: {p.producto} a {pesos(p.precio_clp)}
                   <br /><span className="chico">{p.fecha}{p.enlace ? <> · <a href={p.enlace} target="_blank" rel="noopener noreferrer">fuente</a></> : null}</span></span>
-                  <span className="insignia ok">{p.tipo_precio}</span></li>
+                  <span className="insignia ok">{textoTipoPrecio(p.tipo_precio)}</span></li>
               ))}</ul>
             </>
           )}
@@ -409,9 +411,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               {resVigilancia && <p role="status">{resVigilancia}</p>}
             </div>
           )}
-          {vigilancia?.ultima && (
+          {vigilancia?.ultima_corrida && (
             <p className="chico">
-              Última corrida: {vigilancia.ultima.estado} · por {vigilancia.ultima.disparada_por} · {new Date(vigilancia.ultima.iniciada_en).toLocaleString('es-CL')}
+              Última corrida: {textoEstadoCorrida(vigilancia.ultima_corrida.estado)} · {textoDisparadaPor(vigilancia.ultima_corrida.disparada_por)} · {new Date(vigilancia.ultima_corrida.iniciada_en).toLocaleString('es-CL')}
             </p>
           )}
 
@@ -425,8 +427,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   const nivel = nivelMasAlto(f.alertas)
                   return (
                     <tr key={f.fuente_id}>
-                      <td><strong>{f.competidor}</strong><br /><span className="chico">{ETIQUETA_METODO[f.metodo] || f.metodo} · {f.url}</span></td>
-                      <td><span className={`insignia ${nivel === 'ok' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NIVEL[nivel]}</span><br /><span className="chico">{f.estado}</span></td>
+                      <td><strong>{f.competidor}</strong><br /><span className="chico">{textoMetodo(f.metodo)} · {f.url}</span></td>
+                      <td><span className={`insignia ${nivel === 'ok' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NIVEL[nivel]}</span><br /><span className="chico">{textoEstadoFuente(f.estado)}</span></td>
                       <td>{f.items_hoy} de {f.cuota_diaria_items}</td>
                       <td>{f.alertas.length === 0 ? <span className="chico">Sin avisos</span> : <ul className="lista">{f.alertas.map((a, i) => <li key={i}>{a.texto}</li>)}</ul>}</td>
                     </tr>
@@ -458,7 +460,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   <select required value={csvFuente} onChange={(e) => setCsvFuente(e.target.value)}>
                     <option value="">Elegir…</option>
                     {(catalogo.fuentes || []).filter((f) => f.estado === 'aprobada').map((f) => (
-                      <option key={f.fuente_id} value={f.fuente_id}>{f.url} ({f.metodo})</option>
+                      <option key={f.fuente_id} value={f.fuente_id}>{f.url} ({textoMetodo(f.metodo)})</option>
                     ))}
                   </select>
                 </label>
@@ -494,7 +496,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 <tr key={p.precio_id}>
                   <td>{p.nombre_original || p.producto}{p.variante ? ` · ${p.variante}` : ''}</td>
                   <td>{pesos(p.precio_clp)}</td>
-                  <td>{p.tipo_precio}</td>
+                  <td>{textoTipoPrecio(p.tipo_precio)}</td>
                   <td className="chico">{new Date(p.observado_en).toLocaleString('es-CL')}</td>
                   <td className="chico">{Math.round(p.confianza * 100)} %</td>
                 </tr>
@@ -527,7 +529,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 <tr key={e.emparejamiento_id}>
                   <td><strong>{e.catalogo}</strong><div className="chico">{e.categoria}</div></td>
                   <td>{e.producto}{e.variante ? ` · ${e.variante}` : ''}</td>
-                  <td><span className={`insignia ${e.estado === 'confirmado' ? 'ok' : 'pendiente'}`}>{e.estado}</span></td>
+                  <td><span className={`insignia ${e.estado === 'confirmado' ? 'ok' : 'pendiente'}`}>{textoEstadoEmpareje(e.estado)}</span></td>
                   <td className="chico">{Math.round(e.confianza * 100)} % · {e.origen}</td>
                   <td className="fila">
                     {puedeGestionar && e.estado === 'sugerido' && (

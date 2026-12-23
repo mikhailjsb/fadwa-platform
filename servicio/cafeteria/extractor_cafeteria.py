@@ -56,6 +56,8 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Churros", "Pastelería", r"\bchurros?\b"),
     ("Hot cakes", "Pastelería", r"\bhot ?cakes?\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
+    ("Queque", "Pastelería", r"\bqueques?\b"),
+    ("Tarta", "Pastelería", r"\btartas?\b"),
     ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
     ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
     ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
@@ -115,12 +117,20 @@ def _tamano(plano: str) -> str | None:
 
 
 _BOLSA = re.compile(r"\b\d{2,4}\s?(?:gr?|grs|gramos|kg)\b|\bbolsa\b|\bgrano\b|\bmolido\b|\bcapsulas?\b")
+# «Desayuno americano» / «Sándwich americano» no son el café Americano.
+_NO_AMERICANO = re.compile(r"\b(?:desayuno|once|brunch|breakfast|sandwich|sanguche)\b")
+# Pastelería o brunch con chocolate: no es la bebida.
+_NO_CHOCOLATE = re.compile(r"\b(?:queques?|tartas?|panqueques?|waffles?|tortas?|brownies?|galletas?|muffins?)\b")
 
 
 def _producto(plano: str) -> tuple[str | None, str | None]:
     if re.search(r"\bcafe\b", plano) and _BOLSA.search(plano):
         return "Café en grano (bolsa)", "Venta de café"  # retail: no se compara con el café de la carta
     for nombre, categoria, patron in _CATALOGO_RE:
+        if nombre == "Americano" and _NO_AMERICANO.search(plano):
+            continue
+        if nombre == "Chocolate caliente" and _NO_CHOCOLATE.search(plano):
+            continue
         if patron.search(plano):
             return nombre, categoria
     return None, None

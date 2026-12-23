@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 import statistics
 from datetime import datetime, timedelta
@@ -21,6 +22,7 @@ from .operacion import Nucleo, TransicionInvalida, _id
 from .vistas_mercado import _clave, _pct
 
 ZONA = ZoneInfo("America/Santiago")
+_log = logging.getLogger(__name__)
 DIAS_VENTAS = 30
 DIAS_PROMO = 14
 MUESTRA_MINIMA = 1
@@ -28,6 +30,18 @@ MUESTRA_MINIMA = 1
 
 def _plano(texto: str) -> str:
     return _clave(texto)
+
+
+def _coincide_clave(clave_p: str, clave_c: str) -> bool:
+    """Coincidencia exacta o por palabra completa: «te» no debe caer dentro de «latte»."""
+    if not clave_p or not clave_c:
+        return False
+    if clave_p == clave_c:
+        return True
+    return bool(
+        re.search(rf"(?:^|\s){re.escape(clave_c)}(?:\s|$)", clave_p)
+        or re.search(rf"(?:^|\s){re.escape(clave_p)}(?:\s|$)", clave_c)
+    )
 
 
 def _entero(valor: Decimal | float | int | None) -> int | None:
@@ -578,7 +592,7 @@ class RadarComercial(Nucleo):
                 clave_p = _plano(etiqueta)
                 if not clave_p:
                     continue
-                if any(clave_p == c or c in clave_p or clave_p in c for c in claves if c):
+                if any(_coincide_clave(clave_p, c) for c in claves if c):
                     llave = (cid, pid, vid or "")
                     if llave in ya:
                         continue
@@ -642,34 +656,40 @@ class RadarComercial(Nucleo):
             for it in items
         ]
         res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=payload, http_status=200)
-        obs_ids = res.get("observaciones") or []
-        por_ref = {it["referencia_externa"]: it for it in items}
-        filas_obs = self.c.execute(
-            "SELECT id, referencia_externa FROM mi_observaciones WHERE empresa_id = %s AND id = ANY(%s)",
-            (empresa_id, obs_ids),
-        ).fetchall() if obs_ids else []
+        nuevas = set(res.get("observaciones") or [])
         senales = precios = 0
         recoleccion_id = res.get("recoleccion_id")
-        for oid, ref in filas_obs:
-            it = por_ref.get(ref)
-            if not it:
+        from .inteligencia_mercado import _sha256
+        for it in items:
+            texto = (it.get("texto") or "").strip()
+            fila = self.c.execute(
+                "SELECT id FROM mi_observaciones WHERE empresa_id = %s AND fuente_id = %s AND contenido_sha256 = %s",
+                (empresa_id, fuente_id, _sha256(texto)),
+            ).fetchone()
+            if fila is None:
                 continue
-            try:
-                sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
-                senales += 1
-            except TransicionInvalida:
-                sen = None
+            oid = fila[0]
+            sen = None
+            if oid in nuevas:
+                try:
+                    sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+                    senales += 1
+                except TransicionInvalida:
+                    sen = None
             if it.get("precio_clp") and recoleccion_id:
-                self.registrar_precio_observado(
-                    empresa_id, competidor_id=competidor_id, fuente_id=fuente_id,
-                    recoleccion_id=recoleccion_id, observacion_id=oid,
-                    senal_id=(sen or {}).get("senal_id"),
-                    producto_nombre=it["producto_canonico"], precio_clp=it["precio_clp"],
-                    tipo_precio=it["tipo_precio"], confianza=it["confianza"],
-                    nombre_original=it.get("nombre_original"), variante_tamano=it.get("variante_tamano"),
-                    categoria=it.get("categoria") or "", enlace=it.get("enlace"),
-                )
-                precios += 1
+                try:
+                    self.registrar_precio_observado(
+                        empresa_id, competidor_id=competidor_id, fuente_id=fuente_id,
+                        recoleccion_id=recoleccion_id, observacion_id=oid,
+                        senal_id=(sen or {}).get("senal_id"),
+                        producto_nombre=it["producto_canonico"], precio_clp=it["precio_clp"],
+                        tipo_precio=it["tipo_precio"], confianza=it["confianza"],
+                        nombre_original=it.get("nombre_original"), variante_tamano=it.get("variante_tamano"),
+                        categoria=it.get("categoria") or "", enlace=it.get("enlace"),
+                    )
+                    precios += 1
+                except Exception:  # noqa: BLE001 — historial no debe tumbar la carga CSV
+                    _log.warning("no se pudo guardar el historial CSV de %s", it.get("producto_canonico"), exc_info=True)
         return {
             **res, "filas_csv": len(items), "senales_creadas": senales,
             "precios_observados": precios, "metodo_fuente": metodo,

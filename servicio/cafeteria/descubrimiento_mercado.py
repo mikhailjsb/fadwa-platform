@@ -8,6 +8,7 @@ comercial: no se leen ni guardan personas, teléfonos ni correos.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -20,6 +21,8 @@ from typing import Any, Callable
 from ..core.permisos import Actor
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
+
+_log = logging.getLogger(__name__)
 
 
 def normalizar_texto(texto: str) -> str:
@@ -236,4 +239,4 @@ def _guardar_perfil(mi: InteligenciaMercado, empresa_id: str, competidor_id: str
             (empresa_id, competidor_id, n.get("direccion"), n.get("latitud"), n.get("longitud"), n.get("horarios")),
         )
     except Exception:  # noqa: BLE001
-        pass
+        _log.warning("no se pudo guardar el perfil público del competidor %s", competidor_id, exc_info=True)

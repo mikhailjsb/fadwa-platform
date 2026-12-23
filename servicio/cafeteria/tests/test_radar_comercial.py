@@ -174,6 +174,74 @@ def test_csv_carta_competidora(c, sucursal):  # noqa: F811
     assert "Latte" in nombres and ("Torta" in nombres or any("Torta" in (p["nombre_original"] or "") for p in hist["serie"]))
 
 
+def test_colector_ida_y_vuelta_de_precio_actualiza_paridad(c, sucursal):  # noqa: F811
+    """3.500 → 3.900 → 3.500 pasando por el colector: la paridad vuelve al último precio leído."""
+    from servicio.cafeteria.colector_mercado import sincronizar_fuente_oficial
+
+    mi = InteligenciaMercado(c)
+    radar = RadarComercial(c)
+    admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
+    pid = _carta_fadwa(c, sucursal, nombre="Mocaccino radar", precio=4000)
+    comp = mi.registrar_competidor(admin, EMP, f"Web Ida {uuid.uuid4().hex[:4]}", "cafeteria", "Chillán", clave=k())
+    fuente = mi.registrar_fuente(
+        admin, EMP, comp["competidor_id"], f"https://ida-{uuid.uuid4().hex[:6]}.example/carta",
+        "web_publica", "Admin", "carta pública", uso_comercial=True,
+        vigencia_hasta=date.today() + timedelta(days=90), cuota_diaria_items=400, clave=k(),
+    )
+    mi.aprobar_fuente(ger, EMP, fuente["fuente_id"], "fuente de prueba del colector")
+    paginas = {
+        3500: "<ul><li>Mocaccino $3.500</li></ul>",
+        3900: "<ul><li>Mocaccino $3.900</li></ul>",
+    }
+    for precio in (3500, 3900, 3500):
+        html = paginas[precio]
+        sincronizar_fuente_oficial(mi, admin, EMP, fuente["fuente_id"], fetcher=lambda u, b, h=html: (200, h))
+    precios = [p[0] for p in c.execute(
+        "SELECT precio_clp FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s ORDER BY observado_en, id",
+        (EMP, comp["competidor_id"]),
+    ).fetchall()]
+    assert precios == [3500, 3900, 3500]
+    emp = radar.listar_emparejamientos(admin, EMP)
+    match = [e for e in emp["emparejamientos"] if e["producto_id"] == pid and e["catalogo"] == "Mocaccino"]
+    assert match, "debe sugerir Mocaccino"
+    radar.confirmar_emparejamiento(ger, EMP, match[0]["emparejamiento_id"], aprobar=True)
+    par = radar.paridad(admin, EMP, sucursal)
+    fila = next(f for f in par["filas"] if f["producto_id"] == pid)
+    vigente = next(x for x in fila["competidores"] if x["competidor_id"] == comp["competidor_id"])
+    assert vigente["precio_clp"] == 3500
+    assert fila["mediana_mercado_clp"] == 3500
+
+
+def test_csv_repetido_y_vuelta_de_precio(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    radar = RadarComercial(c)
+    admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
+    cid, fid = _fuente_aprobada(mi, admin, ger, nombre="CSV Vuelta")
+    for cuerpo in (
+        "producto,precio,tamaño,tipo\nCortado,3500,grande,regular\n",
+        "producto,precio,tamaño,tipo\nCortado,3900,grande,regular\n",
+        "producto,precio,tamaño,tipo\nCortado,3500,grande,regular\n",
+    ):
+        r = radar.cargar_csv_carta(mi, admin, EMP, fid, cuerpo)
+        assert r["precios_observados"] == 1
+    precios = [p[0] for p in c.execute(
+        "SELECT precio_clp FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s ORDER BY observado_en, id",
+        (EMP, cid),
+    ).fetchall()]
+    assert precios == [3500, 3900, 3500]
+
+
+def test_latte_no_se_sugiere_como_te(c, sucursal):  # noqa: F811
+    radar = RadarComercial(c)
+    admin = actor(c, "u-admin")
+    _carta_fadwa(c, sucursal, nombre="Latte")
+    lista = radar.listar_emparejamientos(admin, EMP)
+    malos = [e for e in lista["emparejamientos"] if e["producto"] == "Latte" and e["catalogo"] == "Té / infusión"]
+    assert malos == [], "«te» no debe coincidir como subcadena de «latte»"
+    buenos = [e for e in lista["emparejamientos"] if e["producto"] == "Latte" and e["catalogo"] == "Latte"]
+    assert buenos
+
+
 def test_parsear_csv_exige_producto_y_precio():
     with pytest.raises(TransicionInvalida):
         _parsear_csv_carta("foo,bar\n1,2")

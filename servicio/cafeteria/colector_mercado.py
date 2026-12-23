@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
@@ -30,6 +31,8 @@ from ..core.permisos import Actor, NoEncontrado
 from . import extractor_cafeteria
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
+
+_log = logging.getLogger(__name__)
 
 MAX_BYTES = 2 * 1024 * 1024  # cartas con imágenes en línea pasan de 512 KB; sigue acotado
 TIMEOUT_SEGUNDOS = 8.0
@@ -348,6 +351,7 @@ def _nombrar_competidor(mi: InteligenciaMercado, empresa_id: str, fuente_id: str
             "(SELECT competidor_id FROM mi_fuentes WHERE empresa_id = %s AND id = %s)",
             (nombre, empresa_id, host, empresa_id, fuente_id))
     except Exception:  # noqa: BLE001 — un nombre repetido (índice único) no debe impedir la recolección
+        _log.warning("no se pudo actualizar el nombre comercial del competidor de la fuente %s", fuente_id, exc_info=True)
         return
 
 
@@ -375,39 +379,53 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
     return items or parsear_html_publico(url, html)
 
 
+def _observacion_por_texto(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, texto: str) -> str | None:
+    from .inteligencia_mercado import _sha256
+    fila = mi.c.execute(
+        "SELECT id FROM mi_observaciones WHERE empresa_id = %s AND fuente_id = %s AND contenido_sha256 = %s",
+        (empresa_id, fuente_id, _sha256((texto or "").strip())),
+    ).fetchone()
+    return fila[0] if fila else None
+
+
 def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict],
                        *, recoleccion_id: str | None = None, fuente_id: str | None = None) -> int:
-    """Convierte cada observación nueva en señal de precio e historial inmutable (mi_precios_observados)."""
+    """Convierte cada ítem leído en señal (si la observación es nueva) e historial inmutable.
+    Un precio que vuelve a un valor ya visto se registra otra vez: la paridad usa la última lectura."""
     from .radar_comercial import RadarComercial
 
-    # Lo fuera del rubro cafetería (platos de restaurante, etc.) queda como observación, pero no genera señal.
-    por_ref = {it["referencia_externa"]: it for it in items if "precio_clp" in it and it.get("en_rubro", True)}
-    if not obs_ids or not por_ref:
+    if not fuente_id or not recoleccion_id:
         return 0
-    filas = mi.c.execute(
-        "SELECT o.id, o.referencia_externa, o.fuente_id, f.competidor_id, o.recoleccion_id "
-        "FROM mi_observaciones o JOIN mi_fuentes f ON f.empresa_id = o.empresa_id AND f.id = o.fuente_id "
-        "WHERE o.empresa_id = %s AND o.id = ANY(%s)",
-        (empresa_id, obs_ids),
-    ).fetchall()
+    fuente = mi.c.execute(
+        "SELECT competidor_id FROM mi_fuentes WHERE empresa_id = %s AND id = %s",
+        (empresa_id, fuente_id),
+    ).fetchone()
+    if fuente is None:
+        return 0
+    competidor_id = fuente[0]
+    nuevas = set(obs_ids or [])
     radar = RadarComercial(mi.c)
     creadas = 0
-    for oid, ref, fid, competidor_id, rid in filas:
-        it = por_ref.get(ref)
-        if it is None:
+    for it in items:
+        if "precio_clp" not in it or not it.get("en_rubro", True):
+            continue
+        texto = it.get("texto") or extractor_cafeteria.texto_observacion(it)
+        oid = _observacion_por_texto(mi, empresa_id, fuente_id, texto)
+        if oid is None:
             continue
         sen = None
-        try:
-            sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
-            creadas += 1
-        except TransicionInvalida:
-            continue  # salida rechazada por el esquema cerrado: la observación queda, sin señal
+        if oid in nuevas:
+            try:
+                sen = mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+                creadas += 1
+            except TransicionInvalida:
+                sen = None  # salida rechazada por el esquema cerrado: la observación queda, sin señal
         try:
             radar.registrar_precio_observado(
                 empresa_id,
                 competidor_id=competidor_id,
-                fuente_id=fid or fuente_id,
-                recoleccion_id=rid or recoleccion_id,
+                fuente_id=fuente_id,
+                recoleccion_id=recoleccion_id,
                 observacion_id=oid,
                 senal_id=(sen or {}).get("senal_id"),
                 producto_nombre=it.get("producto_canonico") or it.get("producto_nombre") or "Producto",
@@ -420,5 +438,5 @@ def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, o
                 enlace=it.get("enlace"),
             )
         except Exception:  # noqa: BLE001 — historial no debe tumbar la recolección
-            pass
+            _log.warning("no se pudo guardar el historial de precio de %s", it.get("producto_canonico"), exc_info=True)
     return creadas

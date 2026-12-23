@@ -36,6 +36,46 @@ export function nivelMasAlto(alertas = []) {
 
 export const ETIQUETA_NIVEL = { ok: 'Al día', atencion: 'Atención', bloqueo: 'Bloqueada' }
 export const ETIQUETA_METODO = { api_oficial: 'API oficial', manual: 'Carga manual', web_publica: 'Web pública', osintgram_experimental: 'Redes (experimental)' }
+export const ETIQUETA_ESTADO_FUENTE = { pendiente: 'Pendiente', aprobada: 'Aprobada', suspendida: 'Suspendida', revocada: 'Revocada' }
+export const ETIQUETA_ESTADO_CORRIDA = { en_curso: 'En curso', ok: 'Correcta', parcial: 'Parcial', fallida: 'Fallida' }
+export const ETIQUETA_ESTADO_EMPAREJE = { sugerido: 'Sugerido', confirmado: 'Confirmado', rechazado: 'Rechazado' }
+export const ETIQUETA_SEVERIDAD = { info: 'Informativa', atencion: 'Atención', oportunidad: 'Oportunidad', riesgo: 'Riesgo' }
+export const ETIQUETA_TIPO_PRECIO = { regular: 'Precio regular', promocional: 'Promoción', combo: 'Combo' }
+
+export function textoDisparadaPor(quien) {
+  if (!quien) return '—'
+  if (quien === 'sistema:vigilancia-mercado') return 'Automática'
+  return 'Manual'
+}
+
+export function textoEstadoCorrida(estado) {
+  return ETIQUETA_ESTADO_CORRIDA[estado] || estado || '—'
+}
+
+export function textoEstadoFuente(estado) {
+  return ETIQUETA_ESTADO_FUENTE[estado] || estado || '—'
+}
+
+export function textoEstadoEmpareje(estado) {
+  return ETIQUETA_ESTADO_EMPAREJE[estado] || estado || '—'
+}
+
+export function textoSeveridad(sev) {
+  return ETIQUETA_SEVERIDAD[sev] || sev || '—'
+}
+
+export function textoTipoPrecio(tipo) {
+  return ETIQUETA_TIPO_PRECIO[tipo] || tipo || '—'
+}
+
+export function textoMetodo(metodo) {
+  return ETIQUETA_METODO[metodo] || metodo || '—'
+}
+
+/** Clave de idempotencia para el alta de una fuente web pública. */
+export function claveAltaFuenteWeb() {
+  return `web-${crypto.randomUUID()}`
+}
 
 /** Fadwa vs mediana de mercado: «+6,2 %» = Fadwa más cara. */
 export function textoParidad(pct) {
@@ -84,7 +124,7 @@ export function fuentesPorAprobar(fuentes = []) {
 // Líneas de estado de la vigilancia para la tarjeta de /gestion (ver #259).
 export function lineasEstadoVigilancia(e) {
   if (!e) return []
-  if (!e.habilitada) return ['La vigilancia automática está apagada en este ambiente (falta MERCADO_VIGILANCIA=1).']
+  if (!e.habilitada) return ['La vigilancia automática está apagada en este ambiente.']
   const r = e.recolecciones_24h || {}
   const f = e.fuentes || {}
   const l = [
@@ -100,7 +140,7 @@ export function lineasEstadoVigilancia(e) {
 
 export function lineasEstadoBarrido(b) {
   if (!b) return []
-  if (!b.habilitado) return ['El barrido diario de vencimientos está apagado en este ambiente (falta FIDELIZACION_BARRIDO=1).']
+  if (!b.habilitado) return ['El barrido diario de vencimientos está apagado en este ambiente.']
   const l = [`Corre cada día a las ${b.hora} (hora de Chile); próxima: ${fechaHoraChile(b.proxima)}.`]
   l.push(b.ultimo_vencimiento ? `Último vencimiento descontado: ${fechaHoraChile(b.ultimo_vencimiento)}; en 24 h: ${b.puntos_vencidos_24h} puntos.` : 'Aún no ha vencido ningún punto.')
   if (b.puntos_vencidos_sin_descontar > 0) l.push(`${b.puntos_vencidos_sin_descontar} puntos vencidos esperan el próximo barrido (las pantallas ya no los cuentan).`)
