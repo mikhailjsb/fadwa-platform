@@ -6,16 +6,26 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [0.12.0] - 2026-12-23
 
-Competencia estratégica (posición de mercado, cobertura y certificación de fuentes), vigilancia de mercado más robusta, estado visible de la vigilancia y del barrido, Radar Comercial y analítica del salón. Migraciones `0154` y `0155` (de #245 y #246); no se aplican en producción sin orden.
+Radar Comercial (Fase 1), Salón y ciencia de datos (Fase 1), competencia estratégica (posición de mercado, cobertura y certificación de fuentes), estado visible de la vigilancia y del barrido, y vigilancia de mercado más robusta. Migraciones `0154_radar_comercial` (#245) y `0155_salon_ciclo_analitica` (#246), ambas con reversión; **no se aplican en producción sin orden explícita de C**. PRs incluidos: #245, #246, #262, #263, #270 y #272; sincronización `main` → `dev` en #271 y en `bd07db4`.
 
-### Robustez
-- **Un solo ciclo a la vez:** «Revisar ahora» y el hilo comparten un candado de PostgreSQL; una segunda revisión responde 409 («ya hay una revisión en curso») en vez de chocar con la primera.
-- **Corridas colgadas:** una corrida «en curso» de más de 30 minutos (el contenedor se reinició a mitad de un ciclo) se cierra como fallida e interrumpida al iniciar la siguiente; el panel ya no la muestra «en curso» para siempre.
-- **Retención (RF-085):** cada fuente tiene `retencion_dias` (90 por defecto) y nada lo aplicaba. Ahora, al terminar cada ciclo, se borra el texto de las observaciones vencidas y se conservan el hash, el enlace y los datos derivados (precio, producto), que son la historia. Idempotente.
-- **Aviso por fuente:** la certificación muestra el último motivo por el que una fuente no entregó (por ejemplo «robots.txt no permite la consulta automática»), tomado de la última corrida.
-- **`scripts/verificar_staging.py`:** comprueba sin credenciales que un ambiente desplegado tiene la versión esperada y que las rutas nuevas existen (401 y no 404). Sale con código 1 si algo falla.
+### Inteligencia Comercial — Radar Comercial, Fase 1 (#245)
+- **Radar Comercial Fadwa — Fase 1:** migración `0154_radar_comercial` (catálogo canónico, sinónimos, emparejamientos con carta, historial inmutable `mi_precios_observados`, perfil público del competidor, alertas y corridas de vigilancia). Endpoints `/cafeteria/mercado/radar/*` (resumen, paridad ponderada por POS, oportunidades con costo de receta, promociones, surtido, emparejamientos con confirmación humana, historial por competidor, carga CSV de carta). Pestaña Competencia en `/gestion` con subpestañas Resumen / Paridad / Oportunidades / Promociones / Surtido / Fuentes / Emparejar; alta de `web_publica`, aprobar descubiertas, vigilancia a demanda y CSV. Normalización de tildes en descubrimiento (`cafetería` → `cafeteria`); extractor: «Torta de chocolate» ya no cae en «Chocolate caliente». Las recomendaciones no cambian precios.
+- **Endpoints nuevos** bajo `/cafeteria/mercado/radar/`: `GET resumen`, `GET paridad`, `GET oportunidades`, `GET promociones`, `GET surtido`, `GET emparejamientos`, `POST emparejamientos/{id}/confirmar`, `GET competidores/{id}/historial` y `POST fuentes/{id}/carta-csv` (carga de carta por CSV).
+- **Pantalla:** `/gestion?seccion=clientes&pestana=competencia` con subpestañas Resumen, Paridad, Oportunidades, Promociones, Surtido, Fuentes y Emparejar, dentro de la pestaña Competencia existente (sin ítems nuevos de menú).
 
-### Corregido (salón / unión de cuentas / analítica)
+#### Corregido en la revisión estricta de #245
+- **`GET /cafeteria/mercado/vigilancia/estado` unificado:** quedaba definido dos veces (Radar y #262/#263) y una ruta tapaba a la otra. Ahora hay un solo contrato, el de #262/#263 más `ultima_corrida` del Radar.
+- **Extractor:** «Desayuno americano» y «Sándwich americano» ya no caen en «Americano»; «Queque», «Tarta», «Panqueques» y «Waffle de chocolate» ya no caen en «Chocolate caliente».
+- **Alta de fuente `web_publica` desde pantalla:** el front mandaba `Idempotency-Key` en `headers` en vez de `clave` y el backend respondía 400; ahora envía la clave de idempotencia correcta.
+- **Historial de precios inmune a vueltas A → B → A:** si un precio subía y volvía al valor anterior, la deduplicación por hash descartaba la vuelta y la paridad quedaba pegada en el precio intermedio. Cada lectura queda registrada en `mi_precios_observados`.
+- **Sugerencias de emparejamiento por palabra completa:** «Latte» se sugería como «Té / infusión» porque «te» está dentro de «latte»; ahora se compara por palabra completa.
+- **Etiquetas limpias en castellano:** los estados técnicos (`pendiente`, `suspendida`) se muestran traducidos y desaparece de la pantalla el texto con variables de entorno como `(falta MERCADO_VIGILANCIA=1)`.
+
+### Salón y Ciencia de Datos — Fase 1 (#246)
+- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
+- **Endpoints nuevos:** `POST /cafeteria/sucursales/{s}/salon/mesas/{mesa}/trasladar`, `POST .../salon/mesas/unir-cuentas`, `POST .../salon/mesas/{mesa}/cuenta-pedida`, `GET`/`PUT .../salon/parametros`, `GET .../salon/socios/{socio}`; exportaciones `GET /cafeteria/inteligencia/sucursales/{s}/salon/exportar-visitas.csv` y `.json`.
+
+#### Corregido en la revisión estricta de #246
 - **Unir cuentas y pedidos web:** rechaza con 409 si alguna cuenta tiene pedido QR pendiente de pago; si ya estaba pagado, `ver()` sigue `cuenta_unida_en_id` para no perder el seguimiento.
 - **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas (incluye destino sin socio y dos orígenes con socios distintos).
 - **Trasladar/unir:** la mesa de origen queda `por_limpiar` (como dice el diálogo de `/salon`).
@@ -23,29 +33,39 @@ Competencia estratégica (posición de mercado, cobertura y certificación de fu
 - **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
 - **Plano `/salon`:** los 409 muestran `detail.detalle` del backend en vez del texto genérico de cuenta abierta.
 
+### Competencia estratégica y estado de la vigilancia (#262, #263)
+- **Posición de mercado y certificación de fuentes** (`GET /cafeteria/mercado/posicion`): por producto y tamaño equivalentes, un precio por competidor (el más reciente), mediana, mínimo y máximo, y dónde está Fadwa (sobre, bajo o en rango ±7 %), con solidez (3 o más competidores = sólida; 2 = baja; 1 = insuficiente) y hallazgos escritos. Deja fuera lo atípico (tortas enteras, bolsas de café). **Cobertura sincera:** cuántos negocios conocidos se ven y por qué falta el resto (sin web, solo red social o delivery, carta ilegible, por aprobar). **Certificación por fuente** (A, B, C, sin datos). Panel en «Competencia» de `/gestion`. Solo informativo: no cambia precios ni carta.
+- **`specs/referencias/fuentes-cafeterias-chillan.csv`:** fuentes certificadas con el colector real (Fuente Alemana, Casa Chocolate, Cioccolata y Santa Fernanda: de 12 sitios probados, 4 entregan precios de cafetería) y las descartadas con su motivo. Las filas `registrar = si` se registran solas como fuentes pendientes; varias URLs de un mismo negocio comparten competidor para que no cuente doble.
+- **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.
+
 ### Corregido
+- **Extractor:** tiendas con el nombre en un encabezado y el precio en la línea siguiente («From: $30.800», símbolo `$` y número en `<span>` distintos), tamaños de pastelería («12 porciones», «entera», «familiar»), café en bolsa separado del café de carta, catálogo de pastelería afinado (torta, pie, cheesecake, tiramisú, galleta, alfajor, muffin y berlín dejan de mezclarse), hasta 5 redirecciones.
 - **URL de la fuente** (#268): solo el esquema y el dominio pasan a minúsculas; la ruta y los parámetros se conservan (una carta puede estar en `/Carta/Desayunos`), se quita el `/` final y la comprobación de duplicados no distingue mayúsculas.
 - **Arranque de la vigilancia:** las fuentes certificadas del archivo se registran siempre al arrancar, aunque hoy ya hubiera lecturas; antes una versión nueva con fuentes nuevas esperaba a la próxima franja.
 - **«Revisar ahora»** lee al instante las fuentes aprobadas y ya no espera el descubrimiento de mapas (podía tardar minutos y colgar la petición); el descubrimiento sigue en la primera franja del día.
 
-### Agregado
-- **Radar Comercial Fadwa — Fase 1:** migración `0154_radar_comercial` (catálogo canónico, sinónimos, emparejamientos con carta, historial inmutable `mi_precios_observados`, perfil público del competidor, alertas y corridas de vigilancia). Endpoints `/cafeteria/mercado/radar/*` (resumen, paridad ponderada por POS, oportunidades con costo de receta, promociones, surtido, emparejamientos con confirmación humana, historial por competidor, carga CSV de carta). Pestaña Competencia en `/gestion` con subpestañas Resumen / Paridad / Oportunidades / Promociones / Surtido / Fuentes / Emparejar; alta de `web_publica`, aprobar descubiertas, vigilancia a demanda y CSV. Normalización de tildes en descubrimiento (`cafetería` → `cafeteria`); extractor: «Torta de chocolate» ya no cae en «Chocolate caliente». Las recomendaciones no cambian precios.
-- **Posición de mercado y certificación de fuentes** (`GET /cafeteria/mercado/posicion`): por producto y tamaño equivalentes, un precio por competidor (el más reciente), mediana, mínimo y máximo, y dónde está Fadwa (sobre, bajo o en rango ±7 %), con solidez (3 o más competidores = sólida; 2 = baja; 1 = insuficiente) y hallazgos escritos. Deja fuera lo atípico (tortas enteras, bolsas de café). **Cobertura sincera:** cuántos negocios conocidos se ven y por qué falta el resto (sin web, solo red social o delivery, carta ilegible, por aprobar). **Certificación por fuente** (A, B, C, sin datos). Panel en «Competencia» de `/gestion`. Solo informativo: no cambia precios ni carta.
-- **`specs/referencias/fuentes-cafeterias-chillan.csv`:** fuentes certificadas con el colector real (Fuente Alemana, Casa Chocolate, Cioccolata y Santa Fernanda: de 12 sitios probados, 4 entregan precios de cafetería) y las descartadas con su motivo. Las filas `registrar = si` se registran solas como fuentes pendientes; varias URLs de un mismo negocio comparten competidor para que no cuente doble.
-- **Estado visible de la vigilancia y del barrido** (#259): `GET /cafeteria/mercado/vigilancia/estado` (última lectura, próxima franja, fuentes por estado, lecturas de 24 h, precios guardados y último aviso) y `GET /cafeteria/fidelizacion/vencimientos/estado` (si está encendido, próxima hora, último vencimiento y puntos vencidos aún sin descontar). Tarjetas en «Competencia» y «Fidelización» de `/gestion`; sin tablas nuevas, se arma con lo ya guardado.
-- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
+### Robustez de la vigilancia (#272)
+- **Un solo ciclo a la vez:** «Revisar ahora» y el hilo comparten un candado de PostgreSQL; una segunda revisión responde 409 («ya hay una revisión en curso») en vez de chocar con la primera.
+- **Corridas colgadas:** una corrida «en curso» de más de 30 minutos (el contenedor se reinició a mitad de un ciclo) se cierra como fallida e interrumpida al iniciar la siguiente; el panel ya no la muestra «en curso» para siempre.
+- **Retención (RF-085):** cada fuente tiene `retencion_dias` (90 por defecto) y nada lo aplicaba. Ahora, al terminar cada ciclo, se borra el texto de las observaciones vencidas y se conservan el hash, el enlace y los datos derivados (precio, producto), que son la historia. Idempotente.
+- **Aviso por fuente:** la certificación muestra el último motivo por el que una fuente no entregó (por ejemplo «robots.txt no permite la consulta automática»), tomado de la última corrida.
+- **`scripts/verificar_staging.py`:** comprueba sin credenciales que un ambiente desplegado tiene la versión esperada y que las rutas nuevas existen (401 y no 404). Sale con código 1 si algo falla.
 
-### Corregido
-- **Extractor:** tiendas con el nombre en un encabezado y el precio en la línea siguiente («From: $30.800», símbolo `$` y número en `<span>` distintos), tamaños de pastelería («12 porciones», «entera», «familiar»), café en bolsa separado del café de carta, catálogo de pastelería afinado (torta, pie, cheesecake, tiramisú, galleta, alfajor, muffin y berlín dejan de mezclarse), hasta 5 redirecciones.
+### Calidad y sincronización
+- Revisión estricta de #245 y #246 con los bloqueantes corregidos antes del merge y nueva verificación sin bloqueantes; CI (`harness` y `frontend`) en verde en los PR, en `main` y en `dev`.
+- `main` → `dev`: #271 (merge `bda79ba`, tras #245 y #246) y `bd07db4` (tras #272). `main` (`2768c1c`) y `dev` (`bd07db4`) tienen el mismo contenido.
+- Versión `0.12.0` alineada en `VERSION`, `frontend/package.json`, `frontend/package-lock.json`, README y esta sección (`tests/test_version.py`); tag anotado `v0.12.0` sobre `2768c1c`.
+
+## [0.11.0] - 2026-12-23
+
+Vigilancia de mercado automática y propia para cafeterías, Club Fadwa con vencimiento programado y actividad de competidores. Una migración (`0153`, solo un CHECK); no se aplica en producción sin orden.
+
+### Corregido (#248, #249, #250, #256 y #260)
 - **Descubrimiento de competidores** (#248): 12 s por servidor de mapas y 40 s como tope por categoría (antes 3 × 30 s dejaban el ciclo colgado en Railway); el mensaje distingue «tiempo de espera agotado».
 - **Nombre del competidor** (#250): un sitio registrado por su dominio toma el nombre comercial de su propia página (`og:site_name`, JSON-LD o `<title>` sin «Carta»/«Menú»); nunca pisa un nombre puesto por una persona.
 - **Pruebas HTTP** (#249) de `vigilancia/ejecutar`, `fuentes/aprobar-descubiertas`, `actividad` y `socios/exportar.csv`: permisos por rol, cuerpo inválido, cabeceras del CSV y datos enmascarados.
 - **Reglas de puntos fijadas contra la referencia PHP** (#256): 1 punto por $100, punto = $5, canje en pesos mínimo 200, vigencia 12 meses; el rechazo bajo el mínimo se prueba en el flujo real del POS.
 - **Versión** (#260): `0.11.0`.
-
-## [0.11.0] - 2026-12-23
-
-Vigilancia de mercado automática y propia para cafeterías, Club Fadwa con vencimiento programado y actividad de competidores. Una migración (`0153`, solo un CHECK); no se aplica en producción sin orden.
 
 ### Corregido (fidelización, fidelidad con la referencia PHP)
 - **Vencimiento a 12 meses de calendario:** el lote vencía a 360 días (30 × 12), unos 5 a 6 días antes; ahora usa meses de calendario como `DATE_ADD` del PHP.
@@ -59,7 +79,6 @@ Vigilancia de mercado automática y propia para cafeterías, Club Fadwa con venc
 - **`MERCADO_URLS_SEMILLA`:** sitios de cafeterías indicados por configuración, que quedan pendientes de aprobación. En Chillán, OpenStreetMap encontró 25 cafeterías y solo 1 con sitio web.
 
 ### Agregado
-- **Radar Comercial Fadwa — Fase 1:** migración `0154_radar_comercial` (catálogo canónico, sinónimos, emparejamientos con carta, historial inmutable `mi_precios_observados`, perfil público del competidor, alertas y corridas de vigilancia). Endpoints `/cafeteria/mercado/radar/*` (resumen, paridad ponderada por POS, oportunidades con costo de receta, promociones, surtido, emparejamientos con confirmación humana, historial por competidor, carga CSV de carta). Pestaña Competencia en `/gestion` con subpestañas Resumen / Paridad / Oportunidades / Promociones / Surtido / Fuentes / Emparejar; alta de `web_publica`, aprobar descubiertas, vigilancia a demanda y CSV. Normalización de tildes en descubrimiento (`cafetería` → `cafeteria`); extractor: «Torta de chocolate» ya no cae en «Chocolate caliente». Las recomendaciones no cambian precios.
 - **Actividad de competidores** (IN-01, IN-02 e IN-03; #198, #199, #200): `GET /cafeteria/mercado/competidores/{id}/actividad` con matriz día × hora en hora de Chile y los 3 mejores tramos (menos de 20 publicaciones: «muestra insuficiente»), top 10 de hashtags con variación contra el período anterior e interacción pública agregada. Solo fuentes aprobadas con fecha de publicación real (API oficial u OSINT); la web pública no entra, porque guarda la fecha de captura. No se guardan comentarios ni quién comenta (RF-085), por eso los temas de comentarios no se calculan y la respuesta lo dice. Vista en el informe por competidor. Sin migraciones; 5 pruebas de backend y 1 de front.
 - **Pantallas de `/gestion` para la vigilancia de mercado y el Club**: en «Competencia», sección «Vigilancia automática» con «Revisar ahora» y aprobación en bloque de las fuentes que descubrió el sistema (con motivo); en «Fidelización», «Descargar socios (CSV)». Solo front; helpers con pruebas.
 - **Fidelización: barrido de vencimientos programado, saldos sin puntos vencidos y CSV de socios** (sobre #240): `fidelizacion_tareas.py` corre `expirar_vencidos` (idempotente) al arrancar y cada día a las 03:30 de Chile con candado entre instancias; apagado por defecto (`FIDELIZACION_BARRIDO=1`, `FIDELIZACION_BARRIDO_HORA`). Mientras tanto, caja, ficha de cliente, salón e inteligencia muestran el saldo **vigente** (`saldo_vigente_sql`: descuenta en la lectura los lotes vencidos que aún no se barrieron). `GET /cafeteria/fidelizacion/socios/exportar.csv` (permiso `gestionar_fidelizacion`, auditado): puntos vigentes, por vencer a 30 días y consentimientos, con teléfono y RUN enmascarados a los últimos 4 y celdas neutralizadas contra inyección de fórmulas. Sin migraciones. 6 pruebas nuevas.
