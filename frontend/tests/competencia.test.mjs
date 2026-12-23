@@ -177,7 +177,7 @@ test('ciclo comercial: etiquetas en castellano y sin estados técnicos crudos en
   assert.equal(textoEstadoDecision('en_ejecucion'), 'En ejecución')
   assert.equal(textoEstadoDecision('medida'), 'Medida')
   assert.equal(textoImpactoDecision({ impacto_mensual_estimado_clp: null, base_calculo: 'estimado_sin_pos' }), 'Sin ventas POS aún para estimar monto')
-  assert.equal(textoImpactoDecision({ impacto_mensual_estimado_clp: 120000, base_calculo: 'pos_real' }), '$120.000 / mes')
+  assert.equal(textoImpactoDecision({ impacto_mensual_estimado_clp: 120000, base_calculo: 'pos_real' }), '$120.000 / mes de margen neto')
   assert.match(textoCoberturaPanel({ competidores_con_precios_vigentes: 3, total_competidores_activos: 9, cobertura_pct: 33.3 }), /3 de 9/)
   assert.match(resumenSiembraPanel({ creados: 9, ya_existian: 0, total_panel: 9 }), /9 nuevas/)
   assert.match(resumenCaptura({ precios_guardados: 4, items_con_precio: 4 }), /4 precios guardados/)

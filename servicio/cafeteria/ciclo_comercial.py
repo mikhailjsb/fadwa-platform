@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
-from .. import vision, vision_carta
+from .. import iva, vision, vision_carta
 from ..core.permisos import Actor, NoEncontrado
 from . import extractor_cafeteria
 from .fidelizacion_ledger import saldo_vigente_sql
@@ -32,6 +32,11 @@ ZONA_PANEL = "Chillán"
 DIAS_VENTAS = 30
 DIAS_PROMO = 14
 UMBRAL_BAJO_MERCADO_PCT = -10.0
+# Supuestos EXPLÍCITOS del cálculo de impacto. Todo impacto se expresa en margen NETO (sin IVA) y mensual: es lo que la cafetería se queda.
+PASO_MAX_PRECIO_PCT = 8                  # un ajuste de precio sube a lo más 8 % de una vez, en escalones de $100 (no de golpe a la mediana)
+ESCENARIOS_ELASTICIDAD = (0.0, -0.5, -1.0)   # cuánto cae la demanda por cada 1 % de alza; sin dato real se muestra sensibilidad (RF-081)
+UPLIFT_FRANJA_VALLE_PCT = 15             # venta extra supuesta en una franja valle con combo
+RETORNO_SOCIOS_CLUB_PCT = 30             # socios en pausa que se supone vuelven una vez en el mes
 TRANSICIONES = {
     "propuesta": ("aprobada", "descartada"),
     "aprobada": ("en_ejecucion", "descartada"),
@@ -151,11 +156,57 @@ def _iso(valor) -> str | None:
     return str(valor)
 
 
+def escalon_precio(precio: int, mediana: int) -> int | None:
+    """Precio sugerido: un escalón hacia la mediana del mercado (a lo más +PASO_MAX_PRECIO_PCT %, múltiplo de $100), sin pasarla.
+    None si ya está en la mediana o sobre ella. Antes se saltaba de una vez a la mediana completa (+40 % en un producto bajo)."""
+    precio, mediana = int(precio), int(mediana)
+    if precio <= 0 or mediana <= precio:
+        return None
+    tope = min(mediana, precio * (100 + PASO_MAX_PRECIO_PCT) // 100)
+    nuevo = (tope // 100) * 100
+    if nuevo <= precio:
+        nuevo = (precio // 100 + 1) * 100      # al menos un escalón de $100
+    nuevo = min(nuevo, mediana)
+    return nuevo if nuevo > precio else None
+
+
+def escenarios_margen_precio(precio: int, nuevo: int, costo: int, unidades: int, neto) -> dict[float, int]:
+    """Cambio mensual del MARGEN NETO (CLP) al pasar de `precio` a `nuevo`, para cada elasticidad. `neto(p)` quita el IVA de un precio.
+    Elasticidad 0 = nadie compra menos; -1 = cada 1 % de alza quita 1 % de unidades. El IVA no es ingreso de la cafetería."""
+    pct = (nuevo - precio) / precio
+    base = (neto(precio) - costo) * unidades
+    salida = {}
+    for e in ESCENARIOS_ELASTICIDAD:
+        unidades_nuevas = max(0.0, unidades * (1 + e * pct))
+        salida[e] = int(round(unidades_nuevas * (neto(nuevo) - costo) - base))
+    return salida
+
+
+def ratio_margen(productos: list[dict]) -> float | None:
+    """Margen neto / precio neto, ponderado por unidades vendidas (mínimo 1). None si ningún producto tiene costo de receta."""
+    util = [p for p in productos if p.get("margen_clp") is not None and p.get("precio_neto_clp")]
+    peso = lambda p: max(int(p.get("unidades_vendidas") or 0), 1)  # noqa: E731
+    den = sum(p["precio_neto_clp"] * peso(p) for p in util)
+    return sum(p["margen_clp"] * peso(p) for p in util) / den if den else None
+
+
+def unidades_de_equilibrio(sacrificio_mensual_clp: int, margen_unitario_clp: int) -> int | None:
+    """Ventas al mes que hay que proteger para que ceder margen en una respuesta de precio se pague. None si no se puede calcular."""
+    if sacrificio_mensual_clp <= 0 or margen_unitario_clp <= 0:
+        return None
+    return -(-sacrificio_mensual_clp // margen_unitario_clp)
+
+
 class CicloComercial(Nucleo):
     """Panel Chillán + captura + motor de decisiones comerciales."""
 
     def _radar(self) -> RadarComercial:
         return RadarComercial(self.c)
+
+    def _neto(self):
+        """Función que quita el IVA de un precio con la tasa vigente de la plataforma."""
+        tasa = iva.tasa(self.c)
+        return lambda precio: iva.neto_desde_precio(int(precio), tasa)
 
     def _mi(self) -> InteligenciaMercado:
         return InteligenciaMercado(self.c)
@@ -860,13 +911,19 @@ class CicloComercial(Nucleo):
             mediana = f["mediana_mercado_clp"]
             precio = f["precio_fadwa_clp"]
             costo = propio.get("costo_receta_clp")
-            # No sugerir subir por sobre un techo que deje margen negativo.
-            sugerido = int(mediana)
-            if costo is not None and sugerido <= costo:
+            neto = self._neto()
+            sugerido = escalon_precio(int(precio), int(mediana))      # un escalón hacia la mediana, nunca de golpe ni sobre ella
+            if sugerido is None:
+                continue
+            if costo is not None and neto(sugerido) <= costo:         # el piso se compara en neto: el IVA no paga la receta
                 continue
             unidades = int(propio.get("unidades_vendidas") or 0)
-            if unidades > 0:
-                impacto = int((sugerido - precio) * unidades)  # delta margen/venta aprox. 30d → mensual
+            escenarios = None
+            if unidades > 0 and costo is not None:
+                escenarios = escenarios_margen_precio(int(precio), sugerido, int(costo), unidades, neto)
+                if escenarios[-0.5] <= 0:
+                    continue                                          # ni con una demanda sensible el alza se paga: no se propone
+                impacto = escenarios[-1.0]                            # el monto que se guarda es el escenario conservador
                 base = "pos_real"
             else:
                 impacto = None
@@ -885,6 +942,11 @@ class CicloComercial(Nucleo):
                     "margen_actual_clp": propio.get("margen_clp"),
                     "margen_actual_pct": propio.get("margen_pct"),
                     "precio_sugerido_clp": sugerido,
+                    "paso_pct": round((sugerido - precio) * 100 / precio, 1),
+                    "escenarios_margen_neto_mensual_clp": (
+                        {str(k): v for k, v in escenarios.items()} if escenarios else None),
+                    "supuestos": {"paso_max_pct": PASO_MAX_PRECIO_PCT, "elasticidades": list(ESCENARIOS_ELASTICIDAD),
+                                  "impacto_guardado": "escenario conservador (elasticidad -1)"},
                 },
                 "salon": {},
                 "club": {},
@@ -893,16 +955,17 @@ class CicloComercial(Nucleo):
             titulo = f"Subir {f['producto']} hacia la mediana del mercado"
             resumen = (
                 f"Fadwa cobra {precio} CLP y el mercado está en mediana {mediana} CLP "
-                f"({diff} %). "
+                f"({diff} %). Se propone un solo escalón: a {sugerido} CLP (+{round((sugerido - precio) * 100 / precio, 1)} %), no de golpe a la mediana. "
                 + (
-                    f"Con {unidades} unidades en 30 días, el impacto estimado es {impacto} CLP/mes."
-                    if impacto is not None else
-                    "Aún no hay ventas POS de este producto para estimar el monto mensual."
+                    f"Margen neto (sin IVA) estimado: entre {escenarios[-1.0]} y {escenarios[0.0]} CLP al mes con {unidades} unidades en 30 días, "
+                    f"según cuánto baje la demanda (sin que baje, o bajando 1 % por cada 1 % de alza). Es una estimación, no una predicción."
+                    if escenarios is not None else
+                    "Aún no hay ventas POS ni costo de receta de este producto para estimar el margen mensual."
                 )
             )
             accion = (
                 f"Revisar y aprobar subir {f['producto']} de {precio} a {sugerido} CLP "
-                f"(sin bajar del costo de receta)."
+                f"(con IVA, sin bajar del costo de receta)."
             )
             _, creada = self._upsert_decision(
                 empresa_id, sucursal_id=sucursal_id, tipo="ajuste_precio",
@@ -947,10 +1010,11 @@ class CicloComercial(Nucleo):
             ]
             # Impacto: solo si hay venta POS en la franja o unidades del producto.
             unidades = sum(p.get("unidades_vendidas") or 0 for p in candidatos)
-            if venta > 0 or unidades > 0:
-                # Hipótesis conservadora: +15 % de venta de franja si hay dato; si no, no inventar.
-                impacto = int(round(venta * 0.15)) if venta > 0 else None
-                base = "pos_real" if venta > 0 else "estimado_sin_pos"
+            ratio = ratio_margen(candidatos)
+            if venta > 0 and ratio is not None:
+                # Margen NETO incremental: venta de la franja sin IVA × uplift supuesto × margen neto de los productos del combo.
+                impacto = int(round(self._neto()(venta) * UPLIFT_FRANJA_VALLE_PCT / 100 * ratio))
+                base = "pos_real"
             else:
                 impacto = None
                 base = "estimado_sin_pos"
@@ -962,9 +1026,10 @@ class CicloComercial(Nucleo):
                 f"({venta} CLP / {visitas} visitas en 30 días). "
                 f"Propuesta: combo con {nombres}."
                 + (
-                    f" Impacto estimado: {impacto} CLP/mes."
+                    f" Margen neto incremental estimado: {impacto} CLP/mes (supuesto: +{UPLIFT_FRANJA_VALLE_PCT} % de venta en la franja, "
+                    f"al margen neto de esos productos)."
                     if impacto is not None else
-                    " Sin ventas POS suficientes en la franja para estimar el monto."
+                    " Sin ventas POS en la franja o sin costo de receta para estimar el margen."
                 )
             )
             accion = (
@@ -977,6 +1042,7 @@ class CicloComercial(Nucleo):
                 "salon": {
                     "franja_dia": dia, "franja_hora": hora, "venta_clp": venta,
                     "visitas": visitas, "revpash_horas_valle_clp": salon.get("revpash_horas_valle_clp"),
+                    "supuestos": {"uplift_franja_pct": UPLIFT_FRANJA_VALLE_PCT, "margen_neto_ratio": round(ratio, 3) if ratio is not None else None},
                 },
                 "club": {},
             }
@@ -1017,9 +1083,10 @@ class CicloComercial(Nucleo):
             "AND socio_fidelizacion_id = ANY(%s)",
             (empresa_id, sucursal_id, socio_ids),
         ).fetchone()[0]
-        if ticket and club["count"]:
-            # Conservador: 30 % del segmento vuelve 1 vez en el mes.
-            impacto = int(round(float(ticket) * club["count"] * 0.3))
+        ratio_club = ratio_margen(self._radar()._carta_y_ventas(empresa_id, sucursal_id))
+        if ticket and club["count"] and ratio_club is not None:
+            # Margen NETO: ticket sin IVA × socios × retorno supuesto × margen neto de la carta (el ticket con IVA no es ganancia).
+            impacto = int(round(self._neto()(int(round(float(ticket)))) * club["count"] * RETORNO_SOCIOS_CLUB_PCT / 100 * ratio_club))
             base = "pos_real"
         else:
             impacto = None
@@ -1030,9 +1097,9 @@ class CicloComercial(Nucleo):
             f"{club['count']} socios con historial (≥2 visitas) llevan entre 14 y 45 días sin venir "
             f"y no pidieron excluirse de campañas. "
             + (
-                f"Impacto estimado si vuelve el 30 %: {impacto} CLP/mes."
+                f"Margen neto estimado si vuelve el {RETORNO_SOCIOS_CLUB_PCT} %: {impacto} CLP/mes."
                 if impacto is not None else
-                "Sin ticket POS del segmento para estimar el monto."
+                "Sin ticket POS del segmento o sin costos de receta para estimar el margen."
             )
         )
         accion = (
@@ -1047,6 +1114,7 @@ class CicloComercial(Nucleo):
                 "socios_objetivo_count": club["count"],
                 "rango_dias_sin_visita": {"desde": 14, "hasta": 45},
                 "opt_out_respetado": True,
+                "supuestos": {"retorno_socios_pct": RETORNO_SOCIOS_CLUB_PCT, "margen_neto_ratio": round(ratio_club, 3) if ratio_club is not None else None},
             },
         }
         _, creada = self._upsert_decision(
@@ -1094,32 +1162,40 @@ class CicloComercial(Nucleo):
             precio_promo = f.get("precio_clp")
             if precio_promo is None:
                 continue
-            # Nunca proponer vender bajo costo.
-            if costo is not None and precio_promo <= costo:
-                precio_respuesta = int(costo + max(100, int(costo * 0.15)))
+            neto = self._neto()
+            tasa_iva = iva.tasa(self.c)
+            # Nunca proponer vender bajo costo: el piso se compara en NETO (el precio incluye IVA y la receta se paga con el neto).
+            if costo is not None and neto(precio_promo) <= costo:
+                precio_respuesta = iva.precio_desde_neto(int(costo + max(100, int(costo * 0.15))), tasa_iva)
                 nota_piso = "La promo rival está bajo nuestro costo: respondemos sobre el piso de costo."
             else:
                 precio_respuesta = max(
                     int(precio_promo),
-                    int(costo + 1) if costo is not None else int(precio_promo),
+                    iva.precio_desde_neto(int(costo) + 1, tasa_iva) if costo is not None else int(precio_promo),
                 )
                 nota_piso = "Respuesta alineada a la promo rival sin bajar del costo."
             vistos.add(clave_nom)
             unidades = int(propio.get("unidades_vendidas") or 0)
-            # Margen neto unitario de la respuesta (puede ser menor al actual si bajamos precio).
-            margen_respuesta = (precio_respuesta - costo) if costo is not None else None
+            # Margen neto unitario de la respuesta. El monto que importa NO es todo el margen del producto (eso ya se gana hoy) sino
+            # cuánto se cede por defender la venta y cuántas ventas hay que proteger para que se pague.
+            margen_respuesta = (neto(precio_respuesta) - costo) if costo is not None else None
+            sacrificio = equilibrio = None
+            impacto = None  # el efecto neto depende de cuántas ventas quitaría la promo rival: no se inventa
             if unidades > 0 and margen_respuesta is not None:
-                # Impacto = margen unitario de la respuesta × unidades 30d (neto, puede ser bajo).
-                impacto = int(margen_respuesta * unidades)
                 base = "pos_real"
-                nota_impacto = (
-                    f" Margen neto estimado de la respuesta: {impacto} CLP/mes "
-                    f"({margen_respuesta} CLP/unidad × {unidades} uds)."
-                )
+                cedido_unidad = max(0, neto(propio["precio_clp"]) - neto(precio_respuesta))
+                sacrificio = int(cedido_unidad * unidades)
+                equilibrio = unidades_de_equilibrio(sacrificio, margen_respuesta)
+                if sacrificio > 0 and equilibrio is not None:
+                    nota_impacto = (
+                        f" Responder cede {sacrificio} CLP/mes de margen neto ({cedido_unidad} CLP por unidad × {unidades} uds); "
+                        f"se paga si la promo rival te quitaría más de {equilibrio} ventas al mes."
+                    )
+                else:
+                    nota_impacto = " Con ese precio no se cede margen: el costo es solo el de comunicar la oferta."
             else:
-                impacto = None
                 base = "estimado_sin_pos"
-                nota_impacto = " Sin ventas POS o sin costo de receta para estimar el margen neto."
+                nota_impacto = " Sin ventas POS o sin costo de receta para estimar cuánto margen se cede."
             franja_txt = ""
             franja_dia = franja_hora = None
             if valle and salon.get("con_datos_salon"):
@@ -1152,6 +1228,8 @@ class CicloComercial(Nucleo):
                     "costo_receta_clp": costo,
                     "precio_respuesta_clp": precio_respuesta,
                     "margen_respuesta_clp": margen_respuesta,
+                    "margen_cedido_mensual_clp": sacrificio,
+                    "ventas_a_proteger_al_mes": equilibrio,
                 },
                 "salon": {"franja_dia": franja_dia, "franja_hora": franja_hora} if franja_dia is not None else {},
                 "club": {},

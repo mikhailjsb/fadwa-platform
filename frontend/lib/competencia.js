@@ -230,13 +230,13 @@ export function textoEstadoDecision(estado) {
   return ETIQUETA_ESTADO_DECISION[estado] || estado || '—'
 }
 
-/** Impacto estimado o aviso honesto si faltan ventas POS. */
+/** Margen neto mensual estimado (sin IVA, escenario conservador) o aviso honesto si faltan ventas POS. */
 export function textoImpactoDecision(d) {
   if (!d) return '—'
   if (d.impacto_mensual_estimado_clp == null || d.base_calculo === 'estimado_sin_pos' || d.requiere_datos_pos) {
     return 'Sin ventas POS aún para estimar monto'
   }
-  return `${pesos(d.impacto_mensual_estimado_clp)} / mes`
+  return `${pesos(d.impacto_mensual_estimado_clp)} / mes de margen neto`
 }
 
 export function textoCoberturaPanel(c) {
