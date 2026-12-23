@@ -403,7 +403,13 @@ class ComensalesIn(BaseModel):
 class ClienteMesaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     socio_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
-    telefono: StrictStr | None = Field(default=None, min_length=8, max_length=20)
+    cliente_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    telefono: StrictStr | None = Field(default=None, min_length=8, max_length=40)
+    nombre: StrictStr | None = Field(default=None, min_length=2, max_length=120)
+    run: StrictStr | None = Field(default=None, max_length=20)
+    correo: StrictStr | None = Field(default=None, max_length=120)
+    consentimiento_whatsapp: StrictBool | None = None
+    inscribir_club: StrictBool | None = None
     preferencias: StrictStr | None = Field(default=None, max_length=240)
 
 
@@ -492,6 +498,10 @@ def vincular_cliente_mesa(
     with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
         return vivo.vincular_cliente(
             actor, empresa, sucursal_id, mesa_id,
-            socio_id=datos.socio_id, telefono=datos.telefono,
+            socio_id=datos.socio_id, cliente_id=datos.cliente_id,
+            telefono=datos.telefono, nombre=datos.nombre,
+            run=datos.run, correo=datos.correo,
+            consentimiento_whatsapp=datos.consentimiento_whatsapp,
+            inscribir_club=datos.inscribir_club,
             preferencias=datos.preferencias, clave=clave,
         )

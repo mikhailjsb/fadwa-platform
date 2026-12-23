@@ -83,14 +83,16 @@ class InteligenciaSalon(Nucleo):
         }
 
     def _visitas(self, empresa_id: str, sucursal_id: str, ini: datetime, fin: datetime) -> list[dict]:
-        """Cuentas liquidadas con mesa en el período (Chile)."""
+        """Cuentas liquidadas del período (Chile): salón, mostrador, para llevar y web."""
         filas = self.c.execute(
             "SELECT c.id, c.mesa_id, c.abierta_en, c.liquidada_en, c.total_clp, c.pagado_clp, "
-            "c.atendido_por, c.comensales, c.socio_fidelizacion_id, u.nombre "
+            "c.atendido_por, c.comensales, c.socio_fidelizacion_id, u.nombre, "
+            "EXISTS (SELECT 1 FROM pedidos_web_contacto pw "
+            "        WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id) AS es_web "
             "FROM cuentas c "
             "LEFT JOIN usuarios u ON u.id = c.atendido_por "
             "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.estado = 'liquidada' "
-            "AND c.mesa_id IS NOT NULL AND c.liquidada_en >= %s AND c.liquidada_en < %s "
+            "AND c.liquidada_en >= %s AND c.liquidada_en < %s "
             "ORDER BY c.liquidada_en",
             (empresa_id, sucursal_id, ini, fin),
         ).fetchall()
@@ -117,6 +119,12 @@ class InteligenciaSalon(Nucleo):
                     respuesta = respuesta.replace(tzinfo=ZONA_CHILE)
                 min_resp = max(0.0, (respuesta - abierta).total_seconds() / 60.0)
             liquidada_cl = liquidada.astimezone(ZONA_CHILE) if liquidada else None
+            if r[10]:
+                canal = "web"
+            elif r[1]:
+                canal = "salon"
+            else:
+                canal = "mostrador"
             out.append({
                 "cuenta_id": r[0],
                 "mesa_id": r[1],
@@ -128,8 +136,9 @@ class InteligenciaSalon(Nucleo):
                 "comensales": r[7],
                 "socio_id": r[8],
                 "es_club": bool(r[8]),
-                "permanencia_min": permanencia,
-                "respuesta_min": min_resp,
+                "canal": canal,
+                "permanencia_min": permanencia if r[1] else None,
+                "respuesta_min": min_resp if r[1] else None,
                 "hora": liquidada_cl.hour if liquidada_cl else None,
                 "dow": liquidada_cl.weekday() if liquidada_cl else None,
             })
@@ -155,10 +164,15 @@ class InteligenciaSalon(Nucleo):
         mesas = self._mesas_geo(empresa_id, sucursal_id)
         zonas = self._zonas(empresa_id, sucursal_id)
         for v in visitas:
-            m = mesas.get(v["mesa_id"], {})
-            v["mesa_nombre"] = m.get("nombre") or v["mesa_id"]
-            v["zona"] = _zona_de_mesa(m, zonas)
-            v["asientos"] = m.get("asientos") or 2
+            if v["mesa_id"]:
+                m = mesas.get(v["mesa_id"], {})
+                v["mesa_nombre"] = m.get("nombre") or v["mesa_id"]
+                v["zona"] = _zona_de_mesa(m, zonas)
+                v["asientos"] = m.get("asientos") or 2
+            else:
+                v["mesa_nombre"] = "Mostrador" if v.get("canal") == "mostrador" else "Pedido web"
+                v["zona"] = "Mostrador / web"
+                v["asientos"] = v.get("comensales") or 1
 
         if zona:
             visitas = [v for v in visitas if v["zona"] == zona]
@@ -167,9 +181,10 @@ class InteligenciaSalon(Nucleo):
             hr = rangos.get(turno, range(0, 24))
             visitas = [v for v in visitas if v["hora"] is not None and v["hora"] in hr]
 
-        return self._armar(visitas, mesas, zonas, desde_iso, hasta_iso, sucursal_id)
+        return self._armar(visitas, mesas, zonas, desde_iso, hasta_iso, sucursal_id, empresa_id)
 
-    def _armar(self, visitas: list[dict], mesas: dict, zonas: list[dict], desde_iso: str, hasta_iso: str, sucursal_id: str) -> dict:
+    def _armar(self, visitas: list[dict], mesas: dict, zonas: list[dict], desde_iso: str, hasta_iso: str,
+               sucursal_id: str, empresa_id: str) -> dict:
         n = len(visitas)
         permanencias = [v["permanencia_min"] for v in visitas if v["permanencia_min"] is not None]
         respuestas = [v["respuesta_min"] for v in visitas if v["respuesta_min"] is not None]
@@ -269,17 +284,51 @@ class InteligenciaSalon(Nucleo):
             "maximo": max((max(fila) for fila in calor), default=0),
         }
 
-        # Fidelización
+        # Fidelización (toda la operación: salón + mostrador + web)
         venta_club = sum(v["total_clp"] for v in club)
         venta_nuevos = sum(v["total_clp"] for v in nuevos)
+        por_socio_gasto: dict[str, dict] = {}
+        for v in club:
+            sid = v["socio_id"]
+            if not sid:
+                continue
+            agg = por_socio_gasto.setdefault(sid, {"visitas": 0, "gasto_clp": 0})
+            agg["visitas"] += 1
+            agg["gasto_clp"] += v["total_clp"]
+        top_clientes = []
+        if por_socio_gasto:
+            nombres = {
+                r[0]: r for r in self.c.execute(
+                    "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+                    "WHERE empresa_id = %s AND id = ANY(%s)",
+                    (empresa_id, list(por_socio_gasto.keys())),
+                ).fetchall()
+            }
+            for sid, agg in sorted(por_socio_gasto.items(), key=lambda x: -x[1]["gasto_clp"])[:10]:
+                info = nombres.get(sid)
+                top_clientes.append({
+                    "socio_id": sid,
+                    "nombre": info[1] if info else "Socio Club",
+                    "nivel": info[2] if info else None,
+                    "saldo_puntos": int(info[3] or 0) if info else None,
+                    "visitas": agg["visitas"],
+                    "gasto_clp": agg["gasto_clp"],
+                })
         fidelizacion = {
             "visitas_club": len(club),
             "visitas_nuevos": len(nuevos),
+            "pct_ventas_club": round(100.0 * venta_club / venta_total, 1) if venta_total else None,
             "ticket_club_clp": round(venta_club / len(club), 0) if club else None,
             "ticket_nuevos_clp": round(venta_nuevos / len(nuevos), 0) if nuevos else None,
             "venta_club_clp": venta_club,
             "venta_nuevos_clp": venta_nuevos,
             "recompra_30d": self._recompra_30d(visitas),
+            "top_clientes": top_clientes,
+            "canales": {
+                "salon": sum(1 for v in visitas if v.get("canal") == "salon"),
+                "mostrador": sum(1 for v in visitas if v.get("canal") == "mostrador"),
+                "web": sum(1 for v in visitas if v.get("canal") == "web"),
+            },
             "muestra": _muestra(n),
         }
 

@@ -659,20 +659,25 @@ class Caja(Nucleo):
         }
 
     def buscar_clientes(self, actor: Actor, empresa_id: str, sucursal_id: str, consulta: str, *, limite: int = 15) -> dict:
-        """Búsqueda rápida de clientes (club / crédito) desde caja: nombre, celular o RUT. Sin datos de margen."""
+        """Búsqueda rápida de clientes (unificados / club / crédito) desde caja: nombre, celular o RUT."""
         actor.exigir("ver_caja", empresa_id, sucursal_id)
         q = (consulta or "").strip()
         if len(q) < 2:
             raise DatoInvalido("escribe al menos 2 letras para buscar")
         limite = max(1, min(int(limite or 15), 40))
         like = f"%{q.lower()}%"
+        from .clientes import Clientes
+        unificados = Clientes(self.c).buscar(actor, empresa_id, q, limite=limite, sucursal_id=sucursal_id)
         with self.c.transaction():
             socios = self.c.execute(
-                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas "
+                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas, "
+                "telefono_e164, codigo_socio "
                 "FROM fidelizacion_socios WHERE empresa_id = %s "
-                "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s) "
+                "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s "
+                "OR coalesce(telefono_e164, '') LIKE %s OR upper(coalesce(codigo_socio, '')) LIKE %s "
+                "OR coalesce(run_normalizado, '') LIKE %s) "
                 "ORDER BY nombre NULLS LAST LIMIT %s",
-                (empresa_id, like, like, limite),
+                (empresa_id, like, like, like, f"%{q.upper()}%", like, limite),
             ).fetchall()
             credito = self.c.execute(
                 "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
@@ -696,10 +701,13 @@ class Caja(Nucleo):
                 saldos[cid] = int(cargos[0] or 0) - int(abonado[0] or 0)
         return {
             "consulta": q,
+            "clientes": unificados.get("clientes") or [],
             "club": [
                 {
                     "socio_id": s[0], "identificador": s[1], "nombre": s[2], "nivel": s[3],
                     "saldo_puntos": int(s[4] or 0), "opt_out": bool(s[5]),
+                    "cliente_id": s[0],  # canónico = socio
+                    "telefono_e164": s[6], "codigo_socio": s[7],
                 }
                 for s in socios
             ],

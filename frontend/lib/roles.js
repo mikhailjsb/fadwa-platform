@@ -51,7 +51,7 @@ const PILARES = [
     id: 'clientes',
     nombre: 'Clientes y crecimiento',
     items: [
-      { id: 'fidelizacion', ruta: '/gestion', nombre: 'Fidelización y club', query: 'seccion=clientes&pestana=fidelizacion', roles: ROLES_GESTION },
+      { id: 'fidelizacion', ruta: '/gestion', nombre: 'Fidelización y Club', query: 'seccion=clientes&pestana=fidelizacion', roles: ROLES_GESTION },
       { id: 'credito', ruta: '/gestion', nombre: 'Crédito empresas', query: 'seccion=clientes&pestana=credito', roles: ROLES_GESTION, simulacion: true },
       { id: 'inteligencia', ruta: '/gestion', nombre: 'Inteligencia interna', query: 'seccion=clientes&pestana=inteligencia', roles: ROLES_GESTION },
       { id: 'mercado', ruta: '/gestion', nombre: 'Mercado y eventos', query: 'seccion=clientes&pestana=mercado', roles: ROLES_GESTION },

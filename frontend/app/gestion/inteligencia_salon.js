@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
+import { metricasClub, nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
 
 const BASE = '/cafeteria/inteligencia'
 
@@ -78,6 +79,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
   const xlsxHref = urlApi(`${BASE}/sucursales/${sucursal}/salon/exportar.xlsx?${qExport}`)
   const k = datos?.kpis
   const calor = datos?.mapa_calor
+  const clubM = metricasClub(datos)
 
   return (
     <div className="bloque" data-testid="inteligencia-salon">
@@ -227,7 +229,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
       )}
 
       {datos?.fidelizacion && (
-        <section className="panel bloque">
+        <section className="panel bloque" data-testid="inteligencia-salon-club">
           <h3>Club Fadwa y clientes nuevos</h3>
           <div className="senales-dia">
             <div>
@@ -252,7 +254,41 @@ export function PanelInteligenciaSalon({ sucursal }) {
                 {datos.fidelizacion.recompra_30d?.socios_con_visita ?? 0} socios
               </span>
             </div>
+            {clubM && (
+              <>
+                <div>
+                  <strong>% ventas Club</strong>
+                  <div>{clubM.pct_ventas_club != null ? `${clubM.pct_ventas_club}%` : '—'}</div>
+                  <span className="chico">sobre ventas del período</span>
+                </div>
+                <div>
+                  <strong>Tasa de recurrencia</strong>
+                  <div>{clubM.tasa_recurrencia_pct != null ? `${clubM.tasa_recurrencia_pct}%` : '—'}</div>
+                  <span className="chico">socios que volvieron</span>
+                </div>
+                {clubM.canales && (
+                  <div>
+                    <strong>Canales</strong>
+                    <div className="chico">
+                      {nombreCanal('salon')} {clubM.canales.salon ?? 0}
+                      {' · '}{nombreCanal('mostrador')} {clubM.canales.mostrador ?? 0}
+                      {' · '}{nombreCanal('web')} {clubM.canales.web ?? 0}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
+          {(clubM?.top_clientes || []).length > 0 && (
+            <ul className="lista chico" style={{ marginTop: '.7rem' }}>
+              {clubM.top_clientes.slice(0, 5).map((c) => (
+                <li key={c.socio_id || c.nombre}>
+                  <span>{c.nombre || 'Socio Club'}{c.nivel ? ` · ${nombreNivelClub(c.nivel)}` : ''}</span>
+                  <span>{c.visitas ?? 0} vis. · {pesos(c.gasto_clp)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

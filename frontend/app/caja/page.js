@@ -12,6 +12,20 @@ import { Turno } from './turno.js'
 import PlanoSalon from '../salon/plano.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
+import {
+  avisoPuntosGanados,
+  canjePesosDisponible,
+  catalogoCanjeable,
+  cuerpoAltaCliente,
+  cuerpoVinculoCliente,
+  detalleSaldoClub,
+  equivalentePesos,
+  etiquetaClub,
+  identificadorClienteFila,
+  nombreNivelClub,
+  normalizarRun,
+} from '../../lib/clientes.js'
+import { normalizarTelefonoCl } from '../../lib/telefono_cl.js'
 
 // Caja: pestaña Venta (mesas, cuenta abierta, carta, envío a cocina y cobro) y pestaña Turno
 // (apertura, movimientos, arqueo y cierre, Incremento 3).
@@ -269,7 +283,11 @@ export default function Caja() {
       return true
     }
     const r = await hacer(`pago:${cuentaId}:${medio}:${monto}:${referencia}`, `/cafeteria/cuentas/${cuentaId}/pagos`, cuerpo,
-      (d) => (d.cambio_clp ? `Pago registrado. Vuelto: ${pesos(d.cambio_clp)}` : 'Pago registrado.'),
+      (d) => {
+        const base = d.cambio_clp ? `Pago registrado. Vuelto: ${pesos(d.cambio_clp)}` : 'Pago registrado.'
+        const pts = avisoPuntosGanados(d.fidelizacion)
+        return pts ? `${base} ${pts}` : base
+      },
       (clave) => cola.encolar('pago', cuentaId, cuerpo, clave, { aplicado: monto - vuelto }))
     if (r && r.encolado && vuelto) setAviso({ tipo: 'ok', texto: `Sin conexión: el cobro quedó guardado. Vuelto estimado: ${pesos(vuelto)}.` })
     await cargarCuenta(cuentaId)
@@ -407,6 +425,7 @@ export default function Caja() {
 
           {vista ? (
             <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado} sucursal={sucursal}
+              cuentaId={cuentaId} onRefrescar={() => cargarCuenta(cuentaId)} onAviso={setAviso}
               onSumar={(p) => setCarrito((c) => agregar(c, p))} onRestar={(id) => setCarrito((c) => quitar(c, id))}
               onAgregar={agregarALaCuenta} onEnviar={enviarACocina} onCancelar={cancelar} onCobrar={cobrar} />
           ) : (
@@ -508,7 +527,7 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
   )
 }
 
-function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal }) {
+function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal, cuentaId, onRefrescar, onAviso }) {
   const [busqueda, setBusqueda] = useState('')
   const [abiertaCat, setAbiertaCat] = useState('')
   const [favoritos, setFavoritos] = useState([])
@@ -559,6 +578,21 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
         <h2>Cuenta {detalle.modalidad === 'virtual' ? 'en línea' : ''}</h2>
         <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
       </div>
+      {detalle.club && (
+        <p className="fila club-cuenta" data-testid="badge-club-cuenta">
+          <span className="insignia ok">{etiquetaClub(detalle.club)}</span>
+          {detalle.club.nombre ? <span className="chico">{detalle.club.nombre}</span> : null}
+          {detalleSaldoClub(detalle.club) ? (
+            <span className="chico">{detalleSaldoClub(detalle.club)}</span>
+          ) : null}
+          {detalle.estado === 'abierta' && !detalle.local && (
+            <button type="button" disabled={ocupado} data-testid="desvincular-cliente-cuenta"
+              onClick={() => desvincularClienteCuenta(cuentaId, onRefrescar, onAviso)}>
+              Desvincular
+            </button>
+          )}
+        </p>
+      )}
       <p className="chico">Total {pesos(detalle.total_clp)} · Pagado {pesos(detalle.pagado_clp)} · Estado: {detalle.estado}</p>
       <p className="chico leyenda-atajos" title="Atajos de teclado">Atajos: <kbd>F2</kbd> buscar · <kbd>F4</kbd> cobrar · <kbd>Esc</kbd> limpiar</p>
       {esperaPagoWeb && (
@@ -680,7 +714,17 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
               </div>
             )}
           </div>
-          <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} sucursal={sucursal} destacado={mostrarCobro} />
+          {!detalle.local && (
+            <ClienteCuenta
+              cuentaId={cuentaId}
+              detalle={detalle}
+              ocupado={ocupado}
+              onRefrescar={onRefrescar}
+              onAviso={onAviso}
+            />
+          )}
+          <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} destacado={mostrarCobro}
+            cuentaId={cuentaId} detalle={detalle} onRefrescar={onRefrescar} />
         </>
       )}
 
@@ -736,12 +780,297 @@ function imprimirComprobante() {
 
 const BILLETES_CLP = [1000, 2000, 5000, 10000, 20000]
 
-function Cobro({ saldo, ocupado, onCobrar, sucursal, destacado }) {
+async function desvincularClienteCuenta(cuentaId, onRefrescar, onAviso) {
+  if (!cuentaId) return
+  try {
+    const r = await accion(`cuenta-cli-off:${cuentaId}:${Date.now()}`, `/cafeteria/cuentas/${cuentaId}/cliente`, { desvincular: true })
+    if (r.estado === 200) {
+      onAviso?.({ tipo: 'ok', texto: 'Cliente desvinculado de esta cuenta.' })
+      await onRefrescar?.()
+    } else {
+      onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+    }
+  } catch (e) {
+    onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+  }
+}
+
+/** Busca, da de alta y canjea beneficios del Club en la cuenta abierta. */
+function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
+  const [clienteQ, setClienteQ] = useState('')
+  const [clientes, setClientes] = useState(null)
+  const [buscando, setBuscando] = useState(false)
+  const [mostrarAlta, setMostrarAlta] = useState(false)
+  const [altaNombre, setAltaNombre] = useState('')
+  const [altaTel, setAltaTel] = useState('')
+  const [altaRun, setAltaRun] = useState('')
+  const [altaCorreo, setAltaCorreo] = useState('')
+  const [altaWa, setAltaWa] = useState(false)
+  const [canjePesosPts, setCanjePesosPts] = useState('')
+  const [eligiendo, setEligiendo] = useState(false)
+  const club = detalle?.club
+  const canjes = catalogoCanjeable(detalle?.catalogo_fidelizacion, club?.saldo_puntos)
+  const puedeCanjePesos = canjePesosDisponible(club?.saldo_puntos)
+
+  useEffect(() => {
+    setClienteQ('')
+    setClientes(null)
+    setMostrarAlta(false)
+    setAltaNombre('')
+    setAltaTel('')
+    setAltaRun('')
+    setAltaCorreo('')
+    setAltaWa(false)
+    setCanjePesosPts('')
+  }, [cuentaId])
+
+  async function buscarCliente(e) {
+    e?.preventDefault?.()
+    const q = clienteQ.trim()
+    if (q.length < 2) return
+    setBuscando(true)
+    try {
+      const r = await api(`/cafeteria/clientes?q=${encodeURIComponent(q)}`)
+      if (r.estado === 200) setClientes(r.datos)
+      else setClientes({ clientes: [], error: mensajeError(r.estado, r.datos) })
+    } catch {
+      setClientes({ clientes: [], error: 'Sin conexión' })
+    } finally {
+      setBuscando(false)
+    }
+  }
+
+  async function vincularFila(fila) {
+    const cuerpo = cuerpoVinculoCliente(fila)
+    if (!cuerpo || !cuentaId) return
+    setEligiendo(true)
+    try {
+      const clave = cuerpo.cliente_id || cuerpo.socio_id
+      const r = await accion(`cuenta-cli:${cuentaId}:${clave}`, `/cafeteria/cuentas/${cuentaId}/cliente`, cuerpo)
+      if (r.estado === 200) {
+        const nom = fila.nombre || fila.club?.nombre || 'cliente'
+        onAviso?.({ tipo: 'ok', texto: `Quedó vinculado: ${nom}.` })
+        setClientes(null)
+        setClienteQ('')
+        await onRefrescar?.()
+      } else {
+        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+      }
+    } catch (e) {
+      onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setEligiendo(false)
+    }
+  }
+
+  async function altaYVincular(e) {
+    e.preventDefault()
+    const nombre = altaNombre.trim()
+    const tel = altaTel.trim() ? normalizarTelefonoCl(altaTel) : null
+    const runNorm = altaRun.trim() ? normalizarRun(altaRun) : null
+    if (nombre.length < 2) return onAviso?.({ tipo: 'error', texto: 'Escribe el nombre del cliente.' })
+    if (!tel && !runNorm) {
+      return onAviso?.({ tipo: 'error', texto: 'Indica celular o RUN (al menos uno).' })
+    }
+    if (altaTel.trim() && !tel) return onAviso?.({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
+    if (altaRun.trim() && !runNorm) return onAviso?.({ tipo: 'error', texto: 'El RUN no es válido (revisa el dígito verificador).' })
+    const cuerpoAlta = cuerpoAltaCliente({
+      nombre,
+      telefono: tel,
+      run: runNorm,
+      correo: altaCorreo,
+      consentimiento_whatsapp: altaWa,
+    })
+    const claveAlta = tel || runNorm
+    setEligiendo(true)
+    try {
+      const alta = await accion(`cli-alta:${claveAlta}`, '/cafeteria/clientes', cuerpoAlta)
+      if (alta.estado !== 200) {
+        onAviso?.({ tipo: 'error', texto: mensajeError(alta.estado, alta.datos) })
+        return
+      }
+      const cid = alta.datos.cliente_id
+      const vin = await accion(`cuenta-cli:${cuentaId}:${cid}`, `/cafeteria/cuentas/${cuentaId}/cliente`, { cliente_id: cid })
+      if (vin.estado === 200) {
+        onAviso?.({ tipo: 'ok', texto: `${nombre} quedó en el Club y en esta cuenta.` })
+        setMostrarAlta(false)
+        setAltaNombre('')
+        setAltaTel('')
+        setAltaRun('')
+        setAltaCorreo('')
+        setAltaWa(false)
+        await onRefrescar?.()
+      } else {
+        onAviso?.({ tipo: 'error', texto: mensajeError(vin.estado, vin.datos) })
+      }
+    } catch (err) {
+      onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setEligiendo(false)
+    }
+  }
+
+  async function canjearPesos(e) {
+    e?.preventDefault?.()
+    const saldo = Number(club?.saldo_puntos)
+    const pts = Number(String(canjePesosPts).replace(/\D/g, ''))
+    if (!Number.isFinite(pts) || pts < 200) {
+      return onAviso?.({ tipo: 'error', texto: 'El canje en pesos requiere al menos 200 puntos.' })
+    }
+    if (pts > saldo) return onAviso?.({ tipo: 'error', texto: 'No alcanzan los puntos para ese monto.' })
+    setEligiendo(true)
+    try {
+      const r = await accion(
+        `cuenta-canje-pesos:${cuentaId}:${pts}`,
+        `/cafeteria/cuentas/${cuentaId}/canje-fidelizacion`,
+        { puntos: pts, tipo: 'pesos' },
+      )
+      if (r.estado === 200) {
+        const desc = equivalentePesos(pts)
+        onAviso?.({
+          tipo: 'ok',
+          texto: `Canje en pesos por ${desc.toLocaleString('es-CL')} $. Quedan ${r.datos.saldo_puntos} pts.`,
+        })
+        setCanjePesosPts('')
+        await onRefrescar?.()
+      } else {
+        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+      }
+    } catch (err) {
+      onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setEligiendo(false)
+    }
+  }
+
+  async function canjear(codigo) {
+    if (!cuentaId || !codigo) return
+    setEligiendo(true)
+    try {
+      const r = await accion(`cuenta-canje:${cuentaId}:${codigo}`, `/cafeteria/cuentas/${cuentaId}/canje-fidelizacion`, { codigo })
+      if (r.estado === 200) {
+        const nom = r.datos.beneficio?.nombre || 'beneficio'
+        onAviso?.({ tipo: 'ok', texto: `Canje listo: ${nom}. Quedan ${r.datos.saldo_puntos} pts.` })
+        await onRefrescar?.()
+      } else {
+        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+      }
+    } catch (e) {
+      onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setEligiendo(false)
+    }
+  }
+
+  const lista = clientes?.clientes || []
+  const bloqueado = ocupado || eligiendo
+
+  return (
+    <div className="cliente-cuenta">
+      <div className="cliente-cobro" data-testid="cliente-cobro">
+        <label>Cliente / club / fiado
+          <span className="fila" style={{ gap: '.4rem' }}>
+            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Celular, RUN, nombre o código" autoComplete="off"
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarCliente(e) } }} />
+            <button type="button" onClick={buscarCliente} disabled={bloqueado || clienteQ.trim().length < 2}>
+              {buscando ? 'Buscando…' : 'Buscar'}
+            </button>
+          </span>
+        </label>
+        {clientes && (
+          <ul className="lista chico resultados-cliente">
+            {lista.map((c) => (
+              <li key={c.cliente_id || c.club?.socio_id}>
+                <button type="button" className="resultado-cliente" disabled={bloqueado} onClick={() => vincularFila(c)}>
+                  <span>
+                    {c.nombre || 'Sin nombre'}
+                    {c.club ? ` · Club ${nombreNivelClub(c.club.nivel)}` : ''}
+                    {c.credito ? ` · fiado ${c.credito.autorizado ? '' : '(sin crédito)'}` : ''}
+                  </span>
+                  <span>
+                    {c.club ? `${c.club.saldo_puntos} pts` : identificadorClienteFila(c)}
+                    {c.credito ? ` · saldo ${pesos(c.credito.saldo_pendiente_clp)}` : ''}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {!lista.length && <li>{clientes.error || 'Sin coincidencias'}</li>}
+          </ul>
+        )}
+        <button type="button" data-testid="nuevo-cliente-club" disabled={bloqueado} onClick={() => setMostrarAlta((v) => !v)}>
+          Nuevo cliente / Club
+        </button>
+        {mostrarAlta && (
+          <form className="alta-cliente-caja" onSubmit={altaYVincular}>
+            <label>Nombre
+              <input value={altaNombre} onChange={(e) => setAltaNombre(e.target.value)} autoComplete="name" required minLength={2} />
+            </label>
+            <label>Celular +56 9 <span className="chico">(opcional si hay RUN)</span>
+              <input type="tel" inputMode="tel" value={altaTel} onChange={(e) => setAltaTel(e.target.value)} placeholder="+56 9 1234 5678" autoComplete="tel" />
+            </label>
+            <label>RUN <span className="chico">(opcional si hay celular)</span>
+              <input value={altaRun} onChange={(e) => setAltaRun(e.target.value)} placeholder="12.345.678-9" autoComplete="off" />
+            </label>
+            <label>Correo
+              <input type="email" value={altaCorreo} onChange={(e) => setAltaCorreo(e.target.value)} autoComplete="email" />
+            </label>
+            <label className="fila" style={{ alignItems: 'center', gap: '.5rem' }}>
+              <input type="checkbox" checked={altaWa} onChange={(e) => setAltaWa(e.target.checked)} />
+              Acepto recibir WhatsApp
+            </label>
+            <button className="primario" disabled={bloqueado}>Inscribir y vincular</button>
+          </form>
+        )}
+      </div>
+      {club && (
+        <p className="chico club-saldo-extra" data-testid="club-saldo-detalle">
+          Nivel {nombreNivelClub(club.nivel) || '—'} · Saldo {club.saldo_puntos} pts
+          {detalleSaldoClub(club) ? ` · ${detalleSaldoClub(club)}` : ''}
+        </p>
+      )}
+      {club && Number(club.saldo_puntos) > 0 && (
+        <div className="canje-fidelizacion" data-testid="canje-fidelizacion">
+          <h3>Canjear beneficio</h3>
+          {canjes.length === 0 ? (
+            <p className="chico">Con {club.saldo_puntos} pts todavía no alcanza para un beneficio del catálogo.</p>
+          ) : (
+            <ul className="lista">
+              {canjes.map((b) => (
+                <li key={b.codigo}>
+                  <span>{b.nombre || b.codigo} <span className="chico">· {b.puntos} pts</span></span>
+                  <button type="button" disabled={bloqueado} onClick={() => canjear(b.codigo)}>Canjear</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {puedeCanjePesos && (
+            <form className="canje-pesos" data-testid="canje-pesos" onSubmit={canjearPesos} style={{ marginTop: '.75rem' }}>
+              <p className="chico">Canje en pesos (mín. 200 pts, 1 pt = $5)</p>
+              <span className="fila" style={{ gap: '.4rem', flexWrap: 'wrap' }}>
+                <input
+                  inputMode="numeric"
+                  value={canjePesosPts}
+                  onChange={(e) => setCanjePesosPts(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Puntos a canjear"
+                  style={{ maxWidth: 140 }}
+                />
+                <span className="chico">
+                  {canjePesosPts ? `≈ ${equivalentePesos(Number(canjePesosPts)).toLocaleString('es-CL')} $` : ''}
+                </span>
+                <button type="submit" className="primario" disabled={bloqueado}>Canjear en $</button>
+              </span>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Cobro({ saldo, ocupado, onCobrar, destacado, cuentaId, detalle, onRefrescar }) {
   const [medio, setMedio] = useState('efectivo')
   const [monto, setMonto] = useState('')
   const [referencia, setReferencia] = useState('')
-  const [clienteQ, setClienteQ] = useState('')
-  const [clientes, setClientes] = useState(null)
   // Referencia del efectivo fija hasta que el pago se registre: un reintento no crea otro pago.
   const [refEfectivo, setRefEfectivo] = useState(() => `EF-${globalThis.crypto.randomUUID()}`)
   if (saldo !== null && saldo <= 0) return null
@@ -749,20 +1078,10 @@ function Cobro({ saldo, ocupado, onCobrar, sucursal, destacado }) {
   const necesitaRef = medio !== 'efectivo'
   const vuelto = medio === 'efectivo' && saldo !== null && valor > saldo ? valor - saldo : 0
 
-  async function buscarCliente(e) {
-    e.preventDefault()
-    if (!sucursal || clienteQ.trim().length < 2) return
-    try {
-      const r = await api(`/cafeteria/caja/${sucursal}/clientes?q=${encodeURIComponent(clienteQ.trim())}`)
-      if (r.estado === 200) setClientes(r.datos)
-      else setClientes({ club: [], credito: [], error: mensajeError(r.estado, r.datos) })
-    } catch {
-      setClientes({ club: [], credito: [], error: 'Sin conexión' })
-    }
-  }
-
   return (
     <form id="panel-cobro" className={`panel cobro-pos ${destacado ? 'cobro-destacado' : ''}`} style={{ display: 'grid', gap: '.6rem' }}
+      data-cuenta-id={cuentaId || ''}
+      onReset={() => onRefrescar?.()}
       onSubmit={async (e) => {
         e.preventDefault()
         if (await onCobrar(medio, valor, necesitaRef ? referencia : refEfectivo)) {
@@ -770,6 +1089,9 @@ function Cobro({ saldo, ocupado, onCobrar, sucursal, destacado }) {
         }
       }}>
       <h3>Cobrar</h3>
+      {detalle?.club && (
+        <p className="chico">{etiquetaClub(detalle.club)}</p>
+      )}
       <div className="fila">
         {['efectivo', 'tarjeta', 'transferencia'].map((m) => (
           <button type="button" key={m} className={m === medio ? 'primario' : ''} onClick={() => setMedio(m)}>{m[0].toUpperCase() + m.slice(1)}</button>
@@ -792,28 +1114,6 @@ function Cobro({ saldo, ocupado, onCobrar, sucursal, destacado }) {
           <input value={referencia} onChange={(e) => setReferencia(e.target.value)} required />
         </label>
       )}
-      <div className="cliente-cobro" data-testid="cliente-cobro">
-        <label>Cliente / club / fiado
-          <span className="fila" style={{ gap: '.4rem' }}>
-            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Nombre, celular o RUT" autoComplete="off" />
-            <button type="button" onClick={buscarCliente} disabled={clienteQ.trim().length < 2}>Buscar</button>
-          </span>
-        </label>
-        {clientes && (
-          <ul className="lista chico">
-            {(clientes.club || []).map((s) => (
-              <li key={s.socio_id}><span>{s.nombre || s.identificador} · Club {s.nivel || ''}</span><span>{s.saldo_puntos} pts</span></li>
-            ))}
-            {(clientes.credito || []).map((c) => (
-              <li key={c.cliente_id}>
-                <span>{c.nombre} · {c.rut}{c.autorizado ? '' : ' (sin crédito)'}</span>
-                <span>Saldo {pesos(c.saldo_pendiente_clp)}</span>
-              </li>
-            ))}
-            {!clientes.club?.length && !clientes.credito?.length && <li>{clientes.error || 'Sin coincidencias'}</li>}
-          </ul>
-        )}
-      </div>
       <button className="primario" disabled={ocupado || !(valor > 0)}>Registrar pago de {pesos(valor)}</button>
     </form>
   )

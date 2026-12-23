@@ -76,14 +76,16 @@ class Nucleo:
 
     def _cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str, accion: str, bloquear: bool = True) -> dict:
         fila = self.c.execute(
-            "SELECT id, sucursal_id, modalidad, estado, total_clp, pagado_clp, version, cliente_id, mesa_id "
+            "SELECT id, sucursal_id, modalidad, estado, total_clp, pagado_clp, version, cliente_id, mesa_id, "
+            "socio_fidelizacion_id, COALESCE(descuento_fidelizacion_clp, 0) "
             "FROM cuentas WHERE empresa_id = %s AND id = %s" + (" FOR UPDATE" if bloquear else ""),
             (empresa_id, cuenta_id),
         ).fetchone()
         if fila is None:
             raise NoEncontrado("recurso no encontrado")
         cuenta = dict(zip(
-            ("id", "sucursal_id", "modalidad", "estado", "total_clp", "pagado_clp", "version", "cliente_id", "mesa_id"),
+            ("id", "sucursal_id", "modalidad", "estado", "total_clp", "pagado_clp", "version", "cliente_id", "mesa_id",
+             "socio_fidelizacion_id", "descuento_fidelizacion_clp"),
             fila,
         ))
         actor.exigir(accion, empresa_id, cuenta["sucursal_id"])
@@ -659,6 +661,21 @@ class Nucleo:
             self._liberar_pedido_web_si_aplica(empresa_id, cuenta["id"])
         resultado = self._estado_pago(empresa_id, pago_id)
         resultado.update(liquidada=liquida, salidas=salidas)
+        # Club Fadwa: acumulación automática e idempotente al liquidar.
+        if liquida and cuenta.get("socio_fidelizacion_id"):
+            from .fidelizacion_ledger import FidelizacionLedger
+            monto_puntos = int(cuenta["total_clp"])  # total vigente (ya neteado de canjes)
+            fid = FidelizacionLedger(self.c).acumular_por_liquidacion(
+                actor, empresa_id, cuenta["socio_fidelizacion_id"], monto_puntos, cuenta["id"],
+            )
+            if fid:
+                resultado["fidelizacion"] = {
+                    "puntos_ganados": int(fid.get("puntos") or 0),
+                    "saldo_puntos": int(fid.get("saldo_puntos") or 0),
+                    "nivel": fid.get("nivel"),
+                    "repetido": bool(fid.get("repetido")),
+                    "socio_id": cuenta["socio_fidelizacion_id"],
+                }
         return resultado
 
     def _liberar_pedido_web_si_aplica(self, empresa_id: str, cuenta_id: str) -> None:
@@ -715,9 +732,41 @@ class Nucleo:
                                               motivo.strip(), actor.usuario_id)
                 self._evento(empresa_id, "PagoRevertido", reversa_id, cuenta["id"],
                              {"pago_id": pago_id, "monto_clp": aplicado, "cuenta_id": cuenta["id"]})
+                # Club Fadwa: solo si este pago cerró la cuenta (estaba liquidada).
+                # Revierte acumulación (ref=cuenta) y canje en pesos (ref=cuenta:pesos).
+                fidelizacion = None
+                estaba_liquidada = cuenta["estado"] == "liquidada"
+                if estaba_liquidada:
+                    from .fidelizacion_ledger import FidelizacionLedger
+                    ledger = FidelizacionLedger(self.c)
+                    motivo_rev = motivo.strip()
+                    rev_acum = ledger.revertir_por_referencia(
+                        actor, empresa_id, cuenta["id"], motivo_rev,
+                    )
+                    rev_pesos = ledger.revertir_por_referencia(
+                        actor, empresa_id, f"{cuenta['id']}:pesos", motivo_rev,
+                    )
+                    fidelizacion = {
+                        "acumulacion": rev_acum,
+                        "canje_pesos": rev_pesos,
+                        "puntos": int(rev_acum.get("puntos") or 0) + int(rev_pesos.get("puntos") or 0),
+                        "saldo_puntos": rev_pesos.get("saldo_puntos")
+                        if rev_pesos.get("movimiento_id") or rev_pesos.get("revertidos")
+                        else rev_acum.get("saldo_puntos"),
+                    }
+                    desc = int(cuenta.get("descuento_fidelizacion_clp") or 0)
+                    if desc > 0:
+                        self.c.execute(
+                            "UPDATE cuentas SET total_clp = total_clp + %s, descuento_fidelizacion_clp = 0, "
+                            "version = version + 1 WHERE empresa_id = %s AND id = %s",
+                            (desc, empresa_id, cuenta["id"]),
+                        )
                 self._auditar(actor, empresa_id, cuenta["sucursal_id"], "revertir_pago", "pago", pago_id, motivo.strip(),
-                              datos={"monto": aplicado, "reversa_id": reversa_id})
-                return {"reversa_id": reversa_id, "repetida": False, **self._saldo(empresa_id, cuenta["id"])}
+                              datos={"monto": aplicado, "reversa_id": reversa_id, "fidelizacion": fidelizacion})
+                out = {"reversa_id": reversa_id, "repetida": False, **self._saldo(empresa_id, cuenta["id"])}
+                if fidelizacion:
+                    out["fidelizacion"] = fidelizacion
+                return out
 
             return self._ejecutar(actor, empresa_id, clave, "revertir_pago", {"pago": pago_id, "motivo": motivo}, operacion)
 
@@ -976,6 +1025,147 @@ class Nucleo:
                 "OR EXISTS (SELECT 1 FROM salidas_inventario s WHERE s.empresa_id = u.empresa_id AND s.unidad_id = u.id AND s.causa <> 'merma'))",
                 (empresa_id, cuenta_id),
             ).fetchone()[0]
-        cuenta.update(saldo_clp=cuenta["total_clp"] - cuenta["pagado_clp"], pagado_desde_historial=int(pagado_hist),
-                      total_desde_historial=int(total_hist))
+            club = None
+            catalogo = []
+            if cuenta.get("socio_fidelizacion_id"):
+                s = self.c.execute(
+                    "SELECT id, nombre, nivel, saldo_puntos, codigo_socio, run_normalizado, "
+                    "consentimiento_whatsapp FROM fidelizacion_socios "
+                    "WHERE empresa_id = %s AND id = %s",
+                    (empresa_id, cuenta["socio_fidelizacion_id"]),
+                ).fetchone()
+                if s:
+                    from .fidelizacion_ledger import FidelizacionLedger, PESOS_POR_PUNTO
+                    por_vencer = FidelizacionLedger(self.c).puntos_por_vencer_30d(
+                        empresa_id, s[0],
+                    )
+                    saldo = int(s[3] or 0)
+                    club = {
+                        "socio_id": s[0], "nombre": s[1], "nivel": s[2],
+                        "saldo_puntos": saldo, "cliente_id": s[0],
+                        "codigo_socio": s[4], "run_normalizado": s[5],
+                        "consentimiento_whatsapp": bool(s[6]),
+                        "puntos_por_vencer_30d": por_vencer,
+                        "equivalente_pesos_clp": saldo * PESOS_POR_PUNTO,
+                    }
+            from .. import fidelizacion as fid_reglas
+            activa = fid_reglas.obtener_activa(self.c, empresa_id)
+            if activa:
+                catalogo = [
+                    r for r in (activa.reglas.get("catalogo") or [])
+                    if r.get("activa", True)
+                ]
+        cuenta.update(
+            saldo_clp=cuenta["total_clp"] - cuenta["pagado_clp"],
+            pagado_desde_historial=int(pagado_hist),
+            total_desde_historial=int(total_hist),
+            club=club,
+            catalogo_fidelizacion=catalogo,
+        )
         return cuenta
+
+    def canjear_fidelizacion_cuenta(
+        self, actor: Actor, empresa_id: str, cuenta_id: str, codigo_beneficio: str | None = None, *,
+        puntos_pesos: int | None = None, clave: str | None = None,
+    ) -> dict:
+        """Canjea catálogo Club o descuento en pesos (1 pt = $5, mín. 200)."""
+        from .fidelizacion_ledger import FidelizacionLedger, MIN_PUNTOS_CANJE_PESOS, PESOS_POR_PUNTO
+        codigo = (codigo_beneficio or "").strip()
+        if not codigo and not puntos_pesos:
+            raise TransicionInvalida("indica el beneficio a canjear o los puntos en pesos")
+        with self.c.transaction():
+            cuenta = self._cuenta(actor, empresa_id, cuenta_id, "canjear_en_caja")
+
+            def operacion():
+                if cuenta["estado"] != "abierta":
+                    raise TransicionInvalida("solo se canjea en una cuenta abierta")
+                socio_id = cuenta.get("socio_fidelizacion_id")
+                if not socio_id:
+                    raise TransicionInvalida("vincula un socio del Club Fadwa antes de canjear")
+                from .. import fidelizacion as fid_reglas
+                activa = fid_reglas.obtener_activa(self.c, empresa_id)
+                if activa is None:
+                    raise TransicionInvalida("no hay reglas de Club Fadwa publicadas")
+                ledger = FidelizacionLedger(self.c)
+                saldo_cuenta = int(cuenta["total_clp"]) - int(cuenta["pagado_clp"])
+
+                if puntos_pesos is not None:
+                    if isinstance(puntos_pesos, bool) or not isinstance(puntos_pesos, int):
+                        raise TransicionInvalida("los puntos del canje en pesos deben ser entero positivo")
+                    pts = int(puntos_pesos)
+                    if pts < MIN_PUNTOS_CANJE_PESOS:
+                        raise TransicionInvalida(
+                            f"el canje en pesos requiere al menos {MIN_PUNTOS_CANJE_PESOS} puntos"
+                        )
+                    # No quemar puntos por encima del descuento efectivo aplicable al saldo.
+                    max_por_saldo = max(0, saldo_cuenta) // PESOS_POR_PUNTO
+                    if max_por_saldo < MIN_PUNTOS_CANJE_PESOS:
+                        raise TransicionInvalida(
+                            "el saldo de la cuenta no alcanza para un canje en pesos"
+                        )
+                    if pts > max_por_saldo:
+                        pts = max_por_saldo
+                    codigo_local = f"pesos:{pts}"
+                    # Idempotencia: un solo canje en pesos por cuenta.
+                    ref_canje = f"{cuenta_id}:pesos"
+                    valor = pts * PESOS_POR_PUNTO
+                    descuento = valor
+                    canje = ledger.canjear_en_cuenta(
+                        actor, empresa_id, socio_id, pts, codigo_local, ref_canje,
+                    )
+                    beneficio = {
+                        "codigo": codigo_local, "nombre": f"Descuento ${valor:,}".replace(",", "."),
+                        "puntos": pts, "tipo": "pesos",
+                    }
+                else:
+                    beneficio = next(
+                        (r for r in (activa.reglas.get("catalogo") or [])
+                         if r.get("codigo") == codigo and r.get("activa", True)),
+                        None,
+                    )
+                    if beneficio is None:
+                        raise TransicionInvalida("ese beneficio no está en el catálogo publicado")
+                    pts = int(beneficio["puntos"])
+                    # Catálogo: valor ≈ puntos × pesos_por_punto_canje (base $5), o clp_por_punto legado.
+                    pesos_pt = int(
+                        activa.reglas.get("pesos_por_punto_canje")
+                        or PESOS_POR_PUNTO
+                    )
+                    valor = pts * pesos_pt
+                    descuento = min(valor, max(0, saldo_cuenta))
+                    canje = ledger.canjear_en_cuenta(
+                        actor, empresa_id, socio_id, pts, codigo, cuenta_id,
+                    )
+                    beneficio = {
+                        "codigo": codigo, "nombre": beneficio.get("nombre"), "puntos": pts, "tipo": "catalogo",
+                    }
+
+                if not canje.get("repetido") and descuento > 0:
+                    self.c.execute(
+                        "UPDATE cuentas SET total_clp = total_clp - %s, "
+                        "descuento_fidelizacion_clp = descuento_fidelizacion_clp + %s, "
+                        "version = version + 1 WHERE empresa_id = %s AND id = %s",
+                        (descuento, descuento, empresa_id, cuenta_id),
+                    )
+                elif canje.get("repetido"):
+                    descuento = int(cuenta.get("descuento_fidelizacion_clp") or 0)
+                self._auditar(
+                    actor, empresa_id, cuenta["sucursal_id"], "canje_fidelizacion_cuenta", "cuenta", cuenta_id,
+                    datos={
+                        "codigo": beneficio["codigo"], "puntos": beneficio["puntos"],
+                        "descuento_clp": descuento, "repetido": canje.get("repetido"),
+                    },
+                )
+                return {
+                    "cuenta_id": cuenta_id,
+                    "beneficio": beneficio,
+                    "descuento_clp": descuento,
+                    "saldo_puntos": canje["saldo_puntos"],
+                    "repetido": bool(canje.get("repetido")),
+                    **self._saldo(empresa_id, cuenta_id),
+                }
+
+            return self._ejecutar(
+                actor, empresa_id, clave, "canje_fidelizacion_cuenta",
+                {"cuenta": cuenta_id, "codigo": codigo, "puntos_pesos": puntos_pesos}, operacion,
+            )

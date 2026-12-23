@@ -77,7 +77,7 @@ export default function Gestion() {
   const pestanasPlanas = [
     ['inteligencia', 'Ventas y márgenes'],
     ['inteligencia_salon', 'Inteligencia de salón'],
-    ['fidelizacion', 'Fidelización y puntos'],
+    ['fidelizacion', 'Fidelización y Club'],
     ...(veFinanciamiento ? [['financiamiento', 'Financiamiento']] : []),
     ['mercado', 'Mercado y eventos'],
     ['competencia', 'Competencia'],
