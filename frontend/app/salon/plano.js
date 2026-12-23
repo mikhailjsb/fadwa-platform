@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import {
-  ALTO_ETIQUETA_ZONA, colorAmbiente, esPiso, esZona, estadoOperativo, etiquetaLegible,
-  insigniaFidelizacion, mesasEnChoque, mover, ajustar, limitar, redimensionar, textoMinutos,
+  ALTO_ETIQUETA_ZONA, colorAmbiente, esPiso, esZona, estadoOperativo, etiquetaLegible, etiquetaOperativo,
+  insigniaFidelizacion, mesaDelGarzon, mesasEnChoque, mover, ajustar, limitar, nivelCalorMesa,
+  redimensionar, textoMinutos, valorCalorMesa,
 } from '../../lib/salon.js'
 import { DibujoObjeto, SillasAlrededor } from './dibujos.js'
 
@@ -12,7 +13,7 @@ function detalleMesa(m, estado) {
   if (estado !== 'libre' && estado !== 'guardada') {
     const mins = textoMinutos(m.minutos_abierta)
     if (mins) return mins
-    return 'ocupada'
+    return etiquetaOperativo(estado).toLowerCase()
   }
   if (m.fusion_de && m.fusion_de.length) return `junta · ${m.asientos}`
   return `${m.asientos} asientos`
@@ -63,6 +64,7 @@ export default function PlanoSalon({
   plano, mesas, elementos = [], seleccionadas = [], seleccionElemento = null,
   onSeleccionar, onSeleccionarElemento, editable = false, editarFijos = false,
   onMoverMesa, onMoverElemento, onRedimensionarMesa, onRedimensionarElemento, grilla,
+  modoPlano = 'operacion', garzonId = '', rankingPorId = {},
 }) {
   const svg = useRef(null)
   const arrastreRef = useRef(null)
@@ -75,6 +77,10 @@ export default function PlanoSalon({
   const pisos = elementos.map((e, i) => ({ e, i })).filter(({ e }) => esPiso(e.tipo))
   const zonas = elementos.map((e, i) => ({ e, i })).filter(({ e }) => esZona(e.tipo))
   const fijos = elementos.map((e, i) => ({ e, i })).filter(({ e }) => !esZona(e.tipo) && !esPiso(e.tipo))
+  const calorActivo = modoPlano && modoPlano !== 'operacion'
+  const maxCalor = calorActivo
+    ? Math.max(0, ...mesas.map((m) => valorCalorMesa(m, modoPlano, rankingPorId)))
+    : 0
 
   function cmPorPx() {
     const r = svg.current.getBoundingClientRect()
@@ -287,13 +293,17 @@ export default function PlanoSalon({
         const alerta = m.alerta_permanencia || (estado === 'libre' || estado === 'guardada' ? '' : 'normal')
         const badge = insigniaFidelizacion(m)
         const ocupada = estado !== 'libre' && estado !== 'guardada'
+        const sla = m.alerta_sla === 'espera_pedido' || m.alerta_sla === 'cocina' ? m.alerta_sla : ''
+        const calorN = calorActivo ? nivelCalorMesa(valorCalorMesa(m, modoPlano, rankingPorId), maxCalor) : 0
+        const delGarzon = mesaDelGarzon(m, garzonId)
+        const filtroGarzon = !!garzonId
         return (
           <g key={m.mesa_id} transform={`translate(${p.x} ${p.y}) rotate(${m.rotacion || 0} ${cx} ${cy})`}
-            className={`plano-mesa ${ocupada ? 'ocupada' : estado} op-${estado} perm-${alerta}${junta ? ' junta' : ''} ${elegida ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
+            className={`plano-mesa ${ocupada ? 'ocupada' : estado} op-${estado} perm-${alerta}${junta ? ' junta' : ''} ${elegida ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}${sla ? ` sla-${sla}` : ''}${calorActivo ? ` modo-calor calor-${calorN}` : ''}${filtroGarzon ? (delGarzon ? ' del-garzon' : ' fuera-garzon') : ''}`}
             onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, { ...m, ancho_cm: t.ancho, alto_cm: t.alto })}
             onClick={(ev) => onSeleccionar && onSeleccionar(m.mesa_id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}
             tabIndex={0} role="button"
-            aria-label={`${m.nombre}: ${estado}, ${m.asientos} asientos${m.minutos_abierta != null ? `, ${m.minutos_abierta} minutos` : ''}`}
+            aria-label={`${m.nombre}: ${etiquetaOperativo(estado)}, ${m.asientos} asientos${m.minutos_abierta != null ? `, ${m.minutos_abierta} minutos` : ''}${sla ? `, ${sla === 'cocina' ? 'demora en cocina' : 'espera de pedido'}` : ''}`}
             onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSeleccionar && onSeleccionar(m.mesa_id) } }}
             data-testid={`mesa-${m.mesa_id}`}>
             <title>{m.nombre}</title>
@@ -316,6 +326,12 @@ export default function PlanoSalon({
                   <text textAnchor="middle" dominantBaseline="central" className="plano-club-texto" fontSize="8">
                     {badge === 'Club' ? 'C' : 'N'}
                   </text>
+                </g>
+              )}
+              {sla && (
+                <g className={`plano-sla plano-sla-${sla}`} transform="translate(12, 12)" pointerEvents="none">
+                  <circle r="8" />
+                  <text textAnchor="middle" dominantBaseline="central" fontSize="11">!</text>
                 </g>
               )}
             </g>

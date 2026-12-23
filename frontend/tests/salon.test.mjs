@@ -5,7 +5,8 @@ import {
   lugarLibreElemento, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14, PLANTILLA_EXPANSION,
   ALTO_ETIQUETA_ZONA, esZona, esPiso, sinChoqueConMesas, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA,
   TIPOS_OBJETO, CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
-  ordenarSalonFadwa,
+  ordenarSalonFadwa, siguientePasoCiclo, mesasLibresDestino, mesasConCuenta, resumenCargaGarzon,
+  valorCalorMesa, nivelCalorMesa, fichaSocioRapida, etiquetaOperativo, estadoOperativo,
 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
@@ -73,13 +74,24 @@ test('estados y mensajes', () => {
   assert.equal(estadoMesa(mesa({ por_limpiar: true })), 'por_limpiar')
   assert.match(mensajeSalon(403), /pero no cambiarlo/)
   assert.match(mensajeSalon(409, { detail: '«Mesa 1» tiene una cuenta abierta' }), /cuenta abierta/)
+  assert.equal(
+    mensajeSalon(409, { detail: { codigo: 'transicion_invalida', detalle: 'no se puede unir: las cuentas tienen socios distintos del Club Fadwa; unifica el socio antes de unir' } }),
+    'no se puede unir: las cuentas tienen socios distintos del Club Fadwa; unifica el socio antes de unir',
+  )
+  assert.equal(
+    mensajeSalon(409, { detail: { codigo: 'transicion_invalida', detalle: 'no se puede unir: hay un pedido web pendiente de pago; confirma o anula el pago antes de unir las cuentas' } }),
+    'no se puede unir: hay un pedido web pendiente de pago; confirma o anula el pago antes de unir las cuentas',
+  )
+  assert.match(mensajeSalon(409, { detail: { codigo: 'transicion_invalida' } }), /cuenta abierta/)
 })
 
 test('estado operativo fino, minutos e insignia Club', async () => {
   const { estadoOperativo, etiquetaOperativo, textoMinutos, insigniaFidelizacion } = await import('../lib/salon.js')
   assert.equal(estadoOperativo(mesa({ estado_operativo: 'en_preparacion', cuenta_id: 'C1' })), 'en_preparacion')
   assert.equal(estadoOperativo(mesa({ por_limpiar: true })), 'por_limpiar')
-  assert.equal(etiquetaOperativo('lista_retiro'), 'Lista')
+  assert.equal(etiquetaOperativo('lista_retiro'), 'Lista para retiro')
+  assert.equal(etiquetaOperativo('cuenta_pedida'), 'Cuenta pedida')
+  assert.equal(etiquetaOperativo('esperando_atencion'), 'Esperando atención')
   assert.equal(textoMinutos(12), '12 min')
   assert.equal(textoMinutos(null), null)
   assert.equal(insigniaFidelizacion(mesa({ fidelizacion: { tipo: 'club' } })), 'Club')
@@ -269,4 +281,66 @@ test('ciclo agregar → seleccionar → borrar objeto: desaparece del plano y de
   assert.equal(sinZona.some((e) => e.nombre === 'Rincón cultural y espera'), false)
   assert.equal(quitarElemento(sinZona, -1).length, sinZona.length)
   assert.equal(quitarElemento(sinZona, 999).length, sinZona.length)
+})
+
+test('el ciclo de mesa avanza un paso y deja cobro y apertura en caja', () => {
+  assert.equal(siguientePasoCiclo('libre').tipo, 'abrir_caja')
+  assert.deepEqual(siguientePasoCiclo('esperando_atencion'), { tipo: 'estado', estado: 'en_preparacion', etiqueta: 'Pasar a preparación' })
+  assert.equal(siguientePasoCiclo('en_preparacion').estado, 'lista_retiro')
+  assert.equal(siguientePasoCiclo('lista_retiro').estado, 'servida')
+  assert.equal(siguientePasoCiclo('servida').tipo, 'cuenta_pedida')
+  assert.equal(siguientePasoCiclo('cuenta_pedida').tipo, 'caja')
+  assert.deepEqual(siguientePasoCiclo('por_limpiar'), { tipo: 'estado', estado: 'libre', etiqueta: 'Marcar limpia' })
+  assert.equal(estadoOperativo(mesa({ estado_operativo: 'cuenta_pedida', cuenta_id: 'C1' })), 'cuenta_pedida')
+})
+
+test('traslado y unión miran mesas libres y mesas con cuenta', () => {
+  const ms = [
+    mesa({ mesa_id: 'A', cuenta_id: 'C1', estado_operativo: 'servida' }),
+    mesa({ mesa_id: 'B', pos_x: 220 }),
+    mesa({ mesa_id: 'C', pos_x: 320, cuenta_id: 'C2', estado_operativo: 'esperando_atencion' }),
+    mesa({ mesa_id: 'D', activa: false, pos_x: null }),
+  ]
+  assert.deepEqual(mesasLibresDestino(ms, 'A').map((m) => m.mesa_id), ['B'])
+  assert.deepEqual(mesasConCuenta(ms).map((m) => m.mesa_id), ['A', 'C'])
+})
+
+test('el filtro de garzón resume mesas, comensales y alertas', () => {
+  const ms = [
+    mesa({ mesa_id: 'A', cuenta_id: 'C1', atendido_por: 'u1', comensales: 2, alerta_sla: 'cocina' }),
+    mesa({ mesa_id: 'B', cuenta_id: 'C2', atendido_por: 'u2', comensales: 3 }),
+    mesa({ mesa_id: 'C', atendido_por: 'u1', alerta_permanencia: 'ambar' }),
+  ]
+  assert.deepEqual(resumenCargaGarzon(ms, 'u1'), { mesas_abiertas: 1, comensales: 2, alertas: 2 })
+  assert.equal(resumenCargaGarzon(ms, '').mesas_abiertas, 2)
+})
+
+test('el calor usa ranking si existe y proxies en vivo si falta histórico', () => {
+  const viva = mesa({ cuenta_id: 'C1', minutos_abierta: 50, saldo_clp: 12000 })
+  assert.equal(valorCalorMesa(viva, 'calor_permanencia'), 50)
+  assert.equal(valorCalorMesa(viva, 'calor_permanencia', { M1: { permanencia_media_min: 33 } }), 33)
+  assert.equal(valorCalorMesa(viva, 'calor_rotacion'), 1)
+  assert.equal(valorCalorMesa(viva, 'calor_rotacion', { M1: { visitas: 8 } }), 8)
+  assert.equal(valorCalorMesa(viva, 'calor_revpash', { M1: { revpash_clp: 4500 } }), 4500)
+  assert.ok(valorCalorMesa(viva, 'calor_revpash') > 0)
+  assert.equal(nivelCalorMesa(0, 10), 0)
+  assert.equal(nivelCalorMesa(9, 10), 5)
+})
+
+test('la ficha rápida del Club unifica saldo, vencimiento, visitas y favoritos', () => {
+  const f = fichaSocioRapida({
+    nombre: 'Ana',
+    visitas_totales: 12,
+    gasto_historico_clp: 84000,
+    notas_preferencias: 'sin azúcar',
+    favoritos: [{ nombre: 'Té moruno' }, 'Baklava'],
+    club: { socio_id: 'S1', nivel: 'plata', saldo_puntos: 210, puntos_por_vencer_30d: 40 },
+  })
+  assert.equal(f.nivel, 'plata')
+  assert.equal(f.saldo_puntos, 210)
+  assert.equal(f.puntos_por_vencer_30d, 40)
+  assert.equal(f.visitas, 12)
+  assert.equal(f.gasto_historico_clp, 84000)
+  assert.deepEqual(f.favoritos, ['Té moruno', 'Baklava'])
+  assert.equal(f.preferencias, 'sin azúcar')
 })
