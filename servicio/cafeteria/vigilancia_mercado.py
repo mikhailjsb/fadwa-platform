@@ -12,13 +12,15 @@ aprobar. El actor del sistema nunca puede aprobar (ni por error) y no toca el PO
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
 import threading
 import time
 import zlib
-from datetime import datetime, time as hora_del_dia, timedelta
+from datetime import date, datetime, time as hora_del_dia, timedelta
+from urllib.parse import urlparse
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -73,17 +75,48 @@ def fuentes_vencidas_de_revision(mi: InteligenciaMercado, empresa_id: str, inter
     return [f[0] for f in filas]
 
 
+def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, urls: tuple[str, ...], zona: str) -> int:
+    """Sitios de cafeterías que el negocio indica por configuración (`MERCADO_URLS_SEMILLA`). Complementan al descubrimiento abierto, que
+    en zonas chicas casi no trae sitio web. Quedan como fuente **pendiente**, igual que las descubiertas; nada se recolecta sin aprobar."""
+    nuevas = 0
+    for url in urls:
+        if not descubrimiento_mercado.es_sitio_propio(url) or not url.lower().startswith("https://"):
+            continue
+        if mi.c.execute("SELECT 1 FROM mi_fuentes WHERE empresa_id = %s AND url = %s", (empresa_id, url)).fetchone():
+            continue
+        clave = hashlib.sha256(url.encode()).hexdigest()[:16]
+        host = (urlparse(url).hostname or url).removeprefix("www.")
+        try:
+            comp = mi.registrar_competidor(actor, empresa_id, host, "cafeteria", zona, url_publica=url, clave=f"semilla-{clave}")
+            mi.registrar_fuente(actor, empresa_id, comp["competidor_id"], url, "web_publica", "Inteligencia de negocio",
+                                "Sitio comercial público indicado por configuración; robots.txt respetado; aprobación humana pendiente",
+                                uso_comercial=True, vigencia_hasta=date.today() + timedelta(days=365),
+                                cuota_diaria_items=descubrimiento_mercado.CUOTA_CARTA, clave=f"semilla-f-{clave}")
+            nuevas += 1
+        except TransicionInvalida:
+            continue
+    return nuevas
+
+
 def ejecutar_ciclo(
     mi: InteligenciaMercado, empresa_id: str, *, zona: str, categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
-    limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True,
+    limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True, urls_semilla: tuple[str, ...] = (),
+    pausa_entre_categorias: float = 8.0,
     fetcher_descubrimiento: Callable[[str], tuple[int, Any]] | None = None,
     fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
 ) -> dict:
     """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
     actor = actor_sistema(empresa_id)
     resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": []}
+    if urls_semilla:
+        try:
+            resumen["semillas_nuevas"] = registrar_semillas(mi, actor, empresa_id, urls_semilla, zona)
+        except Exception as e:  # noqa: BLE001
+            resumen["errores"].append(f"semillas: {e}")
     if descubrir:
-        for categoria in categorias:
+        for n, categoria in enumerate(categorias):
+            if n and pausa_entre_categorias:
+                time.sleep(pausa_entre_categorias)  # el servidor público de mapas se satura con consultas seguidas
             try:
                 resumen["descubrimiento"].append({"categoria": categoria, **descubrimiento_mercado.descubrir_competidores(
                     mi, actor, empresa_id, zona, categoria, limite=limite, fetcher=fetcher_descubrimiento)})
@@ -157,19 +190,26 @@ def _hay_recoleccion_desde(conexion: psycopg.Connection, empresa_id: str, desde:
         "SELECT 1 FROM mi_recolecciones WHERE empresa_id = %s AND creado_en >= %s LIMIT 1", (empresa_id, desde)).fetchone())
 
 
-def _correr(conexion: psycopg.Connection, empresa_id: str, zona: str, categorias: tuple[str, ...], descubrir: bool) -> None:
+def _correr(conexion: psycopg.Connection, empresa_id: str, zona: str, categorias: tuple[str, ...], descubrir: bool,
+            urls_semilla: tuple[str, ...] = ()) -> None:
     if conexion.execute("SELECT pg_try_advisory_lock(%s)", (_CANDADO,)).fetchone()[0]:
         try:
             r = ejecutar_ciclo(InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
-                               intervalo_horas=0, descubrir=descubrir)
+                               intervalo_horas=0, descubrir=descubrir, urls_semilla=urls_semilla)
             _log.info("vigilancia_mercado fuentes=%s errores=%s pendientes=%s", r["fuentes_sincronizadas"],
                       len(r["errores"]), r["fuentes_pendientes_de_aprobacion"])
+            for detalle in r["errores"][:5]:
+                _log.warning("vigilancia_mercado aviso: %s", detalle[:300])
+            diferidas = [d["categoria"] for d in r["descubrimiento"] if d.get("estado") == "diferida"]
+            if diferidas:
+                _log.warning("vigilancia_mercado descubrimiento diferido (servidores de mapas saturados): %s", ", ".join(diferidas))
         finally:
             conexion.execute("SELECT pg_advisory_unlock(%s)", (_CANDADO,))
 
 
 def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: tuple[str, ...],
-                 horarios: tuple[str, ...] = HORARIOS_POR_DEFECTO, espera_inicial_segundos: int = 60) -> threading.Thread:
+                 horarios: tuple[str, ...] = HORARIOS_POR_DEFECTO, urls_semilla: tuple[str, ...] = (),
+                 espera_inicial_segundos: int = 60) -> threading.Thread:
     """Hilo de fondo: corre en cada franja horaria (hora de Chile). Si al arrancar se perdió la última franja (despliegue,
     reinicio), se pone al día de inmediato. Un candado de PostgreSQL evita ciclos dobles entre instancias."""
     def bucle():
@@ -182,12 +222,12 @@ def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: t
                     ultimo = ultimo_horario(ahora, horarios)
                     with psycopg.connect(database_url, autocommit=True) as conexion:
                         if not _hay_recoleccion_desde(conexion, empresa_id, ultimo):
-                            _correr(conexion, empresa_id, zona, categorias, descubrir=True)
+                            _correr(conexion, empresa_id, zona, categorias, descubrir=True, urls_semilla=urls_semilla)
                 primera_vez = False
                 franja = proximo_horario(datetime.now(ZONA_CHILE), horarios)
                 time.sleep(max(1.0, (franja - datetime.now(ZONA_CHILE)).total_seconds()))
                 with psycopg.connect(database_url, autocommit=True) as conexion:
-                    _correr(conexion, empresa_id, zona, categorias, descubrir=franja.strftime("%H:%M") == horarios[0])
+                    _correr(conexion, empresa_id, zona, categorias, descubrir=franja.strftime("%H:%M") == horarios[0], urls_semilla=urls_semilla)
             except Exception:  # noqa: BLE001 — el hilo no debe morir; el siguiente ciclo reintenta
                 _log.exception("vigilancia de mercado")
                 primera_vez = False
@@ -204,4 +244,5 @@ def configuracion_desde_entorno() -> dict | None:
         return None
     cats = tuple(c.strip() for c in os.environ.get("MERCADO_CATEGORIAS", "").split(",") if c.strip()) or CATEGORIAS_POR_DEFECTO
     return {"zona": os.environ.get("MERCADO_ZONA", "Chillán").strip() or "Chillán", "categorias": cats,
-            "horarios": parsear_horarios(os.environ.get("MERCADO_HORARIOS"))}
+            "horarios": parsear_horarios(os.environ.get("MERCADO_HORARIOS")),
+            "urls_semilla": tuple(u.strip() for u in os.environ.get("MERCADO_URLS_SEMILLA", "").split(",") if u.strip().startswith("https://"))}
