@@ -1,0 +1,207 @@
+"""Vigilancia de mercado automática y propia (RF-076..079, SDD-14).
+
+Encadena lo que antes había que hacer a mano, fuente por fuente:
+
+1. Descubre competidores de la zona con datos abiertos (OpenStreetMap) y registra su sitio público como fuente.
+2. Sincroniza cada fuente `aprobada` y vigente (web pública con robots.txt, API oficial o, solo si está habilitado,
+   OSINTgram experimental), con cuota, deduplicación SHA-256 y backoff ya resueltos por `InteligenciaMercado`.
+
+Quien registra las fuentes es un **actor del sistema**, no una persona: así la regla «quien registra no aprueba»
+(`CHECK aprobado_por <> registrado_por`) deja de bloquear a la única persona administradora, que solo tiene que
+aprobar. El actor del sistema nunca puede aprobar (ni por error) y no toca el POS.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+import time
+import zlib
+from datetime import datetime, time as hora_del_dia, timedelta
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+import psycopg
+
+from ..core.permisos import Actor, Denegado, Membresia
+from . import colector_mercado, descubrimiento_mercado
+from .inteligencia_mercado import InteligenciaMercado
+from .operacion import TransicionInvalida
+
+_log = logging.getLogger("servicio.vigilancia_mercado")
+
+SISTEMA = "sistema:vigilancia-mercado"
+ZONA_CHILE = ZoneInfo("America/Santiago")
+HORARIOS_POR_DEFECTO = ("09:00", "16:00")  # mañana y tarde, hora de Chile
+CATEGORIAS_POR_DEFECTO = ("cafeteria", "panaderia", "pasteleria", "tienda_cafe")
+MAX_FUENTES_POR_CICLO = 25
+_CANDADO = zlib.crc32(b"fadwa.vigilancia_mercado")
+
+
+class ActorSistema(Actor):
+    """Actor del worker: puede registrar fuentes y recolectar, pero jamás aprobarlas ni revocarlas."""
+
+    def exigir(self, accion: str, empresa_id: str, sucursal_id: str | None) -> None:
+        if accion in ("aprobar_fuente_mercado", "aprobar_evento_mercado"):
+            raise Denegado("el actor del sistema no puede aprobar: la aprobación es humana")
+        super().exigir(accion, empresa_id, sucursal_id)
+
+
+def actor_sistema(empresa_id: str) -> ActorSistema:
+    return ActorSistema(SISTEMA, (Membresia(empresa_id, None, "gerencia"),))
+
+
+def _metodos_habilitados() -> list[str]:
+    metodos = ["api_oficial", "web_publica"]
+    if os.environ.get("OSINTGRAM_EXPERIMENTAL_HABILITADO") == "1" and os.environ.get("HIKERAPI_KEY"):
+        metodos.append("osintgram_experimental")
+    return metodos
+
+
+def fuentes_vencidas_de_revision(mi: InteligenciaMercado, empresa_id: str, intervalo_horas: int) -> list[str]:
+    """Fuentes aprobadas y vigentes sin recolección reciente ni reintento diferido pendiente."""
+    filas = mi.c.execute(
+        "SELECT f.id FROM mi_fuentes f "
+        "WHERE f.empresa_id = %s AND f.estado = 'aprobada' AND f.uso_comercial AND f.vigencia_hasta >= current_date "
+        "AND f.metodo = ANY(%s) AND NOT EXISTS ("
+        "  SELECT 1 FROM mi_recolecciones r WHERE r.empresa_id = f.empresa_id AND r.fuente_id = f.id "
+        "  AND (r.creado_en > now() - make_interval(hours => %s) OR (r.proximo_intento_en IS NOT NULL AND r.proximo_intento_en > now()))"
+        ") ORDER BY f.id LIMIT %s",
+        (empresa_id, _metodos_habilitados(), int(intervalo_horas), MAX_FUENTES_POR_CICLO),
+    ).fetchall()
+    return [f[0] for f in filas]
+
+
+def ejecutar_ciclo(
+    mi: InteligenciaMercado, empresa_id: str, *, zona: str, categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
+    limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True,
+    fetcher_descubrimiento: Callable[[str], tuple[int, Any]] | None = None,
+    fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
+) -> dict:
+    """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
+    actor = actor_sistema(empresa_id)
+    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": []}
+    if descubrir:
+        for categoria in categorias:
+            try:
+                resumen["descubrimiento"].append({"categoria": categoria, **descubrimiento_mercado.descubrir_competidores(
+                    mi, actor, empresa_id, zona, categoria, limite=limite, fetcher=fetcher_descubrimiento)})
+            except Exception as e:  # noqa: BLE001 — aislar por categoría
+                resumen["errores"].append(f"descubrimiento {categoria}: {e}")
+    for fuente_id in fuentes_vencidas_de_revision(mi, empresa_id, intervalo_horas):
+        try:
+            res = colector_mercado.sincronizar_fuente_oficial(mi, actor, empresa_id, fuente_id, fetcher=fetcher_fuente)
+            resumen["fuentes"].append({"fuente_id": fuente_id, "estado": res.get("estado"),
+                                       "items_recibidos": res.get("items_recibidos", 0)})
+        except Exception as e:  # noqa: BLE001 — aislar por fuente
+            resumen["errores"].append(f"fuente {fuente_id}: {e}")
+    resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
+    resumen["fuentes_pendientes_de_aprobacion"] = mi.c.execute(
+        "SELECT count(*) FROM mi_fuentes WHERE empresa_id = %s AND estado = 'pendiente'", (empresa_id,)).fetchone()[0]
+    return resumen
+
+
+def aprobar_descubiertas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, motivo: str,
+                         fuente_ids: list[str] | None = None) -> dict:
+    """La persona autorizada aprueba en bloque las fuentes que registró el sistema (todas, o solo las indicadas)."""
+    actor.exigir("aprobar_fuente_mercado", empresa_id, None)
+    if not (motivo or "").strip():
+        raise TransicionInvalida("indica el motivo de la aprobación")
+    filas = mi.c.execute(
+        "SELECT id FROM mi_fuentes WHERE empresa_id = %s AND estado = 'pendiente' AND registrado_por = %s ORDER BY id",
+        (empresa_id, SISTEMA)).fetchall()
+    candidatas = [f[0] for f in filas if fuente_ids is None or f[0] in set(fuente_ids)]
+    aprobadas, rechazadas = [], []
+    for fid in candidatas:
+        try:
+            mi.aprobar_fuente(actor, empresa_id, fid, motivo)
+            aprobadas.append(fid)
+        except TransicionInvalida as e:
+            rechazadas.append({"fuente_id": fid, "motivo": str(e)})
+    return {"aprobadas": len(aprobadas), "rechazadas": rechazadas, "fuente_ids": aprobadas}
+
+
+def parsear_horarios(texto: str | None) -> tuple[str, ...]:
+    """«09:00,16:00» → ('09:00', '16:00') ordenados y sin repetir; entradas inválidas se ignoran."""
+    validos = set()
+    for parte in (texto or "").split(","):
+        m = re.fullmatch(r"\s*([01]?\d|2[0-3]):([0-5]\d)\s*", parte)
+        if m:
+            validos.add(f"{int(m.group(1)):02d}:{m.group(2)}")
+    return tuple(sorted(validos)) or HORARIOS_POR_DEFECTO
+
+
+def _momentos(dia: datetime, horarios: tuple[str, ...]) -> list[datetime]:
+    return [datetime.combine(dia.date(), hora_del_dia(int(h[:2]), int(h[3:])), tzinfo=ZONA_CHILE) for h in horarios]
+
+
+def proximo_horario(ahora: datetime, horarios: tuple[str, ...]) -> datetime:
+    """Siguiente franja estrictamente posterior a `ahora` (hora de Chile)."""
+    ahora = ahora.astimezone(ZONA_CHILE)
+    for m in _momentos(ahora, horarios):
+        if m > ahora:
+            return m
+    return _momentos(ahora + timedelta(days=1), horarios)[0]
+
+
+def ultimo_horario(ahora: datetime, horarios: tuple[str, ...]) -> datetime:
+    """Última franja ya cumplida (hoy o, si aún no llega ninguna, la de cierre de ayer)."""
+    ahora = ahora.astimezone(ZONA_CHILE)
+    pasados = [m for m in _momentos(ahora, horarios) if m <= ahora]
+    return pasados[-1] if pasados else _momentos(ahora - timedelta(days=1), horarios)[-1]
+
+
+def _hay_recoleccion_desde(conexion: psycopg.Connection, empresa_id: str, desde: datetime) -> bool:
+    return bool(conexion.execute(
+        "SELECT 1 FROM mi_recolecciones WHERE empresa_id = %s AND creado_en >= %s LIMIT 1", (empresa_id, desde)).fetchone())
+
+
+def _correr(conexion: psycopg.Connection, empresa_id: str, zona: str, categorias: tuple[str, ...], descubrir: bool) -> None:
+    if conexion.execute("SELECT pg_try_advisory_lock(%s)", (_CANDADO,)).fetchone()[0]:
+        try:
+            r = ejecutar_ciclo(InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
+                               intervalo_horas=0, descubrir=descubrir)
+            _log.info("vigilancia_mercado fuentes=%s errores=%s pendientes=%s", r["fuentes_sincronizadas"],
+                      len(r["errores"]), r["fuentes_pendientes_de_aprobacion"])
+        finally:
+            conexion.execute("SELECT pg_advisory_unlock(%s)", (_CANDADO,))
+
+
+def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: tuple[str, ...],
+                 horarios: tuple[str, ...] = HORARIOS_POR_DEFECTO, espera_inicial_segundos: int = 60) -> threading.Thread:
+    """Hilo de fondo: corre en cada franja horaria (hora de Chile). Si al arrancar se perdió la última franja (despliegue,
+    reinicio), se pone al día de inmediato. Un candado de PostgreSQL evita ciclos dobles entre instancias."""
+    def bucle():
+        time.sleep(espera_inicial_segundos)
+        primera_vez = True
+        while True:
+            ahora = datetime.now(ZONA_CHILE)
+            try:
+                if primera_vez:
+                    ultimo = ultimo_horario(ahora, horarios)
+                    with psycopg.connect(database_url, autocommit=True) as conexion:
+                        if not _hay_recoleccion_desde(conexion, empresa_id, ultimo):
+                            _correr(conexion, empresa_id, zona, categorias, descubrir=True)
+                primera_vez = False
+                franja = proximo_horario(datetime.now(ZONA_CHILE), horarios)
+                time.sleep(max(1.0, (franja - datetime.now(ZONA_CHILE)).total_seconds()))
+                with psycopg.connect(database_url, autocommit=True) as conexion:
+                    _correr(conexion, empresa_id, zona, categorias, descubrir=franja.strftime("%H:%M") == horarios[0])
+            except Exception:  # noqa: BLE001 — el hilo no debe morir; el siguiente ciclo reintenta
+                _log.exception("vigilancia de mercado")
+                primera_vez = False
+                time.sleep(300)
+
+    hilo = threading.Thread(target=bucle, name="vigilancia-mercado", daemon=True)
+    hilo.start()
+    return hilo
+
+
+def configuracion_desde_entorno() -> dict | None:
+    """None si no está habilitada (MERCADO_VIGILANCIA=1). Zona, categorías y franjas horarias (hora de Chile) vienen del entorno."""
+    if os.environ.get("MERCADO_VIGILANCIA") != "1":
+        return None
+    cats = tuple(c.strip() for c in os.environ.get("MERCADO_CATEGORIAS", "").split(",") if c.strip()) or CATEGORIAS_POR_DEFECTO
+    return {"zona": os.environ.get("MERCADO_ZONA", "Chillán").strip() or "Chillán", "categorias": cats,
+            "horarios": parsear_horarios(os.environ.get("MERCADO_HORARIOS"))}

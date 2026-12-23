@@ -27,6 +27,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from ..core.permisos import Actor, NoEncontrado
+from . import extractor_cafeteria
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
 
@@ -319,6 +320,55 @@ def sincronizar_fuente_oficial(
         return mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=status)
     if status >= 400:
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
-    items = parsear_payload_oficial(url_segura, payload)
+    if metodo == "web_publica" and isinstance(payload, str):
+        items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
+    else:
+        items = parsear_payload_oficial(url_segura, payload)
     res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=items, http_status=status)
-    return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items)}
+    senales = _registrar_senales(mi, actor, empresa_id, res.get("observaciones", []), items) if metodo == "web_publica" else 0
+    return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+
+
+def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tuple[int, Any]], bearer: str | None,
+                     *, resolver_dns: bool) -> list[dict[str, Any]]:
+    """Extractor propio para cafeterías. Si la página principal da poco, sigue hasta 3 páginas de carta del mismo sitio
+    (cada una con la misma política: HTTPS, anti-SSRF y robots.txt). Sin resultados, cae al extractor genérico."""
+    items = extractor_cafeteria.extraer_items(html, url)
+    if len(items) < 5:
+        for candidata in extractor_cafeteria.candidatas_carta(url, html):
+            try:
+                validar_url_publica_https(candidata, resolver_dns=resolver_dns)
+                estado, cuerpo = llamar(candidata, bearer)
+            except TransicionInvalida:
+                continue  # robots, tamaño o conexión: se omite esa página y se sigue con las demás
+            if estado < 400 and isinstance(cuerpo, str):
+                items += extractor_cafeteria.extraer_items(cuerpo, candidata)
+        vistos, unicos = set(), []
+        for it in items:
+            clave = (it["producto_canonico"], it["variante_tamano"], it["tipo_precio"], it["precio_clp"])
+            if clave not in vistos:
+                vistos.add(clave)
+                unicos.append({**it, "referencia_externa": f"cafe-{len(unicos) + 1}"})
+        items = unicos
+    return items or parsear_html_publico(url, html)
+
+
+def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict]) -> int:
+    """Convierte cada observación nueva en una señal de precio estructurada (alimenta comparativa y alertas)."""
+    por_ref = {it["referencia_externa"]: it for it in items if "precio_clp" in it}
+    if not obs_ids or not por_ref:
+        return 0
+    filas = mi.c.execute(
+        "SELECT id, referencia_externa FROM mi_observaciones WHERE empresa_id = %s AND id = ANY(%s)", (empresa_id, obs_ids)
+    ).fetchall()
+    creadas = 0
+    for oid, ref in filas:
+        it = por_ref.get(ref)
+        if it is None:
+            continue
+        try:
+            mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+            creadas += 1
+        except TransicionInvalida:
+            continue  # salida rechazada por el esquema cerrado: la observación queda, sin señal
+    return creadas
