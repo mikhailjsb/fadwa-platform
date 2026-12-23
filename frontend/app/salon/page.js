@@ -34,6 +34,10 @@ export default function Salon() {
   const [resumen, setResumen] = useState(null)
   const [equipo, setEquipo] = useState([])
   const [ahora, setAhora] = useState(() => Date.now())
+  const [clubQ, setClubQ] = useState('')
+  const [clubResultados, setClubResultados] = useState([])
+  const [clubBuscando, setClubBuscando] = useState(false)
+  const [preferenciasRapidas, setPreferenciasRapidas] = useState('')
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
@@ -118,6 +122,36 @@ export default function Salon() {
     setSels((a) => ((junta || variasAlTocar) && editar ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : [id]))
   }
   const tocarFijo = (i) => { setSels([]); setSelFijo(i); setDetalleAbierto(false); setMoverFijos(true) }
+
+  // Al cambiar de mesa, limpia el buscador Club y carga preferencias actuales.
+  useEffect(() => {
+    setClubQ('')
+    setClubResultados([])
+    setPreferenciasRapidas(elegida?.fidelizacion?.preferencias || '')
+  }, [elegida?.mesa_id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!sucursal || !puedeOperar || !elegida?.cuenta_id) return undefined
+    const q = clubQ.trim()
+    if (q.length < 2) {
+      setClubResultados([])
+      return undefined
+    }
+    let cancelado = false
+    const t = setTimeout(async () => {
+      setClubBuscando(true)
+      try {
+        const r = await api(`/cafeteria/sucursales/${sucursal}/salon/socios?q=${encodeURIComponent(q)}`)
+        if (!cancelado && r.estado === 200) setClubResultados(r.datos.socios || [])
+        else if (!cancelado) setClubResultados([])
+      } catch {
+        if (!cancelado) setClubResultados([])
+      } finally {
+        if (!cancelado) setClubBuscando(false)
+      }
+    }, 280)
+    return () => { cancelado = true; clearTimeout(t) }
+  }, [clubQ, sucursal, puedeOperar, elegida?.cuenta_id])
 
   async function operarMesa(intencion, ruta, cuerpo, ok) {
     setOcupado(true)
@@ -566,6 +600,120 @@ export default function Salon() {
                             ))}
                           </select>
                         </label>
+                        <div className="salon-club" data-testid="vincular-club">
+                          <p className="chico" style={{ marginBottom: '.35rem' }}>Club Fadwa</p>
+                          {elegida.fidelizacion?.tipo === 'club' ? (
+                            <button
+                              type="button"
+                              disabled={ocupado}
+                              data-testid="desvincular-club"
+                              onClick={() => operarMesa(
+                                `salon-cli-${elegida.mesa_id}`,
+                                `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                { socio_id: null },
+                                'Cliente marcado como nuevo.',
+                              )}
+                            >
+                              Quitar del Club (marcar nuevo)
+                            </button>
+                          ) : (
+                            <>
+                              <label>Buscar socio
+                                <input
+                                  type="search"
+                                  value={clubQ}
+                                  disabled={ocupado}
+                                  placeholder="Nombre o celular"
+                                  onChange={(e) => setClubQ(e.target.value)}
+                                  data-testid="buscar-club"
+                                />
+                              </label>
+                              {clubBuscando && <p className="chico">Buscando…</p>}
+                              {clubResultados.length > 0 && (
+                                <ul className="salon-club-lista" data-testid="resultados-club">
+                                  {clubResultados.map((s) => (
+                                    <li key={s.socio_id}>
+                                      <button
+                                        type="button"
+                                        disabled={ocupado}
+                                        onClick={() => {
+                                          operarMesa(
+                                            `salon-cli-${elegida.mesa_id}`,
+                                            `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                            {
+                                              socio_id: s.socio_id,
+                                              preferencias: preferenciasRapidas.trim() || null,
+                                            },
+                                            `Vinculado: ${s.nombre || 'socio Club'}.`,
+                                          )
+                                          setClubQ('')
+                                          setClubResultados([])
+                                        }}
+                                      >
+                                        {s.nombre || 'Sin nombre'}
+                                        {s.identificador ? ` · ${s.identificador}` : ''}
+                                        {s.nivel ? ` · ${s.nivel}` : ''}
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              <label>O celular del Club
+                                <input
+                                  type="tel"
+                                  inputMode="tel"
+                                  disabled={ocupado}
+                                  placeholder="+56 9 …"
+                                  data-testid="telefono-club"
+                                  onKeyDown={(e) => {
+                                    if (e.key !== 'Enter') return
+                                    const tel = e.currentTarget.value.trim()
+                                    if (!tel) return
+                                    operarMesa(
+                                      `salon-cli-${elegida.mesa_id}`,
+                                      `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                      {
+                                        telefono: tel,
+                                        preferencias: preferenciasRapidas.trim() || null,
+                                      },
+                                      'Socio del Club vinculado por celular.',
+                                    )
+                                    e.currentTarget.value = ''
+                                  }}
+                                />
+                              </label>
+                            </>
+                          )}
+                          <label>Preferencias rápidas
+                            <input
+                              type="text"
+                              maxLength={240}
+                              value={preferenciasRapidas}
+                              disabled={ocupado}
+                              placeholder="Ej. leche vegetal"
+                              onChange={(e) => setPreferenciasRapidas(e.target.value)}
+                              onBlur={() => {
+                                const p = preferenciasRapidas.trim()
+                                if (!p || p === (elegida.fidelizacion?.preferencias || '')) return
+                                const cuerpo = { preferencias: p }
+                                if (elegida.fidelizacion?.tipo === 'club') {
+                                  const sid = elegida.fidelizacion.club?.socio_id
+                                  if (!sid) return
+                                  cuerpo.socio_id = sid
+                                } else {
+                                  cuerpo.socio_id = null
+                                }
+                                operarMesa(
+                                  `salon-pref-${elegida.mesa_id}`,
+                                  `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                  cuerpo,
+                                  'Preferencias guardadas.',
+                                )
+                              }}
+                              data-testid="preferencias-club"
+                            />
+                          </label>
+                        </div>
                       </div>
                     )}
                     {puedeOperar && estadoOperativo(elegida) === 'por_limpiar' && (

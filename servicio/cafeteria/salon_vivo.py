@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..core.permisos import Actor, NoEncontrado
+from .fidelizacion_match import socio_id_por_telefono, vincular_cuenta_si_club
 from .operacion import Nucleo, TransicionInvalida
 
 ESTADOS_FINOS = (
@@ -29,6 +30,8 @@ UMBRAL_ESPERA_SIN_PEDIDO = 10
 UMBRAL_COCINA = 15
 
 ROLES_EQUIPO_SALON = frozenset({"caja", "produccion", "administracion", "gerencia"})
+# Datos personales del cliente en el plano: solo atención y gestión.
+ROLES_PII_SALON = frozenset({"caja", "administracion", "finanzas", "gerencia"})
 
 
 def _minutos(desde: datetime | None, ahora: datetime | None = None) -> int | None:
@@ -163,11 +166,18 @@ class SalonVivo(Nucleo):
             ),
         }
 
-    def _socio(self, empresa_id: str, socio_id: str | None) -> dict | None:
+    def _ve_pii(self, actor: Actor, empresa_id: str, sucursal_id: str) -> bool:
+        aplicables = [
+            m for m in actor.membresias
+            if m.empresa_id == empresa_id and (m.sucursal_id is None or m.sucursal_id == sucursal_id)
+        ]
+        return any(m.rol in ROLES_PII_SALON for m in aplicables)
+
+    def _socio(self, empresa_id: str, socio_id: str | None, *, con_pii: bool) -> dict | None:
         if not socio_id:
             return None
         f = self.c.execute(
-            "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+            "SELECT id, nombre, nivel, saldo_puntos, identificador FROM fidelizacion_socios "
             "WHERE empresa_id = %s AND id = %s",
             (empresa_id, socio_id),
         ).fetchone()
@@ -180,14 +190,29 @@ class SalonVivo(Nucleo):
             "AT TIME ZONE 'America/Santiago'",
             (empresa_id, socio_id),
         ).fetchone()[0]
+        base = {"socio_id": f[0], "es_club": True, "visitas_mes": int(visitas)}
+        if not con_pii:
+            return base
         return {
-            "socio_id": f[0],
+            **base,
             "nombre": f[1],
             "nivel": f[2],
             "saldo_puntos": f[3],
-            "visitas_mes": int(visitas),
-            "es_club": True,
+            "identificador": enmascarar_telefono(f[4]) if (f[4] or "").startswith("+") else None,
         }
+
+    def _reconciliar_club_por_telefono(self, empresa_id: str, cuenta: dict) -> dict:
+        """Si hay celular de pedido web y aún no hay socio, intenta el cruce y persiste."""
+        if cuenta.get("socio_fidelizacion_id"):
+            return cuenta
+        telefono = self._telefono_visita(empresa_id, cuenta.get("cuenta_id"))
+        if not telefono:
+            return cuenta
+        sid = vincular_cuenta_si_club(self.c, empresa_id, cuenta["cuenta_id"], telefono)
+        if sid:
+            cuenta = dict(cuenta)
+            cuenta["socio_fidelizacion_id"] = sid
+        return cuenta
 
     def _telefono_visita(self, empresa_id: str, cuenta_id: str | None) -> str | None:
         if not cuenta_id:
@@ -207,21 +232,27 @@ class SalonVivo(Nucleo):
     def enriquecer_mesas(self, actor: Actor, empresa_id: str, sucursal_id: str, mesas: list[dict]) -> list[dict]:
         """Agrega señales en vivo a la lista de mesas del GET /salon. Permiso: ver."""
         actor.exigir("ver", empresa_id, sucursal_id)
+        ve_pii = self._ve_pii(actor, empresa_id, sucursal_id)
         out = []
         for m in mesas:
             fila = dict(m)
             cuenta = None
             if m.get("cuenta_id"):
                 cuenta = self._cuenta_abierta_mesa(empresa_id, sucursal_id, m["mesa_id"])
+                if cuenta:
+                    cuenta = self._reconciliar_club_por_telefono(empresa_id, cuenta)
             estados = self._estados_unidad(empresa_id, m["cuenta_id"]) if m.get("cuenta_id") else []
             override = cuenta.get("estado_operativo") if cuenta else None
             estado = derivar_estado(bool(m.get("por_limpiar")), m.get("cuenta_id"), override, estados)
             abierta_en = cuenta["abierta_en"] if cuenta else None
             minutos = _minutos(abierta_en) if abierta_en else None
             tiempos = self._tiempos_etapa(empresa_id, cuenta["cuenta_id"], abierta_en) if cuenta else None
-            socio = self._socio(empresa_id, cuenta.get("socio_fidelizacion_id") if cuenta else None)
-            telefono = self._telefono_visita(empresa_id, m.get("cuenta_id"))
-            es_nuevo = bool(cuenta) and socio is None
+            socio = self._socio(
+                empresa_id,
+                cuenta.get("socio_fidelizacion_id") if cuenta else None,
+                con_pii=ve_pii,
+            )
+            telefono = self._telefono_visita(empresa_id, m.get("cuenta_id")) if ve_pii else None
             alerta_sla = None
             if tiempos and tiempos.get("minutos_espera_pedido") is not None and tiempos["pedido"] is None:
                 if tiempos["minutos_espera_pedido"] >= UMBRAL_ESPERA_SIN_PEDIDO:
@@ -229,6 +260,19 @@ class SalonVivo(Nucleo):
             if tiempos and tiempos.get("minutos_en_cocina") is not None and tiempos.get("listo") is None:
                 if (tiempos["minutos_en_cocina"] or 0) >= UMBRAL_COCINA:
                     alerta_sla = "cocina"
+
+            fidelizacion = None
+            if cuenta:
+                fidelizacion = {"tipo": "club" if socio else "nuevo"}
+                if ve_pii:
+                    fidelizacion.update({
+                        "club": socio,
+                        "telefono_enmascarado": enmascarar_telefono(telefono),
+                        "preferencias": cuenta.get("preferencias_cliente"),
+                    })
+                elif socio:
+                    # Solo el distintivo anónimo (sin nombre, puntos ni celular).
+                    fidelizacion["club"] = {"es_club": True}
 
             fila.update({
                 "estado_operativo": estado,
@@ -239,16 +283,10 @@ class SalonVivo(Nucleo):
                 "comensales": cuenta.get("comensales") if cuenta else None,
                 "atendido_por": cuenta.get("atendido_por") if cuenta else None,
                 "atendido_nombre": self._nombre_atendido(cuenta.get("atendido_por") if cuenta else None),
-                "fidelizacion": {
-                    "tipo": "club" if socio else ("nuevo" if es_nuevo else None),
-                    "club": socio,
-                    "telefono_enmascarado": enmascarar_telefono(telefono),
-                    "preferencias": cuenta.get("preferencias_cliente") if cuenta else None,
-                } if cuenta else None,
+                "fidelizacion": fidelizacion,
                 "tiempos": tiempos,
                 "por_limpiar": bool(m.get("por_limpiar")),
             })
-            # No exponer saldo como subtítulo obligatorio en plano: se mantiene en payload.
             out.append(fila)
         return out
 
@@ -297,6 +335,40 @@ class SalonVivo(Nucleo):
                 por_id[uid] = {"usuario_id": uid, "nombre": nombre, "roles": []}
             por_id[uid]["roles"].append(rol)
         return list(por_id.values())
+
+    def buscar_socios_club(self, actor: Actor, empresa_id: str, sucursal_id: str, consulta: str, *, limite: int = 15) -> list[dict]:
+        """Búsqueda rápida de socios del Club para vincular en la ficha de mesa."""
+        actor.exigir("operar_salon", empresa_id, sucursal_id)
+        q = (consulta or "").strip()
+        if len(q) < 2:
+            raise TransicionInvalida("escribe al menos 2 letras o dígitos para buscar")
+        limite = max(1, min(int(limite or 15), 40))
+        like = f"%{q.lower()}%"
+        # También prueba E.164 si parece celular.
+        variantes = []
+        try:
+            from .telefono_cl import normalizar_telefono_cl
+            variantes = [normalizar_telefono_cl(q).lower()]
+        except TransicionInvalida:
+            variantes = []
+        filas = self.c.execute(
+            "SELECT id, identificador, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+            "WHERE empresa_id = %s AND ("
+            " lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s "
+            " OR identificador = ANY(%s)"
+            ") ORDER BY nombre NULLS LAST LIMIT %s",
+            (empresa_id, like, like, variantes, limite),
+        ).fetchall()
+        return [
+            {
+                "socio_id": r[0],
+                "identificador": enmascarar_telefono(r[1]) if (r[1] or "").startswith("+") else r[1],
+                "nombre": r[2],
+                "nivel": r[3],
+                "saldo_puntos": int(r[4] or 0),
+            }
+            for r in filas
+        ]
 
     def asignar_responsable(
         self, actor: Actor, empresa_id: str, sucursal_id: str, mesa_id: str, usuario_id: str | None, *, clave: str | None = None
@@ -436,6 +508,7 @@ class SalonVivo(Nucleo):
         mesa_id: str,
         *,
         socio_id: str | None = None,
+        telefono: str | None = None,
         preferencias: str | None = None,
         clave: str | None = None,
     ) -> dict:
@@ -445,10 +518,17 @@ class SalonVivo(Nucleo):
             cuenta = self._cuenta_abierta_mesa(empresa_id, sucursal_id, mesa_id)
             if cuenta is None:
                 raise TransicionInvalida("la mesa no tiene cuenta abierta")
-            if socio_id is not None:
+            destino = socio_id
+            if destino is None and telefono:
+                from .telefono_cl import normalizar_telefono_cl
+                e164 = normalizar_telefono_cl(telefono)
+                destino = socio_id_por_telefono(self.c, empresa_id, e164)
+                if destino is None:
+                    raise TransicionInvalida("ese celular no está registrado en el Club Fadwa")
+            if destino is not None:
                 ok = self.c.execute(
                     "SELECT 1 FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
-                    (empresa_id, socio_id),
+                    (empresa_id, destino),
                 ).fetchone()
                 if ok is None:
                     raise NoEncontrado("recurso no encontrado")
@@ -456,23 +536,23 @@ class SalonVivo(Nucleo):
             self.c.execute(
                 "UPDATE cuentas SET socio_fidelizacion_id = %s, preferencias_cliente = COALESCE(%s, preferencias_cliente), "
                 "version = version + 1 WHERE empresa_id = %s AND id = %s",
-                (socio_id, preferencias, empresa_id, cuenta["cuenta_id"]),
+                (destino, preferencias, empresa_id, cuenta["cuenta_id"]),
             )
             self._registrar_evento(
                 empresa_id, sucursal_id, mesa_id,
                 cuenta_id=cuenta["cuenta_id"], tipo="cliente",
-                valor=socio_id or "nuevo", valor_previo=previo, actor=actor,
+                valor=destino or "nuevo", valor_previo=previo, actor=actor,
             )
             return {
                 "mesa_id": mesa_id,
                 "cuenta_id": cuenta["cuenta_id"],
-                "socio_fidelizacion_id": socio_id,
-                "fidelizacion": self._socio(empresa_id, socio_id),
+                "socio_fidelizacion_id": destino,
+                "fidelizacion": self._socio(empresa_id, destino, con_pii=True),
             }
 
         with self.c.transaction():
             return self._ejecutar(actor, empresa_id, clave, "vincular_cliente_mesa",
-                                  {"mesa": mesa_id, "socio": socio_id}, operacion)
+                                  {"mesa": mesa_id, "socio": socio_id, "telefono": telefono}, operacion)
 
     def marcar_por_limpiar_al_liquidar(self, empresa_id: str, sucursal_id: str, mesa_id: str | None, actor: Actor) -> None:
         """Hook post-liquidación: la mesa queda por limpiar y se registra el cierre."""

@@ -403,6 +403,7 @@ class ComensalesIn(BaseModel):
 class ClienteMesaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     socio_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    telefono: StrictStr | None = Field(default=None, min_length=8, max_length=20)
     preferencias: StrictStr | None = Field(default=None, max_length=240)
 
 
@@ -412,6 +413,20 @@ def equipo_salon(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexi
 
     with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
         return {"equipo": vivo.equipo_salon(actor, empresa, sucursal_id)}
+
+
+@router.get("/socios")
+def buscar_socios_salon(
+    sucursal_id: str,
+    q: str = "",
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Búsqueda de socios del Club para vincular en la ficha de mesa."""
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return {"socios": vivo.buscar_socios_club(actor, empresa, sucursal_id, q)}
 
 
 @router.post("/mesas/{mesa_id}/responsable")
@@ -477,5 +492,6 @@ def vincular_cliente_mesa(
     with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
         return vivo.vincular_cliente(
             actor, empresa, sucursal_id, mesa_id,
-            socio_id=datos.socio_id, preferencias=datos.preferencias, clave=clave,
+            socio_id=datos.socio_id, telefono=datos.telefono,
+            preferencias=datos.preferencias, clave=clave,
         )
