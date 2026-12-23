@@ -299,7 +299,9 @@ def test_club_por_celular_y_dashboard_sin_inyectar_socio(clientes):
     assert bus.status_code == 200
     assert any(s["socio_id"] == "SOC-CEL" for s in bus.json()["socios"])
 
-    # Auto-match por contacto de pedido web en otra mesa sintética M2.
+    # Auto-match al «crear» pedido web (mismo punto que pedidos.py), no en GET /salon.
+    from servicio.cafeteria.fidelizacion_match import vincular_cuenta_si_club
+
     with psycopg.connect(clientes["url"], autocommit=True) as c:
         c.execute(
             "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, asientos) "
@@ -314,17 +316,16 @@ def test_club_por_celular_y_dashboard_sin_inyectar_socio(clientes):
     assert abierta2.status_code == 200
     cta2 = abierta2.json()["cuenta_id"]
     with psycopg.connect(clientes["url"], autocommit=True) as c:
-        # Simula el contacto del pedido web; el cruce Club ocurre al leer el salón (o al crear el pedido).
         c.execute(
             "INSERT INTO pedidos_web_contacto (empresa_id, cuenta_id, token, telefono_e164, pago_confirmado, comanda_liberada) "
             "VALUES (%s, %s, %s, %s, true, true)",
             (EMP, cta2, f"tok-{uuid.uuid4().hex[:12]}", telefono),
         )
-        # Confirma que aún no se inyectó socio por SQL.
         assert c.execute(
             "SELECT socio_fidelizacion_id FROM cuentas WHERE empresa_id = %s AND id = %s",
             (EMP, cta2),
         ).fetchone()[0] is None
+        assert vincular_cuenta_si_club(c, EMP, cta2, telefono) == "SOC-CEL"
 
     mesa2 = next(m for m in caja.get(base).json()["mesas"] if m["mesa_id"] == "M2")
     assert mesa2["fidelizacion"]["tipo"] == "club"
@@ -349,6 +350,89 @@ def test_club_por_celular_y_dashboard_sin_inyectar_socio(clientes):
     fid = intel.json()["fidelizacion"]
     assert fid["visitas_club"] >= 1
     assert fid["visitas_club"] > 0
+
+
+@pytest.mark.rf("RF-090")
+def test_desvincular_club_persiste_tras_get_y_no_muta_version(clientes):
+    """Pedido web con celular Club → desvincular → GET /salon sigue «nuevo» y no toca version."""
+    from servicio.cafeteria.fidelizacion_match import vincular_cuenta_si_club
+
+    caja = clientes["caja"]
+    base = "/cafeteria/sucursales/A/salon"
+    telefono = "+56911112222"
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "INSERT INTO fidelizacion_socios (empresa_id, id, identificador, nombre, nivel, saldo_puntos) "
+            "VALUES (%s, 'SOC-DESV', %s, 'Socio Desvincular', 'bronce', 10) ON CONFLICT DO NOTHING",
+            (EMP, telefono.lower()),
+        )
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, asientos) "
+            "VALUES (%s, 'A', 'M3', 'Mesa 3', 300, 200, 80, 80, 2) ON CONFLICT DO NOTHING",
+            (EMP,),
+        )
+        c.execute(
+            "UPDATE cuentas SET estado = 'anulada' WHERE empresa_id = %s AND sucursal_id = 'A' "
+            "AND mesa_id = 'M3' AND estado = 'abierta'",
+            (EMP,),
+        )
+
+    abierta = caja.post(
+        "/cafeteria/cuentas",
+        json={"sucursal_id": "A", "modalidad": "ordinaria", "mesa_id": "M3"},
+        headers=_hdr(f"abrir-desv-{uuid.uuid4().hex}"),
+    )
+    assert abierta.status_code == 200
+    cuenta_id = abierta.json()["cuenta_id"]
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "INSERT INTO pedidos_web_contacto (empresa_id, cuenta_id, token, telefono_e164, pago_confirmado, comanda_liberada) "
+            "VALUES (%s, %s, %s, %s, true, true)",
+            (EMP, cuenta_id, f"tok-desv-{uuid.uuid4().hex[:10]}", telefono),
+        )
+        assert vincular_cuenta_si_club(c, EMP, cuenta_id, telefono) == "SOC-DESV"
+
+    mesa = next(m for m in caja.get(base).json()["mesas"] if m["mesa_id"] == "M3")
+    assert mesa["fidelizacion"]["tipo"] == "club"
+
+    desv = caja.post(
+        f"{base}/mesas/M3/cliente",
+        json={"socio_id": None},
+        headers=_hdr(f"desv-{uuid.uuid4().hex}"),
+    )
+    assert desv.status_code == 200, desv.text
+    assert desv.json()["socio_fidelizacion_id"] is None
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        version_antes = c.execute(
+            "SELECT version, socio_fidelizacion_id FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cuenta_id),
+        ).fetchone()
+        assert version_antes[1] is None
+        # El desvínculo quedó auditado.
+        ultimo = c.execute(
+            "SELECT valor FROM mesa_sesion_eventos WHERE empresa_id = %s AND cuenta_id = %s AND tipo = 'cliente' "
+            "ORDER BY creado_en DESC, id DESC LIMIT 1",
+            (EMP, cuenta_id),
+        ).fetchone()
+        assert ultimo and ultimo[0] == "nuevo"
+
+    # Varios GET: no re-vinculan ni incrementan version.
+    for _ in range(3):
+        mesa = next(m for m in caja.get(base).json()["mesas"] if m["mesa_id"] == "M3")
+        assert mesa["fidelizacion"]["tipo"] == "nuevo"
+
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        version_despues = c.execute(
+            "SELECT version, socio_fidelizacion_id FROM cuentas WHERE empresa_id = %s AND id = %s",
+            (EMP, cuenta_id),
+        ).fetchone()
+        assert version_despues[0] == version_antes[0]
+        assert version_despues[1] is None
+        # El auto-match tampoco debe reaplicar tras el desvínculo.
+        assert vincular_cuenta_si_club(c, EMP, cuenta_id, telefono) is None
 
 
 @pytest.mark.rf("RF-090")

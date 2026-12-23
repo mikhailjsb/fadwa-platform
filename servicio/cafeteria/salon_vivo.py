@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..core.permisos import Actor, NoEncontrado
-from .fidelizacion_match import socio_id_por_telefono, vincular_cuenta_si_club
+from .fidelizacion_match import socio_id_por_telefono
 from .operacion import Nucleo, TransicionInvalida
 
 ESTADOS_FINOS = (
@@ -201,19 +201,6 @@ class SalonVivo(Nucleo):
             "identificador": enmascarar_telefono(f[4]) if (f[4] or "").startswith("+") else None,
         }
 
-    def _reconciliar_club_por_telefono(self, empresa_id: str, cuenta: dict) -> dict:
-        """Si hay celular de pedido web y aún no hay socio, intenta el cruce y persiste."""
-        if cuenta.get("socio_fidelizacion_id"):
-            return cuenta
-        telefono = self._telefono_visita(empresa_id, cuenta.get("cuenta_id"))
-        if not telefono:
-            return cuenta
-        sid = vincular_cuenta_si_club(self.c, empresa_id, cuenta["cuenta_id"], telefono)
-        if sid:
-            cuenta = dict(cuenta)
-            cuenta["socio_fidelizacion_id"] = sid
-        return cuenta
-
     def _telefono_visita(self, empresa_id: str, cuenta_id: str | None) -> str | None:
         if not cuenta_id:
             return None
@@ -236,11 +223,8 @@ class SalonVivo(Nucleo):
         out = []
         for m in mesas:
             fila = dict(m)
-            cuenta = None
-            if m.get("cuenta_id"):
-                cuenta = self._cuenta_abierta_mesa(empresa_id, sucursal_id, m["mesa_id"])
-                if cuenta:
-                    cuenta = self._reconciliar_club_por_telefono(empresa_id, cuenta)
+            # Solo lectura: el auto-match Club ocurre al crear el pedido web o en POST …/cliente.
+            cuenta = self._cuenta_abierta_mesa(empresa_id, sucursal_id, m["mesa_id"]) if m.get("cuenta_id") else None
             estados = self._estados_unidad(empresa_id, m["cuenta_id"]) if m.get("cuenta_id") else []
             override = cuenta.get("estado_operativo") if cuenta else None
             estado = derivar_estado(bool(m.get("por_limpiar")), m.get("cuenta_id"), override, estados)

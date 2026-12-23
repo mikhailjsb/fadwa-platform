@@ -48,8 +48,31 @@ def socio_id_por_telefono(conexion, empresa_id: str, telefono_e164: str | None) 
     return None
 
 
+def desvinculo_cliente_vigente(conexion, empresa_id: str, cuenta_id: str) -> bool:
+    """True si el último evento `cliente` de la cuenta es un desvínculo explícito (`valor='nuevo'`).
+
+    El endpoint `…/cliente` registra ese evento al marcar la mesa como Nuevo; el auto-match
+    no debe volver a asociar el Club mientras ese desvínculo sea el último.
+    """
+    if not cuenta_id:
+        return False
+    fila = conexion.execute(
+        "SELECT valor FROM mesa_sesion_eventos "
+        "WHERE empresa_id = %s AND cuenta_id = %s AND tipo = 'cliente' "
+        "ORDER BY creado_en DESC, id DESC LIMIT 1",
+        (empresa_id, cuenta_id),
+    ).fetchone()
+    return fila is not None and fila[0] == "nuevo"
+
+
 def vincular_cuenta_si_club(conexion, empresa_id: str, cuenta_id: str, telefono_e164: str | None) -> str | None:
-    """Si el celular pertenece a un socio y la cuenta aún no tiene Club, lo asocia. Idempotente."""
+    """Si el celular pertenece a un socio y la cuenta aún no tiene Club, lo asocia. Idempotente.
+
+    No re-vincula tras un desvínculo explícito (último evento cliente = 'nuevo').
+    Solo para auto-match al crear/vincular pedido; el POST …/cliente puede re-vincular a propósito.
+    """
+    if desvinculo_cliente_vigente(conexion, empresa_id, cuenta_id):
+        return None
     sid = socio_id_por_telefono(conexion, empresa_id, telefono_e164)
     if sid is None:
         return None
