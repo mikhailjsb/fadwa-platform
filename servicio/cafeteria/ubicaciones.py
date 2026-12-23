@@ -24,7 +24,7 @@ TIPOS = {
     "consumos": ("venta", "entrega_virtual", "guia_emitida"),
     "mermas": ("merma",),
     "ajustes": ("ajuste", "reclamo", "correccion"),
-    "produccion": ("ajuste",),  # tandas de producción se registran como ajuste con motivo «Producción…»
+    "produccion": ("produccion",),
 }
 
 # Motivos de merma rápida en UI → tipo persistido en bajas_inventario (CHECK: vencido|danado).
@@ -90,6 +90,7 @@ class Inventario(Abastecimiento):
             "SELECT m.id, m.creado_en, m.causa, m.insumo_id, i.nombre, i.unidad, m.ubicacion_id, ub.nombre, m.cantidad, m.saldo, "
             " m.costo_unitario_clp, u.nombre, m.lote_id, m.traslado_id, uo.nombre, ud.nombre, "
             " COALESCE(t.nota, b.motivo, a.motivo, CASE WHEN m.causa = 'merma' THEN s.referencia END, "
+            "   CASE WHEN m.causa = 'produccion' THEN 'Producción por tanda' END, "
             "   CASE WHEN m.causa = 'recepcion' THEN concat_ws(' · ', p.razon_social, r.guia_o_documento) END), "
             " t.excepcional, t.anula_a, EXISTS (SELECT 1 FROM traslados_inventario x WHERE x.empresa_id = t.empresa_id AND x.anula_a = t.id) "
             "FROM m JOIN insumos i ON i.empresa_id = m.empresa_id AND i.id = m.insumo_id "
@@ -135,6 +136,7 @@ class Inventario(Abastecimiento):
             "u.nombre, m.lote_id, m.traslado_id, m.baja_id, m.ajuste_id, m.recepcion_id, m.salida_id, "
             "COALESCE(t.nota, b.motivo, a.motivo, "
             "  CASE WHEN m.causa = 'merma' THEN s.referencia END, "
+            "  CASE WHEN m.causa = 'produccion' THEN 'Producción por tanda' END, "
             "  CASE WHEN m.causa = 'recepcion' THEN concat_ws(' · ', p.razon_social, r.guia_o_documento) END, "
             "  CASE WHEN m.causa = 'ajuste' AND a.motivo IS NULL THEN 'Ajuste' END) "
             "FROM movimientos_kardex m "
@@ -155,7 +157,8 @@ class Inventario(Abastecimiento):
             "inventario_inicial": "Inventario inicial", "recepcion": "Compra / entrada",
             "liberacion_cuarentena": "Cuarentena liberada", "traslado": "Traslado",
             "venta": "Venta / receta", "entrega_virtual": "Entrega virtual", "guia_emitida": "Guía de crédito",
-            "merma": "Merma", "ajuste": "Ajuste / producción", "reclamo": "Reclamo", "correccion": "Corrección",
+            "merma": "Merma", "produccion": "Producción", "ajuste": "Ajuste", "reclamo": "Reclamo",
+            "correccion": "Corrección",
         }
         corrido = Decimal(saldo_inicial)
         movimientos = []
@@ -215,17 +218,11 @@ class Inventario(Abastecimiento):
                         nom, uni = self._insumo(empresa_id, insumo_id)
                         raise TransicionInvalida(
                             f"no hay suficiente {nom} en cocina: se necesitan {_cifra(total)} {uni}, hay {_cifra(hay)}")
-                    # Baja operativa (merma de insumos de receta) con motivo de producción.
-                    baja_id = lotes.nuevo_id("BAJ")
-                    self.c.execute(
-                        "INSERT INTO bajas_inventario (empresa_id, id, sucursal_id, ubicacion_id, insumo_id, "
-                        "cantidad, tipo, motivo, actor) VALUES (%s, %s, %s, %s, %s, %s, 'danado', %s, %s)",
-                        (empresa_id, baja_id, sucursal_id, donde, insumo_id, total, motivo, actor.usuario_id),
-                    )
-                    lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, total, "merma", actor.usuario_id,
-                                   baja_id=baja_id, ubicacion_id=donde)
-                    consumidos.append({"insumo_id": insumo_id, "cantidad": str(total), "baja_id": baja_id})
-                # Si el producto terminado también es un insumo, entra a cocina (ajuste sin conteo previo).
+                    # Consumo de producción (no merma): no entra en bajas_inventario ni en «Mermas del día».
+                    lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, total, "produccion",
+                                   actor.usuario_id, ubicacion_id=donde)
+                    consumidos.append({"insumo_id": insumo_id, "cantidad": str(total)})
+                # Si el producto terminado también es un insumo, entra a cocina como ingreso de producción.
                 terminado = None
                 if self.c.execute("SELECT 1 FROM insumos WHERE empresa_id = %s AND id = %s",
                                   (empresa_id, producto_id)).fetchone():
@@ -233,7 +230,7 @@ class Inventario(Abastecimiento):
                     self.c.execute(
                         "INSERT INTO movimientos_kardex (empresa_id, sucursal_id, insumo_id, ubicacion_id, cantidad, "
                         "causa, sin_lote, costo_unitario_clp, actor) "
-                        "VALUES (%s, %s, %s, %s, %s, 'ajuste', true, %s, %s)",
+                        "VALUES (%s, %s, %s, %s, %s, 'produccion', true, %s, %s)",
                         (empresa_id, sucursal_id, producto_id, donde, unidades, costo, actor.usuario_id),
                     )
                     terminado = {"insumo_id": producto_id, "cantidad": str(unidades)}

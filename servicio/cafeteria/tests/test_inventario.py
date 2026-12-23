@@ -153,10 +153,69 @@ def test_produccion_tanda_descuenta_receta_y_no_se_duplica(inv, c, sucursal):  #
     repetida = inv.producir(prod, EMP, sucursal, producto, 3, ubicacion_id="COCINA", clave=clave)
     assert repetida == primera
     assert primera["consumidos"][0]["insumo_id"] == "leche"
+    assert "baja_id" not in primera["consumidos"][0]
     assert Decimal(primera["cantidad"]) == 3
     assert saldos(inv, sucursal) == (0, 14, 14)
     with pytest.raises(TransicionInvalida):
         inv.producir(prod, EMP, sucursal, producto, 20, ubicacion_id="COCINA")
+
+
+@pytest.mark.rf("INV", "RF-075")
+def test_produccion_tanda_es_consumo_de_produccion_no_merma(inv, c, sucursal):  # noqa: F811
+    """Producir por tanda baja insumos y sube terminado como causa=produccion; no suma a mermas del día."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from servicio.cafeteria.inteligencia_interna import InteligenciaInterna
+
+    recibir(inv, sucursal, 100, ubicacion_id="COCINA")
+    producto = f"cafe-{k()[:6]}"
+    # El producto terminado también es un insumo: la tanda debe ingresarlo a cocina.
+    c.execute("INSERT INTO insumos (empresa_id, id, nombre, unidad) VALUES (%s, %s, 'Café preparado', 'u')",
+              (EMP, producto))
+    publicar(inv, c, sucursal, producto, {"leche": 18})
+    adm, prod = actor(c, "u-admin"), actor(c, "u-prod")
+    ger = actor(c, "u-ger")
+    clave = k()
+    primera = inv.producir(prod, EMP, sucursal, producto, 2, ubicacion_id="COCINA", clave=clave)
+    assert inv.producir(prod, EMP, sucursal, producto, 2, ubicacion_id="COCINA", clave=clave) == primera
+    assert saldos(inv, sucursal) == (0, 64, 64)  # 100 - 36 g de leche
+    assert Decimal(primera["terminado"]["cantidad"]) == 2
+    assert saldos(inv, sucursal, producto) == (0, 2, 2)
+
+    causas_leche = c.execute(
+        "SELECT causa, cantidad, baja_id IS NULL FROM movimientos_kardex "
+        "WHERE sucursal_id = %s AND insumo_id = 'leche' AND causa IN ('merma', 'produccion') ORDER BY id",
+        (sucursal,),
+    ).fetchall()
+    assert causas_leche == [("produccion", Decimal("-36"), True)]
+    assert c.execute(
+        "SELECT count(*) FROM bajas_inventario WHERE sucursal_id = %s AND motivo LIKE 'Producción:%%'",
+        (sucursal,),
+    ).fetchone()[0] == 0
+    assert c.execute(
+        "SELECT causa, cantidad FROM movimientos_kardex WHERE sucursal_id = %s AND insumo_id = %s",
+        (sucursal, producto),
+    ).fetchall() == [("produccion", Decimal(2))]
+
+    hoy = datetime.now(ZoneInfo("America/Santiago")).date()
+    assert inv.movimientos(adm, EMP, sucursal, hoy, hoy, tipo="mermas") == []
+    prod_movs = inv.movimientos(adm, EMP, sucursal, hoy, hoy, tipo="produccion", insumo_id="leche")
+    assert [(m["causa"], m["cantidad"]) for m in prod_movs] == [("produccion", Decimal("-36"))]
+    kardex = inv.kardex(adm, EMP, sucursal, "leche", hoy, hoy)
+    assert any(m["causa"] == "produccion" and m["tipo"] == "Producción" for m in kardex["movimientos"])
+    assert not any(m["causa"] == "merma" for m in kardex["movimientos"])
+
+    resumen = InteligenciaInterna(c).resumen_diario(ger, EMP, sucursal, fecha=hoy)
+    assert resumen["mermas_dia"] == {"unidades": 0.0, "movimientos": 0}
+
+    # Merma real (2 clics / baja) sí suma a «Mermas del día».
+    inv.dar_de_baja(adm, EMP, sucursal, "COCINA", "leche", 5, "danado", "se derramó al preparar")
+    resumen2 = InteligenciaInterna(c).resumen_diario(ger, EMP, sucursal, fecha=hoy)
+    assert resumen2["mermas_dia"]["unidades"] == 5.0
+    assert resumen2["mermas_dia"]["movimientos"] >= 1
+    mermas = inv.movimientos(adm, EMP, sucursal, hoy, hoy, tipo="mermas", insumo_id="leche")
+    assert {(m["causa"], m["cantidad"]) for m in mermas} == {("merma", Decimal("-5"))}
 
 
 @pytest.mark.rf("INV", "RF-024", "RF-025")

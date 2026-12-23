@@ -226,7 +226,7 @@ function QueSeGuarda({ productos, hacer }) {
   )
 }
 
-// Reportes (INV §9): inventario y valorización por ubicación, movimientos, traslados, consumos, mermas y ajustes,
+// Reportes (INV §9): inventario y valorización por ubicación, movimientos, traslados, consumos, mermas, producción y ajustes,
 // diferencias del mes y bajas de insumos. Todo se puede descargar para Excel.
 export function Reportes({ sucursal, roles, ejecutar }) {
   const hoy = new Date()
@@ -287,6 +287,7 @@ export function Reportes({ sucursal, roles, ejecutar }) {
               <option value="traslados">Traslados bodega ↔ cocina</option>
               <option value="consumos">Consumos por ventas</option>
               <option value="mermas">Mermas y bajas</option>
+              <option value="produccion">Producción</option>
               <option value="ajustes">Ajustes por conteo</option>
             </select>
           </label>
