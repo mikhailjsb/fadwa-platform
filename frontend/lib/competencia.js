@@ -37,6 +37,15 @@ export function nivelMasAlto(alertas = []) {
 export const ETIQUETA_NIVEL = { ok: 'Al día', atencion: 'Atención', bloqueo: 'Bloqueada' }
 export const ETIQUETA_METODO = { api_oficial: 'API oficial', manual: 'Carga manual', web_publica: 'Web pública', osintgram_experimental: 'Redes (experimental)' }
 
+export function textoTramo(t) {
+  return `${t.dia} ${t.hora} · ${t.publicaciones} ${t.publicaciones === 1 ? 'publicación' : 'publicaciones'} (${String(t.porcentaje).replace('.', ',')} %)`
+}
+
+export function textoHashtag(h) {
+  const v = h.variacion_pct == null ? 'nuevo' : `${h.variacion_pct > 0 ? '+' : ''}${String(h.variacion_pct).replace('.', ',')} %`
+  return `${h.hashtag} · ${h.conteo} ${h.conteo === 1 ? 'vez' : 'veces'} · ${v}`
+}
+
 export function resumenVigilancia(r) {
   if (!r) return ''
   const desc = (r.descubrimiento || []).reduce((n, d) => n + (d.competidores_nuevos || 0), 0)
