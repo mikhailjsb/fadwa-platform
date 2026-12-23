@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido
+- **Descubrimiento de competidores** (#248): 12 s por servidor de mapas y 40 s como tope por categoría (antes 3 × 30 s dejaban el ciclo colgado en Railway); el mensaje distingue «tiempo de espera agotado».
+- **Nombre del competidor** (#250): un sitio registrado por su dominio toma el nombre comercial de su propia página (`og:site_name`, JSON-LD o `<title>` sin «Carta»/«Menú»); nunca pisa un nombre puesto por una persona.
+- **Pruebas HTTP** (#249) de `vigilancia/ejecutar`, `fuentes/aprobar-descubiertas`, `actividad` y `socios/exportar.csv`: permisos por rol, cuerpo inválido, cabeceras del CSV y datos enmascarados.
+- **Reglas de puntos fijadas contra la referencia PHP** (#256): 1 punto por $100, punto = $5, canje en pesos mínimo 200, vigencia 12 meses; el rechazo bajo el mínimo se prueba en el flujo real del POS.
+- **Versión** (#260): `0.11.0`.
+
+## [0.11.0] - 2026-12-23
+
+Vigilancia de mercado automática y propia para cafeterías, Club Fadwa con vencimiento programado y actividad de competidores. Una migración (`0153`, solo un CHECK); no se aplica en producción sin orden.
+
 ### Corregido (fidelización, fidelidad con la referencia PHP)
 - **Vencimiento a 12 meses de calendario:** el lote vencía a 360 días (30 × 12), unos 5 a 6 días antes; ahora usa meses de calendario como `DATE_ADD` del PHP.
 - **Puntos vencidos ya no resucitan:** el canje creaba un «lote puente» con la diferencia entre el saldo y los lotes vigentes, que incluía lo vencido, y le daba 12 meses nuevos. Ahora lo vencido se descuenta con un movimiento inmutable `vencimiento` (migración `0153`, reversible) antes de validar el saldo; el puente solo cubre saldo migrado sin lotes.
