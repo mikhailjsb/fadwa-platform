@@ -70,8 +70,21 @@ test('estados y mensajes', () => {
   assert.equal(estadoMesa(mesa()), 'libre')
   assert.equal(estadoMesa(mesa({ cuenta_id: 'C1' })), 'ocupada')
   assert.equal(estadoMesa(mesa({ activa: false })), 'guardada')
+  assert.equal(estadoMesa(mesa({ por_limpiar: true })), 'por_limpiar')
   assert.match(mensajeSalon(403), /pero no cambiarlo/)
   assert.match(mensajeSalon(409, { detail: '«Mesa 1» tiene una cuenta abierta' }), /cuenta abierta/)
+})
+
+test('estado operativo fino, minutos e insignia Club', async () => {
+  const { estadoOperativo, etiquetaOperativo, textoMinutos, insigniaFidelizacion } = await import('../lib/salon.js')
+  assert.equal(estadoOperativo(mesa({ estado_operativo: 'en_preparacion', cuenta_id: 'C1' })), 'en_preparacion')
+  assert.equal(estadoOperativo(mesa({ por_limpiar: true })), 'por_limpiar')
+  assert.equal(etiquetaOperativo('lista_retiro'), 'Lista')
+  assert.equal(textoMinutos(12), '12 min')
+  assert.equal(textoMinutos(null), null)
+  assert.equal(insigniaFidelizacion(mesa({ fidelizacion: { tipo: 'club' } })), 'Club')
+  assert.equal(insigniaFidelizacion(mesa({ fidelizacion: { tipo: 'nuevo' } })), 'Nuevo')
+  assert.equal(insigniaFidelizacion(mesa()), null)
 })
 
 test('la plantilla real Oficina 14 cabe en 6,20 × 11,40 m y ordena las cinco zonas Fadwa', () => {

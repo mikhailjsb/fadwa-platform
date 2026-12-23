@@ -38,7 +38,7 @@ test('caja en bodega no ve compras ni alertas', () => {
 test('gestión separa productivos y simulación por sección', () => {
   assert.ok(SECCIONES_GESTION.length <= 5)
   const todas = [
-    'inteligencia', 'fidelizacion', 'financiamiento', 'mercado', 'competencia',
+    'inteligencia', 'inteligencia_salon', 'fidelizacion', 'financiamiento', 'mercado', 'competencia',
     'pasarelas', 'tesoreria', 'credito', 'contabilidad', 'operabilidad',
   ]
   const secciones = seccionesGestionVisibles(todas)

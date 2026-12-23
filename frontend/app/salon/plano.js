@@ -2,17 +2,16 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import {
-  ALTO_ETIQUETA_ZONA, colorAmbiente, esPiso, esZona, estadoMesa, etiquetaLegible,
-  mesasEnChoque, mover, ajustar, limitar, redimensionar,
+  ALTO_ETIQUETA_ZONA, colorAmbiente, esPiso, esZona, estadoOperativo, etiquetaLegible,
+  insigniaFidelizacion, mesasEnChoque, mover, ajustar, limitar, redimensionar, textoMinutos,
 } from '../../lib/salon.js'
 import { DibujoObjeto, SillasAlrededor } from './dibujos.js'
 
 function detalleMesa(m, estado) {
-  if (estado === 'ocupada') {
-    if (m.saldo_clp !== null && m.saldo_clp !== undefined) {
-      try { return new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(m.saldo_clp) }
-      catch { return 'ocupada' }
-    }
+  if (estado === 'por_limpiar') return 'por limpiar'
+  if (estado !== 'libre' && estado !== 'guardada') {
+    const mins = textoMinutos(m.minutos_abierta)
+    if (mins) return mins
     return 'ocupada'
   }
   if (m.fusion_de && m.fusion_de.length) return `junta · ${m.asientos}`
@@ -275,23 +274,26 @@ export default function PlanoSalon({
         )
       })}
 
-      {mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined).map((m) => {
+      {mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_y !== undefined).map((m) => {
         const p = posicion('mesa', m.mesa_id, { x: m.pos_x, y: m.pos_y })
         const t = tamanoLive('mesa', m.mesa_id, m.ancho_cm, m.alto_cm)
         const cx = t.ancho / 2
         const cy = t.alto / 2
-        const estado = estadoMesa(m)
+        const estado = estadoOperativo(m)
         const junta = !!(m.fusion_de && m.fusion_de.length)
         const et = etiquetaLegible(m.nombre, t.ancho, Math.max(t.alto * 0.55, 40))
         const fsDet = Math.max(Math.min(t.ancho, t.alto) / 6.2, 11)
         const elegida = seleccionadas.includes(m.mesa_id)
+        const alerta = m.alerta_permanencia || (estado === 'libre' || estado === 'guardada' ? '' : 'normal')
+        const badge = insigniaFidelizacion(m)
+        const ocupada = estado !== 'libre' && estado !== 'guardada'
         return (
           <g key={m.mesa_id} transform={`translate(${p.x} ${p.y}) rotate(${m.rotacion || 0} ${cx} ${cy})`}
-            className={`plano-mesa ${estado}${junta ? ' junta' : ''} ${elegida ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
+            className={`plano-mesa ${ocupada ? 'ocupada' : estado} op-${estado} perm-${alerta}${junta ? ' junta' : ''} ${elegida ? 'elegida' : ''} ${choque.has(m.mesa_id) ? 'choque' : ''} ${editable ? 'movible' : ''}`}
             onPointerDown={(ev) => empezar(ev, 'mesa', m.mesa_id, { ...m, ancho_cm: t.ancho, alto_cm: t.alto })}
             onClick={(ev) => onSeleccionar && onSeleccionar(m.mesa_id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}
             tabIndex={0} role="button"
-            aria-label={`${m.nombre}: ${estado === 'ocupada' ? 'ocupada' : 'libre'}, ${m.asientos} asientos`}
+            aria-label={`${m.nombre}: ${estado}, ${m.asientos} asientos${m.minutos_abierta != null ? `, ${m.minutos_abierta} minutos` : ''}`}
             onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSeleccionar && onSeleccionar(m.mesa_id) } }}
             data-testid={`mesa-${m.mesa_id}`}>
             <title>{m.nombre}</title>
@@ -305,9 +307,17 @@ export default function PlanoSalon({
                   className="plano-nombre" fontSize={et.fs}>{ln}</text>
               ))}
               <text x={cx} y={cy + et.fs * 0.85 + (et.lineas.length > 1 ? et.fs * 0.4 : 0)}
-                textAnchor="middle" className="plano-detalle" fontSize={fsDet}>
+                textAnchor="middle" className={`plano-detalle${alerta === 'ambar' || alerta === 'alerta' ? ' plano-detalle-alerta' : ''}`} fontSize={fsDet}>
                 {detalleMesa(m, estado)}
               </text>
+              {badge && (
+                <g className="plano-club" transform={`translate(${t.ancho - 22}, 6)`} pointerEvents="none">
+                  <circle r="9" className={badge === 'Club' ? 'plano-club-fondo' : 'plano-nuevo-fondo'} />
+                  <text textAnchor="middle" dominantBaseline="central" className="plano-club-texto" fontSize="8">
+                    {badge === 'Club' ? 'C' : 'N'}
+                  </text>
+                </g>
+              )}
             </g>
             {editable && elegida && (
               <Tirador w={t.ancho} h={t.alto}

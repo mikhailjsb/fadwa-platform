@@ -84,6 +84,7 @@ export const SECCIONES_GESTION = [
     nombre: 'Clientes y crecimiento',
     pestanas: [
       ['inteligencia', 'Ventas y márgenes'],
+      ['inteligencia_salon', 'Inteligencia de salón'],
       ['fidelizacion', 'Fidelización y puntos'],
       ['credito', 'Crédito empresas', { simulacion: true }],
       ['mercado', 'Mercado y eventos'],

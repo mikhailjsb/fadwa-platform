@@ -1,13 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, ApiCaida } from '../../lib/api.js'
+import { accion, api, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { pesos } from '../../lib/formato.js'
+import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento,
+  cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, lugarLibre, lugarLibreElemento,
+  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento, textoMinutos,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -31,7 +31,11 @@ export default function Salon() {
   const [nombreDist, setNombreDist] = useState('')
   const [distElegida, setDistElegida] = useState('')
   const [detalleAbierto, setDetalleAbierto] = useState(false)
+  const [resumen, setResumen] = useState(null)
+  const [equipo, setEquipo] = useState([])
+  const [ahora, setAhora] = useState(() => Date.now())
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
   const cargar = useCallback(async (conservar = false) => {
     if (!sucursal) return
@@ -39,10 +43,36 @@ export default function Salon() {
       const r = await api(`/cafeteria/sucursales/${sucursal}/salon`)
       if (r.estado !== 200) return setAviso({ tipo: 'error', texto: mensajeSalon(r.estado, r.datos) })
       setDatos(r.datos)
+      setResumen(r.datos.resumen || null)
       if (!conservar) {
         setMesas(r.datos.mesas)
         setElementos(r.datos.plano ? r.datos.plano.elementos : [])
         if (r.datos.plano) setMedidas({ ancho_cm: r.datos.plano.ancho_cm, alto_cm: r.datos.plano.alto_cm })
+      } else {
+        // Conserva posiciones en edición; actualiza señales en vivo.
+        setMesas((prev) => {
+          const viva = new Map((r.datos.mesas || []).map((m) => [m.mesa_id, m]))
+          return prev.map((m) => {
+            const live = viva.get(m.mesa_id)
+            if (!live) return m
+            return {
+              ...m,
+              cuenta_id: live.cuenta_id,
+              saldo_clp: live.saldo_clp,
+              estado_operativo: live.estado_operativo,
+              abierta_en: live.abierta_en,
+              minutos_abierta: live.minutos_abierta,
+              alerta_permanencia: live.alerta_permanencia,
+              alerta_sla: live.alerta_sla,
+              comensales: live.comensales,
+              atendido_por: live.atendido_por,
+              atendido_nombre: live.atendido_nombre,
+              fidelizacion: live.fidelizacion,
+              tiempos: live.tiempos,
+              por_limpiar: live.por_limpiar,
+            }
+          })
+        })
       }
     } catch (e) {
       setAviso({ tipo: 'error', texto: e instanceof ApiCaida ? 'No hay conexión con el sistema.' : 'Error inesperado.' })
@@ -50,14 +80,36 @@ export default function Salon() {
   }, [sucursal])
   useEffect(() => { cargar() }, [cargar])
 
+  // Polling en vivo (cada 10 s) y tick de minutos cada 30 s.
+  useEffect(() => {
+    if (!sucursal || editar) return undefined
+    const poll = setInterval(() => cargar(true), 10000)
+    const tick = setInterval(() => setAhora(Date.now()), 30000)
+    return () => { clearInterval(poll); clearInterval(tick) }
+  }, [sucursal, editar, cargar])
+
+  useEffect(() => {
+    if (!sucursal || !puedeOperar) return
+    api(`/cafeteria/sucursales/${sucursal}/salon/equipo`).then((r) => {
+      if (r.estado === 200) setEquipo(r.datos.equipo || [])
+    }).catch(() => {})
+  }, [sucursal, puedeOperar])
+
+  // Recalcula minutos en el cliente entre polls.
+  const mesasVivas = useMemo(() => mesas.map((m) => {
+    if (!m.abierta_en) return m
+    const mins = minutosDesde(m.abierta_en, ahora)
+    return mins === null ? m : { ...m, minutos_abierta: mins }
+  }), [mesas, ahora])
+
   const plano = useMemo(() => ({ ancho_cm: medidas.ancho_cm, alto_cm: medidas.alto_cm }), [medidas])
   const lista = cambios(datos ? datos.mesas : [], mesas)
   const planoCambiado = !!datos && (!datos.plano
     || datos.plano.ancho_cm !== medidas.ancho_cm || datos.plano.alto_cm !== medidas.alto_cm || JSON.stringify(datos.plano.elementos) !== JSON.stringify(elementos))
   const sucio = lista.length > 0 || (editar && planoCambiado && !!datos && !!datos.plano)
   const sel = sels.length === 1 ? sels[0] : ''
-  const elegida = mesas.find((m) => m.mesa_id === sel)
-  const elegidas = mesas.filter((m) => sels.includes(m.mesa_id))
+  const elegida = mesasVivas.find((m) => m.mesa_id === sel)
+  const elegidas = mesasVivas.filter((m) => sels.includes(m.mesa_id))
   const union = elegidas.length >= 2 ? cuadroUnion(elegidas) : null
   const setSel = (id) => { setSels(id ? [id] : []); setSelFijo(null); setDetalleAbierto(false) }
   const tocar = (id, junta) => {
@@ -66,6 +118,23 @@ export default function Salon() {
     setSels((a) => ((junta || variasAlTocar) && editar ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : [id]))
   }
   const tocarFijo = (i) => { setSels([]); setSelFijo(i); setDetalleAbierto(false); setMoverFijos(true) }
+
+  async function operarMesa(intencion, ruta, cuerpo, ok) {
+    setOcupado(true)
+    try {
+      const r = await accion(intencion, ruta, cuerpo)
+      if (r.estado === 200) {
+        setAviso({ tipo: 'ok', texto: ok })
+        await cargar(!editar)
+      } else {
+        setAviso({ tipo: 'error', texto: mensajeSalon(r.estado, r.datos) })
+      }
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: e instanceof ApiCaida ? 'No hay conexión con el sistema.' : 'Error inesperado.' })
+    } finally {
+      setOcupado(false)
+    }
+  }
 
   function sacarMesaDelPlano(m) {
     if (m.fusion_de && m.fusion_de.length) return
@@ -296,6 +365,32 @@ export default function Salon() {
         {datos && (datos.plano || editar) && (
           <div className="salon">
             <section className="panel salon-plano">
+              {!editar && resumen && (
+                <div className="salon-resumen" data-testid="salon-resumen" aria-label="Resumen del salón">
+                  <div>
+                    <strong>Ocupación</strong>
+                    <div>{resumen.mesas_ocupadas}/{resumen.mesas_activas} mesas</div>
+                    <span className="chico">{resumen.ocupacion_pct}% del salón</span>
+                  </div>
+                  <div>
+                    <strong>Permanencia</strong>
+                    <div>{resumen.permanencia_promedio_min != null ? `${resumen.permanencia_promedio_min} min` : '—'}</div>
+                    <span className="chico">promedio mesas activas</span>
+                  </div>
+                  <div>
+                    <strong>Espera / servicio</strong>
+                    <div>{resumen.espera_servicio_promedio_min != null ? `${resumen.espera_servicio_promedio_min} min` : '—'}</div>
+                    <span className="chico">sin pedido o en cocina</span>
+                  </div>
+                  {resumen.mesas_por_limpiar > 0 && (
+                    <div>
+                      <strong>Por limpiar</strong>
+                      <div>{resumen.mesas_por_limpiar}</div>
+                      <span className="chico">listas para voltear</span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="fila salon-barra">
                 <h2 style={{ margin: 0 }}>Plano del salón</h2>
                 <span className="esp" />
@@ -332,7 +427,7 @@ export default function Salon() {
                   />
                 )}
                 <div className="plano-contenedor">
-                  <PlanoSalon plano={plano} mesas={mesas} elementos={elementos} seleccionadas={sels} seleccionElemento={selFijo}
+                  <PlanoSalon plano={plano} mesas={editar ? mesas : mesasVivas} elementos={elementos} seleccionadas={sels} seleccionElemento={selFijo}
                     onSeleccionar={tocar} onSeleccionarElemento={editar ? tocarFijo : undefined}
                     editable={editar} editarFijos={editar && moverFijos}
                     onMoverMesa={(id, pos) => cambiar(id, pos)}
@@ -344,6 +439,8 @@ export default function Salon() {
               <ul className="leyenda chico">
                 <li><i className="l-libre" /> Libre</li>
                 <li><i className="l-ocupada" /> Ocupada</li>
+                <li><i className="l-limpiar" /> Por limpiar</li>
+                <li><i className="l-ambar" /> +45 min</li>
                 <li><i className="l-choque" /> Choca</li>
                 <li>{puestas.length} mesas · local {medidas.ancho_cm / 100} × {medidas.alto_cm / 100} m</li>
               </ul>
@@ -373,9 +470,121 @@ export default function Salon() {
                   </div>
                 )}
                 {elegida && !editar && (
-                  <div className="salon-estado">
-                    <p><span className={`insignia ${estadoMesa(elegida) === 'ocupada' ? 'pendiente' : 'ok'}`}>{estadoMesa(elegida) === 'ocupada' ? 'Ocupada' : 'Libre'}</span> · {elegida.asientos} asientos</p>
+                  <div className="salon-estado" data-testid="ficha-mesa-viva">
+                    <p>
+                      <span className={`insignia ${estadoOperativo(elegida) === 'libre' ? 'ok' : 'pendiente'}`}>
+                        {etiquetaOperativo(estadoOperativo(elegida))}
+                      </span>
+                      {' '}· {elegida.comensales != null ? `${elegida.comensales}/` : ''}{elegida.asientos} asientos
+                      {elegida.minutos_abierta != null && <> · {textoMinutos(elegida.minutos_abierta)}</>}
+                    </p>
                     {elegida.cuenta_id && <p className="chico">Saldo por cobrar {pesos(elegida.saldo_clp)}</p>}
+                    {elegida.alerta_sla === 'espera_pedido' && (
+                      <p className="salon-alerta chico">Llevan más de 10 min sin pedido.</p>
+                    )}
+                    {elegida.alerta_sla === 'cocina' && (
+                      <p className="salon-alerta chico">Hay preparación con más de 15 min.</p>
+                    )}
+                    {elegida.fidelizacion?.tipo === 'club' && (
+                      <p className="chico">
+                        <span className="insignia ok">Club Fadwa</span>
+                        {elegida.fidelizacion.club?.nombre ? ` · ${elegida.fidelizacion.club.nombre}` : ''}
+                        {elegida.fidelizacion.club?.visitas_mes != null ? ` · ${elegida.fidelizacion.club.visitas_mes} visitas este mes` : ''}
+                      </p>
+                    )}
+                    {elegida.fidelizacion?.tipo === 'nuevo' && (
+                      <p className="chico"><span className="insignia pendiente">Cliente nuevo</span></p>
+                    )}
+                    {elegida.fidelizacion?.preferencias && (
+                      <p className="chico">Preferencias: {elegida.fidelizacion.preferencias}</p>
+                    )}
+                    {elegida.fidelizacion?.telefono_enmascarado && (
+                      <p className="chico">Celular {elegida.fidelizacion.telefono_enmascarado}</p>
+                    )}
+                    {elegida.tiempos && (
+                      <ul className="chico salon-tiempos" aria-label="Tiempos por etapa">
+                        <li>Apertura: {elegida.tiempos.apertura ? new Date(elegida.tiempos.apertura).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' }) : '—'}</li>
+                        <li>Pedido: {elegida.tiempos.pedido ? 'sí' : (elegida.tiempos.minutos_espera_pedido != null ? `espera ${elegida.tiempos.minutos_espera_pedido} min` : '—')}</li>
+                        <li>Cocina: {elegida.tiempos.cocina ? (elegida.tiempos.listo ? 'lista' : `${elegida.tiempos.minutos_en_cocina ?? '…'} min`) : '—'}</li>
+                        <li>Entrega: {elegida.tiempos.entrega ? 'sí' : '—'}</li>
+                      </ul>
+                    )}
+                    {puedeOperar && elegida.cuenta_id && (
+                      <div className="salon-editor" style={{ marginTop: '.6rem' }}>
+                        <label>Quién atiende
+                          <select
+                            value={elegida.atendido_por || ''}
+                            disabled={ocupado}
+                            onChange={(e) => operarMesa(
+                              `salon-resp-${elegida.mesa_id}`,
+                              `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/responsable`,
+                              { usuario_id: e.target.value || null },
+                              e.target.value ? 'Responsable asignado.' : 'Responsable quitado.',
+                            )}
+                            data-testid="asignar-responsable"
+                          >
+                            <option value="">Sin asignar</option>
+                            {equipo.map((p) => (
+                              <option key={p.usuario_id} value={p.usuario_id}>{p.nombre}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>Comensales
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            defaultValue={elegida.comensales || ''}
+                            disabled={ocupado}
+                            onBlur={(e) => {
+                              const n = Number(e.target.value)
+                              if (!n || n === elegida.comensales) return
+                              operarMesa(
+                                `salon-com-${elegida.mesa_id}`,
+                                `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/comensales`,
+                                { comensales: n },
+                                'Comensales actualizados.',
+                              )
+                            }}
+                            data-testid="fijar-comensales"
+                          />
+                        </label>
+                        <label>Estado
+                          <select
+                            value={estadoOperativo(elegida)}
+                            disabled={ocupado}
+                            onChange={(e) => operarMesa(
+                              `salon-est-${elegida.mesa_id}`,
+                              `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/estado`,
+                              { estado: e.target.value },
+                              'Estado actualizado.',
+                            )}
+                            data-testid="fijar-estado"
+                          >
+                            {['esperando_atencion', 'en_preparacion', 'lista_retiro', 'servida'].map((e) => (
+                              <option key={e} value={e}>{etiquetaOperativo(e)}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                    {puedeOperar && estadoOperativo(elegida) === 'por_limpiar' && (
+                      <button
+                        className="primario"
+                        disabled={ocupado}
+                        onClick={() => operarMesa(
+                          `salon-limpio-${elegida.mesa_id}`,
+                          `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/estado`,
+                          { estado: 'libre' },
+                          'Mesa lista para sentar.',
+                        )}
+                      >
+                        Marcar limpia
+                      </button>
+                    )}
+                    {elegida.atendido_nombre && (
+                      <p className="chico">Atiende: {elegida.atendido_nombre}</p>
+                    )}
                     <a className="boton" href="/caja">Ir a la caja</a>
                   </div>
                 )}

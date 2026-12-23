@@ -356,6 +356,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .plano-mesa rect, .plano-mesa ellipse { fill: var(--paper); stroke: var(--teal); stroke-width: 3.5; filter: drop-shadow(0 2px 4px rgba(54, 33, 20, .08)); }
 .plano-mesa.libre rect, .plano-mesa.libre ellipse { fill: var(--paper); }
 .plano-mesa.ocupada rect, .plano-mesa.ocupada ellipse { fill: var(--teal-light); stroke: var(--teal); }
+.plano-mesa.por_limpiar rect, .plano-mesa.por_limpiar ellipse,
+.plano-mesa.op-por_limpiar rect, .plano-mesa.op-por_limpiar ellipse { fill: #f3ebe0; stroke: var(--muted); }
+.plano-mesa.perm-ambar rect, .plano-mesa.perm-ambar ellipse { stroke: var(--gold); fill: #f6ecd2; }
+.plano-mesa.perm-alerta rect, .plano-mesa.perm-alerta ellipse { stroke: var(--danger); fill: #f6e4e1; }
 .plano-mesa.junta rect, .plano-mesa.junta ellipse { stroke-dasharray: 10 6; }
 .plano-mesa.choque rect, .plano-mesa.choque ellipse { stroke: var(--danger); fill: #f6e4e1; }
 .plano-mesa.elegida rect, .plano-mesa.elegida ellipse { stroke: var(--gold); stroke-width: 7; }
@@ -365,11 +369,34 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .plano-mesa:focus-visible rect, .plano-mesa:focus-visible ellipse { stroke: var(--gold); stroke-width: 7; }
 .plano-nombre { fill: var(--brown); font-weight: 600; font-family: var(--sans), system-ui, sans-serif; pointer-events: none; }
 .plano-detalle { fill: var(--muted); font-family: var(--sans), system-ui, sans-serif; pointer-events: none; }
+.plano-detalle-alerta { fill: #7a5b17; font-weight: 600; }
+.plano-club-fondo { fill: var(--gold); }
+.plano-nuevo-fondo { fill: var(--teal); }
+.plano-club-texto { fill: var(--paper); font-family: var(--sans), system-ui, sans-serif; font-weight: 700; }
 .leyenda { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; margin: .6rem 0 0; }
 .leyenda i { display: inline-block; width: .9rem; height: .9rem; border-radius: 3px; border: 2px solid var(--teal); vertical-align: -2px; margin-right: .3rem; background: var(--paper); }
 .leyenda i.l-ocupada { background: var(--teal-light); }
+.leyenda i.l-limpiar { background: #f3ebe0; border-color: var(--muted); }
+.leyenda i.l-ambar { background: #f6ecd2; border-color: var(--gold); }
 .leyenda i.l-elegida { border-color: var(--gold); border-width: 3px; }
 .leyenda i.l-choque { border-color: var(--danger); background: #f6e4e1; }
+.salon-resumen {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .65rem;
+  margin-bottom: .85rem; padding: .7rem .8rem; background: var(--cream); border: 1px solid var(--line); border-radius: 12px;
+}
+.salon-resumen strong { display: block; font-size: .78rem; color: var(--muted); font-weight: 600; }
+.salon-resumen > div > div { font-size: 1.15rem; color: var(--brown); font-family: var(--serif), Georgia, serif; }
+.salon-tiempos { margin: .35rem 0 0; padding-left: 1.1rem; }
+.mapa-calor { width: 100%; border-collapse: collapse; font-size: .72rem; }
+.mapa-calor th, .mapa-calor td { padding: .2rem; text-align: center; border: 1px solid var(--line); }
+.mapa-calor th { background: var(--cream); color: var(--muted); font-weight: 600; }
+.mapa-calor td.calor-0 { background: var(--paper); }
+.mapa-calor td.calor-1 { background: #e4eeea; }
+.mapa-calor td.calor-2 { background: #c5d9d4; }
+.mapa-calor td.calor-3 { background: #9cbcb4; color: var(--paper); }
+.mapa-calor td.calor-4 { background: var(--teal); color: var(--paper); }
+.mapa-calor td.calor-5 { background: #245e5f; color: var(--paper); }
+.insight-salon { background: var(--paper); border-left: 3px solid var(--gold); padding: .55rem .75rem; margin: .4rem 0; }
 .leyenda i.l-ambiente { border-style: dashed; }
 .leyenda-ambientes { margin-top: .25rem; }
 .colores-ambiente { display: flex; flex-wrap: wrap; gap: .45rem; }
