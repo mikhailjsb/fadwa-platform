@@ -325,6 +325,7 @@ def sincronizar_fuente_oficial(
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
     if metodo == "web_publica" and isinstance(payload, str):
         _nombrar_competidor(mi, empresa_id, fuente_id, url_segura, payload)
+        guardar_contacto(mi, empresa_id, fuente_id, url_segura, payload)
         items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
     else:
         items = parsear_payload_oficial(url_segura, payload)
@@ -336,6 +337,35 @@ def sincronizar_fuente_oficial(
         ) if metodo == "web_publica" else 0
     )
     return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+
+
+def guardar_contacto(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, url: str, html: str) -> bool:
+    """Guarda el contacto comercial del negocio visto en su propia página (IN-04). Solo completa lo que falta o actualiza lo que viene de su
+    sitio (no pisa dirección ni horario de OpenStreetMap); lo que parece personal no se guarda, solo se cuenta. Nunca impide la recolección."""
+    datos = extractor_cafeteria.contacto_comercial(html)
+    if not any(datos[k] for k in ("telefono", "email_comercial", "direccion", "horarios")) and not datos["descartados"]:
+        return False
+    parte = urlparse(url)
+    sitio = f"{parte.scheme}://{parte.hostname}" if parte.hostname else None
+    try:
+        mi.c.execute(
+            "INSERT INTO mi_competidor_perfil (empresa_id, competidor_id, direccion, horarios, telefono, email_comercial, sitio_web, "
+            "contacto_fuente, contacto_capturado_en, contacto_descartado, fuente_perfil, actualizado_en) "
+            "SELECT %s, f.competidor_id, %s, %s, %s, %s, %s, %s, clock_timestamp(), %s, 'sitio_web', clock_timestamp() "
+            "FROM mi_fuentes f WHERE f.empresa_id = %s AND f.id = %s "
+            "ON CONFLICT (empresa_id, competidor_id) DO UPDATE SET "
+            "direccion = COALESCE(mi_competidor_perfil.direccion, EXCLUDED.direccion), "
+            "horarios = COALESCE(mi_competidor_perfil.horarios, EXCLUDED.horarios), "
+            "telefono = COALESCE(EXCLUDED.telefono, mi_competidor_perfil.telefono), "
+            "email_comercial = COALESCE(EXCLUDED.email_comercial, mi_competidor_perfil.email_comercial), "
+            "sitio_web = COALESCE(EXCLUDED.sitio_web, mi_competidor_perfil.sitio_web), "
+            "contacto_fuente = EXCLUDED.contacto_fuente, contacto_capturado_en = clock_timestamp(), "
+            "contacto_descartado = EXCLUDED.contacto_descartado, actualizado_en = clock_timestamp()",
+            (empresa_id, datos["direccion"], datos["horarios"], datos["telefono"], datos["email_comercial"], sitio, url[:300],
+             int(datos["descartados"]), empresa_id, fuente_id))
+        return True
+    except Exception:  # noqa: BLE001 — sin la columna o la tabla (ambiente sin migrar) la recolección sigue
+        return False
 
 
 def _nombrar_competidor(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, url: str, html: str) -> None:
@@ -440,3 +470,48 @@ def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, o
         except Exception:  # noqa: BLE001 — historial no debe tumbar la recolección
             _log.warning("no se pudo guardar el historial de precio de %s", it.get("producto_canonico"), exc_info=True)
     return creadas
+
+
+def vista_previa_fuente(
+    mi: InteligenciaMercado, actor: Actor, empresa_id: str, fuente_id: str,
+    *, fetcher: Callable[[str, str | None], tuple[int, Any]] | None = None,
+) -> dict:
+    """Qué leería el colector de esta fuente, **sin guardar nada**. Es la revisión previa a aprobar (SDD-14: validar permisos y campos):
+    misma política que la recolección (HTTPS, anti-SSRF, robots.txt, tamaño y tiempo acotados) y solo para quien puede aprobar.
+    Un sitio que no se puede leer no es un error: se devuelve el motivo para que la persona decida."""
+    actor.exigir("aprobar_fuente_mercado", empresa_id, None)
+    fila = mi.c.execute("SELECT url, metodo, estado FROM mi_fuentes WHERE empresa_id = %s AND id = %s", (empresa_id, fuente_id)).fetchone()
+    if fila is None:
+        raise NoEncontrado("recurso no encontrado")
+    url, metodo, estado = fila
+    base = {"fuente_id": fuente_id, "url": url, "metodo": metodo, "estado": estado, "guardado": False}
+    mi._auditar(actor, empresa_id, None, "vista_previa_fuente_mercado", "fuente_mercado", fuente_id)
+    if estado not in ("pendiente", "aprobada"):
+        return {**base, "leida": False, "motivo": f"la fuente está {estado}"}
+    if metodo != "web_publica":
+        return {**base, "leida": False, "motivo": "la vista previa solo existe para sitios web públicos"}
+    try:
+        url_segura = validar_url_publica_https(url, resolver_dns=fetcher is None)
+        llamar = fetcher or _fetch_https_texto
+        status, html = llamar(url_segura, None)
+        if status in (401, 403, 429):
+            return {**base, "leida": False, "motivo": f"el sitio respondió HTTP {status}: no permite la lectura automática y no se evade"}
+        if status >= 400 or not isinstance(html, str):
+            return {**base, "leida": False, "motivo": f"el sitio respondió HTTP {status}"}
+        items = _items_cafeteria(url_segura, html, llamar, None, resolver_dns=fetcher is None)
+        nombre = extractor_cafeteria.nombre_comercial(html)
+    except TransicionInvalida as exc:
+        return {**base, "leida": False, "motivo": str(exc)}
+    de_cafeteria = [i for i in items if i.get("en_rubro")]
+    comparables = [i for i in de_cafeteria if i.get("variante_tamano") and i.get("tipo_precio") == "regular"]
+    ejemplos = sorted(de_cafeteria, key=lambda i: (-float(i.get("confianza", 0)), i.get("categoria", ""), i.get("producto_canonico", "")))[:8]
+    util = len(de_cafeteria) >= 5
+    return {
+        **base, "leida": True, "nombre_comercial": nombre or None, "lineas_con_precio": len(items), "de_cafeteria": len(de_cafeteria),
+        "comparables": len(comparables), "veredicto": "util" if util else "pocos_datos",
+        "mensaje": (f"Leería {len(de_cafeteria)} precios de cafetería ({len(comparables)} comparables)." if util
+                    else "Tiene pocos precios de cafetería legibles: aprobarla aportaría poco. Puede ser una carta en imagen o armada con JavaScript."),
+        "ejemplos": [{"producto": i.get("producto_canonico"), "variante": i.get("variante_tamano"), "precio_clp": i.get("precio_clp"),
+                      "tipo_precio": i.get("tipo_precio"), "categoria": i.get("categoria")} for i in ejemplos],
+    }
+

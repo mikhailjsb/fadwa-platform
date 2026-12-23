@@ -364,3 +364,98 @@ def clasificar(nombre: str) -> tuple[str | None, str | None, str | None]:
     canon, categoria = _producto(plano)
     return canon, categoria, _tamano(plano)
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Contacto comercial (IN-04, #201): solo el del NEGOCIO, de su propio sitio. Lo que parece personal se descarta.
+# ---------------------------------------------------------------------------------------------------------------------
+CORREOS_PERSONALES = frozenset({
+    "gmail.com", "googlemail.com", "hotmail.com", "hotmail.es", "hotmail.cl", "outlook.com", "outlook.es", "outlook.cl", "live.com", "live.cl",
+    "msn.com", "yahoo.com", "yahoo.es", "yahoo.cl", "icloud.com", "me.com", "protonmail.com", "proton.me", "gmx.com", "aol.com", "mail.com",
+})
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_MAILTO = re.compile(r"href=[\"']mailto:([^\"'?]+)", re.I)
+_TEL_ENLACE = re.compile(r"href=[\"']tel:([^\"']+)[\"']", re.I)
+_CLAVE_TELEFONO = re.compile(r"(?:tel[eé]fono|tel\.|fono|whats\s?app|reservas?|ll[aá]manos|contacto)\W{0,12}", re.I)
+_TELEFONO_TEXTO = re.compile(r"(?:\+?56[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?)?\d(?:[\s.-]?\d){6,8}")
+
+
+def normalizar_telefono_cl(crudo: str | None) -> str | None:
+    """Teléfono chileno en forma canónica «+56 9 XXXX XXXX» (celular) o «+56 NN NNNNNNN» (fijo); None si no calza."""
+    d = re.sub(r"\D", "", crudo or "")
+    if d.startswith("56") and len(d) in (10, 11):
+        d = d[2:]
+    if len(d) == 9 and d[0] == "9":
+        return f"+56 9 {d[1:5]} {d[5:]}"
+    if len(d) == 9 and d[0] == "2":            # Región Metropolitana: código de área de 1 dígito + 8
+        return f"+56 2 {d[1:5]} {d[5:]}"
+    if len(d) == 9 and d[0] in "345678":       # regiones: código de área de 2 dígitos + 7 (Chillán: 42)
+        return f"+56 {d[:2]} {d[2:]}"
+    return None
+
+
+def _bloques_jsonld(html: str) -> list[dict]:
+    nodos: list[dict] = []
+    for bloque in _JSONLD.findall(html or ""):
+        try:
+            datos = json.loads(unescape(bloque).strip())
+        except (ValueError, TypeError):
+            continue
+        cola = datos if isinstance(datos, list) else [datos]
+        while cola:
+            n = cola.pop(0)
+            if isinstance(n, list):
+                cola.extend(n)
+            elif isinstance(n, dict):
+                nodos.append(n)
+                cola.extend(v for v in n.values() if isinstance(v, (dict, list)))
+    return nodos
+
+
+def contacto_comercial(html: str) -> dict:
+    """Contacto público del negocio extraído de su propia página.
+
+    Devuelve teléfono, correo comercial, dirección y horario cuando existen, y `descartados`: cuántos datos que parecen personales se
+    dejaron fuera (correos de gmail, hotmail…, que el negocio usa como persona y no como empresa). Nunca se infiere ni se completa."""
+    texto = html or ""
+    telefonos: list[str] = []
+    correos: list[str] = []
+    descartados = 0
+    direccion = horario = None
+    for n in _bloques_jsonld(texto):
+        tipos = n.get("@type") if isinstance(n.get("@type"), list) else [n.get("@type")]
+        if not any(x in _TIPOS_NEGOCIO for x in tipos):
+            continue
+        for t_ in ([n.get("telephone")] if isinstance(n.get("telephone"), str) else []):
+            telefonos.append(t_)
+        if isinstance(n.get("email"), str):
+            correos.append(n["email"])
+        addr = n.get("address")
+        if isinstance(addr, dict) and not direccion:
+            partes = [str(addr.get(k) or "").strip() for k in ("streetAddress", "addressLocality")]
+            direccion = ", ".join(p for p in partes if p)[:200] or None
+        elif isinstance(addr, str) and not direccion:
+            direccion = addr.strip()[:200] or None
+        oh = n.get("openingHours")
+        if oh and not horario:
+            horario = (", ".join(str(x) for x in oh) if isinstance(oh, list) else str(oh))[:300]
+    telefonos += _TEL_ENLACE.findall(texto)
+    correos += _MAILTO.findall(texto)
+    limpio = _ETIQUETA.sub(" ", _IGNORADOS.sub(" ", texto))
+    for m in _CLAVE_TELEFONO.finditer(limpio):                       # número escrito en el texto, solo junto a «teléfono», «reservas»…
+        cola = limpio[m.end(): m.end() + 40]
+        c = _TELEFONO_TEXTO.match(cola.strip())
+        if c:
+            telefonos.append(c.group(0))
+    correos += _EMAIL.findall(unescape(limpio))
+    tel = next((x for x in (normalizar_telefono_cl(u) for u in telefonos) if x), None)
+    email = None
+    for c in dict.fromkeys(unescape(x).strip().strip(".,;:").lower() for x in correos):   # sin repetir: el mismo correo sale en mailto y en el texto
+        if not _EMAIL.fullmatch(c):
+            continue
+        if c.rsplit("@", 1)[1] in CORREOS_PERSONALES:
+            descartados += 1
+            continue
+        if email is None:
+            email = c
+    return {"telefono": tel, "email_comercial": email, "direccion": direccion, "horarios": horario, "descartados": descartados}
+

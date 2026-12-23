@@ -6,7 +6,7 @@ import {
   ALTO_ETIQUETA_ZONA, esZona, esPiso, sinChoqueConMesas, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA,
   TIPOS_OBJETO, CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
   ordenarSalonFadwa, siguientePasoCiclo, mesasLibresDestino, mesasConCuenta, resumenCargaGarzon,
-  valorCalorMesa, nivelCalorMesa, fichaSocioRapida, etiquetaOperativo, estadoOperativo,
+  valorCalorMesa, nivelCalorMesa, fichaSocioRapida, etiquetaOperativo, estadoOperativo, textoConfirmarEliminar,
 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
@@ -344,3 +344,20 @@ test('la ficha rápida del Club unifica saldo, vencimiento, visitas y favoritos'
   assert.deepEqual(f.favoritos, ['Té moruno', 'Baklava'])
   assert.equal(f.preferencias, 'sin azúcar')
 })
+
+test('textoConfirmarEliminar nombra la mesa, avisa que es definitivo y qué hacer si tiene historial', () => {
+  const uno = textoConfirmarEliminar([{ nombre: 'Mesa 7' }])
+  assert.match(uno, /^¿Eliminar «Mesa 7»\?/)
+  assert.match(uno, /definitivo/)
+  assert.match(uno, /cuenta abierta o historial no se eliminará nada/)
+  const varias = textoConfirmarEliminar([{ nombre: 'Mesa 7' }, { nombre: 'Mesa 8' }, { nombre: 'Mesa 9' }])
+  assert.match(varias, /^¿Eliminar 3 mesas \(«Mesa 7», «Mesa 8», «Mesa 9»\)\?/)
+  const muchas = textoConfirmarEliminar(Array.from({ length: 8 }, (_, i) => ({ nombre: `M${i}` })))
+  assert.match(muchas, /8 mesas \(.*…\)/)
+})
+
+test('mensajeSalon conserva el detalle del 409 del borrado (cuenta abierta o historial)', () => {
+  assert.equal(mensajeSalon(409, { detail: 'No se eliminó nada. Mesa 7: tiene una cuenta abierta: ciérrala o trasládala primero.' }),
+    'No se eliminó nada. Mesa 7: tiene una cuenta abierta: ciérrala o trasládala primero.')
+})
+

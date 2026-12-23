@@ -1,6 +1,7 @@
 """API de inteligencia de mercado y gobernanza (RF-076..080 y RF-085, SDD-14), prefijo `/cafeteria/mercado`."""
 from __future__ import annotations
 
+import base64
 from datetime import date, datetime
 from typing import Any
 
@@ -8,13 +9,15 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
+from .. import vision
 from ..rutas import comun
 from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
 from .actividad_competencia import ActividadCompetencia
+from .ciclo_comercial import CicloComercial
 from .inteligencia_mercado import InteligenciaMercado
 from .radar_comercial import RadarComercial
-from .vistas_mercado import VistasMercado, informe_a_csv
 from .rutas import _nucleo
+from .vistas_mercado import VistasMercado, informe_a_csv
 
 router = APIRouter(prefix="/cafeteria/mercado")
 
@@ -172,6 +175,13 @@ def registrar_fuente(datos: FuenteNueva, idempotency_key: str | None = Header(de
             campos_permitidos=datos.campos_permitidos, vigencia_hasta=datos.vigencia_hasta,
             es_perfil_personal=datos.es_perfil_personal, clave=clave,
         )
+
+
+@router.get("/fuentes/{fuente_id}/vista-previa")
+def vista_previa(fuente_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Qué leería el colector de esta fuente antes de aprobarla. No guarda nada; solo para quien puede aprobar fuentes."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return colector_mercado.vista_previa_fuente(mi, actor, empresa, fuente_id)
 
 
 @router.post("/fuentes/{fuente_id}/aprobar")
@@ -419,3 +429,139 @@ def radar_cargar_csv(fuente_id: str, datos: CartaCsv,
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
         radar = RadarComercial(mi.c)
         return radar.cargar_csv_carta(mi, actor, empresa, fuente_id, datos.csv)
+
+
+# ------------------------------------------------------------------ Ciclo comercial (Fase 2)
+class CapturaTexto(_Estricto):
+    competidor_id: str = Field(min_length=1, max_length=80)
+    texto: str = Field(min_length=3, max_length=200_000)
+    canal: str = Field(default="carta_fisica", pattern="^(instagram|carta_fisica|delivery|web)$")
+    notas: str = Field(default="", max_length=300)
+
+
+class CapturaImagen(_Estricto):
+    competidor_id: str = Field(min_length=1, max_length=80)
+    contenido_base64: str = Field(min_length=8, max_length=20_000_000)
+    tipo_mime: str = Field(pattern="^(image/jpeg|image/png|image/webp|application/pdf)$")
+    canal: str = Field(default="carta_fisica", pattern="^(instagram|carta_fisica|delivery|web)$")
+    solo_vista_previa: StrictBool = True
+    confirmar: StrictBool = False
+
+
+class DecisionEstado(_Estricto):
+    estado: str = Field(pattern="^(aprobada|en_ejecucion|descartada)$")
+    motivo: str = Field(default="", max_length=300)
+
+
+@router.post("/radar/panel-chillan/sembrar")
+def panel_chillan_sembrar(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.sembrar_panel_chillan(actor, empresa)
+
+
+@router.get("/radar/panel-chillan")
+def panel_chillan_estado(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.panel_chillan_estado(actor, empresa)
+
+
+@router.post("/radar/captura/texto")
+def captura_texto(datos: CapturaTexto, sesion=Depends(comun.requerir_sesion),
+                  conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.captura_texto(
+            actor, empresa, competidor_id=datos.competidor_id, texto=datos.texto,
+            canal=datos.canal, notas=datos.notas,
+        )
+
+
+@router.post("/radar/captura/imagen")
+def captura_imagen(datos: CapturaImagen, sesion=Depends(comun.requerir_sesion),
+                   conexion=Depends(comun.conexion)) -> dict:
+    try:
+        contenido = base64.b64decode(datos.contenido_base64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="el archivo enviado no es válido")
+    if len(contenido) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="el archivo supera el tamaño máximo (10 MB)")
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        try:
+            return cc.captura_imagen(
+                actor, empresa, competidor_id=datos.competidor_id, contenido=contenido,
+                tipo_mime=datos.tipo_mime, canal=datos.canal,
+                solo_vista_previa=datos.solo_vista_previa, confirmar=datos.confirmar,
+            )
+        except vision.VisionNoConfigurada as error:
+            raise HTTPException(
+                status_code=503,
+                detail=str(error) or (
+                    "La lectura automática de imágenes no está habilitada en este ambiente. "
+                    "Usa captura por texto o carga CSV."
+                ),
+            )
+        except vision.VisionFallida as error:
+            raise HTTPException(
+                status_code=422,
+                detail=str(error) or (
+                    "No se pudo leer el archivo; prueba con una foto JPG/PNG nítida "
+                    "o pega el texto de la carta"
+                ),
+            )
+
+
+@router.get("/radar/decisiones")
+def listar_decisiones(
+    sucursal_id: str | None = Query(default=None, max_length=80),
+    estado: str | None = Query(default=None, max_length=40),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.listar_decisiones(actor, empresa, sucursal_id=sucursal_id, estado=estado)
+
+
+@router.post("/radar/decisiones/generar")
+def generar_decisiones(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.generar_decisiones(actor, empresa, sucursal_id)
+
+
+@router.post("/radar/decisiones/{decision_id}/estado")
+def cambiar_estado_decision(
+    decision_id: str, datos: DecisionEstado,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.cambiar_estado(
+            actor, empresa, decision_id, nuevo_estado=datos.estado, motivo=datos.motivo,
+        )
+
+
+@router.post("/radar/decisiones/{decision_id}/medir")
+def medir_decision(
+    decision_id: str,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        return cc.medir(actor, empresa, decision_id)
+
+
+@router.get("/radar/decisiones/{decision_id}/audiencia")
+def audiencia_decision(
+    decision_id: str,
+    formato: str | None = Query(default=None, pattern="^(csv)?$"),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+):
+    with _nucleo(sesion, conexion, CicloComercial) as (cc, actor, empresa):
+        if formato == "csv":
+            return PlainTextResponse(
+                cc.audiencia_csv(actor, empresa, decision_id),
+                media_type="text/csv; charset=utf-8",
+                headers={
+                    "Content-Disposition": f'attachment; filename="audiencia-{decision_id}.csv"',
+                    "Cache-Control": "no-store",
+                },
+            )
+        return cc.audiencia(actor, empresa, decision_id)

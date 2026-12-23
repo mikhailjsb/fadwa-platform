@@ -4,6 +4,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Ciclo comercial cerrado — Fase 2:** migración `0157_ciclo_comercial` (decisiones comerciales, bitácora de transiciones, panel curado de Chillán y canal de captura; reversible, **no se aplica en producción sin orden**). Motor que cruza Competencia + Recetas/Costos + Salón/RevPASH + Club Fadwa para proponer ajustes de precio, combos en hora valle, reactivación del Club y contraofertas a promociones, con impacto en CLP/mes solo cuando hay ventas POS reales. Panel de 9 cafeterías de Chillán con siembra idempotente, captura rápida por texto o foto/PDF (visión con vista previa) y CSV/URL. Subpestaña «Decisiones» por defecto en Competencia, con KPIs, aprobar/ejecutar/medir/descartar y exportación de audiencia Club. Las recomendaciones no cambian precios.
+
+## [0.13.0] - 2026-12-23
+
+Eliminar mesas creadas por error, aprobar o rechazar fuentes una a una con vista previa y contacto comercial público del competidor (migración `0156`, que no se aplica en producción sin orden).
+
+### Agregado
+- **Contacto comercial público del competidor** (IN-04, #201): migración `0156` (teléfono, correo comercial, sitio, fuente, fecha y conteo de datos descartados en `mi_competidor_perfil`; reversible, **no se aplica en producción sin orden**). Al leer el sitio aprobado de un negocio se guardan su teléfono (JSON-LD, enlace `tel:` o junto a «reservas»/«teléfono»), su correo comercial, dirección y horario; **lo que parece personal no se guarda**: los correos de gmail, hotmail, outlook, yahoo, etc. solo se cuentan para revisión humana. No pisa la dirección ni el horario que vienen de OpenStreetMap. Teléfonos chilenos normalizados (+56 9 XXXX XXXX, fijos con su código de área). Se ve en «Competencia» junto al historial de precios y en `GET .../competidores/{id}/informe`.
+
+### Agregado
+- **Aprobar o rechazar fuentes una a una, con vista previa** (#258): `GET /cafeteria/mercado/fuentes/{id}/vista-previa` muestra qué leería el colector de una fuente web (negocio, líneas con precio, precios de cafetería, comparables y 8 ejemplos) **sin guardar nada**, con la misma política que la recolección (HTTPS, anti-SSRF, robots.txt, tamaño y tiempo acotados); un sitio que no deja leer devuelve el motivo y no se evade. Solo para quien puede aprobar fuentes y queda auditado. En «Competencia» cada fuente por aprobar tiene «Ver qué leería», «Aprobar» y «Rechazar» (el rechazo la revoca y las semillas no se vuelven a registrar); «Aprobar todas» sigue disponible.
+
+### Agregado
+- **Eliminar mesas creadas por error** (salón): `DELETE /cafeteria/sucursales/{id}/salon/mesas/{mesa}` y `POST .../mesas/eliminar` (varias, todo o nada; permiso `configurar_estructura`, auditado). Antes solo existía «Quitar del plano», que dejaba la mesa activa en «Mesas sin ubicar» y en el listado de la caja, sin forma de borrarla. Solo se elimina lo que no tiene uso: con cuenta abierta, juntada o con historial (cuentas, QR usado, ciclo de mesa) responde 409, no borra nada y explica qué hacer (guardarla inactiva). En `/salon`: «Eliminar esta mesa», «Eliminar» en cada mesa sin ubicar, «Eliminar las N sin ubicar» y «Eliminar estas N mesas», con confirmación y sin cambios del plano pendientes.
+
 ## [0.12.0] - 2026-12-23
 
 Radar Comercial (Fase 1), Salón y ciencia de datos (Fase 1), competencia estratégica (posición de mercado, cobertura y certificación de fuentes), estado visible de la vigilancia y del barrido, y vigilancia de mercado más robusta. Migraciones `0154_radar_comercial` (#245) y `0155_salon_ciclo_analitica` (#246), ambas con reversión; **no se aplican en producción sin orden explícita de C**. PRs incluidos: #245, #246, #262, #263, #270 y #272; sincronización `main` → `dev` en #271 y en `bd07db4`.

@@ -143,3 +143,55 @@ def test_vistas_http_de_mercado_permisos_formato_y_exportable_seguro(clientes):
     csv = ger.get(f"/cafeteria/mercado/competidores/{comp}/informe?formato=csv")
     assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv") and "attachment" in csv.headers["content-disposition"] and csv.headers["cache-control"] == "no-store"
     assert ger.get(f"/cafeteria/mercado/competidores/{comp}/informe?formato=xml").status_code == 422
+
+
+def test_captura_imagen_http_json_malformado_y_pdf_corrupto_422(clientes, monkeypatch):
+    """Respuesta de visión malformada o PDF ilegible → HTTP 422, nunca 500."""
+    import base64
+
+    from servicio import vision, vision_carta
+
+    adm = clientes["adm"]
+    comp = adm.post(
+        f"{BASE}/competidores",
+        json={"nombre": "Café Visión 422", "categoria": "cafe", "zona": "Chillán"},
+        headers=h(),
+    )
+    assert comp.status_code == 200
+    cid = comp.json()["competidor_id"]
+
+    def _post(contenido: bytes, tipo_mime: str):
+        return adm.post(
+            f"{BASE}/radar/captura/imagen",
+            json={
+                "competidor_id": cid,
+                "contenido_base64": base64.b64encode(contenido).decode(),
+                "tipo_mime": tipo_mime,
+                "solo_vista_previa": True,
+                "confirmar": False,
+            },
+        )
+
+    # Magic bytes no coinciden con JPEG declarado.
+    r_magic = _post(b"esto-no-es-jpeg", "image/jpeg")
+    assert r_magic.status_code == 422
+    assert "No se pudo leer el archivo" in r_magic.json()["detail"]
+
+    # PDF con cabecera válida pero cuerpo corrupto.
+    r_pdf = _post(b"%PDF-1.4\n%corrupto", "application/pdf")
+    assert r_pdf.status_code == 422
+    assert "No se pudo leer el archivo" in r_pdf.json()["detail"]
+
+    # JSON malformado del proveedor (no-dict) → VisionFallida → 422, nunca 500.
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+    def fake_extraer(contenido, tipo_mime, *, proveedor=None, entorno=None):
+        raise vision.VisionFallida(vision_carta.MSG_ARCHIVO_ILEGIBLE)
+
+    monkeypatch.setattr(
+        "servicio.cafeteria.ciclo_comercial.vision_carta.extraer_de_imagen",
+        fake_extraer,
+    )
+    r_json = _post(jpeg, "image/jpeg")
+    assert r_json.status_code == 422
+    assert "No se pudo leer el archivo" in r_json.json()["detail"]

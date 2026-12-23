@@ -323,7 +323,20 @@ class VistasMercado(Nucleo):
                 "precios": precios, "promociones_vistas": promos,
                 "actividad": {"publicaciones_30_dias": int(act[0]), "ultima_captura": act[1].isoformat() if act[1] else None},
                 "calidad": {"senales": int(calidad[0]), "confianza_promedio": round(float(calidad[1]), 2), "aprobadas": int(calidad[2]), "pendientes_de_revision": int(calidad[3])},
-                "contacto": None, "nota_contacto": "El contacto público del negocio aún no se recolecta (IN-04)."}
+                "contacto": self._contacto(empresa_id, competidor_id),
+                "nota_contacto": "Solo contacto del negocio, tomado de su propio sitio aprobado. Los correos personales (gmail, hotmail…) se descartan y se cuentan para revisión."}
+
+    def _contacto(self, empresa_id: str, competidor_id: str) -> dict | None:
+        try:
+            f = self.c.execute(
+                "SELECT direccion, horarios, telefono, email_comercial, sitio_web, contacto_fuente, contacto_capturado_en, contacto_descartado "
+                "FROM mi_competidor_perfil WHERE empresa_id = %s AND competidor_id = %s", (empresa_id, competidor_id)).fetchone()
+        except Exception:  # noqa: BLE001 — ambiente sin migrar
+            return None
+        if f is None or not any(f[:5]) and not f[7]:
+            return None
+        return {"direccion": f[0], "horarios": f[1], "telefono": f[2], "email_comercial": f[3], "sitio_web": f[4], "fuente": f[5],
+                "capturado_en": f[6].isoformat() if f[6] else None, "descartados_por_parecer_personales": int(f[7] or 0)}
 
 
 def informe_a_csv(informe: dict) -> str:

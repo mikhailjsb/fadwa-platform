@@ -7,7 +7,7 @@ import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, ESTADOS_MANUALES_CUENTA, FORMAS, MEDIDA_OBJETO, MODOS_PLANO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, numerarMesas, ordenarSalonFadwa, quitarElemento,
+  lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, numerarMesas, ordenarSalonFadwa, quitarElemento, textoConfirmarEliminar,
   resumenCargaGarzon, siguientePasoCiclo, textoMinutos,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
@@ -460,6 +460,18 @@ export default function Salon() {
     await cargar()
   }
 
+  async function eliminarMesas(aEliminar) {
+    if (!aEliminar.length) return
+    if (sucio) { setAviso({ tipo: 'error', texto: 'Guarda o descarta los cambios del plano antes de eliminar mesas.' }); return }
+    if (!window.confirm(textoConfirmarEliminar(aEliminar))) return
+    const r = await llamar('POST', '/mesas/eliminar', { mesa_ids: aEliminar.map((m) => m.mesa_id) }, null)
+    if (!r) return
+    setAviso({ tipo: 'ok', texto: r.eliminadas.length === 1 ? 'Mesa eliminada. Ya no aparece en el salón ni en la caja.' : `${r.eliminadas.length} mesas eliminadas. Ya no aparecen en el salón ni en la caja.` })
+    setSel(null)
+    setSels([])
+    await cargar()
+  }
+
   async function separar() {
     const r = await llamar('POST', `/mesas/${elegida.mesa_id}/separar`, undefined, null)
     if (!r) return
@@ -687,6 +699,7 @@ export default function Salon() {
                 {editar && elegidas.length > 1 && (
                   <div className="salon-editor" data-testid="panel-juntar">
                     <p className="chico">{elegidas.map((m) => m.nombre).join(' · ')}</p>
+                    <button type="button" className="peligro" onClick={() => eliminarMesas(elegidas)} disabled={ocupado || elegidas.some((m) => m.cuenta_id)} data-testid="eliminar-elegidas">Eliminar estas {elegidas.length} mesas</button>
                     <p>Juntadas ocuparían <strong>{union.ancho} × {union.alto} cm</strong> y sumarían <strong>{Math.min(elegidas.reduce((t, m) => t + m.asientos, 0), 30)} asientos</strong>.</p>
                     {!union.cabe && <p className="salon-alerta">Quedan muy separadas (máximo 4 m): acércalas antes.</p>}
                     {elegidas.some((m) => m.cuenta_id) && <p className="salon-alerta">Hay una cuenta abierta: ciérrala antes de juntar.</p>}
@@ -1125,6 +1138,9 @@ export default function Salon() {
                     </div>
                     {elegida.fusion_de && elegida.fusion_de.length > 0 && (
                       <button onClick={separar} disabled={ocupado || sucio || !!elegida.cuenta_id} data-testid="separar">Separar las {elegida.fusion_de.length} mesas</button>)}
+                    <button type="button" className="peligro" onClick={() => eliminarMesas([elegida])} disabled={ocupado || !!elegida.cuenta_id || (elegida.fusion_de && elegida.fusion_de.length > 0)}
+                      title={elegida.cuenta_id ? 'Tiene una cuenta abierta' : 'Eliminar la mesa definitivamente'} data-testid="eliminar-mesa">Eliminar esta mesa</button>
+                    <p className="chico">Eliminar es definitivo y solo vale para mesas sin uso. Si ya tuvo cuentas, quítala del plano con el basurero y queda inactiva.</p>
                   </div>
                 )}
               </section>
@@ -1199,11 +1215,13 @@ export default function Salon() {
               {fuera.length > 0 && (
                 <section className="panel" data-testid="mesas-sin-ubicar">
                   <h3>Mesas sin ubicar</h3>
-                  <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano.</p>
+                  <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano. Si una la creaste por error, elimínala.</p>
+                  {editar && fuera.length > 1 && <button type="button" className="peligro" onClick={() => eliminarMesas(fuera.filter((m) => !m.cuenta_id))} disabled={ocupado} data-testid="eliminar-todas-sin-ubicar">Eliminar las {fuera.filter((m) => !m.cuenta_id).length} sin ubicar</button>}
                   <ul className="lista">
                     {fuera.map((m) => (
                       <li key={m.mesa_id}><span>{m.nombre}</span>
                         {editar && <button onClick={() => { const p = lugarLibre(puestas, elementos, plano, m.ancho_cm, m.alto_cm); cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y }); setSel(m.mesa_id) }}>Poner en el salón</button>}
+                        {editar && <button type="button" className="peligro" onClick={() => eliminarMesas([m])} disabled={ocupado || !!m.cuenta_id} data-testid={`eliminar-sin-ubicar-${m.mesa_id}`}>Eliminar</button>}
                       </li>))}
                   </ul>
                 </section>

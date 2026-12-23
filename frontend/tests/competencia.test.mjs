@@ -6,7 +6,9 @@ import {
   textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
   textoPosicion, textoCobertura, textoConclusion,
   textoEstadoCorrida, textoDisparadaPor, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
+  textoTipoDecision, textoEstadoDecision, textoImpactoDecision, textoCoberturaPanel,
+  resumenSiembraPanel, resumenCaptura, evidenciaDecisionLineas,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -141,3 +143,80 @@ test('el alta de fuente web pide a api() una clave de idempotencia', () => {
   assert.match(fuente, /clave:\s*claveAltaFuenteWeb\(\)/)
   assert.doesNotMatch(fuente, /headers:\s*\{\s*'Idempotency-Key'/)
 })
+
+test('lineasVistaPrevia: lo que leería, y el motivo cuando no se puede leer', () => {
+  assert.deepEqual(lineasVistaPrevia(null), [])
+  assert.deepEqual(lineasVistaPrevia({ leida: false, motivo: 'robots.txt no permite la consulta automática' }), ['No se pudo leer: robots.txt no permite la consulta automática.'])
+  const l = lineasVistaPrevia({ leida: true, nombre_comercial: 'Café Luna', mensaje: 'Leería 6 precios de cafetería (3 comparables).', lineas_con_precio: 8, de_cafeteria: 6, comparables: 3 })
+  assert.equal(l[0], 'Negocio: Café Luna.')
+  assert.equal(l[1], 'Leería 6 precios de cafetería (3 comparables).')
+  assert.equal(l[2], '8 líneas con precio; 6 de cafetería; 3 con tamaño (comparables).')
+})
+
+test('textoEjemploPrecio', () => {
+  assert.equal(textoEjemploPrecio({ producto: 'Capuccino', variante: 'chico', precio_clp: 2800, tipo_precio: 'regular' }), 'Capuccino chico · $2.800')
+  assert.equal(textoEjemploPrecio({ producto: 'Desayuno / combo', variante: null, precio_clp: 7500, tipo_precio: 'combo' }), 'Desayuno / combo (combo) · $7.500')
+})
+
+test('lineasContacto: solo lo que hay, y avisa de lo descartado por parecer personal', () => {
+  assert.deepEqual(lineasContacto(null), [])
+  assert.deepEqual(lineasContacto({ telefono: '+56 42 2212345', email_comercial: 'hola@cafeluna.cl', descartados_por_parecer_personales: 0 }),
+    ['Teléfono: +56 42 2212345', 'Correo comercial: hola@cafeluna.cl'])
+  const l = lineasContacto({ direccion: 'Arauco 123, Chillán', horarios: 'Mo-Fr 08:30-20:00', sitio_web: 'https://cafeluna.cl', descartados_por_parecer_personales: 2 })
+  assert.equal(l[0], 'Dirección: Arauco 123, Chillán')
+  assert.equal(l[l.length - 1], '2 datos se descartaron por parecer personales (revisar si corresponde).')
+  assert.match(lineasContacto({ descartados_por_parecer_personales: 1 })[0], /^1 dato se descartó por parecer personal /)
+})
+
+test('ciclo comercial: etiquetas en castellano y sin estados técnicos crudos en UI', () => {
+  assert.equal(textoTipoDecision('ajuste_precio'), 'Ajuste de precio')
+  assert.equal(textoTipoDecision('combo_hora_valle'), 'Combo en hora valle')
+  assert.equal(textoTipoDecision('reactivacion_club'), 'Reactivación Club Fadwa')
+  assert.equal(textoTipoDecision('contraoferta_promo'), 'Contraoferta a promoción')
+  assert.equal(textoEstadoDecision('propuesta'), 'Propuesta')
+  assert.equal(textoEstadoDecision('en_ejecucion'), 'En ejecución')
+  assert.equal(textoEstadoDecision('medida'), 'Medida')
+  assert.equal(textoImpactoDecision({ impacto_mensual_estimado_clp: null, base_calculo: 'estimado_sin_pos' }), 'Sin ventas POS aún para estimar monto')
+  assert.equal(textoImpactoDecision({ impacto_mensual_estimado_clp: 120000, base_calculo: 'pos_real' }), '$120.000 / mes')
+  assert.match(textoCoberturaPanel({ competidores_con_precios_vigentes: 3, total_competidores_activos: 9, cobertura_pct: 33.3 }), /3 de 9/)
+  assert.match(resumenSiembraPanel({ creados: 9, ya_existian: 0, total_panel: 9 }), /9 nuevas/)
+  assert.match(resumenCaptura({ precios_guardados: 4, items_con_precio: 4 }), /4 precios guardados/)
+  const ev = evidenciaDecisionLineas({
+    evidencia: {
+      competencia: { mediana_mercado_clp: 3500, muestra: 3 },
+      costo_margen: { costo_receta_clp: 900, margen_actual_pct: 55.5, precio_sugerido_clp: 3500 },
+      salon: { franja_dia: 1, franja_hora: 15 },
+      club: { socios_objetivo_count: 12 },
+    },
+  })
+  assert.ok(ev.some((x) => /mediana/.test(x)))
+  assert.ok(ev.some((x) => /hora valle/i.test(x)))
+  assert.ok(ev.some((x) => /12 socios/.test(x)))
+})
+
+test('la subpestaña Decisiones es la primera y el panel no inventa montos', () => {
+  const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../lib/competencia.js', import.meta.url), 'utf8')
+  assert.match(fuente, /\{ id: 'decisiones', label: 'Decisiones' \}/)
+  assert.match(fuente, /useState\('decisiones'\)/)
+  assert.match(fuente, /Actualizar decisiones/)
+  assert.match(fuente, /Cargar 9 cafeterías de Chillán/)
+  assert.match(fuente, /Captura rápida de carta o promoción/)
+  assert.match(lib, /Sin ventas POS aún para estimar monto/)
+  assert.match(fuente, /textoImpactoDecision/)
+  assert.match(fuente, /Aprobar/)
+  assert.match(fuente, /Pasar a ejecución/)
+  assert.match(fuente, /Medir resultado/)
+  assert.match(fuente, /Exportar CSV/)
+  assert.match(fuente, /Variación de venta en franja/)
+  assert.doesNotMatch(fuente, /delta venta franja/)
+  assert.match(fuente, /WhatsApp/)
+  assert.match(fuente, /'Correo'/)
+  assert.doesNotMatch(fuente, /GEMINI_API_KEY|MERCADO_VIGILANCIA/)
+  assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+/)
+  // Decisiones aparece antes que Resumen en SUBS
+  const iDec = fuente.indexOf("{ id: 'decisiones'")
+  const iRes = fuente.indexOf("{ id: 'resumen'")
+  assert.ok(iDec >= 0 && iRes > iDec)
+})
+
