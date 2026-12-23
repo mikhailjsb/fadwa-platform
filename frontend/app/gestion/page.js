@@ -6,6 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGestionVisibles } from '../../lib/navegacion.js'
 import { PanelInteligencia } from './inteligencia.js'
+import { PanelInteligenciaSalon } from './inteligencia_salon.js'
 import { PanelFidelizacion } from './fidelizacion.js'
 import { PanelFinanciamiento } from './financiamiento.js'
 import { PanelMercado } from './mercado.js'
@@ -75,6 +76,7 @@ export default function Gestion() {
 
   const pestanasPlanas = [
     ['inteligencia', 'Ventas y márgenes'],
+    ['inteligencia_salon', 'Inteligencia de salón'],
     ['fidelizacion', 'Fidelización y puntos'],
     ...(veFinanciamiento ? [['financiamiento', 'Financiamiento']] : []),
     ['mercado', 'Mercado y eventos'],
@@ -171,6 +173,7 @@ export default function Gestion() {
             )}
 
             {pestana === 'inteligencia' && sucursal && <PanelInteligencia sucursal={sucursal} />}
+            {pestana === 'inteligencia_salon' && sucursal && <PanelInteligenciaSalon sucursal={sucursal} />}
             {pestana === 'fidelizacion' && <PanelFidelizacion puedeOperar={puedeOperar} ejecutar={ejecutar} />}
             {pestana === 'financiamiento' && veFinanciamiento && (
               <PanelFinanciamiento puedeGestionar={veFinanciamiento} esGerencia={esGerencia} ejecutar={ejecutar} />

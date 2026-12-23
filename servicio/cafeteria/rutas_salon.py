@@ -11,7 +11,7 @@ import re
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from ..rutas import comun
@@ -40,7 +40,7 @@ TIPOS = TIPOS_ZONA + TIPOS_OBJETO
 # Colores suaves Fadwa (menta/aqua, crema, dorado, terracota): ids estables en el JSON del plano.
 COLORES_AMBIENTE = ("menta", "salvia", "arena", "crema", "lino", "teal_claro", "terracota_suave")
 COLUMNAS = ("mesa_id", "nombre", "pos_x", "pos_y", "ancho_cm", "alto_cm", "forma", "rotacion", "asientos", "activa")
-EXTRA = ("fusion_de", "fusionada_en")
+EXTRA = ("fusion_de", "fusionada_en", "por_limpiar")
 
 
 class Elemento(BaseModel):
@@ -124,7 +124,8 @@ def _auditar(conexion, empresa, sucursal, actor, accion, entidad, entidad_id, da
 
 def _mesas(conexion, empresa, sucursal) -> list[dict]:
     filas = conexion.execute(
-        "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, m.fusion_de, m.fusionada_en, c.id, c.total_clp - c.pagado_clp FROM mesas m "
+        "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, "
+        "m.fusion_de, m.fusionada_en, m.por_limpiar, c.id, c.total_clp - c.pagado_clp FROM mesas m "
         "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id AND c.estado = 'abierta' "
         "WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre", (empresa, sucursal)).fetchall()
     return [dict(zip(COLUMNAS + EXTRA + ("cuenta_id", "saldo_clp"), f)) for f in filas]
@@ -150,11 +151,19 @@ def _siguiente_id(conexion, empresa, sucursal) -> int:
 
 @router.get("")
 def ver_salon(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    with _nucleo(sesion, conexion) as (_, actor, empresa):
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
         actor.exigir("ver", empresa, sucursal_id)
         dist = conexion.execute("SELECT id, nombre, creado_en FROM distribuciones_salon WHERE empresa_id = %s AND sucursal_id = %s ORDER BY nombre", (empresa, sucursal_id)).fetchall()
-        return {"plano": _plano(conexion, empresa, sucursal_id), "mesas": _mesas(conexion, empresa, sucursal_id),
-                "distribuciones": [{"id": i, "nombre": n, "creado_en": c.isoformat()} for i, n, c in dist]}
+        mesas_base = _mesas(conexion, empresa, sucursal_id)
+        mesas = vivo.enriquecer_mesas(actor, empresa, sucursal_id, mesas_base)
+        return {
+            "plano": _plano(conexion, empresa, sucursal_id),
+            "mesas": mesas,
+            "resumen": vivo.resumen_vivo(actor, empresa, sucursal_id, mesas),
+            "distribuciones": [{"id": i, "nombre": n, "creado_en": c.isoformat()} for i, n, c in dist],
+        }
 
 
 @router.put("/plano")
@@ -370,3 +379,119 @@ def borrar_distribucion(sucursal_id: str, distribucion_id: str, sesion=Depends(c
                 raise HTTPException(status_code=404, detail="distribución no encontrada")
             _auditar(conexion, empresa, sucursal_id, actor, "borrar_distribucion", "distribucion", distribucion_id, {"nombre": n[0]})
         return {"borrada": distribucion_id}
+
+
+# --- Operación en vivo (#223): equipo, responsable, estado, comensales, Club ---
+
+class AsignacionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+
+
+class EstadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    estado: Literal[
+        "libre", "esperando_atencion", "en_preparacion", "lista_retiro", "servida", "por_limpiar"
+    ]
+
+
+class ComensalesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    comensales: StrictInt = Field(ge=1, le=30)
+
+
+class ClienteMesaIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    socio_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    telefono: StrictStr | None = Field(default=None, min_length=8, max_length=20)
+    preferencias: StrictStr | None = Field(default=None, max_length=240)
+
+
+@router.get("/equipo")
+def equipo_salon(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return {"equipo": vivo.equipo_salon(actor, empresa, sucursal_id)}
+
+
+@router.get("/socios")
+def buscar_socios_salon(
+    sucursal_id: str,
+    q: str = "",
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Búsqueda de socios del Club para vincular en la ficha de mesa."""
+    from .salon_vivo import SalonVivo
+
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return {"socios": vivo.buscar_socios_club(actor, empresa, sucursal_id, q)}
+
+
+@router.post("/mesas/{mesa_id}/responsable")
+def asignar_responsable(
+    sucursal_id: str,
+    mesa_id: str,
+    datos: AsignacionIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.asignar_responsable(actor, empresa, sucursal_id, mesa_id, datos.usuario_id, clave=clave)
+
+
+@router.post("/mesas/{mesa_id}/estado")
+def fijar_estado_mesa(
+    sucursal_id: str,
+    mesa_id: str,
+    datos: EstadoIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.fijar_estado(actor, empresa, sucursal_id, mesa_id, datos.estado, clave=clave)
+
+
+@router.post("/mesas/{mesa_id}/comensales")
+def fijar_comensales(
+    sucursal_id: str,
+    mesa_id: str,
+    datos: ComensalesIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.fijar_comensales(actor, empresa, sucursal_id, mesa_id, datos.comensales, clave=clave)
+
+
+@router.post("/mesas/{mesa_id}/cliente")
+def vincular_cliente_mesa(
+    sucursal_id: str,
+    mesa_id: str,
+    datos: ClienteMesaIn,
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    from .salon_vivo import SalonVivo
+
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion, SalonVivo) as (vivo, actor, empresa):
+        return vivo.vincular_cliente(
+            actor, empresa, sucursal_id, mesa_id,
+            socio_id=datos.socio_id, telefono=datos.telefono,
+            preferencias=datos.preferencias, clave=clave,
+        )

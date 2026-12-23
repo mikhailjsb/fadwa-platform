@@ -224,6 +224,9 @@ class PedidosPublicos(Nucleo):
                 "VALUES (%s, %s, %s, %s, %s, %s)",
                 (empresa_id, cuenta_id, order_token, telefono, not exige_pago, not exige_pago),
             )
+            # Club Fadwa (#223): si el celular coincide con un socio, la mesa queda marcada como Club.
+            from ..cafeteria.fidelizacion_match import vincular_cuenta_si_club
+            vincular_cuenta_si_club(self.c, empresa_id, cuenta_id, telefono)
             self._auditar(actor, empresa_id, sucursal_id, "recibir_pedido_publico", "cuenta", cuenta_id,
                           datos={"items": items, "total": total, "catalogo_revision": revision,
                                  "mesa_id": mesa_id, "comandas": comandas, "exige_pago": exige_pago,

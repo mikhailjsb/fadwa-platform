@@ -83,7 +83,8 @@ export function cantidadPositiva(v) {
 export const NOMBRE_MOVIMIENTO = {
   inventario_inicial: 'Inventario inicial', recepcion: 'Llegó una compra', liberacion_cuarentena: 'Cuarentena liberada',
   traslado: 'Traslado', venta: 'Venta', entrega_virtual: 'Entrega a cuenta virtual', guia_emitida: 'Guía de crédito',
-  merma: 'Merma o baja', ajuste: 'Ajuste por conteo', reclamo: 'Reclamo', correccion: 'Corrección de lo recibido',
+  merma: 'Merma o baja', produccion: 'Producción', ajuste: 'Ajuste por conteo', reclamo: 'Reclamo',
+  correccion: 'Corrección de lo recibido',
 }
 
 const MIN_MOTIVO = 10
