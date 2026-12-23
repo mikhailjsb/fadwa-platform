@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido
+- **URL de la fuente** (#268): solo el esquema y el dominio pasan a minúsculas; la ruta y los parámetros se conservan (una carta puede estar en `/Carta/Desayunos`), se quita el `/` final y la comprobación de duplicados no distingue mayúsculas.
+- **Arranque de la vigilancia:** las fuentes certificadas del archivo se registran siempre al arrancar, aunque hoy ya hubiera lecturas; antes una versión nueva con fuentes nuevas esperaba a la próxima franja.
+- **«Revisar ahora»** lee al instante las fuentes aprobadas y ya no espera el descubrimiento de mapas (podía tardar minutos y colgar la petición); el descubrimiento sigue en la primera franja del día.
+
 ### Agregado
 - **Posición de mercado y certificación de fuentes** (`GET /cafeteria/mercado/posicion`): por producto y tamaño equivalentes, un precio por competidor (el más reciente), mediana, mínimo y máximo, y dónde está Fadwa (sobre, bajo o en rango ±7 %), con solidez (3 o más competidores = sólida; 2 = baja; 1 = insuficiente) y hallazgos escritos. Deja fuera lo atípico (tortas enteras, bolsas de café). **Cobertura sincera:** cuántos negocios conocidos se ven y por qué falta el resto (sin web, solo red social o delivery, carta ilegible, por aprobar). **Certificación por fuente** (A, B, C, sin datos). Panel en «Competencia» de `/gestion`. Solo informativo: no cambia precios ni carta.
 - **`specs/referencias/fuentes-cafeterias-chillan.csv`:** fuentes certificadas con el colector real (Fuente Alemana, Casa Chocolate, Cioccolata y Santa Fernanda: de 12 sitios probados, 4 entregan precios de cafetería) y las descartadas con su motivo. Las filas `registrar = si` se registran solas como fuentes pendientes; varias URLs de un mismo negocio comparten competidor para que no cuente doble.

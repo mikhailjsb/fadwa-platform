@@ -77,7 +77,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     setOcupado(true)
     setResVigilancia('')
     try {
-      const r = await api(`${BASE}/vigilancia/ejecutar`, { metodo: 'POST', cuerpo: { descubrir: true } })
+      const r = await api(`${BASE}/vigilancia/ejecutar`, { metodo: 'POST', cuerpo: { descubrir: false } })
       setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
     } finally {
@@ -236,7 +236,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       {puedeGestionar && (
         <section className="panel" data-testid="vigilancia">
           <h3>Vigilancia automática de la competencia</h3>
-          <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). No hay captura manual: tú solo apruebas las fuentes nuevas.</p>
+          <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). «Revisar ahora» lee de inmediato las fuentes aprobadas. No hay captura manual: tú solo apruebas las fuentes nuevas.</p>
           {estadoVig && <ul className="lista" data-testid="estado-vigilancia">{lineasEstadoVigilancia(estadoVig).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>}
           <div className="fila">
             <button className="primario" onClick={ejecutarVigilancia} disabled={ocupado} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
