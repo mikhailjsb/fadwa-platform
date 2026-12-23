@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS pasarelas_politica (
 -- Configuración por proveedor chileno. Secretos cifrados; nunca en claro.
 CREATE TABLE IF NOT EXISTS pasarelas_pago (
     empresa_id TEXT NOT NULL REFERENCES empresas(id),
-    proveedor TEXT NOT NULL CHECK (proveedor IN ('getnet', 'webpay', 'mercadopago', 'khipu')),
+    proveedor TEXT NOT NULL CHECK (proveedor IN ('getnet', 'webpay', 'mercadopago', 'khipu', 'flow')),
     activa BOOLEAN NOT NULL DEFAULT false,
     entorno TEXT NOT NULL DEFAULT 'sandbox' CHECK (entorno IN ('sandbox', 'produccion')),
     prioridad INTEGER NOT NULL DEFAULT 100 CHECK (prioridad >= 1 AND prioridad <= 999),

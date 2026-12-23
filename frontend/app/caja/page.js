@@ -515,6 +515,7 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
   useEffect(() => { setBusqueda(''); setAbiertaCat('') }, [cuentaClave])
   const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
   const abierta = detalle.estado === 'abierta'
+  const esperaPagoWeb = detalle.pedido_web === true && detalle.pago_confirmado === false
   const categorias = categoriasCarta(carta)
   const buscando = busqueda.trim().length > 0
   const coincidencias = buscando ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible) : []
@@ -527,6 +528,11 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
         <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
       </div>
       <p className="chico">Total {pesos(detalle.total_clp)} · Pagado {pesos(detalle.pagado_clp)} · Estado: {detalle.estado}</p>
+      {esperaPagoWeb && (
+        <p className="aviso" role="status" data-testid="espera-pago-web">
+          Pedido de internet: espera pago confirmado antes de enviarlo a cocina.
+        </p>
+      )}
       {detalle.estimado && <p className="chico alerta">Hay acciones guardadas sin conexión: los montos son una estimación con los últimos precios conocidos. Al volver internet, el sistema los confirma.</p>}
 
       <ul className="lista">
@@ -540,7 +546,14 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
           </li>
         ))}
       </ul>
-      {abierta && porEnviar > 0 && <button className="primario" onClick={onEnviar} disabled={ocupado}>Enviar {porEnviar} a cocina y barra</button>}
+      {abierta && porEnviar > 0 && !esperaPagoWeb && (
+        <button className="primario" onClick={onEnviar} disabled={ocupado}>Enviar {porEnviar} a cocina y barra</button>
+      )}
+      {abierta && porEnviar > 0 && esperaPagoWeb && (
+        <button className="primario" disabled data-testid="enviar-cocina-bloqueado">
+          Enviar a cocina (pago pendiente)
+        </button>
+      )}
 
       {abierta && (
         <>

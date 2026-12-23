@@ -1,9 +1,17 @@
 """Vistas de solo lectura de la inteligencia de mercado (estado de fuentes, comparativa, alertas, informe). Datos sintéticos; solo con DATABASE_URL_TEST."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
+
+_ZONA_CL = ZoneInfo("America/Santiago")
+
+
+def _hoy_chile() -> date:
+    """Fecha civil de Chile (igual que VistasMercado); evita flake UTC 21:00–24:00 CLT."""
+    return datetime.now(_ZONA_CL).date()
 
 from servicio.cafeteria.inteligencia_mercado import InteligenciaMercado
 from servicio.cafeteria.tests.test_abastecimiento import EMP, URL_SERVIDOR, actor, c, k, sucursal, url  # noqa: F401 - fixtures compartidas
@@ -16,7 +24,7 @@ pytestmark = [pytest.mark.postgres, pytest.mark.skipif(not URL_SERVIDOR, reason=
 def _senal(mi, adm, obs, producto, precio, dias_atras, tipo="regular", variante="250ml", enlace=None, vigencia=None, confianza="0.90"):
     return mi.registrar_senal(adm, EMP, obs, {
         "categoria": "cafe", "producto_nombre": producto, "variante_tamano": variante, "precio_clp": precio, "canal": "carta_web", "tipo_precio": tipo,
-        "fecha_senal": (date.today() - timedelta(days=dias_atras)).isoformat(), "extractor_version": "v1", "confianza": confianza,
+        "fecha_senal": (_hoy_chile() - timedelta(days=dias_atras)).isoformat(), "extractor_version": "v1", "confianza": confianza,
         **({"enlace": enlace} if enlace else {}), **({"vigencia_texto": vigencia} if vigencia else {})})
 
 
@@ -24,13 +32,14 @@ def _senal(mi, adm, obs, producto, precio, dias_atras, tipo="regular", variante=
 def test_panel_de_fuentes_comparativa_alertas_e_informe_solo_leen_y_avisan(c, sucursal):  # noqa: F811
     mi, v = InteligenciaMercado(c), VistasMercado(c)
     adm, ger, caja = actor(c, "u-admin"), actor(c, "u-ger"), actor(c, "u-caja")
+    hoy = _hoy_chile()
     comp = mi.registrar_competidor(adm, EMP, f"Café Norte {sucursal}", "cafe", "Chillán", clave=k())["competidor_id"]
     otro = mi.registrar_competidor(adm, EMP, f"Café Sur {sucursal}", "cafe", "Chillán", clave=k())["competidor_id"]
     f1 = mi.registrar_fuente(adm, EMP, comp, f"https://norte-{sucursal}.example/carta", "manual", "analista", "publico-comercial", uso_comercial=True,
-                             cuota_diaria_items=4, presupuesto_mensual_clp=1000, vigencia_hasta=date.today() + timedelta(days=5), clave=k())["fuente_id"]
+                             cuota_diaria_items=4, presupuesto_mensual_clp=1000, vigencia_hasta=hoy + timedelta(days=5), clave=k())["fuente_id"]
     f2 = mi.registrar_fuente(adm, EMP, otro, f"https://sur-{sucursal}.example/carta", "manual", "analista", "publico-comercial", uso_comercial=True,
-                             vigencia_hasta=date.today() + timedelta(days=90), clave=k())["fuente_id"]
-    mi.registrar_fuente(adm, EMP, otro, f"https://sur-{sucursal}.example/ig", "manual", "analista", "sin-comercial", uso_comercial=False, vigencia_hasta=date.today() + timedelta(days=90), clave=k())
+                             vigencia_hasta=hoy + timedelta(days=90), clave=k())["fuente_id"]
+    mi.registrar_fuente(adm, EMP, otro, f"https://sur-{sucursal}.example/ig", "manual", "analista", "sin-comercial", uso_comercial=False, vigencia_hasta=hoy + timedelta(days=90), clave=k())
     mi.aprobar_fuente(ger, EMP, f1)
     mi.aprobar_fuente(ger, EMP, f2)
     # 3 de 4 ítems de la cuota y 900 de 1000 de presupuesto
@@ -87,7 +96,7 @@ def test_panel_de_fuentes_comparativa_alertas_e_informe_solo_leen_y_avisan(c, su
 
     # --- informe de una página y su exportación
     inf = v.informe_competidor(ger, EMP, comp)
-    assert inf["competidor"]["nombre"].startswith("Café Norte") and inf["fecha_corte"] == date.today().isoformat()
+    assert inf["competidor"]["nombre"].startswith("Café Norte") and inf["fecha_corte"] == hoy.isoformat()
     assert inf["precios"][0]["precio_clp"] == 3000 and inf["precios"][0]["variacion_pct"] == -16.7 and inf["promociones_vistas"][0]["producto"] == "2 cafés"
     assert inf["actividad"]["publicaciones_30_dias"] == 3 and inf["calidad"]["senales"] == 3 and inf["calidad"]["pendientes_de_revision"] == 0
     assert inf["hay_datos_sin_licencia_vigente"] is False and inf["fuentes"][0]["datos_vigentes"] is True and inf["contacto"] is None

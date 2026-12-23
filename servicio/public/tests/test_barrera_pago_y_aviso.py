@@ -59,6 +59,44 @@ def test_pedido_impago_no_obtiene_qr_y_si_tras_confirmar_pago(clientes):
     assert seg["pickupCode"] == liberado["pickupCode"] and seg["status"] == "en_preparacion"
 
 
+def test_enviar_comanda_rechaza_pedido_web_impago_y_acepta_tras_pago(clientes):
+    """Desde caja: POST comandas → 409 si el pedido web sigue impago; 200 tras confirmar pago."""
+    from fastapi.testclient import TestClient
+
+    r = _post(clientes, {"items": [{"id": "espresso", "quantity": 1}], "name": "Caja", "phone": TELEFONO})
+    assert r.status_code == 202
+    token = r.json()["orderToken"]
+    with psycopg.connect(clientes["url"]) as c:
+        cuenta = c.execute(
+            "SELECT cuenta_id FROM pedidos_publicos WHERE empresa_id = %s AND token = %s",
+            (EMP, token),
+        ).fetchone()[0]
+    caja = TestClient(clientes["app"])
+    assert caja.post("/sesion", json={"usuario": "cajera", "clave": "clave-de-prueba-larga-2"}).status_code == 200
+    detalle = caja.get(f"/cafeteria/cuentas/{cuenta}/detalle")
+    assert detalle.status_code == 200
+    assert detalle.json()["pedido_web"] is True and detalle.json()["pago_confirmado"] is False
+    bloqueado = caja.post(
+        f"/cafeteria/cuentas/{cuenta}/comandas",
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert bloqueado.status_code == 409
+    assert "Pago pendiente" in bloqueado.json()["detail"]["detalle"]
+    # Confirmar pago sin liberar comanda automáticamente (solo marca el flag).
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE pedidos_web_contacto SET pago_confirmado = true, pago_confirmado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND token = %s",
+            (EMP, token),
+        )
+    ok = caja.post(
+        f"/cafeteria/cuentas/{cuenta}/comandas",
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert ok.status_code == 200, ok.text
+    assert "comandas" in ok.json() and ok.json()["comandas"]
+
+
 def test_aviso_al_marcar_listo_y_enlace_whatsapp(clientes):
     from fastapi.testclient import TestClient
     from servicio.cafeteria.operacion import Nucleo

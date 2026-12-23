@@ -146,3 +146,76 @@ def test_probar_conexion_y_politica(clientes):
     assert "api_secret" not in prueba.text
     assert "secreto_cifrado" not in prueba.text
     assert prueba.json()["ok"] is True
+
+
+def test_flow_aparece_en_listado_y_se_configura(clientes):
+    adm = clientes["adm-a"]
+    lista = adm.get(BASE)
+    assert lista.status_code == 200
+    proveedores = {p["proveedor"] for p in lista.json()["pasarelas"]}
+    assert {"getnet", "webpay", "mercadopago", "khipu", "flow"} <= proveedores
+    r = adm.post(f"{BASE}/flow", headers=h(), json={
+        "activa": True,
+        "entorno": "sandbox",
+        "credenciales": {"api_key": "flow-key-abcdef", "api_secret": "flow-secret-xyz999"},
+    })
+    assert r.status_code == 200, r.text
+    flow = next(p for p in r.json()["pasarelas"] if p["proveedor"] == "flow")
+    assert flow["activa"] is True and flow["tiene_credenciales"] is True
+    assert flow["webhook_path"] == "/api/v1/public/webhooks/pasarelas/flow"
+    assert "flow-secret" not in r.text
+
+
+def test_secreto_maestro_obligatorio_fuera_de_pruebas_demo(monkeypatch):
+    from servicio.cafeteria import pasarelas as mod
+
+    monkeypatch.delenv("PASARELAS_SECRETO_MAESTRO", raising=False)
+    monkeypatch.setenv("EMPRESA_ES_SINTETICA", "0")
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(mod.ConfiguracionPasarelasIncompleta, match="PASARELAS_SECRETO_MAESTRO"):
+        mod.cifrar_credenciales({"api_key": "abcdefgh"})
+    monkeypatch.setenv("EMPRESA_ES_SINTETICA", "1")
+    blob = mod.cifrar_credenciales({"api_key": "abcdefgh"})
+    assert blob and mod.descifrar_credenciales(blob)["api_key"] == "abcdefgh"
+
+
+def test_webhook_pasarela_valida_firma_y_nunca_404(clientes):
+    import hashlib
+    import hmac
+
+    adm = clientes["adm-a"]
+    secreto = "webhook-secret-flow-xyz999"
+    assert adm.post(f"{BASE}/flow", headers=h(), json={
+        "activa": True,
+        "entorno": "sandbox",
+        "credenciales": {"api_key": "flow-key-abcdef", "api_secret": secreto},
+    }).status_code == 200
+    pub = clientes["adm-a"]  # misma app; el webhook no usa sesión
+    # GET verifica que la URL existe (no 404).
+    assert pub.get("/api/v1/public/webhooks/pasarelas/flow").status_code == 200
+    assert pub.get("/api/v1/public/webhooks/pasarelas/desconocida").status_code == 400
+    cuerpo = b'{"evento":"pago.ok","id":"1"}'
+    # Sin firma → 401
+    sin = pub.post("/api/v1/public/webhooks/pasarelas/flow", content=cuerpo)
+    assert sin.status_code == 401
+    # Firma inválida → 403
+    mala = pub.post(
+        "/api/v1/public/webhooks/pasarelas/flow",
+        content=cuerpo,
+        headers={"X-Fadwa-Signature": "sha256=deadbeef"},
+    )
+    assert mala.status_code == 403
+    firma = hmac.new(secreto.encode(), cuerpo, hashlib.sha256).hexdigest()
+    ok = pub.post(
+        "/api/v1/public/webhooks/pasarelas/flow",
+        content=cuerpo,
+        headers={"X-Fadwa-Signature": f"sha256={firma}"},
+    )
+    assert ok.status_code == 200 and ok.json()["ok"] is True
+    # Inactiva → 403
+    assert adm.post(f"{BASE}/flow", headers=h(), json={"activa": False}).status_code == 200
+    assert pub.post(
+        "/api/v1/public/webhooks/pasarelas/flow",
+        content=cuerpo,
+        headers={"X-Fadwa-Signature": f"sha256={firma}"},
+    ).status_code == 403

@@ -423,6 +423,13 @@ class Nucleo:
             cuenta = self._cuenta(actor, empresa_id, cuenta_id, "enviar_comanda")
 
             def operacion():
+                # Pedido web (#221): no entra a cocina mientras el pago no esté confirmado.
+                web = self.c.execute(
+                    "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+                    (empresa_id, cuenta_id),
+                ).fetchone()
+                if web is not None and not web[0]:
+                    raise TransicionInvalida("Pago pendiente de confirmación")
                 filas = self.c.execute(
                     "SELECT id, estacion FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s AND estado = 'registrada' "
                     "ORDER BY estacion, id",
@@ -854,6 +861,13 @@ class Nucleo:
                               for f in unidades]
         cuenta["pagos"] = [dict(zip(("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "revertido"), f))
                            for f in pagos]
+        web = self.c.execute(
+            "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        if web is not None:
+            cuenta["pedido_web"] = True
+            cuenta["pago_confirmado"] = bool(web[0])
         return cuenta
 
     def pendientes_estacion(self, actor: Actor, empresa_id: str, sucursal_id: str, estacion: str) -> list[dict]:

@@ -1,12 +1,13 @@
 """Configuración de pasarelas de pago seguras (#222).
 
-Proveedores: Getnet, Webpay Plus (Transbank), Mercado Pago y Khipu (transferencia
-verificada). Las credenciales se cifran en BD; GET solo devuelve estado + últimos 4.
+Proveedores: Getnet, Webpay Plus (Transbank), Mercado Pago, Khipu y Flow.
+Las credenciales se cifran en BD; GET solo devuelve estado + últimos 4.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from ..core.permisos import Actor, NoEncontrado
 from .operacion import Nucleo, TransicionInvalida, _id
 
-PROVEEDORES = ("getnet", "webpay", "mercadopago", "khipu")
+PROVEEDORES = ("getnet", "webpay", "mercadopago", "khipu", "flow")
 ENTORNOS = ("sandbox", "produccion")
 
 # Campos de credenciales por proveedor (solo se aceptan estos nombres).
@@ -26,6 +27,7 @@ CAMPOS_POR_PROVEEDOR: dict[str, tuple[str, ...]] = {
     "webpay": ("commerce_code", "api_key", "api_secret"),
     "mercadopago": ("public_key", "access_token"),
     "khipu": ("receiver_id", "secret"),
+    "flow": ("api_key", "api_secret"),
 }
 
 NOMBRES_UI = {
@@ -33,6 +35,7 @@ NOMBRES_UI = {
     "webpay": "Webpay Plus (Transbank)",
     "mercadopago": "Mercado Pago",
     "khipu": "Transferencia verificada (Khipu)",
+    "flow": "Flow",
 }
 
 _SECRETOS_CLAVE = frozenset({
@@ -45,11 +48,27 @@ class CredencialesIncompletas(TransicionInvalida):
     """Faltan credenciales o el formato no pasa la prueba de configuración."""
 
 
+class ConfiguracionPasarelasIncompleta(RuntimeError):
+    """Falta PASARELAS_SECRETO_MAESTRO fuera de pruebas/demo."""
+
+
+def _entorno_prueba_o_demo() -> bool:
+    """Permite secreto demo solo en pruebas/demo/desarrollo sintético."""
+    if (os.environ.get("EMPRESA_ES_SINTETICA") or "").strip() == "1":
+        return True
+    app_env = (os.environ.get("APP_ENV") or os.environ.get("FADWA_ENV") or "").strip().lower()
+    return app_env in ("test", "testing", "demo", "development", "dev")
+
+
 def _clave_fernet() -> bytes:
     """Clave Fernet desde PASARELAS_SECRETO_MAESTRO (urlsafe 32 bytes o texto derivable)."""
     crudo = (os.environ.get("PASARELAS_SECRETO_MAESTRO") or "").strip()
     if not crudo:
-        # Entornos de prueba / demo sin secreto dedicado: derivado estable y no productivo.
+        if not _entorno_prueba_o_demo():
+            raise ConfiguracionPasarelasIncompleta(
+                "Falta PASARELAS_SECRETO_MAESTRO: configuración requerida fuera de pruebas/demo"
+            )
+        # Solo pruebas/demo: derivado estable y no productivo.
         crudo = "fadwa-pasarelas-demo-no-usar-en-produccion"
     try:
         # Si ya es una clave Fernet válida (44 chars urlsafe), úsala.
@@ -311,6 +330,55 @@ class Pasarelas(Nucleo):
             (empresa_id,),
         ).fetchone()
         return bool(fila[0]) if fila else True
+
+    def recibir_webhook(self, empresa_id: str, proveedor: str, cuerpo: bytes,
+                        firma: str | None) -> dict:
+        """Receptor controlado: valida proveedor, activación y firma HMAC; nunca 404."""
+        if proveedor not in PROVEEDORES:
+            raise TransicionInvalida("proveedor de pasarela no admitido")
+        self._asegurar_filas(empresa_id)
+        fila = self.c.execute(
+            "SELECT activa, tiene_credenciales, secreto_cifrado FROM pasarelas_pago "
+            "WHERE empresa_id = %s AND proveedor = %s",
+            (empresa_id, proveedor),
+        ).fetchone()
+        if fila is None:
+            raise TransicionInvalida("proveedor de pasarela no admitido")
+        activa, tiene, blob = fila
+        if not activa:
+            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="pasarela inactiva")
+            raise PermissionError("pasarela inactiva")
+        if not firma or not str(firma).strip():
+            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="firma ausente")
+            raise PermissionError("firma ausente")
+        creds = descifrar_credenciales(blob)
+        secreto = (
+            creds.get("api_secret") or creds.get("access_token") or creds.get("secret") or ""
+        ).strip()
+        if not secreto or not tiene:
+            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="sin credenciales")
+            raise PermissionError("pasarela sin credenciales para verificar firma")
+        esperada = hmac.new(secreto.encode("utf-8"), cuerpo or b"", hashlib.sha256).hexdigest()
+        recibida = str(firma).strip()
+        if recibida.lower().startswith("sha256="):
+            recibida = recibida.split("=", 1)[1].strip()
+        if not hmac.compare_digest(esperada, recibida):
+            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="firma inválida")
+            raise PermissionError("firma inválida")
+        self._registrar_webhook(empresa_id, proveedor, ok=True, detalle="recibido")
+        return {"ok": True, "proveedor": proveedor, "recibido": True}
+
+    def _registrar_webhook(self, empresa_id: str, proveedor: str, *, ok: bool, detalle: str) -> None:
+        self.c.execute(
+            "UPDATE pasarelas_pago SET ultimo_webhook_en = clock_timestamp(), "
+            "ultimo_webhook_ok = %s, ultimo_webhook_detalle = %s WHERE empresa_id = %s AND proveedor = %s",
+            (ok, detalle[:240], empresa_id, proveedor),
+        )
+        self.c.execute(
+            "INSERT INTO pasarelas_auditoria (empresa_id, proveedor, actor_id, accion, detalle) "
+            "VALUES (%s, %s, NULL, 'webhook', %s)",
+            (empresa_id, proveedor, json.dumps({"ok": ok, "detalle": detalle}, ensure_ascii=False)),
+        )
 
     def _asegurar_filas(self, empresa_id: str) -> None:
         self.c.execute(

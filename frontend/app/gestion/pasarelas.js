@@ -24,6 +24,10 @@ const CAMPOS = {
     ['receiver_id', 'ID receptor'],
     ['secret', 'Secreto'],
   ],
+  flow: [
+    ['api_key', 'API key'],
+    ['api_secret', 'API secret'],
+  ],
 }
 
 function copiar(texto) {

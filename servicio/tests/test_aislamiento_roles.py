@@ -42,7 +42,11 @@ RX_ROL = re.compile(
 SIN_ROL_A_PROPOSITO = {
     ("POST", "/cuenta/2fa"), ("POST", "/cuenta/2fa/activar"), ("DELETE", "/cuenta/2fa"),  # su propia cuenta
 }
-PUBLICAS = {("POST", "/sesion"), ("DELETE", "/sesion"), ("POST", "/auth/google/totp")}
+PUBLICAS = {
+    ("POST", "/sesion"), ("DELETE", "/sesion"), ("POST", "/auth/google/totp"),
+    # Webhook de pasarelas: autenticación por firma HMAC, no por sesión (#222).
+    ("POST", "/api/v1/public/webhooks/pasarelas/{proveedor}"),
+}
 # Operaciones que solo administración puede hacer.
 SOLO_ADMIN = [
     ("POST", r"^/usuarios$"), ("POST", r"^/usuarios/[^/]+/email$"), ("POST", r"^/usuarios/[^/]+/rol$"),
