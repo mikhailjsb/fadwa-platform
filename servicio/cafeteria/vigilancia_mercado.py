@@ -32,7 +32,7 @@ from psycopg.types.json import Jsonb
 
 from ..core.permisos import Actor, Denegado, Membresia
 from . import colector_mercado, descubrimiento_mercado
-from .inteligencia_mercado import InteligenciaMercado
+from .inteligencia_mercado import InteligenciaMercado, normalizar_url_fuente
 from .operacion import TransicionInvalida, _id
 
 _log = logging.getLogger("servicio.vigilancia_mercado")
@@ -102,7 +102,7 @@ def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, s
         negocio, url = item if isinstance(item, (tuple, list)) else (None, item)
         if not descubrimiento_mercado.es_sitio_propio(url) or not url.lower().startswith("https://"):
             continue
-        if mi.c.execute("SELECT 1 FROM mi_fuentes WHERE empresa_id = %s AND url = %s", (empresa_id, url.strip().lower().rstrip("/"))).fetchone():
+        if mi.c.execute("SELECT 1 FROM mi_fuentes WHERE empresa_id = %s AND lower(url) = lower(%s)", (empresa_id, normalizar_url_fuente(url))).fetchone():
             continue  # mismo criterio de normalización que `registrar_fuente`
         clave = hashlib.sha256(url.encode()).hexdigest()[:16]
         nombre = negocio or (urlparse(url).hostname or url).removeprefix("www.")
@@ -289,6 +289,10 @@ def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: t
                 if primera_vez:
                     ultimo = ultimo_horario(ahora, horarios)
                     with psycopg.connect(database_url, autocommit=True) as conexion:
+                        # Registrar las fuentes certificadas es barato (sin red) y no depende de si hoy ya hubo lecturas:
+                        # una versión nueva puede traer fuentes nuevas y no deben esperar a la próxima franja.
+                        if urls_semilla:
+                            registrar_semillas(InteligenciaMercado(conexion), actor_sistema(empresa_id), empresa_id, urls_semilla, zona)
                         if not _hay_recoleccion_desde(conexion, empresa_id, ultimo):
                             _correr(conexion, empresa_id, zona, categorias, descubrir=True, urls_semilla=urls_semilla)
                 primera_vez = False
