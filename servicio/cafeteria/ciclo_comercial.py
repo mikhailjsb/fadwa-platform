@@ -37,6 +37,13 @@ PASO_MAX_PRECIO_PCT = 8                  # un ajuste de precio sube a lo más 8 
 ESCENARIOS_ELASTICIDAD = (0.0, -0.5, -1.0)   # cuánto cae la demanda por cada 1 % de alza; sin dato real se muestra sensibilidad (RF-081)
 UPLIFT_FRANJA_VALLE_PCT = 15             # venta extra supuesta en una franja valle con combo
 RETORNO_SOCIOS_CLUB_PCT = 30             # socios en pausa que se supone vuelven una vez en el mes
+# Ingeniería de menú (Kasavana-Smith): sin ventas y costos suficientes no se clasifica nada.
+MENU_MIN_PRODUCTOS = 4                   # menos de 4 productos con costo y ventas no permite comparar
+MENU_MIN_UNIDADES = 50                   # y menos de 50 unidades en 30 días es ruido, no mezcla de ventas
+MENU_REGLA_POPULAR = 0.7                 # popular = al menos el 70 % de lo que le tocaría en un reparto parejo
+MENU_ALZA_MAX_PCT = 10                   # alza de un producto de alta rotación y bajo margen: a lo más +10 %, en múltiplos de $100
+UPLIFT_PUZZLE_PCT = 15                   # ventas extra supuestas al empujar un producto de buen margen que se vende poco
+MENU_MAX_POR_CLASE = 2                   # a Gerencia no se le entregan listas: lo más relevante de cada grupo
 TRANSICIONES = {
     "propuesta": ("aprobada", "descartada"),
     "aprobada": ("en_ejecucion", "descartada"),
@@ -49,6 +56,7 @@ ETIQUETA_TIPO = {
     "combo_hora_valle": "Combo en hora valle",
     "reactivacion_club": "Reactivación Club Fadwa",
     "contraoferta_promo": "Contraoferta a promoción",
+    "ingenieria_menu": "Ingeniería de menú",
 }
 ETIQUETA_ESTADO = {
     "propuesta": "Propuesta",
@@ -188,6 +196,37 @@ def ratio_margen(productos: list[dict]) -> float | None:
     peso = lambda p: max(int(p.get("unidades_vendidas") or 0), 1)  # noqa: E731
     den = sum(p["precio_neto_clp"] * peso(p) for p in util)
     return sum(p["margen_clp"] * peso(p) for p in util) / den if den else None
+
+
+def clasificar_menu(productos: list[dict]) -> dict:
+    """Ingeniería de menú. Cada producto (con costo de receta y ventas) cae en uno de cuatro grupos:
+    estrella (popular y de margen alto), caballo (popular, margen bajo), puzzle (poco popular, margen alto) o perro (ambos bajos).
+    Popular = vende al menos MENU_REGLA_POPULAR del reparto parejo; margen alto = margen neto unitario sobre el promedio ponderado por unidades.
+    Devuelve {} si no hay datos suficientes: mejor no clasificar que clasificar con ruido."""
+    util = [p for p in productos if p.get("margen_clp") is not None and int(p.get("unidades_vendidas") or 0) > 0]
+    total = sum(int(p["unidades_vendidas"]) for p in util)
+    if len(util) < MENU_MIN_PRODUCTOS or total < MENU_MIN_UNIDADES:
+        return {}
+    promedio = sum(p["margen_clp"] * int(p["unidades_vendidas"]) for p in util) / total
+    umbral = MENU_REGLA_POPULAR * total / len(util)
+    margen_total = sum(p["margen_clp"] * int(p["unidades_vendidas"]) for p in util)
+    filas = []
+    for p in util:
+        u = int(p["unidades_vendidas"])
+        popular, alto = u >= umbral, p["margen_clp"] >= promedio
+        clase = ("estrella" if alto else "caballo") if popular else ("puzzle" if alto else "perro")
+        filas.append({**p, "clase": clase, "participacion_ventas_pct": round(u * 100 / total, 1),
+                      "participacion_margen_pct": round(p["margen_clp"] * u * 100 / margen_total, 1) if margen_total else None,
+                      "margen_vs_promedio_pct": round((p["margen_clp"] - promedio) * 100 / promedio, 1) if promedio else None})
+    return {"productos": filas, "margen_promedio_clp": round(promedio), "umbral_popular_unidades": round(umbral, 1), "unidades_total": total}
+
+
+def escalon_menu(precio: int) -> int | None:
+    """Siguiente múltiplo de $100 sobre el precio, solo si el alza no pasa de MENU_ALZA_MAX_PCT. En productos baratos un escalón de $100 es
+    demasiado alza y no se propone."""
+    precio = int(precio)
+    nuevo = (precio // 100 + 1) * 100
+    return nuevo if precio > 0 and (nuevo - precio) * 100 <= precio * MENU_ALZA_MAX_PCT else None
 
 
 def unidades_de_equilibrio(sacrificio_mensual_clp: int, margen_unitario_clp: int) -> int | None:
@@ -769,7 +808,7 @@ class CicloComercial(Nucleo):
                 "socios_objetivo_count": r[12],
                 "impacto_mensual_estimado_clp": r[13],
                 "base_calculo": r[14],
-                "requiere_datos_pos": r[14] == "estimado_sin_pos" or r[13] is None,
+                "requiere_datos_pos": r[14] == "estimado_sin_pos",
                 "evidencia": r[15] or {},
                 "baseline": r[16] or {},
                 "resultado_real": r[17],
@@ -820,6 +859,7 @@ class CicloComercial(Nucleo):
                 (self._gen_combo_hora_valle, "combo_hora_valle"),
                 (self._gen_reactivacion_club, "reactivacion_club"),
                 (self._gen_contraoferta_promo, "contraoferta_promo"),
+                (self._gen_ingenieria_menu, "ingenieria_menu"),
             ):
                 n_c, n_a = fn(actor, empresa_id, sucursal_id)
                 creadas += n_c
@@ -1248,6 +1288,88 @@ class CicloComercial(Nucleo):
                 actualizadas += 1
             if creadas + actualizadas >= 5:
                 break
+        return creadas, actualizadas
+
+    def _gen_ingenieria_menu(self, actor: Actor, empresa_id: str, sucursal_id: str) -> tuple[int, int]:
+        """Qué empujar, qué subir y qué revisar en la carta, solo con costo de receta y ventas propias. Sin datos suficientes no propone nada."""
+        carta = self._radar()._carta_y_ventas(empresa_id, sucursal_id)
+        menu = clasificar_menu(carta)
+        if not menu:
+            return 0, 0
+        neto = self._neto()
+        prom = menu["margen_promedio_clp"]
+        con_ajuste_activo = {
+            r[0] for r in self.c.execute(
+                "SELECT producto_id FROM mi_decisiones_comerciales WHERE empresa_id = %s AND sucursal_id = %s AND tipo = 'ajuste_precio' "
+                "AND estado IN ('propuesta', 'aprobada', 'en_ejecucion') AND producto_id IS NOT NULL", (empresa_id, sucursal_id)).fetchall()
+        }
+        por_clase: dict[str, list[dict]] = {"caballo": [], "puzzle": [], "perro": []}
+        for p in menu["productos"]:
+            if p["clase"] in por_clase:
+                por_clase[p["clase"]].append(p)
+        creadas = actualizadas = 0
+
+        def guardar(p: dict, **campos) -> None:
+            nonlocal creadas, actualizadas
+            _, creada = self._upsert_decision(
+                empresa_id, sucursal_id=sucursal_id, tipo="ingenieria_menu", producto_id=p["producto_id"],
+                dedup_clave=f"ingenieria_menu:{sucursal_id}:{p['producto_id']}:{p['clase']}", **campos)
+            creadas, actualizadas = (creadas + 1, actualizadas) if creada else (creadas, actualizadas + 1)
+
+        def base_evidencia(p: dict, **extra) -> dict:
+            return {"competencia": {}, "salon": {}, "club": {}, "costo_margen": {
+                "producto_id": p["producto_id"], "precio_actual_clp": p["precio_clp"], "precio_neto_clp": p["precio_neto_clp"],
+                "costo_receta_clp": p["costo_receta_clp"], "margen_actual_clp": p["margen_clp"], "margen_actual_pct": p["margen_pct"],
+                "clase_menu": p["clase"], "participacion_ventas_pct": p["participacion_ventas_pct"],
+                "participacion_margen_pct": p["participacion_margen_pct"], "margen_vs_promedio_pct": p["margen_vs_promedio_pct"],
+                "margen_promedio_carta_clp": prom, "unidades_30d": int(p["unidades_vendidas"]), **extra}}
+
+        # Caballos de batalla: se venden mucho y dejan poco → un escalón de precio, con sensibilidad de la demanda.
+        propuestas = []
+        for p in sorted(por_clase["caballo"], key=lambda x: -(prom - x["margen_clp"]) * int(x["unidades_vendidas"])):
+            if p["producto_id"] in con_ajuste_activo:
+                continue                                     # ya hay una propuesta de precio basada en el mercado: no se duplica
+            nuevo = escalon_menu(int(p["precio_clp"]))
+            if nuevo is None:
+                continue
+            esc = escenarios_margen_precio(int(p["precio_clp"]), nuevo, int(p["costo_receta_clp"]), int(p["unidades_vendidas"]), neto)
+            if esc[-0.5] <= 0:
+                continue
+            propuestas.append((p, nuevo, esc))
+        for p, nuevo, esc in propuestas[:MENU_MAX_POR_CLASE]:
+            u = int(p["unidades_vendidas"])
+            guardar(
+                p, titulo=f"Subir {p['nombre']}: se vende mucho y deja poco",
+                resumen=(f"{p['nombre']} es el {p['participacion_ventas_pct']} % de las unidades vendidas en 30 días, pero deja {p['margen_clp']} CLP netos por unidad "
+                         f"({abs(p['margen_vs_promedio_pct'])} % bajo el promedio de la carta, {prom} CLP). Un solo escalón, de {p['precio_clp']} a {nuevo} CLP, "
+                         f"deja entre {esc[-1.0]} y {esc[0.0]} CLP netos más al mes según cuánto baje la demanda. Es una estimación, no una predicción."),
+                accion=f"Revisar y aprobar subir {p['nombre']} de {p['precio_clp']} a {nuevo} CLP (con IVA) y medir las unidades en 30 días.",
+                prioridad=1, impacto=esc[-1.0], base_calculo="pos_real",
+                evidencia=base_evidencia(p, precio_sugerido_clp=nuevo, escenarios_margen_neto_mensual_clp={str(k): v for k, v in esc.items()},
+                                         supuestos={"alza_max_pct": MENU_ALZA_MAX_PCT, "elasticidades": list(ESCENARIOS_ELASTICIDAD)}))
+
+        # Puzzles: dejan mucho y se venden poco → empujarlos junto a lo popular. El alza de ventas es un supuesto, y se dice.
+        for p in sorted(por_clase["puzzle"], key=lambda x: -x["margen_clp"])[:MENU_MAX_POR_CLASE]:
+            u = int(p["unidades_vendidas"])
+            impacto = int(round(u * UPLIFT_PUZZLE_PCT / 100 * p["margen_clp"]))
+            guardar(
+                p, titulo=f"Empujar {p['nombre']}: deja mucho y se vende poco",
+                resumen=(f"{p['nombre']} deja {p['margen_clp']} CLP netos por unidad ({p['margen_vs_promedio_pct']} % sobre el promedio de la carta, {prom} CLP) "
+                         f"pero es solo el {p['participacion_ventas_pct']} % de las unidades. Si se ofrece junto a un producto popular y sus ventas suben {UPLIFT_PUZZLE_PCT} %, "
+                         f"el margen neto sube cerca de {impacto} CLP al mes. Es un supuesto: la medición real dirá cuánto sube."),
+                accion=f"Ofrecer {p['nombre']} en el combo, en la sugerencia de caja o en la barra, y medir las unidades en 30 días.",
+                prioridad=2, impacto=impacto, base_calculo="pos_real",
+                evidencia=base_evidencia(p, supuestos={"uplift_ventas_pct": UPLIFT_PUZZLE_PCT}))
+
+        # Perros: venden poco y dejan poco → revisar. No se inventa un monto: depende de merma y complejidad, que aún no se miden.
+        for p in sorted(por_clase["perro"], key=lambda x: (x["participacion_margen_pct"] or 0))[:MENU_MAX_POR_CLASE]:
+            guardar(
+                p, titulo=f"Revisar {p['nombre']}: se vende poco y deja poco",
+                resumen=(f"{p['nombre']} es el {p['participacion_ventas_pct']} % de las unidades y aporta el {p['participacion_margen_pct']} % del margen neto, "
+                         f"con {p['margen_clp']} CLP por unidad (promedio {prom}). Opciones: rehacer la receta, subir el precio o retirarlo de la carta. "
+                         f"No se estima un monto: depende de la merma y de la complejidad que ahorraría, que todavía no se miden."),
+                accion=f"Decidir con cocina si se rehace la receta, se sube el precio o se retira {p['nombre']}.",
+                prioridad=3, impacto=None, base_calculo="pos_real", evidencia=base_evidencia(p))
         return creadas, actualizadas
 
     # ------------------------------------------------------------------ Transiciones y medición

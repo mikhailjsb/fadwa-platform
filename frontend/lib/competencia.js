@@ -211,6 +211,7 @@ export const ETIQUETA_TIPO_DECISION = {
   ajuste_precio: 'Ajuste de precio',
   combo_hora_valle: 'Combo en hora valle',
   reactivacion_club: 'Reactivación Club Fadwa',
+  ingenieria_menu: 'Ingeniería de menú',
   contraoferta_promo: 'Contraoferta a promoción',
 }
 
@@ -233,6 +234,9 @@ export function textoEstadoDecision(estado) {
 /** Margen neto mensual estimado (sin IVA, escenario conservador) o aviso honesto si faltan ventas POS. */
 export function textoImpactoDecision(d) {
   if (!d) return '—'
+  if (d.impacto_mensual_estimado_clp == null && d.base_calculo === 'pos_real' && !d.requiere_datos_pos) {
+    return 'Sin un monto único estimable: el resumen explica de qué depende'
+  }
   if (d.impacto_mensual_estimado_clp == null || d.base_calculo === 'estimado_sin_pos' || d.requiere_datos_pos) {
     return 'Sin ventas POS aún para estimar monto'
   }
