@@ -21,7 +21,9 @@ PERMISOS: dict[str, frozenset[str]] = {
                        # INV (ADR-0015): cualquier trabajador anota lo que lleva de la bodega a la cocina.
                        "trasladar_inventario",
                        # Salón en vivo (#223): asigna responsable, estado fino y comensales.
-                       "operar_salon"}),
+                       "operar_salon",
+                       # Identificación de clientes / Club Fadwa en POS (sin editar reglas ni ajustes arbitrarios).
+                       "identificar_cliente", "canjear_en_caja"}),
     "produccion": frozenset({"ver", "marcar_preparada", "confirmar_entrega", "registrar_temperatura", "solicitar_compra",
                              "trasladar_inventario",
                              # RF-071 (SDD-08): descongela porciones de un lote congelado.
@@ -75,13 +77,14 @@ PERMISOS: dict[str, frozenset[str]] = {
         "ver_inteligencia_mercado", "gestionar_eventos_mercado", "aprobar_evento_mercado",
         # RF-051 (SDD-13): ledger de fidelización, opt-out y migración reconciliada.
         "operar_fidelizacion", "ver_fidelizacion", "gestionar_fidelizacion",
+        "identificar_cliente", "canjear_en_caja",
         # Salón en vivo (#223).
         "operar_salon",
     }),
     "finanzas": frozenset({"facturar_credito", "cobrar_credito", "ver_credito", "emitir_documento_venta", "conciliar_documento_venta", "ver_documentos_venta", "ver_financiamiento", "gestionar_financiamiento", "ver", "registrar_guia", "registrar_pago", "revertir_pago", "registrar_factura", "ver_caja",
                            "reclamar_proveedor", "ver_compras", "ver_custodia", "conciliar_depositos", "pagar_proveedores", "ver_correcciones",
                            "ver_precios", "ver_promociones", "ver_inteligencia_interna", "exportar_inteligencia_interna",
-                           "ver_inteligencia_mercado", "ver_fidelizacion"}),
+                           "ver_inteligencia_mercado", "ver_fidelizacion", "identificar_cliente"}),
     "gerencia": frozenset({"ver_credito", "anular_factura_credito", "ver_documentos_venta", "ver_financiamiento", "gestionar_financiamiento", "decidir_financiamiento", "ver", "publicar_producto", "publicar_catalogo_publico", "rotar_qr_mesa", "cerrar_canal_qr", "configurar_estructura", "aprobar_orden", "ver_caja", "ver_compras",
                            "configurar_reposicion", "reabrir_dia", "ver_custodia", "conciliar_depositos", "ver_correcciones",
                            "ver_precios", "registrar_precio_mercado", "ver_operabilidad", "reintentar_integracion",
@@ -95,6 +98,7 @@ PERMISOS: dict[str, frozenset[str]] = {
                            "gestionar_fuentes_mercado", "aprobar_fuente_mercado", "ejecutar_recoleccion_mercado",
                            "ver_inteligencia_mercado", "gestionar_eventos_mercado", "aprobar_evento_mercado",
                            "operar_fidelizacion", "ver_fidelizacion", "gestionar_fidelizacion",
+                           "identificar_cliente", "canjear_en_caja",
                            "operar_salon"}),
     "auditoria": frozenset({"ver_credito", "ver_documentos_venta", "ver", "ver_caja", "ver_compras", "ver_custodia", "ver_correcciones", "ver_precios", "ver_operabilidad", "ver_experiencias", "ver_experimentos", "ver_promociones", "ver_ciclo_vida_catalogo", "ver_inteligencia_interna", "ver_inteligencia_mercado", "ver_fidelizacion"}),
     # Encargado de compras (Enrique): recibe los pedidos que autoriza el administrador del local; no aprueba.

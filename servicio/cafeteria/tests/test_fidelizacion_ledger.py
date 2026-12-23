@@ -119,14 +119,17 @@ def test_migracion_0136_se_revierte_y_se_vuelve_a_aplicar():
     try:
         aplicar_migraciones(_url(nombre))
         with psycopg.connect(_url(nombre)) as cx:
-            # 0150 referencia socios de fidelización: se revierte antes.
+            # 0152 (lotes/consumo) y 0150 (salón) dependen del ledger: se revierten antes.
+            cx.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0152_clientes_y_fidelizacion_integral.sql").read_text(encoding="utf-8"))
             cx.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0150_salon_operacion_en_vivo.sql").read_text(encoding="utf-8"))
             cx.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0136_fidelizacion_ledger.sql").read_text(encoding="utf-8"))
             cx.commit()
             assert cx.execute(
                 "SELECT to_regclass('fidelizacion_socios'), to_regclass('fidelizacion_movimientos'), to_regclass('fidelizacion_migraciones')"
             ).fetchone() == (None, None, None)
-        assert aplicar_migraciones(_url(nombre)) == ["0136_fidelizacion_ledger", "0150_salon_operacion_en_vivo"]
+        assert aplicar_migraciones(_url(nombre)) == [
+            "0136_fidelizacion_ledger", "0150_salon_operacion_en_vivo", "0152_clientes_y_fidelizacion_integral",
+        ]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

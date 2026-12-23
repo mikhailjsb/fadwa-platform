@@ -352,6 +352,62 @@ class InteligenciaInterna(Nucleo):
             "merma_clp": None if merma_clp is None else int(merma_clp.quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
         }
 
+        # Clientes / Club Fadwa sobre toda la operación (mesas + mostrador + web).
+        filas_cli = self.c.execute(
+            "SELECT c.id, c.socio_fidelizacion_id, c.pagado_clp, "
+            "EXISTS (SELECT 1 FROM pedidos_web_contacto pw "
+            "        WHERE pw.empresa_id = c.empresa_id AND pw.cuenta_id = c.id) AS es_web, "
+            "c.mesa_id "
+            "FROM cuentas c "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.estado = 'liquidada' "
+            "AND c.liquidada_en >= %s AND c.liquidada_en < %s",
+            (empresa_id, sucursal_id, ini_dt, fin_dt),
+        ).fetchall()
+        club_rows = [r for r in filas_cli if r[1]]
+        nuevos_rows = [r for r in filas_cli if not r[1]]
+        venta_club = sum(int(r[2] or 0) for r in club_rows)
+        venta_nuevos = sum(int(r[2] or 0) for r in nuevos_rows)
+        venta_cli = venta_club + venta_nuevos
+        por_socio: dict[str, dict] = {}
+        for _, sid, pagado, *_rest in club_rows:
+            agg = por_socio.setdefault(sid, {"visitas": 0, "gasto_clp": 0})
+            agg["visitas"] += 1
+            agg["gasto_clp"] += int(pagado or 0)
+        recurrentes = sum(1 for a in por_socio.values() if a["visitas"] >= 2)
+        top = []
+        if por_socio:
+            nombres = {
+                r[0]: r for r in self.c.execute(
+                    "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
+                    "WHERE empresa_id = %s AND id = ANY(%s)",
+                    (empresa_id, list(por_socio.keys())),
+                ).fetchall()
+            }
+            for sid, agg in sorted(por_socio.items(), key=lambda x: -x[1]["gasto_clp"])[:10]:
+                info = nombres.get(sid)
+                top.append({
+                    "socio_id": sid,
+                    "nombre": _celda(info[1]) if info else "Socio Club",
+                    "nivel": info[2] if info else None,
+                    "saldo_puntos": int(info[3] or 0) if info else None,
+                    "visitas": agg["visitas"],
+                    "gasto_clp": agg["gasto_clp"],
+                })
+        clientes_club = {
+            "ventas_club": len(club_rows),
+            "ventas_nuevos": len(nuevos_rows),
+            "pct_ventas_club": round(100.0 * venta_club / venta_cli, 1) if venta_cli else None,
+            "ticket_club_clp": round(venta_club / len(club_rows), 0) if club_rows else None,
+            "ticket_nuevos_clp": round(venta_nuevos / len(nuevos_rows), 0) if nuevos_rows else None,
+            "tasa_recurrencia_pct": round(100.0 * recurrentes / len(por_socio), 1) if por_socio else None,
+            "top_clientes": top,
+            "canales": {
+                "salon": sum(1 for r in filas_cli if r[4] and not r[3]),
+                "mostrador": sum(1 for r in filas_cli if not r[4] and not r[3]),
+                "web": sum(1 for r in filas_cli if r[3]),
+            },
+        }
+
         return {
             "sucursal_id": sucursal_id,
             "periodo": {"desde": desde_iso, "hasta": hasta_iso, "dias": dias_periodo, "zona": "America/Santiago"},
@@ -365,6 +421,7 @@ class InteligenciaInterna(Nucleo):
             },
             "totales": totales,
             "ranking": ranking,
+            "clientes_club": clientes_club,
             "metadatos": {
                 "denominador": f"{dias_periodo} días en período; {len(ranking)} productos en catálogo/período",
                 "origen": "cuentas+lineas_cuenta+unidades_consumo+salidas_inventario+movimientos_kardex",
