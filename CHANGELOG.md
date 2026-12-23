@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Eliminar mesas creadas por error** (salón): `DELETE /cafeteria/sucursales/{id}/salon/mesas/{mesa}` y `POST .../mesas/eliminar` (varias, todo o nada; permiso `configurar_estructura`, auditado). Antes solo existía «Quitar del plano», que dejaba la mesa activa en «Mesas sin ubicar» y en el listado de la caja, sin forma de borrarla. Solo se elimina lo que no tiene uso: con cuenta abierta, juntada o con historial (cuentas, QR usado, ciclo de mesa) responde 409, no borra nada y explica qué hacer (guardarla inactiva). En `/salon`: «Eliminar esta mesa», «Eliminar» en cada mesa sin ubicar, «Eliminar las N sin ubicar» y «Eliminar estas N mesas», con confirmación y sin cambios del plano pendientes.
+
 ## [0.12.0] - 2026-12-23
 
 Radar Comercial (Fase 1), Salón y ciencia de datos (Fase 1), competencia estratégica (posición de mercado, cobertura y certificación de fuentes), estado visible de la vigilancia y del barrido, y vigilancia de mercado más robusta. Migraciones `0154_radar_comercial` (#245) y `0155_salon_ciclo_analitica` (#246), ambas con reversión; **no se aplican en producción sin orden explícita de C**. PRs incluidos: #245, #246, #262, #263, #270 y #272; sincronización `main` → `dev` en #271 y en `bd07db4`.
