@@ -221,3 +221,28 @@ def test_lo_fuera_del_rubro_se_guarda_como_observacion_pero_no_genera_senal(c, s
     nombres = sorted(n for (n,) in c.execute("SELECT producto_nombre FROM mi_senales WHERE fuente_id = ANY(%s)", (ids,)).fetchall())
     assert obs == 4, "las cuatro líneas quedan guardadas"
     assert len(nombres) == 2 and not any("Pollo" in n or "Cazuela" in n for n in nombres), "solo cafetería genera señal"
+
+
+@pytest.mark.rf("RF-076")
+def test_el_competidor_toma_el_nombre_de_su_pagina_pero_no_pisa_uno_puesto_por_una_persona(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    u1, u2 = f"https://menu.auto-{suf}.example/carta", f"https://manual-{suf}.example/carta"
+    vm.ejecutar_ciclo(mi, EMP, zona="Chillán", urls_semilla=(u1,), descubrir=False)
+    admin = actor(c, "u-admin")
+    comp = mi.registrar_competidor(admin, EMP, f"Nombre puesto a mano {suf}", "cafeteria", "Chillán", url_publica=u2, clave=k_())
+    f2 = mi.registrar_fuente(admin, EMP, comp["competidor_id"], u2, "web_publica", "Equipo", "Carta pública", uso_comercial=True,
+                             vigencia_hasta=__import__("datetime").date.today() + __import__("datetime").timedelta(days=90), clave=k_())
+    fid1 = c.execute("SELECT id FROM mi_fuentes WHERE url = %s", (u1,)).fetchone()[0]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", [fid1])
+    mi.aprobar_fuente(actor(c, "u-ger"), EMP, f2["fuente_id"], "carta pública aprobada")
+    html = f"<title>Café Auto {suf} | Carta</title><h2>Cafés</h2><li>Latte grande $3.500</li>"
+    _ciclo(mi, _overpass(suf, 0), html=html, descubrir=False)
+    nombres = dict(c.execute("SELECT f.url, comp.nombre FROM mi_fuentes f JOIN mi_competidores comp ON comp.id = f.competidor_id "
+                             "AND comp.empresa_id = f.empresa_id WHERE f.url = ANY(%s)", ([u1, u2],)).fetchall())
+    assert nombres[u1] == f"Café Auto {suf}", "el dominio se reemplaza por el nombre comercial"
+    assert nombres[u2] == f"Nombre puesto a mano {suf}", "un nombre puesto por una persona no se pisa"
+
+
+def k_():
+    return uuid.uuid4().hex
