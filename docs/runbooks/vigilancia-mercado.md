@@ -1,0 +1,32 @@
+# Vigilancia de mercado (competencia, rubro cafetería)
+
+Qué hace: dos veces al día (hora de Chile) descubre cafeterías de la zona, lee su carta pública y guarda precios y promociones con historia. No hay captura manual.
+
+## Activar
+Variables del servicio `platform` (Railway):
+
+| Variable | Valor | Efecto |
+|---|---|---|
+| `MERCADO_VIGILANCIA` | `1` | Enciende el hilo (apagado por defecto) |
+| `MERCADO_HORARIOS` | `09:00,16:00` | Franjas, hora de Chile; acepta una o más |
+| `MERCADO_ZONA` | `Chillán` | Zona para el descubrimiento |
+| `MERCADO_CATEGORIAS` | `cafeteria,panaderia,pasteleria,tienda_cafe` | Categorías a descubrir (una vez al día, en la primera franja) |
+
+Requiere `TAREAS_DE_FONDO` distinto de `0`. Si el servicio se reinicia y se perdió la última franja, se pone al día al arrancar.
+
+## Flujo y gobernanza
+1. El sistema descubre y registra fuentes **pendientes** (`registrado_por = sistema:vigilancia-mercado`).
+2. Una persona con `aprobar_fuente_mercado` las revisa y aprueba (`POST /cafeteria/mercado/fuentes/aprobar-descubiertas`, con motivo; opcionalmente solo algunas).
+3. En cada franja se leen las fuentes `aprobadas`, vigentes y con uso comercial. Sin aprobar, no se recolecta (CA-14.01).
+4. Cada ítem nuevo se guarda como observación y pasa a **señal** de precio (`mi_senales`), que alimenta la comparativa y las alertas.
+
+Límites que se mantienen (RF-085): HTTPS, anti-SSRF, `robots.txt`, tamaño y tiempo acotados, 401/403 suspende, 429 difiere, sin proxys ni evasión de controles, sin datos de personas. Un fallo de una fuente no detiene a las demás ni al POS.
+
+## Calidad de los datos
+- Sin tamaño reconocido, el precio **no** entra al benchmark equivalente (CA-14.03).
+- Producto fuera del rubro o sin nombre reconocible: confianza 0,5 y queda en revisión.
+- Páginas que se arman solo con JavaScript no entregan texto: se verán como fuente sin ítems. Para esos casos el siguiente paso es el adaptador `api_oficial` o un renderizador aparte.
+
+## Operación
+- Disparo a demanda: `POST /cafeteria/mercado/vigilancia/ejecutar` (`{"descubrir": true|false}`).
+- Estado de las fuentes: pestaña Competencia de `/gestion` o `GET /cafeteria/mercado/fuentes/estado`.

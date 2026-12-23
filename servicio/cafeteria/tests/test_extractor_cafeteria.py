@@ -1,0 +1,96 @@
+"""Extractor propio para cartas de cafetería (RF-078, CA-14.03): sin red, sin base de datos."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from servicio.cafeteria import extractor_cafeteria as ex
+from servicio.cafeteria.inteligencia_mercado import validar_salida_ia
+
+URL = "https://cafe-ejemplo.cl/carta"
+
+CARTA = """
+<html><head><script>var precio='$9.999';</script></head><body>
+<h2>Cafés</h2>
+<ul>
+  <li>Espresso doble $2.200</li>
+  <li>Cappuccino Chico $2.800 · Grande $3.600</li>
+  <li>Latte 12 oz .... $3.500</li>
+  <li>Flat White
+      $3.300</li>
+</ul>
+<h2>Pastelería</h2>
+<ul><li>Kuchen de nuez $3.200</li><li>Brownie con helado $3.900</li></ul>
+<h3>Promociones</h3>
+<p>2 cafés + kuchen $7.500 hasta el domingo</p>
+<p>Camiseta del local $12.000</p>
+</body></html>
+"""
+
+
+def _por(items, canon, tam=None, tipo="regular"):
+    return [i for i in items if i["producto_canonico"] == canon and i["variante_tamano"] == tam and i["tipo_precio"] == tipo]
+
+
+def test_precio_clp_formatos_chilenos_y_rechazo_de_absurdos():
+    assert ex.precio_clp("Latte $3.500") == 3500
+    assert ex.precio_clp("Latte $ 3500") == 3500
+    assert ex.precio_clp("Torta 12.900 CLP") == 12900
+    assert ex.precio_clp("$12") is None and ex.precio_clp("$9.999.999") is None and ex.precio_clp("sin precio") is None
+
+
+def test_carta_html_categorias_tamanos_y_equivalencias():
+    items = ex.extraer_items(CARTA, URL)
+    cap = _por(items, "Capuccino", "chico") + _por(items, "Capuccino", "grande")
+    assert sorted(i["precio_clp"] for i in cap) == [2800, 3600], "dos tamaños en la misma línea"
+    assert _por(items, "Capuccino", "chico")[0]["categoria"] == "Cafés"
+    assert _por(items, "Latte", "12 oz")[0]["precio_clp"] == 3500
+    assert _por(items, "Flat white")[0]["precio_clp"] == 3300, "nombre y precio en líneas separadas"
+    assert _por(items, "Espresso", "doble")[0]["precio_clp"] == 2200
+    assert _por(items, "Kuchen")[0]["categoria"] == "Pastelería"
+    assert all(i["precio_clp"] != 9999 for i in items), "el precio dentro de <script> se ignora"
+
+
+def test_combo_con_vigencia_y_producto_fuera_del_rubro_va_a_revision():
+    items = ex.extraer_items(CARTA, URL)
+    combo = [i for i in items if i["tipo_precio"] == "combo"][0]
+    assert combo["precio_clp"] == 7500 and combo["vigencia_texto"].startswith("hasta")
+    assert combo["confianza"] >= 0.75
+    ajeno = [i for i in items if "Camiseta" in i["nombre_original"]][0]
+    assert ajeno["en_rubro"] is False and ajeno["confianza"] < 0.75, "fuera de la cafetería: revisión humana"
+
+
+def test_jsonld_menu_tiene_mayor_confianza_y_se_deduplica_con_el_html():
+    ld = {"@context": "https://schema.org", "@type": "Menu", "hasMenuSection": [
+        {"@type": "MenuSection", "name": "Cafés", "hasMenuItem": [
+            {"@type": "MenuItem", "name": "Cappuccino grande", "offers": {"@type": "Offer", "price": "3600", "priceCurrency": "CLP"}}]}]}
+    html = f'<script type="application/ld+json">{json.dumps(ld)}</script>' + CARTA
+    items = ex.extraer_items(html, URL)
+    grande = _por(items, "Capuccino", "grande")
+    assert len(grande) == 1 and grande[0]["fuente"] == "jsonld" and grande[0]["confianza"] == 0.9
+
+
+def test_texto_estable_y_cambio_de_precio_genera_otra_observacion():
+    a = ex.extraer_items("<h2>Cafés</h2><li>Latte grande $3.500</li>", URL)[0]
+    b = ex.extraer_items("<h2>Cafés</h2><li>Latte grande $3.500</li>", URL)[0]
+    c = ex.extraer_items("<h2>Cafés</h2><li>Latte grande $3.800</li>", URL)[0]
+    assert a["texto"] == b["texto"] and a["texto"] != c["texto"], "la historia de precios queda en observaciones distintas"
+
+
+def test_la_senal_cumple_el_esquema_cerrado_y_sin_tamano_no_es_comparable():
+    for it in ex.extraer_items(CARTA, URL):
+        validar_salida_ia(ex.a_senal(it))
+    sin_tamano = ex.a_senal(_por(ex.extraer_items(CARTA, URL), "Kuchen")[0])
+    assert "variante_tamano" not in sin_tamano
+
+
+def test_candidatas_carta_solo_mismo_dominio_https_y_acotadas():
+    html = ('<a href="/menu">Nuestra carta</a><a href="https://otro.cl/menu">ajeno</a><a href="/contacto">Contacto</a>'
+            '<a href="/promociones-diciembre">Promos</a><a href="/foto-carta.jpg">foto</a><a href="http://cafe-ejemplo.cl/carta2">http</a>')
+    assert ex.candidatas_carta("https://cafe-ejemplo.cl/", html) == ["https://cafe-ejemplo.cl/menu", "https://cafe-ejemplo.cl/promociones-diciembre"]
+
+
+@pytest.mark.parametrize("html", ["", "<html></html>", "<p>Sin precios aquí</p>", None])
+def test_paginas_sin_carta_no_fallan(html):
+    assert ex.extraer_items(html or "", URL) == []
