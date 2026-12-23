@@ -177,11 +177,13 @@ export default function Salon() {
       if (r.estado === 200) {
         setAviso({ tipo: 'ok', texto: ok })
         await cargar(!editar)
-      } else {
-        setAviso({ tipo: 'error', texto: mensajeSalon(r.estado, r.datos) })
+        return true
       }
+      setAviso({ tipo: 'error', texto: mensajeSalon(r.estado, r.datos) })
+      return false
     } catch (e) {
       setAviso({ tipo: 'error', texto: e instanceof ApiCaida ? 'No hay conexión con el sistema.' : 'Error inesperado.' })
+      return false
     } finally {
       setOcupado(false)
     }
@@ -709,7 +711,7 @@ export default function Salon() {
                           <form
                             className="alta-rapida-club"
                             data-testid="alta-rapida-club"
-                            onSubmit={(e) => {
+                            onSubmit={async (e) => {
                               e.preventDefault()
                               const nombre = altaClubNombre.trim()
                               const tel = altaClubTel.trim() ? normalizarTelefonoCl(altaClubTel) : null
@@ -737,7 +739,7 @@ export default function Salon() {
                                 correo: altaClubCorreo,
                                 consentimiento_whatsapp: altaClubWa,
                               })
-                              operarMesa(
+                              const okAlta = await operarMesa(
                                 `salon-alta-${elegida.mesa_id}-${tel || runNorm}`,
                                 `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
                                 {
@@ -750,11 +752,13 @@ export default function Salon() {
                                 },
                                 `${nombre} quedó inscrito en el Club y vinculado a la mesa.`,
                               )
-                              setAltaClubNombre('')
-                              setAltaClubTel('')
-                              setAltaClubRun('')
-                              setAltaClubCorreo('')
-                              setAltaClubWa(false)
+                              if (okAlta) {
+                                setAltaClubNombre('')
+                                setAltaClubTel('')
+                                setAltaClubRun('')
+                                setAltaClubCorreo('')
+                                setAltaClubWa(false)
+                              }
                             }}
                           >
                             <p className="chico" style={{ margin: 0 }}>Alta rápida</p>

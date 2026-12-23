@@ -12,6 +12,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from ..public import limite as limite_publico
 from ..rutas import comun
 from .fidelizacion_ledger import PESOS_POR_PUNTO
 from .operacion import TransicionInvalida, _id
@@ -28,6 +29,46 @@ class _Estricto(BaseModel):
 class ConsentimientoBody(_Estricto):
     q: str = Field(min_length=2, max_length=80)
     consentimiento_whatsapp: StrictBool
+
+
+def _limitador(request: Request) -> limite_publico.LimitadorPublico:
+    lim = getattr(request.app.state, "limite_publico", None)
+    if lim is None:
+        lim = limite_publico.LimitadorPublico()
+        request.app.state.limite_publico = lim
+    return lim
+
+
+def _monitor_abuso(request: Request) -> limite_publico.MonitorAbusoPublico:
+    mon = getattr(request.app.state, "monitor_abuso_publico", None)
+    if mon is None:
+        mon = limite_publico.MonitorAbusoPublico()
+        request.app.state.monitor_abuso_publico = mon
+    return mon
+
+
+def _limitar_lectura(request: Request) -> None:
+    ip = comun.ip_visible(request)
+    permitido, espera = _limitador(request).permitir_lectura(ip)
+    if not permitido:
+        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        raise HTTPException(
+            status_code=429,
+            detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},
+            headers={"Retry-After": str(espera)},
+        )
+
+
+def _limitar_escritura(request: Request) -> None:
+    ip = comun.ip_visible(request)
+    permitido, espera = _limitador(request).permitir_pedido(ip)
+    if not permitido:
+        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        raise HTTPException(
+            status_code=429,
+            detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},
+            headers={"Retry-After": str(espera)},
+        )
 
 
 def _empresa(request: Request) -> str:
@@ -143,7 +184,7 @@ def _ficha_publica(cx, empresa_id: str, socio_id: str) -> dict:
     }
 
 
-@router.get("/mis-puntos")
+@router.get("/mis-puntos", dependencies=[Depends(_limitar_lectura)])
 def mis_puntos(
     request: Request,
     q: str = Query(min_length=2, max_length=80),
@@ -160,7 +201,7 @@ def mis_puntos(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
-@router.post("/consentimiento")
+@router.post("/consentimiento", dependencies=[Depends(_limitar_escritura)])
 def consentimiento(
     request: Request,
     datos: ConsentimientoBody,

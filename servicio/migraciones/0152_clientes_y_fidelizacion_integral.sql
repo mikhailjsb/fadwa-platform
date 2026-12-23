@@ -61,20 +61,12 @@ ALTER TABLE fidelizacion_socios
     ADD COLUMN IF NOT EXISTS consentimiento_whatsapp_en TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS notas_preferencias TEXT;
 
--- Quitar FK a tabla clientes si existía (borrador previo); la columna cliente_id
--- se conserva nullable sin FK hasta limpia, o se elimina si no hay datos críticos.
+-- Solo ADD / CHECK: no DROP COLUMN (main nunca tuvo cliente_id en socios).
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fidelizacion_socios_cliente_fk') THEN
         ALTER TABLE fidelizacion_socios DROP CONSTRAINT fidelizacion_socios_cliente_fk;
     END IF;
-END $$;
-
-ALTER TABLE fidelizacion_socios
-    DROP COLUMN IF EXISTS cliente_id;
-
-DO $$
-BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint WHERE conname = 'fidelizacion_socios_telefono_fmt'
     ) THEN
@@ -119,18 +111,7 @@ ALTER TABLE cuentas
     ADD COLUMN IF NOT EXISTS descuento_fidelizacion_clp INTEGER NOT NULL DEFAULT 0
         CHECK (descuento_fidelizacion_clp >= 0);
 
--- Limpiar columnas del borrador previo (cliente_unificado_id → no se usa).
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'cuentas_cliente_unificado_fk'
-    ) THEN
-        ALTER TABLE cuentas DROP CONSTRAINT cuentas_cliente_unificado_fk;
-    END IF;
-END $$;
-ALTER TABLE cuentas DROP COLUMN IF EXISTS cliente_unificado_id;
-DROP INDEX IF EXISTS cuentas_cliente_unificado_idx;
-
+-- Solo vínculos nuevos: no DROP de columnas que main nunca tuvo.
 ALTER TABLE clientes_credito
     ADD COLUMN IF NOT EXISTS socio_id TEXT;
 
@@ -141,11 +122,6 @@ BEGIN
     ) THEN
         ALTER TABLE clientes_credito DROP CONSTRAINT clientes_credito_unificado_fk;
     END IF;
-END $$;
-ALTER TABLE clientes_credito DROP COLUMN IF EXISTS cliente_unificado_id;
-
-DO $$
-BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint WHERE conname = 'clientes_credito_socio_fk'
     ) THEN
@@ -259,7 +235,13 @@ CREATE TABLE IF NOT EXISTS fidelizacion_origenes_legados (
 -- ---------------------------------------------------------------------------
 -- 5) Backfill desde socios existentes + limpieza del borrador `clientes`.
 -- ---------------------------------------------------------------------------
--- Teléfono desde identificador si es celular chileno.
+-- Código socio (siempre único por md5 de empresa+id).
+UPDATE fidelizacion_socios s
+SET codigo_socio = COALESCE(s.codigo_socio, 'CF-' || upper(substr(md5(s.empresa_id || ':' || s.id), 1, 10))),
+    actualizado_en = clock_timestamp()
+WHERE s.codigo_socio IS NULL;
+
+-- Teléfono/email desde identificador: solo al más antiguo por empresa y solo si no choca.
 UPDATE fidelizacion_socios s
 SET telefono_e164 = CASE
         WHEN regexp_replace(lower(coalesce(s.identificador, '')), '\D', '', 'g') ~ '^569[0-9]{8}$'
@@ -268,16 +250,59 @@ SET telefono_e164 = CASE
             THEN '+56' || regexp_replace(lower(s.identificador), '\D', '', 'g')
         ELSE s.telefono_e164
     END,
-    email = CASE
-        WHEN position('@' in coalesce(s.identificador, '')) > 0
-            THEN lower(s.identificador)
-        ELSE s.email
-    END,
-    codigo_socio = COALESCE(s.codigo_socio, 'CF-' || upper(substr(md5(s.empresa_id || ':' || s.id), 1, 10))),
     actualizado_en = clock_timestamp()
-WHERE s.telefono_e164 IS NULL OR s.codigo_socio IS NULL OR (
-    s.email IS NULL AND position('@' in coalesce(s.identificador, '')) > 0
-);
+WHERE s.telefono_e164 IS NULL
+  AND (
+      regexp_replace(lower(coalesce(s.identificador, '')), '\D', '', 'g') ~ '^569[0-9]{8}$'
+      OR regexp_replace(lower(coalesce(s.identificador, '')), '\D', '', 'g') ~ '^9[0-9]{8}$'
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM fidelizacion_socios o
+      WHERE o.empresa_id = s.empresa_id
+        AND o.id <> s.id
+        AND o.telefono_e164 = CASE
+            WHEN regexp_replace(lower(coalesce(s.identificador, '')), '\D', '', 'g') ~ '^569[0-9]{8}$'
+                THEN '+' || regexp_replace(lower(s.identificador), '\D', '', 'g')
+            ELSE '+56' || regexp_replace(lower(s.identificador), '\D', '', 'g')
+        END
+  )
+  AND s.id = (
+      SELECT x.id FROM fidelizacion_socios x
+      WHERE x.empresa_id = s.empresa_id
+        AND CASE
+            WHEN regexp_replace(lower(coalesce(x.identificador, '')), '\D', '', 'g') ~ '^569[0-9]{8}$'
+                THEN '+' || regexp_replace(lower(x.identificador), '\D', '', 'g')
+            WHEN regexp_replace(lower(coalesce(x.identificador, '')), '\D', '', 'g') ~ '^9[0-9]{8}$'
+                THEN '+56' || regexp_replace(lower(x.identificador), '\D', '', 'g')
+            ELSE NULL
+        END = CASE
+            WHEN regexp_replace(lower(coalesce(s.identificador, '')), '\D', '', 'g') ~ '^569[0-9]{8}$'
+                THEN '+' || regexp_replace(lower(s.identificador), '\D', '', 'g')
+            ELSE '+56' || regexp_replace(lower(s.identificador), '\D', '', 'g')
+        END
+      ORDER BY x.creado_en ASC NULLS LAST, x.id ASC
+      LIMIT 1
+  );
+
+UPDATE fidelizacion_socios s
+SET email = lower(s.identificador),
+    actualizado_en = clock_timestamp()
+WHERE s.email IS NULL
+  AND position('@' in coalesce(s.identificador, '')) > 0
+  AND NOT EXISTS (
+      SELECT 1 FROM fidelizacion_socios o
+      WHERE o.empresa_id = s.empresa_id
+        AND o.id <> s.id
+        AND lower(coalesce(o.email, '')) = lower(s.identificador)
+  )
+  AND s.id = (
+      SELECT x.id FROM fidelizacion_socios x
+      WHERE x.empresa_id = s.empresa_id
+        AND lower(coalesce(x.identificador, '')) = lower(s.identificador)
+        AND position('@' in coalesce(x.identificador, '')) > 0
+      ORDER BY x.creado_en ASC NULLS LAST, x.id ASC
+      LIMIT 1
+  );
 
 -- Migrar filas del borrador `clientes` (empresa_id) hacia socios, luego renombrar.
 DO $$

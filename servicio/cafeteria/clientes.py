@@ -86,7 +86,16 @@ class Clientes(Nucleo):
         ).fetchone()
         return int(fila[0] or 0)
 
-    def _ficha(self, empresa_id: str, socio_id: str) -> dict:
+    def _puede_ver_credito(self, actor: Actor | None, empresa_id: str) -> bool:
+        if actor is None:
+            return False
+        from ..core.permisos import PERMISOS
+        aplicables = actor._aplicables(empresa_id, None) or [
+            m for m in actor.membresias if m.empresa_id == empresa_id
+        ]
+        return any("ver_credito" in PERMISOS.get(m.rol, ()) for m in aplicables)
+
+    def _ficha(self, empresa_id: str, socio_id: str, *, actor: Actor | None = None) -> dict:
         fila = self.c.execute(
             """
             SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas,
@@ -131,41 +140,43 @@ class Clientes(Nucleo):
                 "equivalente_pesos_clp": _equivalente_pesos(saldo),
             },
         }
-        run_cli = fila[7]
-        if run_cli:
-            credito = self.c.execute(
-                "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
-                "WHERE empresa_id = %s AND (socio_id = %s OR lower(rut) = lower(%s)) "
-                "ORDER BY razon_social LIMIT 1",
-                (empresa_id, socio_id, run_cli),
-            ).fetchone()
-        else:
-            credito = self.c.execute(
-                "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
-                "WHERE empresa_id = %s AND socio_id = %s ORDER BY razon_social LIMIT 1",
-                (empresa_id, socio_id),
-            ).fetchone()
+        # PII de crédito (razón social, RUT empresa, saldo fiado): solo ver_credito.
         base["credito"] = None
-        if credito is not None:
-            cargos = self.c.execute(
-                "SELECT COALESCE(sum(g.monto_clp), 0) FROM guias g "
-                "WHERE g.empresa_id = %s AND g.cliente_id = %s",
-                (empresa_id, credito[0]),
-            ).fetchone()
-            abonado = self.c.execute(
-                "SELECT COALESCE(sum(a.monto_clp), 0) FROM abonos_credito a "
-                "JOIN facturas_mensuales f ON f.empresa_id = a.empresa_id AND f.id = a.factura_id "
-                "WHERE f.empresa_id = %s AND f.cliente_id = %s AND f.estado <> 'anulada'",
-                (empresa_id, credito[0]),
-            ).fetchone()
-            base["credito"] = {
-                "cliente_credito_id": credito[0],
-                "rut": credito[1],
-                "nombre": credito[2],
-                "tipo": credito[3],
-                "autorizado": bool(credito[4]),
-                "saldo_pendiente_clp": int(cargos[0] or 0) - int(abonado[0] or 0),
-            }
+        if self._puede_ver_credito(actor, empresa_id):
+            run_cli = fila[7]
+            if run_cli:
+                credito = self.c.execute(
+                    "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
+                    "WHERE empresa_id = %s AND (socio_id = %s OR lower(rut) = lower(%s)) "
+                    "ORDER BY razon_social LIMIT 1",
+                    (empresa_id, socio_id, run_cli),
+                ).fetchone()
+            else:
+                credito = self.c.execute(
+                    "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
+                    "WHERE empresa_id = %s AND socio_id = %s ORDER BY razon_social LIMIT 1",
+                    (empresa_id, socio_id),
+                ).fetchone()
+            if credito is not None:
+                cargos = self.c.execute(
+                    "SELECT COALESCE(sum(g.monto_clp), 0) FROM guias g "
+                    "WHERE g.empresa_id = %s AND g.cliente_id = %s",
+                    (empresa_id, credito[0]),
+                ).fetchone()
+                abonado = self.c.execute(
+                    "SELECT COALESCE(sum(a.monto_clp), 0) FROM abonos_credito a "
+                    "JOIN facturas_mensuales f ON f.empresa_id = a.empresa_id AND f.id = a.factura_id "
+                    "WHERE f.empresa_id = %s AND f.cliente_id = %s AND f.estado <> 'anulada'",
+                    (empresa_id, credito[0]),
+                ).fetchone()
+                base["credito"] = {
+                    "cliente_credito_id": credito[0],
+                    "rut": credito[1],
+                    "nombre": credito[2],
+                    "tipo": credito[3],
+                    "autorizado": bool(credito[4]),
+                    "saldo_pendiente_clp": int(cargos[0] or 0) - int(abonado[0] or 0),
+                }
         stats = self.c.execute(
             """
             SELECT
@@ -205,7 +216,7 @@ class Clientes(Nucleo):
     def obtener(self, actor: Actor, empresa_id: str, cliente_id: str) -> dict:
         self._exigir_identificar(actor, empresa_id, None)
         with self.c.transaction():
-            return self._ficha(empresa_id, cliente_id)
+            return self._ficha(empresa_id, cliente_id, actor=actor)
 
     def buscar(self, actor: Actor, empresa_id: str, consulta: str, *, limite: int = 20,
                sucursal_id: str | None = None) -> dict:
@@ -283,7 +294,7 @@ class Clientes(Nucleo):
             for (sid,) in filas:
                 if sid not in ids:
                     ids.append(sid)
-            resultados = [self._ficha(empresa_id, sid) for sid in ids[:limite]]
+            resultados = [self._ficha(empresa_id, sid, actor=actor) for sid in ids[:limite]]
         return {"consulta": q, "clientes": resultados}
 
     def alta_rapida(
@@ -433,7 +444,7 @@ class Clientes(Nucleo):
                 actor, empresa_id, sucursal_id, "alta_cliente", "socio_fidelizacion", socio_id,
                 datos={"creado": creado, "socio_id": socio_id, "consentimiento_whatsapp": wa},
             )
-            ficha = self._ficha(empresa_id, socio_id)
+            ficha = self._ficha(empresa_id, socio_id, actor=actor)
             ficha["creado"] = creado
             ficha["socio_creado"] = socio_creado
             return ficha
@@ -572,7 +583,10 @@ class Clientes(Nucleo):
                 "ORDER BY actualizado_en DESC LIMIT %s",
                 (empresa_id, limite),
             ).fetchall()
-            return {"consulta": q or None, "clientes": [self._ficha(empresa_id, f[0]) for f in filas]}
+            return {
+                "consulta": q or None,
+                "clientes": [self._ficha(empresa_id, f[0], actor=actor) for f in filas],
+            }
 
     def configurar_consentimiento_whatsapp(
         self, actor: Actor, empresa_id: str, socio_id: str, consentimiento: bool,

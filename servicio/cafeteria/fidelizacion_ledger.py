@@ -308,15 +308,11 @@ class FidelizacionLedger(Nucleo):
         neto = sum(int(m[3]) for m in movs)
         delta = -neto
         saldo = int(socio[0])
-        if delta == 0:
-            return {
-                "movimiento_id": None, "puntos": 0, "saldo_puntos": saldo,
-                "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": False,
-            }
         if saldo + delta < 0:
             raise TransicionInvalida("saldo insuficiente para revertir puntos de la venta")
 
-        # Restaurar lotes: canjes → devolver consumo; acumulaciones → vaciar disponibles del lote.
+        # Restaurar lotes siempre (también si neto==0: canje+acumulación cancelados).
+        # Canjes → devolver consumo; acumulaciones → vaciar disponibles del lote.
         for mid, _sid, tipo, pts in movs:
             if tipo == "canje":
                 self._restaurar_consumo_canje(empresa_id, mid)

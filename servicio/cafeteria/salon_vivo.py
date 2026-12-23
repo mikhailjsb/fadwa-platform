@@ -492,8 +492,13 @@ class SalonVivo(Nucleo):
         mesa_id: str,
         *,
         socio_id: str | None = None,
+        cliente_id: str | None = None,
         telefono: str | None = None,
         nombre: str | None = None,
+        run: str | None = None,
+        correo: str | None = None,
+        consentimiento_whatsapp: bool | None = None,
+        inscribir_club: bool | None = None,
         preferencias: str | None = None,
         clave: str | None = None,
     ) -> dict:
@@ -503,10 +508,16 @@ class SalonVivo(Nucleo):
             cuenta = self._cuenta_abierta_mesa(empresa_id, sucursal_id, mesa_id)
             if cuenta is None:
                 raise TransicionInvalida("la mesa no tiene cuenta abierta")
-            destino = socio_id
-            if destino is None and telefono:
+            # cliente_id es alias de socio_id (canónico fidelizacion_socios).
+            destino = socio_id or cliente_id
+            e164 = None
+            if telefono:
                 from .telefono_cl import normalizar_telefono_cl
                 e164 = normalizar_telefono_cl(telefono)
+            quiere_alta = bool(inscribir_club) or (
+                destino is None and nombre and (e164 or run or correo)
+            )
+            if destino is None and e164 and not quiere_alta:
                 destino = socio_id_por_telefono(self.c, empresa_id, e164)
                 if destino is None:
                     fila = self.c.execute(
@@ -515,21 +526,42 @@ class SalonVivo(Nucleo):
                         (empresa_id, e164),
                     ).fetchone()
                     destino = fila[0] if fila else None
-                if destino is None:
-                    # Alta rápida: nombre + celular → socio Club y vínculo a la mesa.
-                    nom = (nombre or "").strip()
-                    if len(nom) < 2:
-                        raise TransicionInvalida(
-                            "ese celular no está en el Club; indica nombre para inscribirlo ahora"
-                        )
-                    from .clientes import Clientes
-                    alta = Clientes(self.c).alta_rapida(
-                        actor, empresa_id, nom, telefono=e164, inscribir_club=True,
-                        sucursal_id=sucursal_id,
+            if destino is None and quiere_alta:
+                nom = (nombre or "").strip()
+                if len(nom) < 2:
+                    raise TransicionInvalida(
+                        "indica el nombre para inscribir al Club Fadwa"
                     )
-                    destino = (alta.get("club") or {}).get("socio_id") or alta.get("cliente_id")
-                    if not destino:
-                        raise TransicionInvalida("no se pudo inscribir al Club Fadwa")
+                if not e164 and not run and not correo:
+                    raise TransicionInvalida(
+                        "para inscribir indica celular, RUN o correo"
+                    )
+                from .clientes import Clientes
+                alta = Clientes(self.c).alta_rapida(
+                    actor, empresa_id, nom,
+                    telefono=e164, run=run, correo=correo,
+                    consentimiento_whatsapp=bool(consentimiento_whatsapp),
+                    inscribir_club=True,
+                    sucursal_id=sucursal_id,
+                )
+                destino = (alta.get("club") or {}).get("socio_id") or alta.get("cliente_id")
+                if not destino:
+                    raise TransicionInvalida("no se pudo inscribir al Club Fadwa")
+            elif destino is None and e164:
+                # Teléfono sin coincidencia y sin datos de alta.
+                nom = (nombre or "").strip()
+                if len(nom) < 2:
+                    raise TransicionInvalida(
+                        "ese celular no está en el Club; indica nombre para inscribirlo ahora"
+                    )
+                from .clientes import Clientes
+                alta = Clientes(self.c).alta_rapida(
+                    actor, empresa_id, nom, telefono=e164, inscribir_club=True,
+                    sucursal_id=sucursal_id,
+                )
+                destino = (alta.get("club") or {}).get("socio_id") or alta.get("cliente_id")
+                if not destino:
+                    raise TransicionInvalida("no se pudo inscribir al Club Fadwa")
             if destino is not None:
                 ok = self.c.execute(
                     "SELECT id FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
@@ -558,9 +590,14 @@ class SalonVivo(Nucleo):
             }
 
         with self.c.transaction():
-            return self._ejecutar(actor, empresa_id, clave, "vincular_cliente_mesa",
-                                  {"mesa": mesa_id, "socio": socio_id, "telefono": telefono, "nombre": nombre},
-                                  operacion)
+            return self._ejecutar(
+                actor, empresa_id, clave, "vincular_cliente_mesa",
+                {
+                    "mesa": mesa_id, "socio": socio_id or cliente_id,
+                    "telefono": telefono, "nombre": nombre, "run": run,
+                },
+                operacion,
+            )
 
     def marcar_por_limpiar_al_liquidar(self, empresa_id: str, sucursal_id: str, mesa_id: str | None, actor: Actor) -> None:
         """Hook post-liquidación: la mesa queda por limpiar y se registra el cierre."""

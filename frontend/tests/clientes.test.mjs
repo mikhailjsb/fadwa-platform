@@ -102,6 +102,30 @@ test('alta rápida y consentimiento WhatsApp', () => {
   assert.equal(etiquetaConsentimientoWhatsapp(true), 'Acepta WhatsApp')
 })
 
+test('portal Mis puntos: consentimiento usa q (no socio_id)', () => {
+  // Mismo contrato que ConsentimientoBody en rutas_club_publico.py (extra=forbid).
+  const consulta = '+56987654321'
+  const payload = { q: consulta.trim(), consentimiento_whatsapp: true }
+  assert.equal(Object.keys(payload).sort().join(','), 'consentimiento_whatsapp,q')
+  assert.equal('socio_id' in payload, false)
+  assert.equal(payload.q, '+56987654321')
+})
+
+test('vínculo salón desde búsqueda puede llevar cliente_id', () => {
+  const vinculo = cuerpoVinculoCliente({ cliente_id: 'SOC-ABC', club: { socio_id: 'SOC-ABC' } })
+  assert.deepEqual(vinculo, { cliente_id: 'SOC-ABC' })
+  const alta = cuerpoAltaCliente({
+    nombre: 'Mesa',
+    telefono: '+56911112222',
+    run: '12345678-5',
+    correo: 'a@b.cl',
+    consentimiento_whatsapp: false,
+    inscribir_club: true,
+  })
+  assert.equal(alta.inscribir_club, true)
+  assert.equal(alta.correo, 'a@b.cl')
+})
+
 test('la pestaña de gestión se llama Fidelización y Club', () => {
   const clientes = SECCIONES_GESTION.find((s) => s.id === 'clientes')
   const pestana = clientes.pestanas.find(([id]) => id === 'fidelizacion')

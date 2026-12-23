@@ -58,7 +58,7 @@ export default function MisPuntos() {
       const r = await accion(
         `club-wa:${ficha.socio_id}:${nuevo ? 'on' : 'off'}`,
         '/publico/club/consentimiento',
-        { socio_id: ficha.socio_id, consentimiento_whatsapp: nuevo },
+        { q: consulta.trim(), consentimiento_whatsapp: nuevo },
       )
       if (r.estado === 200) {
         setFicha((prev) => ({

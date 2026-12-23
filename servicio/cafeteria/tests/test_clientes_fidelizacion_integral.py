@@ -262,10 +262,15 @@ def test_migracion_0152_idempotente_sin_colision_legado():
             assert cx.execute(
                 "SELECT 1 FROM information_schema.tables WHERE table_name = 'fidelizacion_lotes_puntos'"
             ).fetchone()
+            # main nunca tuvo cliente_unificado_id; 0152 no lo crea ni lo droppea.
             assert cx.execute(
                 "SELECT 1 FROM information_schema.columns "
                 "WHERE table_name = 'cuentas' AND column_name = 'cliente_unificado_id'"
             ).fetchone() is None
+            assert cx.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = 'fidelizacion_socios' AND column_name = 'telefono_e164'"
+            ).fetchone()
         rev = (DIRECTORIO_MIGRACIONES / "reversiones" / "0152_clientes_y_fidelizacion_integral.sql").read_text(
             encoding="utf-8"
         )
@@ -388,9 +393,169 @@ def test_http_caja_alta_vinculo_cobro_canje(url, c, sucursal):  # noqa: F811
         )
         assert rev.status_code == 200, rev.text
         assert "fidelizacion" in rev.json()
+
+        # Consentimiento WhatsApp con el mismo payload que frontend/app/mis-puntos/page.js.
+        wa = caja.post(
+            "/publico/club/consentimiento",
+            json={"q": tel, "consentimiento_whatsapp": True},
+        )
+        assert wa.status_code == 200, wa.text
+        assert wa.json()["consentimiento_whatsapp"] is True
+        assert wa.json()["consentimiento_whatsapp_en"]
+        # Payload con socio_id (extra forbid) debe fallar.
+        bad = caja.post(
+            "/publico/club/consentimiento",
+            json={"socio_id": socio_id, "consentimiento_whatsapp": False},
+        )
+        assert bad.status_code == 422
+
+        # Salón: vincular por cliente_id (payload del front) y alta rápida completa.
+        # Necesita mesa con cuenta abierta en la sucursal del fixture.
+        with psycopg.connect(url[0], autocommit=True) as cx:
+            cx.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) "
+                "VALUES (%s, %s, 'M-CLUB', 'Mesa Club') ON CONFLICT DO NOTHING",
+                (EMP, sucursal),
+            )
+        cta_salon = adm.post(
+            "/cafeteria/cuentas",
+            json={"sucursal_id": sucursal, "modalidad": "ordinaria", "mesa_id": "M-CLUB"},
+            headers=h(),
+        )
+        assert cta_salon.status_code == 200, cta_salon.text
+        ruta_cli = f"/cafeteria/sucursales/{sucursal}/salon/mesas/M-CLUB/cliente"
+        # Igual que salon/page.js al elegir resultado de búsqueda.
+        vin_salon = caja.post(
+            ruta_cli,
+            json={"cliente_id": cliente_id, "preferencias": "sin azúcar"},
+            headers=h(),
+        )
+        assert vin_salon.status_code == 200, vin_salon.text
+        assert vin_salon.json()["cliente_id"] == cliente_id
+        # Desvincular para liberar y probar alta rápida.
+        assert caja.post(ruta_cli, json={"socio_id": None}, headers=h()).status_code == 200
+        tel_alta = f"+5694{uuid.uuid4().int % 10_000_000:07d}"
+        alta_salon = caja.post(
+            ruta_cli,
+            json={
+                "nombre": "Alta Salon HTTP",
+                "telefono": tel_alta,
+                "run": "12345678-5",
+                "correo": "alta.salon@example.invalid",
+                "consentimiento_whatsapp": True,
+                "inscribir_club": True,
+                "preferencias": "con hielo",
+            },
+            headers=h(),
+        )
+        assert alta_salon.status_code == 200, alta_salon.text
+        assert alta_salon.json()["socio_fidelizacion_id"]
     finally:
         for key, val in previo.items():
             if val is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = val
+
+
+@pytest.mark.rf("RF-051")
+def test_canje_pesos_y_reversa_restaura_lotes_y_descuento(c, sucursal):  # noqa: F811
+    """Canje en pesos (ref cuenta:pesos) + pago + reversa restaura puntos, lotes y descuento."""
+    adm, ger, caja = actor(c, "u-admin"), actor(c, "u-ger"), actor(c, "u-caja")
+    n, cli, fl = Nucleo(c), Clientes(c), FidelizacionLedger(c)
+    _publicar_reglas(c, EMP)
+    tel = f"+5696{uuid.uuid4().int % 10_000_000:07d}"
+    ficha = cli.alta_rapida(caja, EMP, "Pesos Rev", telefono=tel, clave=k(), sucursal_id=sucursal)
+    sid = ficha["cliente_id"]
+    fl.acumular(adm, EMP, sid, 400, f"SEED-{k()}", clave=k())
+    saldo_antes = c.execute(
+        "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+        (EMP, sid),
+    ).fetchone()[0]
+    lotes_antes = c.execute(
+        "SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
+        "WHERE empresa_id = %s AND socio_id = %s",
+        (EMP, sid),
+    ).fetchone()[0]
+
+    cuenta, _ = _producto_y_cuenta(n, adm, ger, sucursal, precio=50_000)
+    cli.vincular_cuenta(caja, EMP, cuenta, socio_id=sid, clave=k())
+    canje = n.canjear_fidelizacion_cuenta(
+        caja, EMP, cuenta, None, puntos_pesos=MIN_PUNTOS_CANJE_PESOS, clave=k(),
+    )
+    assert canje["repetido"] is False
+    assert canje["descuento_clp"] == MIN_PUNTOS_CANJE_PESOS * PESOS_POR_PUNTO
+    det = n.ver_cuenta(caja, EMP, cuenta)
+    assert int(det["descuento_fidelizacion_clp"]) == canje["descuento_clp"]
+    # Movimiento bajo ref cuenta:pesos.
+    assert c.execute(
+        "SELECT 1 FROM fidelizacion_movimientos WHERE empresa_id = %s AND tipo = 'canje' "
+        "AND referencia_venta = %s",
+        (EMP, f"{cuenta}:pesos"),
+    ).fetchone()
+
+    saldo_cuenta = det["saldo_clp"]
+    pago = n.registrar_pago(caja, EMP, cuenta, "efectivo", saldo_cuenta, f"EF-{k()}", clave=k())
+    assert pago["liquidada"] is True
+    pagos = n.detalle_cuenta(adm, EMP, cuenta)["pagos"]
+    pago_id = next(p["pago_id"] for p in pagos if p["estado"] == "confirmado" and not p["revertido"])
+    rev = n.revertir_pago(adm, EMP, pago_id, "Anulación canje pesos", clave=k())
+    assert rev["repetida"] is False
+    assert "fidelizacion" in rev
+    # Puntos restaurados (canje pesos deshecho).
+    saldo_despues = c.execute(
+        "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+        (EMP, sid),
+    ).fetchone()[0]
+    assert saldo_despues == saldo_antes
+    lotes_despues = c.execute(
+        "SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
+        "WHERE empresa_id = %s AND socio_id = %s",
+        (EMP, sid),
+    ).fetchone()[0]
+    assert int(lotes_despues) == int(lotes_antes)
+    # Descuento restaurado en la cuenta.
+    det2 = n.ver_cuenta(adm, EMP, cuenta)
+    assert int(det2["descuento_fidelizacion_clp"]) == 0
+    # Idempotencia de la reversa pesos.
+    rev2 = fl.revertir_por_referencia(adm, EMP, f"{cuenta}:pesos", "Anulación canje pesos")
+    assert rev2["repetido"] is True
+
+
+@pytest.mark.rf("RF-051")
+def test_salon_vincular_por_cliente_id_y_alta_rapida_completa(c, sucursal):  # noqa: F811
+    """POST mesa/cliente acepta cliente_id (búsqueda) y alta con RUN+celular+WhatsApp."""
+    from servicio.cafeteria.salon_vivo import SalonVivo
+
+    adm, caja = actor(c, "u-admin"), actor(c, "u-caja")
+    n, cli, salon = Nucleo(c), Clientes(c), SalonVivo(c)
+    _publicar_reglas(c, EMP)
+    # Abrir cuenta en mesa M1 del fixture.
+    cuenta = n.abrir_cuenta(adm, EMP, sucursal, "ordinaria", mesa_id="M1", clave=k())["cuenta_id"]
+
+    tel = f"+5697{uuid.uuid4().int % 10_000_000:07d}"
+    ficha = cli.alta_rapida(caja, EMP, "Salon Busca", telefono=tel, clave=k(), sucursal_id=sucursal)
+    # Vincular como lo hace el front: cuerpo con cliente_id.
+    vin = salon.vincular_cliente(
+        adm, EMP, sucursal, "M1",
+        cliente_id=ficha["cliente_id"], preferencias="sin azúcar", clave=k(),
+    )
+    assert vin["socio_fidelizacion_id"] == ficha["cliente_id"]
+    assert vin["cliente_id"] == ficha["cliente_id"]
+
+    # Desvincular y alta rápida completa en otra mesa/cuenta.
+    salon.vincular_cliente(adm, EMP, sucursal, "M1", socio_id=None, clave=k())
+    # Cerrar cuenta M1 liquidando vacío no; abrir en M1 de nuevo tras liquidar no aplica.
+    # Usamos alta con teléfono nuevo + RUN + WhatsApp sobre la misma mesa (cuenta sigue abierta).
+    tel2 = f"+5698{uuid.uuid4().int % 10_000_000:07d}"
+    alta = salon.vincular_cliente(
+        adm, EMP, sucursal, "M1",
+        nombre="Salon Alta", telefono=tel2, run="12345678-5",
+        correo="salon.alta@example.invalid",
+        consentimiento_whatsapp=True, inscribir_club=True, clave=k(),
+    )
+    assert alta["socio_fidelizacion_id"]
+    ficha2 = cli.obtener(adm, EMP, alta["cliente_id"])
+    assert ficha2["run_normalizado"] == "12345678-5"
+    assert ficha2["consentimiento_whatsapp"] is True
+    assert ficha2["telefono_e164"] == tel2

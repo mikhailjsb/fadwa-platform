@@ -732,19 +732,35 @@ class Nucleo:
                                               motivo.strip(), actor.usuario_id)
                 self._evento(empresa_id, "PagoRevertido", reversa_id, cuenta["id"],
                              {"pago_id": pago_id, "monto_clp": aplicado, "cuenta_id": cuenta["id"]})
-                # Club Fadwa: revierte acumulación/canje de esta venta y restaura descuento de canje.
+                # Club Fadwa: solo si este pago cerró la cuenta (estaba liquidada).
+                # Revierte acumulación (ref=cuenta) y canje en pesos (ref=cuenta:pesos).
                 fidelizacion = None
-                from .fidelizacion_ledger import FidelizacionLedger
-                fidelizacion = FidelizacionLedger(self.c).revertir_por_referencia(
-                    actor, empresa_id, cuenta["id"], motivo.strip(),
-                )
-                desc = int(cuenta.get("descuento_fidelizacion_clp") or 0)
-                if desc > 0:
-                    self.c.execute(
-                        "UPDATE cuentas SET total_clp = total_clp + %s, descuento_fidelizacion_clp = 0, "
-                        "version = version + 1 WHERE empresa_id = %s AND id = %s",
-                        (desc, empresa_id, cuenta["id"]),
+                estaba_liquidada = cuenta["estado"] == "liquidada"
+                if estaba_liquidada:
+                    from .fidelizacion_ledger import FidelizacionLedger
+                    ledger = FidelizacionLedger(self.c)
+                    motivo_rev = motivo.strip()
+                    rev_acum = ledger.revertir_por_referencia(
+                        actor, empresa_id, cuenta["id"], motivo_rev,
                     )
+                    rev_pesos = ledger.revertir_por_referencia(
+                        actor, empresa_id, f"{cuenta['id']}:pesos", motivo_rev,
+                    )
+                    fidelizacion = {
+                        "acumulacion": rev_acum,
+                        "canje_pesos": rev_pesos,
+                        "puntos": int(rev_acum.get("puntos") or 0) + int(rev_pesos.get("puntos") or 0),
+                        "saldo_puntos": rev_pesos.get("saldo_puntos")
+                        if rev_pesos.get("movimiento_id") or rev_pesos.get("revertidos")
+                        else rev_acum.get("saldo_puntos"),
+                    }
+                    desc = int(cuenta.get("descuento_fidelizacion_clp") or 0)
+                    if desc > 0:
+                        self.c.execute(
+                            "UPDATE cuentas SET total_clp = total_clp + %s, descuento_fidelizacion_clp = 0, "
+                            "version = version + 1 WHERE empresa_id = %s AND id = %s",
+                            (desc, empresa_id, cuenta["id"]),
+                        )
                 self._auditar(actor, empresa_id, cuenta["sucursal_id"], "revertir_pago", "pago", pago_id, motivo.strip(),
                               datos={"monto": aplicado, "reversa_id": reversa_id, "fidelizacion": fidelizacion})
                 out = {"reversa_id": reversa_id, "repetida": False, **self._saldo(empresa_id, cuenta["id"])}
@@ -1074,16 +1090,26 @@ class Nucleo:
                 saldo_cuenta = int(cuenta["total_clp"]) - int(cuenta["pagado_clp"])
 
                 if puntos_pesos is not None:
+                    if isinstance(puntos_pesos, bool) or not isinstance(puntos_pesos, int):
+                        raise TransicionInvalida("los puntos del canje en pesos deben ser entero positivo")
                     pts = int(puntos_pesos)
-                    if isinstance(puntos_pesos, bool) or pts < MIN_PUNTOS_CANJE_PESOS:
+                    if pts < MIN_PUNTOS_CANJE_PESOS:
                         raise TransicionInvalida(
                             f"el canje en pesos requiere al menos {MIN_PUNTOS_CANJE_PESOS} puntos"
                         )
+                    # No quemar puntos por encima del descuento efectivo aplicable al saldo.
+                    max_por_saldo = max(0, saldo_cuenta) // PESOS_POR_PUNTO
+                    if max_por_saldo < MIN_PUNTOS_CANJE_PESOS:
+                        raise TransicionInvalida(
+                            "el saldo de la cuenta no alcanza para un canje en pesos"
+                        )
+                    if pts > max_por_saldo:
+                        pts = max_por_saldo
                     codigo_local = f"pesos:{pts}"
                     # Idempotencia: un solo canje en pesos por cuenta.
                     ref_canje = f"{cuenta_id}:pesos"
                     valor = pts * PESOS_POR_PUNTO
-                    descuento = min(valor, max(0, saldo_cuenta))
+                    descuento = valor
                     canje = ledger.canjear_en_cuenta(
                         actor, empresa_id, socio_id, pts, codigo_local, ref_canje,
                     )
