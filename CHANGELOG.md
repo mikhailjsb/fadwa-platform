@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.12.0] - 2026-12-23
+
+Competencia estratégica (posición de mercado, cobertura y certificación de fuentes), vigilancia de mercado más robusta, estado visible de la vigilancia y del barrido, Radar Comercial y analítica del salón. Migraciones `0154` y `0155` (de #245 y #246); no se aplican en producción sin orden.
+
+### Robustez
+- **Un solo ciclo a la vez:** «Revisar ahora» y el hilo comparten un candado de PostgreSQL; una segunda revisión responde 409 («ya hay una revisión en curso») en vez de chocar con la primera.
+- **Corridas colgadas:** una corrida «en curso» de más de 30 minutos (el contenedor se reinició a mitad de un ciclo) se cierra como fallida e interrumpida al iniciar la siguiente; el panel ya no la muestra «en curso» para siempre.
+- **Retención (RF-085):** cada fuente tiene `retencion_dias` (90 por defecto) y nada lo aplicaba. Ahora, al terminar cada ciclo, se borra el texto de las observaciones vencidas y se conservan el hash, el enlace y los datos derivados (precio, producto), que son la historia. Idempotente.
+- **Aviso por fuente:** la certificación muestra el último motivo por el que una fuente no entregó (por ejemplo «robots.txt no permite la consulta automática»), tomado de la última corrida.
+- **`scripts/verificar_staging.py`:** comprueba sin credenciales que un ambiente desplegado tiene la versión esperada y que las rutas nuevas existen (401 y no 404). Sale con código 1 si algo falla.
+
 ### Corregido (salón / unión de cuentas / analítica)
 - **Unir cuentas y pedidos web:** rechaza con 409 si alguna cuenta tiene pedido QR pendiente de pago; si ya estaba pagado, `ver()` sigue `cuenta_unida_en_id` para no perder el seguimiento.
 - **Unir cuentas y Club Fadwa:** rechaza con 409 canjes ya aplicados en orígenes y socios distintos entre cuentas (incluye destino sin socio y dos orígenes con socios distintos).

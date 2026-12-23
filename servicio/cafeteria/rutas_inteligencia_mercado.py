@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
@@ -230,11 +230,14 @@ def ejecutar_vigilancia(datos: VigilanciaEjecutar,
     cfg = vigilancia_mercado.configuracion_desde_entorno() or {}
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
         actor.exigir("ejecutar_recoleccion_mercado", empresa, None)
-        return vigilancia_mercado.ejecutar_ciclo(
-            mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
-            categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
-            descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()),
-            disparada_por=actor.usuario_id)
+        with vigilancia_mercado.candado(mi.c) as libre:
+            if not libre:
+                raise HTTPException(status_code=409, detail="Ya hay una revisión en curso (programada o de otra persona). Espera a que termine.")
+            return vigilancia_mercado.ejecutar_ciclo(
+                mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
+                categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
+                descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()),
+                disparada_por=actor.usuario_id)
 
 
 @router.post("/fuentes/aprobar-descubiertas")

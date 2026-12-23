@@ -12,6 +12,7 @@ aprobar. El actor del sistema nunca puede aprobar (ni por error) y no toca el PO
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import logging
@@ -121,6 +122,43 @@ def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, s
     return nuevas
 
 
+@contextlib.contextmanager
+def candado(conexion: psycopg.Connection):
+    """Candado de PostgreSQL compartido por el hilo y «Revisar ahora»: solo un ciclo a la vez en toda la plataforma.
+    Entrega True si lo obtuvo; lo suelta al salir."""
+    obtenido = bool(conexion.execute("SELECT pg_try_advisory_lock(%s)", (_CANDADO,)).fetchone()[0])
+    try:
+        yield obtenido
+    finally:
+        if obtenido:
+            conexion.execute("SELECT pg_advisory_unlock(%s)", (_CANDADO,))
+
+
+MINUTOS_CORRIDA_COLGADA = 30
+
+
+def cerrar_corridas_colgadas(mi: InteligenciaMercado, empresa_id: str) -> int:
+    """Una corrida «en curso» de hace más de 30 minutos es de un proceso que murió (reinicio, despliegue): se cierra como fallida
+    e interrumpida para que el panel no muestre «en curso» para siempre."""
+    try:
+        return mi.c.execute(
+            "UPDATE mi_vigilancia_corridas SET estado = 'fallida', terminada_en = clock_timestamp(), "
+            "resumen = resumen || '{\"interrumpida\": true}'::jsonb "
+            "WHERE empresa_id = %s AND estado = 'en_curso' AND iniciada_en < now() - make_interval(mins => %s)",
+            (empresa_id, MINUTOS_CORRIDA_COLGADA)).rowcount
+    except Exception:  # noqa: BLE001 — sin la tabla no hay nada que cerrar
+        return 0
+
+
+def purgar_retencion(mi: InteligenciaMercado, empresa_id: str) -> int:
+    """Aplica `retencion_dias` de cada fuente: pasado el plazo se borra el texto de la observación y quedan el hash, el enlace y los
+    datos derivados (precio, producto), que es lo que sirve para la historia. Idempotente."""
+    return mi.c.execute(
+        "UPDATE mi_observaciones o SET texto_minimo = NULL FROM mi_fuentes f "
+        "WHERE o.empresa_id = %s AND f.empresa_id = o.empresa_id AND f.id = o.fuente_id AND o.texto_minimo IS NOT NULL "
+        "AND o.capturado_en < now() - make_interval(days => f.retencion_dias)", (empresa_id,)).rowcount
+
+
 def ejecutar_ciclo(
     mi: InteligenciaMercado, empresa_id: str, *, zona: str, categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
     limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True, urls_semilla: tuple = (),
@@ -132,6 +170,7 @@ def ejecutar_ciclo(
     """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
     actor = actor_sistema(empresa_id)
     quien = disparada_por or SISTEMA
+    cerrar_corridas_colgadas(mi, empresa_id)
     corrida_id = _id("VIG")
     try:
         mi.c.execute(
@@ -164,6 +203,10 @@ def ejecutar_ciclo(
         except Exception as e:  # noqa: BLE001 — aislar por fuente
             resumen["errores"].append(f"fuente {fuente_id}: {e}")
     resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
+    try:
+        resumen["texto_purgado"] = purgar_retencion(mi, empresa_id)
+    except Exception as e:  # noqa: BLE001 — la purga no debe tumbar el ciclo
+        resumen["errores"].append(f"retención: {e}")
     resumen["fuentes_pendientes_de_aprobacion"] = mi.c.execute(
         "SELECT count(*) FROM mi_fuentes WHERE empresa_id = %s AND estado = 'pendiente'", (empresa_id,)).fetchone()[0]
     estado_final = "ok" if not resumen["errores"] else ("parcial" if resumen["fuentes_sincronizadas"] else "fallida")
@@ -259,20 +302,19 @@ def _hay_recoleccion_desde(conexion: psycopg.Connection, empresa_id: str, desde:
 
 
 def _correr(conexion: psycopg.Connection, empresa_id: str, zona: str, categorias: tuple[str, ...], descubrir: bool,
-            urls_semilla: tuple[str, ...] = ()) -> None:
-    if conexion.execute("SELECT pg_try_advisory_lock(%s)", (_CANDADO,)).fetchone()[0]:
-        try:
-            r = ejecutar_ciclo(InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
-                               intervalo_horas=0, descubrir=descubrir, urls_semilla=urls_semilla)
-            _log.info("vigilancia_mercado fuentes=%s errores=%s pendientes=%s", r["fuentes_sincronizadas"],
-                      len(r["errores"]), r["fuentes_pendientes_de_aprobacion"])
-            for detalle in r["errores"][:5]:
-                _log.warning("vigilancia_mercado aviso: %s", detalle[:300])
-            diferidas = [d["categoria"] for d in r["descubrimiento"] if d.get("estado") == "diferida"]
-            if diferidas:
-                _log.warning("vigilancia_mercado descubrimiento diferido (servidores de mapas saturados): %s", ", ".join(diferidas))
-        finally:
-            conexion.execute("SELECT pg_advisory_unlock(%s)", (_CANDADO,))
+            urls_semilla: tuple = ()) -> None:
+    with candado(conexion) as libre:
+        if not libre:
+            return  # otra instancia o una revisión manual ya está en curso
+        r = ejecutar_ciclo(InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
+                           intervalo_horas=0, descubrir=descubrir, urls_semilla=urls_semilla)
+        _log.info("vigilancia_mercado fuentes=%s errores=%s pendientes=%s", r["fuentes_sincronizadas"],
+                  len(r["errores"]), r["fuentes_pendientes_de_aprobacion"])
+        for detalle in r["errores"][:5]:
+            _log.warning("vigilancia_mercado aviso: %s", detalle[:300])
+        diferidas = [d["categoria"] for d in r["descubrimiento"] if d.get("estado") == "diferida"]
+        if diferidas:
+            _log.warning("vigilancia_mercado descubrimiento diferido (servidores de mapas saturados): %s", ", ".join(diferidas))
 
 
 def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: tuple[str, ...],
