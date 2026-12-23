@@ -204,7 +204,10 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
       </section>
 
       <section className="panel">
-        <h3>Socios registrados ({socios.length})</h3>
+        <div className="fila" style={{ justifyContent: 'space-between' }}>
+          <h3 style={{ margin: 0 }}>Socios registrados ({socios.length})</h3>
+          {puedeOperar && <a className="boton" href={urlApi(`${BASE}/socios/exportar.csv`)} download="socios_club_fadwa.csv" data-testid="exportar-socios">Descargar socios (CSV)</a>}
+        </div>
         {socios.length === 0 ? <p className="chico">No hay socios registrados aún.</p> : (
           <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Socio</th><th>Nivel</th><th>Saldo puntos</th><th>Campañas</th><th /></tr></thead>

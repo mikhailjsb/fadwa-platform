@@ -30,6 +30,7 @@ _ETIQUETA = re.compile(r"<[^>]+>")
 CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Espresso", "Cafés", r"\bespresso\b|\bespreso\b|\bexpreso\b"),
     ("Americano", "Cafés", r"\bamericano\b"),
+    ("Café instantáneo / filtrado", "Cafés", r"\bnescafe\b|\bexpress\b|\binstantaneo\b|\bgoteado\b|\bfiltrado\b|\bcafe de grano\b|\bcafe\b"),
     ("Cortado", "Cafés", r"\bcortado\b|\bmacchiato\b|\bmachiato\b"),
     ("Capuccino", "Cafés", r"\bcap+u(?:c+h?i+no|ch?ino)\b|\bcapuchino\b|\bcapuccino\b|\bcappuccino\b"),
     ("Latte", "Cafés", r"\blat+e\b|\bcafe con leche\b"),
@@ -42,14 +43,14 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
     ("Torta", "Pastelería", r"\btorta\b|\bpie\b|\bcheesecake\b|\btiramisu\b|\bmil hojas\b"),
     ("Brownie", "Pastelería", r"\bbrownie\b"),
-    ("Galleta", "Pastelería", r"\bgalleta\b|\bcookie\b|\balfajor\b|\bmuffin\b|\bcupcake\b|\bdonut\b|\bdona\b"),
+    ("Galleta", "Pastelería", r"\bgalletas?\b|\bcookies?\b|\balfajor(?:es)?\b|\bmuffins?\b|\bcupcakes?\b|\bdonuts?\b|\bdonas?\b|\bberlin(?:es)?\b|\bcinnamon\b|\btartaletas?\b|\bpalmeras?\b|\bchurros?\b|\bhot ?cakes?\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
-    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b"),
+    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
     ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
     ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
     ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
     ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
-    ("Desayuno / combo", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b"),
+    ("Brunch / desayuno", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b|\bbenedict\b|\bbreakfast\b|\bhuevos?\b|\beggs?\b|\btoast\b|\bbowl\b|\bpancakes?\b|\bpanqueques?\b|\bwaffles?\b|\bgranola\b|\byogu?rt\b"),
 )
 _CATALOGO_RE = tuple((n, c, re.compile(p)) for n, c, p in CATALOGO)
 
@@ -113,12 +114,14 @@ def _item(etiqueta: str, precio: int, categoria_pagina: str, enlace: str, *, fue
     plano = _plano(etiqueta)
     nombre, categoria = _producto(plano)
     tamano = _tamano(plano)
+    heredado_en_rubro = None
     if nombre is None and previo is not None and tamano is not None:
         nombre, categoria = previo["producto_canonico"], previo["categoria"]  # «Grande $3.200» tras «Latte chico $2.500»
+        heredado_en_rubro = bool(previo["en_rubro"])  # no se «blanquea» un producto desconocido por heredarlo
     base = etiqueta.strip(" -–—·:|•*")
     if not base or len(base) > 140:
         return None
-    conocido = nombre is not None
+    conocido = nombre is not None if heredado_en_rubro is None else heredado_en_rubro
     contexto = f"{plano} {_plano(cola)}".strip()
     tipo = _tipo(contexto)
     vig = _VIGENCIA.search(contexto)
@@ -211,7 +214,7 @@ def extraer_html(html: str, url: str) -> list[dict]:
     return items
 
 
-def extraer_items(html: str, url: str, *, maximo: int = 150) -> list[dict]:
+def extraer_items(html: str, url: str, *, maximo: int = 400) -> list[dict]:
     """JSON-LD primero (más confiable) y HTML después; sin repetir el mismo producto, tamaño, tipo y precio."""
     vistos: set[tuple] = set()
     salida: list[dict] = []

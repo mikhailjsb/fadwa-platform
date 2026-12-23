@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..rutas import comun
 from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
+from .actividad_competencia import ActividadCompetencia
 from .inteligencia_mercado import InteligenciaMercado
 from .radar_comercial import RadarComercial
 from .vistas_mercado import VistasMercado, informe_a_csv
@@ -225,7 +226,8 @@ def ejecutar_vigilancia(datos: VigilanciaEjecutar,
         return vigilancia_mercado.ejecutar_ciclo(
             mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
             categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
-            descubrir=datos.descubrir, disparada_por=actor.usuario_id)
+            descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()),
+            disparada_por=actor.usuario_id)
 
 
 @router.get("/vigilancia/estado")
@@ -320,6 +322,14 @@ def alertas_de_precios(umbral_pct: float = Query(default=10.0, ge=1, le=100), di
                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
         return v.alertas_precios(actor, empresa, umbral_pct, dias)
+
+
+@router.get("/competidores/{competidor_id}/actividad")
+def actividad_del_competidor(competidor_id: str, desde: date | None = Query(default=None), hasta: date | None = Query(default=None),
+                             sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Frecuencia de publicación, hashtags e interacción agregada de un competidor (IN-01 a IN-03). Solo lectura."""
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.actividad(actor, empresa, competidor_id, desde=desde, hasta=hasta)
 
 
 @router.get("/competidores/{competidor_id}/informe")

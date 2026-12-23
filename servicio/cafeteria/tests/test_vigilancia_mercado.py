@@ -140,6 +140,31 @@ def test_el_ciclo_llega_hasta_senales_de_precio_y_comparativa(c, sucursal):  # n
     assert precios == [3600, 3900]
 
 
+@pytest.mark.rf("RF-076")
+def test_redes_sociales_se_descubren_pero_no_se_registran_como_fuente_web(c, sucursal):  # noqa: F811
+    from servicio.cafeteria.descubrimiento_mercado import es_sitio_propio
+    assert es_sitio_propio("https://cafe-propio.cl/carta") and es_sitio_propio("https://www.lacafeteria.cl")
+    assert not es_sitio_propio("https://m.facebook.com/almaata.organico") and not es_sitio_propio("https://www.instagram.com/x")
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    payload = {"elements": [
+        {"type": "node", "id": int(uuid.uuid4().int % 10**9), "tags": {"name": f"Con web {suf}", "website": f"https://web-{suf}.example/"}},
+        {"type": "node", "id": int(uuid.uuid4().int % 10**9), "tags": {"name": f"Solo FB {suf}", "website": f"https://facebook.com/solo{suf}"}}]}
+    r, _ = _ciclo(mi, payload)
+    assert r["descubrimiento"][0]["competidores_nuevos"] == 2 and r["descubrimiento"][0]["fuentes_pendientes"] == 1
+
+
+@pytest.mark.rf("RF-076")
+def test_sitios_semilla_quedan_pendientes_y_no_se_duplican(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    urls = (f"https://semilla-{suf}.example/carta", "https://instagram.com/no_web", "http://sin-https.example/")
+    r = vm.ejecutar_ciclo(mi, EMP, zona="Chillán", urls_semilla=urls, descubrir=False)
+    assert r["semillas_nuevas"] == 1, "solo https y sitios propios"
+    assert c.execute("SELECT estado, registrado_por FROM mi_fuentes WHERE url = %s", (urls[0],)).fetchone() == ("pendiente", vm.SISTEMA)
+    assert vm.ejecutar_ciclo(mi, EMP, zona="Chillán", urls_semilla=urls, descubrir=False)["semillas_nuevas"] == 0
+
+
 def test_horarios_manana_y_tarde_en_hora_de_chile():
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -160,9 +185,39 @@ def test_configuracion_desde_entorno(monkeypatch):
     assert vm.configuracion_desde_entorno() is None
     monkeypatch.setenv("MERCADO_VIGILANCIA", "1")
     assert vm.configuracion_desde_entorno() == {"zona": "Chillán", "categorias": vm.CATEGORIAS_POR_DEFECTO,
-                                                "horarios": ("09:00", "16:00")}
+                                                "horarios": ("09:00", "16:00"), "urls_semilla": ()}
     monkeypatch.setenv("MERCADO_ZONA", "Concepción")
     monkeypatch.setenv("MERCADO_CATEGORIAS", "bar, heladeria")
     monkeypatch.setenv("MERCADO_HORARIOS", "07:30,13:00,18:30")
+    monkeypatch.setenv("MERCADO_URLS_SEMILLA", "https://a.cl/carta, http://inseguro.cl , https://b.cl")
     assert vm.configuracion_desde_entorno() == {"zona": "Concepción", "categorias": ("bar", "heladeria"),
-                                                "horarios": ("07:30", "13:00", "18:30")}
+                                                "horarios": ("07:30", "13:00", "18:30"), "urls_semilla": ("https://a.cl/carta", "https://b.cl")}
+
+
+@pytest.mark.rf("RF-077")
+def test_una_carta_grande_cabe_en_la_cuota_de_las_fuentes_del_sistema(c, sucursal):  # noqa: F811
+    """Caso real (Fuente Alemana, Chillán): 150 ítems con precio en una sola página."""
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    _ciclo(mi, _overpass(suf, 1))
+    ids = [f[0] for f in c.execute("SELECT id FROM mi_fuentes WHERE url LIKE %s", (f"%cafe-{suf}-%",)).fetchall()]
+    assert c.execute("SELECT cuota_diaria_items FROM mi_fuentes WHERE id = ANY(%s)", (ids,)).fetchone()[0] >= 300
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", ids)
+    carta = "<h2>Cafés</h2><ul>" + "".join(f"<li>Café especial {i} $ {3000 + i}</li>" for i in range(150)) + "</ul>"
+    r, _ = _ciclo(mi, _overpass(suf, 1), html=carta, descubrir=False)
+    assert not r["errores"] and r["fuentes_sincronizadas"] == 1 and r["fuentes"][0]["items_recibidos"] == 150
+
+
+@pytest.mark.rf("RF-078")
+def test_lo_fuera_del_rubro_se_guarda_como_observacion_pero_no_genera_senal(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    _ciclo(mi, _overpass(suf, 1))
+    ids = [f[0] for f in c.execute("SELECT id FROM mi_fuentes WHERE url LIKE %s", (f"%cafe-{suf}-%",)).fetchall()]
+    vm.aprobar_descubiertas(mi, actor(c, "u-ger"), EMP, "sitios comerciales públicos revisados", ids)
+    carta = "<h2>Carta</h2><ul><li>Nescafé grande $2.700</li><li>Churros $3.200</li><li>Pollo asado pobre $9.900</li><li>Cazuela de vacuno $8.900</li></ul>"
+    _ciclo(mi, _overpass(suf, 1), html=carta, descubrir=False)
+    obs = c.execute("SELECT count(*) FROM mi_observaciones WHERE fuente_id = ANY(%s)", (ids,)).fetchone()[0]
+    nombres = sorted(n for (n,) in c.execute("SELECT producto_nombre FROM mi_senales WHERE fuente_id = ANY(%s)", (ids,)).fetchall())
+    assert obs == 4, "las cuatro líneas quedan guardadas"
+    assert len(nombres) == 2 and not any("Pollo" in n or "Cazuela" in n for n in nombres), "solo cafetería genera señal"

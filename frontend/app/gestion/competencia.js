@@ -6,7 +6,8 @@ import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import {
   ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
-  textoAlertaPrecio, textoParidad, textoPosicion,
+  resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
+  textoAlertaPrecio, textoParidad, textoPosicion, textoTramo, textoHashtag,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
@@ -46,6 +47,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   })
   const [elegido, setElegido] = useState('')
   const [historial, setHistorial] = useState(null)
+  const [actividad, setActividad] = useState(null)
+  const [resVigilancia, setResVigilancia] = useState('')
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -93,13 +96,12 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
   async function aprobarDescubiertas() {
     setOcupado(true)
+    setResVigilancia('')
     try {
       const r = await api(`${BASE}/fuentes/aprobar-descubiertas`, {
         metodo: 'POST', cuerpo: { motivo: motivoAprobar.trim() },
       })
-      setResultado(r.estado === 200
-        ? `Aprobadas ${r.datos.aprobadas} fuentes descubiertas.`
-        : mensajeError(r.estado, r.datos))
+      setResVigilancia(r.estado === 200 ? resumenAprobacion(r.datos) : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
     } finally {
       setOcupado(false)
@@ -108,13 +110,12 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
   async function ejecutarVigilancia() {
     setOcupado(true)
+    setResVigilancia('')
     try {
       const r = await api(`${BASE}/vigilancia/ejecutar`, {
         metodo: 'POST', cuerpo: { descubrir: true, zona: zona.trim() || null },
       })
-      setResultado(r.estado === 200
-        ? `Vigilancia: ${r.datos.fuentes_sincronizadas} fuentes sincronizadas, ${r.datos.fuentes_pendientes_de_aprobacion} pendientes.`
-        : mensajeError(r.estado, r.datos))
+      setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
     } finally {
       setOcupado(false)
@@ -131,7 +132,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           ...fuenteNueva,
           uso_comercial: true,
           retencion_dias: 90,
-          cuota_diaria_items: 100,
+          cuota_diaria_items: 400,
           presupuesto_mensual_clp: 0,
           campos_permitidos: [],
           es_perfil_personal: false,
@@ -184,13 +185,18 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   async function verHistorial(id) {
     setElegido(id)
     setHistorial(null)
+    setActividad(null)
     if (!id) return
+    api(`${BASE}/competidores/${encodeURIComponent(id)}/actividad`).then((a) => {
+      if (a && a.estado === 200) setActividad(a.datos)
+    }).catch(() => {})
     const r = await api(`${BASE}/radar/competidores/${encodeURIComponent(id)}/historial`).catch(() => null)
     if (r && r.estado === 200) setHistorial(r.datos)
     else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
   }
 
   const kpis = resumen?.kpis
+  const porAprobar = fuentesPorAprobar(catalogo.fuentes || [])
 
   return (
     <div className="competencia" data-testid="panel-competencia">
@@ -343,15 +349,30 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         <section className="panel" data-testid="radar-fuentes">
           <h3>Fuentes y vigilancia</h3>
           {puedeGestionar && (
-            <div className="fila" style={{ marginBottom: '.75rem', flexWrap: 'wrap' }}>
-              <button type="button" className="primario" disabled={ocupado} onClick={ejecutarVigilancia}>Ejecutar vigilancia ahora</button>
-              <button type="button" disabled={ocupado || !motivoAprobar.trim()} onClick={aprobarDescubiertas}>Aprobar fuentes descubiertas</button>
-              <label>Motivo<input value={motivoAprobar} onChange={(e) => setMotivoAprobar(e.target.value)} maxLength={300} style={{ minWidth: '16rem' }} /></label>
+            <div className="panel" data-testid="vigilancia" style={{ marginBottom: '.75rem' }}>
+              <h4>Vigilancia automática de la competencia</h4>
+              <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día. Tú apruebas las fuentes nuevas.</p>
+              <div className="fila" style={{ flexWrap: 'wrap' }}>
+                <button type="button" className="primario" disabled={ocupado} onClick={ejecutarVigilancia} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
+              </div>
+              {porAprobar.length > 0 && (
+                <div data-testid="aprobar-fuentes">
+                  <p><strong>{porAprobar.length}</strong> {porAprobar.length === 1 ? 'fuente descubierta espera' : 'fuentes descubiertas esperan'} tu aprobación:</p>
+                  <ul className="lista">{porAprobar.slice(0, 8).map((f) => <li key={f.fuente_id}><span className="chico">{f.url}</span></li>)}</ul>
+                  {porAprobar.length > 8 && <p className="chico">y {porAprobar.length - 8} más…</p>}
+                  <div className="fila">
+                    <label>Motivo de la aprobación<input value={motivoAprobar} onChange={(e) => setMotivoAprobar(e.target.value)} minLength={5} maxLength={300} /></label>
+                    <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={aprobarDescubiertas}>Aprobar todas</button>
+                  </div>
+                </div>
+              )}
+              {resVigilancia && <p role="status">{resVigilancia}</p>}
             </div>
           )}
           {vigilancia?.ultima && (
             <p className="chico" data-testid="estado-vigilancia">
               Última corrida: {vigilancia.ultima.estado} · por {vigilancia.ultima.disparada_por} · {new Date(vigilancia.ultima.iniciada_en).toLocaleString('es-CL')}
+              {vigilancia.vigilancia_habilitada ? ' · automática activa' : ' · automática apagada'}
             </p>
           )}
 
@@ -440,6 +461,17 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 </tr>
               ))}</tbody>
             </table></div>
+          )}
+          {actividad && (
+            <div data-testid="actividad-competidor" style={{ marginTop: '1rem' }}>
+              <h4>Actividad en redes (últimos 30 días)</h4>
+              {actividad.frecuencia.muestra_insuficiente
+                ? <p className="chico">Muestra insuficiente: {actividad.frecuencia.publicaciones} de {actividad.frecuencia.minimo} publicaciones necesarias. Se completa a medida que el sistema revisa sus cuentas aprobadas.</p>
+                : <><p><strong>Cuándo publica:</strong></p><ul className="lista">{actividad.frecuencia.mejores_tramos.map((t, i) => <li key={i}><span>{textoTramo(t)}</span></li>)}</ul></>}
+              {actividad.hashtags.length > 0 && <><p><strong>Hashtags más usados:</strong></p><ul className="lista">{actividad.hashtags.map((h) => <li key={h.hashtag}><span>{textoHashtag(h)}</span></li>)}</ul></>}
+              {actividad.interaccion.publicaciones_con_dato > 0 && <p className="chico">Interacción pública total: {actividad.interaccion.total} en {actividad.interaccion.publicaciones_con_dato} publicaciones (indicador, no ventas). {actividad.interaccion.nota_temas}</p>}
+              <p className="chico">{actividad.nota}</p>
+            </div>
           )}
         </section>
       )}
