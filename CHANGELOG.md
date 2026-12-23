@@ -4,7 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido (fidelización, fidelidad con la referencia PHP)
+- **Vencimiento a 12 meses de calendario:** el lote vencía a 360 días (30 × 12), unos 5 a 6 días antes; ahora usa meses de calendario como `DATE_ADD` del PHP.
+- **Puntos vencidos ya no resucitan:** el canje creaba un «lote puente» con la diferencia entre el saldo y los lotes vigentes, que incluía lo vencido, y le daba 12 meses nuevos. Ahora lo vencido se descuenta con un movimiento inmutable `vencimiento` (migración `0153`, reversible) antes de validar el saldo; el puente solo cubre saldo migrado sin lotes.
+- **Campañas por WhatsApp:** `GET /campanas/elegibles?canal=whatsapp` exige consentimiento explícito además de no estar en opt-out.
+
 ### Agregado
+- `POST /cafeteria/fidelizacion/vencimientos/procesar`: barrido de vencimientos de la empresa (para una tarea programada; pendiente de programar).
 - **Operación en vivo del salón e Inteligencia de Salón** (#223): migración `0150` (responsable, comensales, Club, estado fino, historial); señales en `/salon` (minutos, alerta suave, insignia Club/Nuevo, resumen de ocupación); endpoints de asignación/estado; dashboard «Inteligencia de salón» en `/gestion` con KPIs p50/p90, zonas, mapa de calor, Club vs nuevos, equipo y exportación CSV/Excel.
 - **Pasarelas de pago** (#222): pestaña en `/gestion`, migración `0149`, endpoints `/cafeteria/pasarelas` con credenciales cifradas y enmascaradas (Getnet, Webpay Plus, Mercado Pago, Khipu, Flow); webhook real en `/api/v1/public/webhooks/pasarelas/{proveedor}` (firma HMAC; nunca 404); `PASARELAS_SECRETO_MAESTRO` obligatorio fuera de pruebas/demo.
 - **Barrera pago → QR** (#221): el código/QR de retiro y la comanda solo se liberan tras pago confirmado; `enviar_comanda` rechaza pedidos web impagos con 409; celular chileno `+56 9` obligatorio en el pedido web; aviso de «pedido listo» con enlace WhatsApp en caja.

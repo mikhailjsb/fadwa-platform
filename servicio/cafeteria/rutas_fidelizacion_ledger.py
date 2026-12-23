@@ -104,9 +104,15 @@ def canjear(socio_id: str, datos: Canje, idempotency_key: str | None = Header(de
 
 
 @router.get("/campanas/elegibles")
-def elegibles(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+def elegibles(canal: str | None = None, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
-        return {"elegibles": fl.elegibles_campana(actor, empresa)}
+        return {"elegibles": fl.elegibles_campana(actor, empresa, canal)}
+
+
+@router.post("/vencimientos/procesar")
+def procesar_vencimientos(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
+        return fl.expirar_vencidos(actor, empresa)
 
 
 @router.post("/migraciones/ensayo")

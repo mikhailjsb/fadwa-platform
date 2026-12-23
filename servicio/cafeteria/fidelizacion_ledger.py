@@ -80,15 +80,15 @@ class FidelizacionLedger(Nucleo):
         meses: int = MESES_VENCIMIENTO,
     ) -> str:
         lid = _id("FLP")
-        vence = datetime.now(timezone.utc) + timedelta(days=30 * meses)
+        # Meses de calendario como DATE_ADD del PHP de referencia (29-feb + 12 meses = 28-feb), no 30 días por mes.
         self.c.execute(
             """
             INSERT INTO fidelizacion_lotes_puntos (
               empresa_id, id, socio_id, puntos_iniciales, puntos_disponibles,
               vence_en, referencia_venta, movimiento_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, clock_timestamp() + make_interval(months => %s), %s, %s)
             """,
-            (empresa_id, lid, socio_id, puntos, puntos, vence, referencia_venta, movimiento_id),
+            (empresa_id, lid, socio_id, puntos, puntos, int(meses), referencia_venta, movimiento_id),
         )
         return lid
 
@@ -153,6 +153,71 @@ class FidelizacionLedger(Nucleo):
             )
             total += int(pts)
         return total
+
+    def _expirar_lotes(self, actor: Actor, empresa_id: str, socio_id: str) -> int:
+        """Descuenta del saldo los puntos de lotes vencidos, con un movimiento `vencimiento` por lote.
+
+        Requiere el socio bloqueado FOR UPDATE. Idempotente: el lote queda en 0 y la referencia `vence:<lote>` es única.
+        Devuelve los puntos vencidos en esta pasada."""
+        lotes = self.c.execute(
+            """
+            SELECT id, puntos_disponibles FROM fidelizacion_lotes_puntos
+            WHERE empresa_id = %s AND socio_id = %s AND puntos_disponibles > 0
+              AND vence_en <= clock_timestamp()
+            ORDER BY vence_en, id FOR UPDATE
+            """,
+            (empresa_id, socio_id),
+        ).fetchall()
+        total = 0
+        for lote_id, disponibles in lotes:
+            pts = int(disponibles)
+            self.c.execute(
+                "INSERT INTO fidelizacion_movimientos "
+                "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
+                "VALUES (%s, %s, %s, 'vencimiento', %s, %s, %s, %s)",
+                (empresa_id, _id("FMO"), socio_id, -pts, f"vence:{lote_id}", "vencimiento de puntos (12 meses)",
+                 actor.usuario_id),
+            )
+            self.c.execute(
+                "UPDATE fidelizacion_lotes_puntos SET puntos_disponibles = 0 WHERE empresa_id = %s AND id = %s",
+                (empresa_id, lote_id),
+            )
+            total += pts
+        if total:
+            self.c.execute(
+                "UPDATE fidelizacion_socios SET saldo_puntos = GREATEST(0, saldo_puntos - %s), "
+                "actualizado_en = clock_timestamp() WHERE empresa_id = %s AND id = %s",
+                (total, empresa_id, socio_id),
+            )
+        return total
+
+    def expirar_vencidos(self, actor: Actor, empresa_id: str) -> dict:
+        """Barrido de vencimientos de toda la empresa (para una tarea programada o a pedido)."""
+        actor.exigir("gestionar_fidelizacion", empresa_id, None)
+        with self.c.transaction():
+            socios = self.c.execute(
+                "SELECT DISTINCT socio_id FROM fidelizacion_lotes_puntos "
+                "WHERE empresa_id = %s AND puntos_disponibles > 0 AND vence_en <= clock_timestamp()",
+                (empresa_id,),
+            ).fetchall()
+            puntos = lotes = 0
+            for (sid,) in socios:
+                self.c.execute(
+                    "SELECT 1 FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s FOR UPDATE",
+                    (empresa_id, sid),
+                )
+                antes = self.c.execute(
+                    "SELECT count(*) FROM fidelizacion_lotes_puntos WHERE empresa_id = %s AND socio_id = %s "
+                    "AND puntos_disponibles > 0 AND vence_en <= clock_timestamp()", (empresa_id, sid),
+                ).fetchone()[0]
+                vencidos = self._expirar_lotes(actor, empresa_id, sid)
+                if vencidos:
+                    puntos += vencidos
+                    lotes += int(antes)
+            if puntos:
+                self._auditar(actor, empresa_id, None, "expirar_puntos", "fidelizacion_lotes", empresa_id,
+                              datos={"puntos_vencidos": puntos, "lotes": lotes})
+            return {"puntos_vencidos": puntos, "lotes": lotes}
 
     def puntos_por_vencer_30d(self, empresa_id: str, socio_id: str) -> int:
         fila = self.c.execute(
@@ -400,7 +465,11 @@ class FidelizacionLedger(Nucleo):
                 "movimiento_id": previo[0], "puntos": int(previo[1]), "saldo_puntos": int(socio[0]),
                 "recompensa": rec, "repetido": True,
             }
-        # Asegurar lotes para saldo legacy (migración): si hay saldo sin lotes, crear lote bridge.
+        # Primero descontar lo vencido (no se resucita), luego completar lotes solo de saldo migrado sin lotes.
+        self._expirar_lotes(actor, empresa_id, socio_id)
+        socio = self.c.execute(
+            "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s", (empresa_id, socio_id),
+        ).fetchone()
         self._asegurar_lotes_para_saldo(empresa_id, socio_id, int(socio[0]))
         if int(socio[0]) < puntos:
             raise TransicionInvalida(f"saldo insuficiente ({socio[0]} < {puntos})")
@@ -426,14 +495,16 @@ class FidelizacionLedger(Nucleo):
         }
 
     def _asegurar_lotes_para_saldo(self, empresa_id: str, socio_id: str, saldo: int) -> None:
-        """Si el saldo vigente supera la suma de lotes vigentes, crea lote puente (migración)."""
+        """Si el saldo supera lo que explican los lotes, crea lote puente (solo saldo migrado sin lotes).
+
+        Cuenta también los lotes vencidos aún sin descontar: lo vencido NO se resucita con un lote nuevo; se descuenta
+        con `_expirar_lotes` antes de llamar aquí."""
         if saldo <= 0:
             return
         en_lotes = self.c.execute(
             """
             SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos
             WHERE empresa_id = %s AND socio_id = %s AND puntos_disponibles > 0
-              AND vence_en > clock_timestamp()
             """,
             (empresa_id, socio_id),
         ).fetchone()[0]
@@ -518,6 +589,11 @@ class FidelizacionLedger(Nucleo):
             ).fetchone()
             if socio is None:
                 raise NoEncontrado("recurso no encontrado")
+            self._expirar_lotes(actor, empresa_id, socio_id)
+            socio = self.c.execute(
+                "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+                (empresa_id, socio_id),
+            ).fetchone()
             self._asegurar_lotes_para_saldo(empresa_id, socio_id, int(socio[0]))
             if int(socio[0]) < puntos:
                 raise TransicionInvalida(f"saldo insuficiente ({socio[0]} < {puntos})")
@@ -562,11 +638,15 @@ class FidelizacionLedger(Nucleo):
             for r in filas
         ]
 
-    def elegibles_campana(self, actor: Actor, empresa_id: str) -> list[dict]:
+    def elegibles_campana(self, actor: Actor, empresa_id: str, canal: str | None = None) -> list[dict]:
+        """Socios elegibles para campañas. `canal="whatsapp"` exige además consentimiento explícito (no por defecto)."""
         actor.exigir("ver_fidelizacion", empresa_id, None)
+        if canal not in (None, "whatsapp"):
+            raise TransicionInvalida("canal de campaña no válido (use whatsapp o déjelo vacío)")
+        filtro = " AND consentimiento_whatsapp" if canal == "whatsapp" else ""
         filas = self.c.execute(
             "SELECT id, nombre, nivel, saldo_puntos FROM fidelizacion_socios "
-            "WHERE empresa_id = %s AND NOT opt_out_campanas ORDER BY id",
+            "WHERE empresa_id = %s AND NOT opt_out_campanas" + filtro + " ORDER BY id",
             (empresa_id,),
         ).fetchall()
         return [{"socio_id": r[0], "nombre": r[1], "nivel": r[2], "saldo_puntos": int(r[3])} for r in filas]

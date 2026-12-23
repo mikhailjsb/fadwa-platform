@@ -110,6 +110,8 @@ La migración `0152` está pensada para ejecutarse **idempotente** en ese entorn
 - Cada acumulación que genere puntos con vencimiento crea fila en `fidelizacion_lotes_puntos` con `vence_en` (política de negocio: **12 meses** desde la acreditación, alineada con `meses_expiracion_puntos` en reglas).
 - Índice operativo: `(empresa_id, socio_id, vence_en ASC) WHERE puntos_disponibles > 0` para recorrer FIFO.
 - Canje consume lotes registrando `fidelizacion_consumo_lotes` (puente lote ↔ `fidelizacion_movimientos`).
+- **Vencimiento (0153):** `vence_en` = acreditación + **12 meses de calendario** (`make_interval(months => 12)`, igual que `DATE_ADD` del PHP; no 360 días). Al vencer, los puntos restantes del lote se descuentan con un movimiento `vencimiento` (referencia `vence:<lote>`, idempotente) y el lote queda en 0. Se aplica al canjear y con el barrido `POST /cafeteria/fidelizacion/vencimientos/procesar`. Un canje **nunca** crea un lote puente con puntos vencidos; el lote puente existe solo para saldo migrado sin lotes.
+- **Campañas por WhatsApp:** `GET /campanas/elegibles?canal=whatsapp` exige `consentimiento_whatsapp` además de no estar en opt-out.
 - **Alerta a 30 días:** regla de producto/operaciones (avisos antes de `vence_en`); el esquema expone `vence_en` y saldo por lote para consultas y jobs.
 
 ### 2.6 Canje en caja
@@ -207,7 +209,7 @@ Clave primaria compuesta estándar: `(empresa_id, id)` salvo `fidelizacion_regla
 
 | Columna | Notas |
 |---|---|
-| `tipo` | `acumulacion` \| `canje` \| `reversa` \| `migracion` |
+| `tipo` | `acumulacion` \| `canje` \| `reversa` \| `migracion` \| `vencimiento` (0153) |
 | `puntos` | Positivo acumulación; negativo canje; reversa compensa |
 | `referencia_venta` | Típicamente `cuentas.id`; idempotencia |
 | `version_reglas` | Versión usada al acumular |
