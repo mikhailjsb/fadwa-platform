@@ -80,8 +80,11 @@ def test_captura_imagen_vista_previa_y_vision_apagada(c, sucursal):  # noqa: F81
     cc = CicloComercial(c)
     admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
     cc.sembrar_panel_chillan(admin, EMP)
+    # Clave fija distinta de nativo-roasters: independiente del orden de tests y de LIMIT sin ORDER BY.
     cid = c.execute(
-        "SELECT competidor_id FROM mi_panel_chillan_semillas WHERE empresa_id = %s LIMIT 1", (EMP,)
+        "SELECT competidor_id FROM mi_panel_chillan_semillas "
+        "WHERE empresa_id = %s AND clave = 'farol-cafeteria'",
+        (EMP,),
     ).fetchone()[0]
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16
 
@@ -102,35 +105,41 @@ def test_captura_imagen_vista_previa_y_vision_apagada(c, sucursal):  # noqa: F81
         )
     assert "No se pudo leer el archivo" in str(bad.value)
 
-    payload = {
-        "items": [
-            {"producto": "Latte", "tamano": "grande", "precio_clp": 3600, "tipo_precio": "regular", "nota": None},
-            {"producto": "Muffin", "tamano": None, "precio_clp": 2200, "tipo_precio": "regular", "nota": None},
-        ]
-    }
+    items_esperados = [
+        {"producto": "Latte", "tamano": "grande", "precio_clp": 3600, "tipo_precio": "regular", "nota": None},
+        {"producto": "Muffin", "tamano": None, "precio_clp": 2200, "tipo_precio": "regular", "nota": None},
+    ]
+    payload = {"items": items_esperados}
 
     def fake_post(url, cabeceras, cuerpo):
         return {"candidates": [{"content": {"parts": [{"text": __import__("json").dumps(payload)}]}}]}
 
+    def _count_precios():
+        return c.execute(
+            "SELECT count(*) FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s",
+            (EMP, cid),
+        ).fetchone()[0]
+
     proveedor = vision.ProveedorGemini("clave-test", post=fake_post)
     proveedor.espera_reintento = 0
     carta = vision_carta.ProveedorCarta(proveedor)
+    antes = _count_precios()
     previa = cc.captura_imagen(
         ger, EMP, competidor_id=cid, contenido=jpeg, tipo_mime="image/jpeg",
         solo_vista_previa=True, confirmar=False, proveedor=carta,
     )
     assert previa["guardado"] is False
-    assert previa["items_con_precio"] == 2
-    assert c.execute(
-        "SELECT count(*) FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s",
-        (EMP, cid),
-    ).fetchone()[0] == 0
+    assert previa["items_con_precio"] == len(items_esperados)
+    despues_preview = _count_precios()
+    assert despues_preview == antes
 
     guardado = cc.captura_imagen(
         ger, EMP, competidor_id=cid, contenido=jpeg, tipo_mime="image/jpeg",
         solo_vista_previa=False, confirmar=True, proveedor=carta,
     )
-    assert guardado["precios_guardados"] == 2
+    assert guardado["precios_guardados"] == len(items_esperados)
+    despues_guardar = _count_precios()
+    assert despues_guardar == antes + len(items_esperados)
 
 
 def test_vision_carta_json_malformado_y_pdf_corrupto():
