@@ -295,17 +295,23 @@ class FidelizacionLedger(Nucleo):
         ).fetchone()
         if socio is None:
             return {"revertidos": [], "repetido": False}
-        previa = self.c.execute(
+        previas = self.c.execute(
             "SELECT id, puntos FROM fidelizacion_movimientos "
-            "WHERE empresa_id = %s AND tipo = 'reversa' AND referencia_venta = %s",
+            "WHERE empresa_id = %s AND tipo = 'reversa' AND referencia_venta = %s "
+            "ORDER BY creado_en",
             (empresa_id, ref),
-        ).fetchone()
-        if previa is not None:
+        ).fetchall()
+        if previas:
             return {
-                "movimiento_id": previa[0], "puntos": int(previa[1]), "saldo_puntos": int(socio[0]),
-                "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": True,
+                "movimiento_id": previas[0][0],
+                "puntos": sum(int(p[1]) for p in previas),
+                "saldo_puntos": int(socio[0]),
+                "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs],
+                "repetido": True,
             }
-        neto = sum(int(m[3]) for m in movs)
+        total_acumulado = sum(int(m[3]) for m in movs if m[2] == "acumulacion")
+        total_canjeado = sum(-int(m[3]) for m in movs if m[2] == "canje")
+        neto = total_acumulado - total_canjeado
         delta = -neto
         saldo = int(socio[0])
         if saldo + delta < 0:
@@ -326,13 +332,27 @@ class FidelizacionLedger(Nucleo):
                     (int(pts), empresa_id, mid),
                 )
 
-        mid = _id("FMO")
-        self.c.execute(
-            "INSERT INTO fidelizacion_movimientos "
-            "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
-            "VALUES (%s, %s, %s, 'reversa', %s, %s, %s, %s)",
-            (empresa_id, mid, socio_id, delta, ref, (motivo or "reversa de venta").strip(), actor.usuario_id),
-        )
+        motivo_rev = (motivo or "reversa de venta").strip()
+        # Nunca insertar puntos=0 (CHECK). Si neto==0, dos reversas no nulas por signo.
+        if delta == 0:
+            if total_acumulado <= 0 or total_canjeado <= 0:
+                raise TransicionInvalida("reversa neta cero requiere acumulación y canje en la referencia")
+            compensaciones = (-total_acumulado, total_canjeado)
+        else:
+            compensaciones = (delta,)
+
+        mids: list[str] = []
+        for puntos_rev in compensaciones:
+            if puntos_rev == 0:
+                raise TransicionInvalida("la reversa de puntos no puede ser cero")
+            mid_r = _id("FMO")
+            self.c.execute(
+                "INSERT INTO fidelizacion_movimientos "
+                "(empresa_id, id, socio_id, tipo, puntos, referencia_venta, motivo, actor) "
+                "VALUES (%s, %s, %s, 'reversa', %s, %s, %s, %s)",
+                (empresa_id, mid_r, socio_id, puntos_rev, ref, motivo_rev, actor.usuario_id),
+            )
+            mids.append(mid_r)
         nuevo_saldo = self.c.execute(
             "UPDATE fidelizacion_socios SET saldo_puntos = saldo_puntos + %s, "
             "actualizado_en = clock_timestamp() WHERE empresa_id = %s AND id = %s RETURNING saldo_puntos",
@@ -340,9 +360,10 @@ class FidelizacionLedger(Nucleo):
         ).fetchone()[0]
         self._auditar(actor, empresa_id, None, "revertir_puntos_venta", "socio_fidelizacion", socio_id,
                       motivo=(motivo or "").strip(),
-                      datos={"movimiento_id": mid, "puntos": delta, "referencia_venta": ref})
+                      datos={"movimiento_id": mids[0], "movimientos_reversa": mids,
+                             "puntos": delta, "referencia_venta": ref})
         return {
-            "movimiento_id": mid, "puntos": delta, "saldo_puntos": int(nuevo_saldo),
+            "movimiento_id": mids[0], "puntos": delta, "saldo_puntos": int(nuevo_saldo),
             "revertidos": [{"tipo": m[2], "puntos": int(m[3])} for m in movs], "repetido": False,
         }
 

@@ -151,6 +151,12 @@ CREATE INDEX IF NOT EXISTS pedidos_web_contacto_socio_idx
     ON pedidos_web_contacto (empresa_id, socio_id)
     WHERE socio_id IS NOT NULL;
 
+-- Reversas compensatorias: si canje+acumulación netean 0 bajo la misma referencia,
+-- se insertan dos movimientos reversa no nulos (CHECK puntos <> 0).
+DROP INDEX IF EXISTS fid_mov_ref_unica;
+CREATE UNIQUE INDEX fid_mov_ref_unica ON fidelizacion_movimientos (empresa_id, tipo, referencia_venta)
+    WHERE referencia_venta IS NOT NULL AND tipo <> 'reversa';
+
 -- ---------------------------------------------------------------------------
 -- 3) Lotes FIFO de puntos (vencimiento 12 meses) + consumo por canje.
 -- ---------------------------------------------------------------------------

@@ -15,6 +15,12 @@ ALTER TABLE clientes_credito DROP COLUMN IF EXISTS socio_id;
 
 ALTER TABLE cuentas DROP COLUMN IF EXISTS descuento_fidelizacion_clp;
 
+-- Restaura unicidad de reversa por referencia (0136). Falla si ya hay dos reversas
+-- con la misma referencia_venta: en ese caso no revertir 0152 sin limpiar.
+DROP INDEX IF EXISTS fid_mov_ref_unica;
+CREATE UNIQUE INDEX fid_mov_ref_unica ON fidelizacion_movimientos (empresa_id, tipo, referencia_venta)
+    WHERE referencia_venta IS NOT NULL;
+
 DROP INDEX IF EXISTS fidelizacion_socios_nombre_idx;
 DROP INDEX IF EXISTS fidelizacion_socios_codigo_unico;
 DROP INDEX IF EXISTS fidelizacion_socios_email_unico;

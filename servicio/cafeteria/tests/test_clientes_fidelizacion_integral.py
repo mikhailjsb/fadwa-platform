@@ -523,6 +523,117 @@ def test_canje_pesos_y_reversa_restaura_lotes_y_descuento(c, sucursal):  # noqa:
 
 
 @pytest.mark.rf("RF-051")
+def test_reversa_neto_cero_canje_catalogo_y_acumulacion(c, sucursal):  # noqa: F811
+    """Canje catálogo + acumulación netean 0 bajo cuenta_id: dos reversas no nulas, lotes y saldo OK."""
+    adm, ger, caja = actor(c, "u-admin"), actor(c, "u-ger"), actor(c, "u-caja")
+    n, cli, fl = Nucleo(c), Clientes(c), FidelizacionLedger(c)
+    reglas = _publicar_reglas(c, EMP)
+    tel = f"+5695{uuid.uuid4().int % 10_000_000:07d}"
+    ficha = cli.alta_rapida(caja, EMP, "Neto Cero", telefono=tel, clave=k(), sucursal_id=sucursal)
+    sid = ficha["cliente_id"]
+    beneficio = next(r for r in reglas["catalogo"] if r.get("codigo") == "te-sobre")
+    pts_canje = int(beneficio["puntos"])
+    fl.acumular(adm, EMP, sid, pts_canje, f"SEED-{k()}", clave=k())
+    saldo_antes = int(
+        c.execute(
+            "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+            (EMP, sid),
+        ).fetchone()[0]
+    )
+    lotes_seed = int(
+        c.execute(
+            "SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
+            "WHERE empresa_id = %s AND socio_id = %s",
+            (EMP, sid),
+        ).fetchone()[0]
+    )
+
+    # Precio tal que, tras el descuento del canje, el total liquidado acumule exactamente pts_canje.
+    nivel = "bronce"
+    ahora = datetime.now(timezone.utc)
+    precio = None
+    for candidato in range(pts_canje * int(reglas["clp_por_punto"]), pts_canje * int(reglas["clp_por_punto"]) + 20_000):
+        total_neto = candidato - pts_canje * PESOS_POR_PUNTO
+        if total_neto <= 0:
+            continue
+        ganados = fid_reglas.calcular_puntos_compra(reglas, total_neto, nivel, ahora)["puntos"]
+        if ganados == pts_canje:
+            precio = candidato
+            break
+    assert precio is not None
+
+    cuenta, _ = _producto_y_cuenta(n, adm, ger, sucursal, precio=precio)
+    cli.vincular_cuenta(caja, EMP, cuenta, socio_id=sid, clave=k())
+    canje = n.canjear_fidelizacion_cuenta(caja, EMP, cuenta, beneficio["codigo"], clave=k())
+    assert canje["repetido"] is False
+    det = n.ver_cuenta(caja, EMP, cuenta)
+    pago = n.registrar_pago(caja, EMP, cuenta, "efectivo", det["saldo_clp"], f"EF-{k()}", clave=k())
+    assert pago["liquidada"] is True
+    assert int(pago["fidelizacion"]["puntos_ganados"]) == pts_canje
+
+    movs = c.execute(
+        "SELECT tipo, puntos FROM fidelizacion_movimientos "
+        "WHERE empresa_id = %s AND referencia_venta = %s AND tipo IN ('acumulacion', 'canje') "
+        "ORDER BY tipo",
+        (EMP, cuenta),
+    ).fetchall()
+    assert {m[0] for m in movs} == {"acumulacion", "canje"}
+    assert sum(int(m[1]) for m in movs) == 0
+
+    lote_acum_antes = c.execute(
+        "SELECT puntos_disponibles FROM fidelizacion_lotes_puntos "
+        "WHERE empresa_id = %s AND socio_id = %s AND referencia_venta = %s",
+        (EMP, sid, cuenta),
+    ).fetchone()
+    assert lote_acum_antes and int(lote_acum_antes[0]) == pts_canje
+
+    pagos = n.detalle_cuenta(adm, EMP, cuenta)["pagos"]
+    pago_id = next(p["pago_id"] for p in pagos if p["estado"] == "confirmado" and not p["revertido"])
+    rev = n.revertir_pago(adm, EMP, pago_id, "Anulación neto cero catálogo", clave=k())
+    assert rev["repetida"] is False
+
+    reversas = c.execute(
+        "SELECT puntos FROM fidelizacion_movimientos "
+        "WHERE empresa_id = %s AND tipo = 'reversa' AND referencia_venta = %s ORDER BY puntos",
+        (EMP, cuenta),
+    ).fetchall()
+    assert len(reversas) == 2
+    assert all(int(r[0]) != 0 for r in reversas)
+    assert sorted(int(r[0]) for r in reversas) == [-pts_canje, pts_canje]
+
+    lote_acum_despues = c.execute(
+        "SELECT puntos_disponibles FROM fidelizacion_lotes_puntos "
+        "WHERE empresa_id = %s AND socio_id = %s AND referencia_venta = %s",
+        (EMP, sid, cuenta),
+    ).fetchone()
+    assert lote_acum_despues is not None and int(lote_acum_despues[0]) == 0
+    lotes_despues = int(
+        c.execute(
+            "SELECT COALESCE(SUM(puntos_disponibles), 0) FROM fidelizacion_lotes_puntos "
+            "WHERE empresa_id = %s AND socio_id = %s",
+            (EMP, sid),
+        ).fetchone()[0]
+    )
+    assert lotes_despues == lotes_seed
+    saldo_despues = int(
+        c.execute(
+            "SELECT saldo_puntos FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+            (EMP, sid),
+        ).fetchone()[0]
+    )
+    assert saldo_despues == saldo_antes
+
+    rev2 = fl.revertir_por_referencia(adm, EMP, cuenta, "Anulación neto cero catálogo")
+    assert rev2["repetido"] is True
+    n_rev = c.execute(
+        "SELECT COUNT(*) FROM fidelizacion_movimientos "
+        "WHERE empresa_id = %s AND tipo = 'reversa' AND referencia_venta = %s",
+        (EMP, cuenta),
+    ).fetchone()[0]
+    assert int(n_rev) == 2
+
+
+@pytest.mark.rf("RF-051")
 def test_salon_vincular_por_cliente_id_y_alta_rapida_completa(c, sucursal):  # noqa: F811
     """POST mesa/cliente acepta cliente_id (búsqueda) y alta con RUN+celular+WhatsApp."""
     from servicio.cafeteria.salon_vivo import SalonVivo
