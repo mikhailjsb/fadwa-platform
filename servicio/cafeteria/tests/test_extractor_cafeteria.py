@@ -94,3 +94,36 @@ def test_candidatas_carta_solo_mismo_dominio_https_y_acotadas():
 @pytest.mark.parametrize("html", ["", "<html></html>", "<p>Sin precios aquí</p>", None])
 def test_paginas_sin_carta_no_fallan(html):
     assert ex.extraer_items(html or "", URL) == []
+
+
+def test_variante_de_un_producto_desconocido_no_gana_confianza_por_heredar():
+    """Visto en una carta real: un plato fuera del catálogo seguido de su versión «Grande»."""
+    items = ex.extraer_items("<h2>Platos</h2><li>Lasaña boloñesa $9.900</li><li>Lasaña boloñesa Grande $12.900</li><li>Cortado $3.100</li><li>Cortado Grande $4.200</li>", URL)
+    por = {(i["producto_canonico"], i["variante_tamano"]): i for i in items}
+    assert por[("Lasaña boloñesa", None)]["confianza"] < 0.75 and por[("Lasaña boloñesa", "grande")]["confianza"] < 0.75
+    assert not por[("Lasaña boloñesa", "grande")]["en_rubro"]
+    assert por[("Cortado", None)]["confianza"] >= 0.75 and por[("Cortado", "grande")]["confianza"] >= 0.75
+
+
+def test_cafe_instantaneo_y_bolleria_chilena_se_reconocen():
+    items = ex.extraer_items("<h2>Cafetería</h2><li>Nescafé con Leche $2.900</li><li>Express Grande $4.100</li><li>Berlín casero $1.900</li><li>Alfajores $1.500</li><li>Churros $3.200</li>", URL)
+    assert len(items) == 5 and all(i["en_rubro"] for i in items)
+
+
+def test_brunch_de_cafeteria_se_reconoce():
+    html = "<h2>Brunch</h2><li>Avocado on Toast $12.900</li><li>Eggs Benedict $18.900</li><li>Wonder bowl $9.900</li><li>Pancakes con frutas $8.500</li>"
+    items = ex.extraer_items(html, URL)
+    assert len(items) == 4 and all(i["en_rubro"] and i["confianza"] >= 0.75 for i in items)
+    assert {i["categoria"] for i in items} == {"Desayunos y combos"}
+
+
+@pytest.mark.parametrize("html,esperado", [
+    ("<title>Carta - Carta Fuente alemana</title>", "Fuente alemana"),
+    ("<title>Casa Chocolatée | Carta</title>", "Casa Chocolatée"),
+    ('<meta property="og:site_name" content="Café Alma Ata"><title>Menú</title>', "Café Alma Ata"),
+    ('<script type="application/ld+json">{"@type": "CafeOrCoffeeShop", "name": "La Cafetería"}</script><title>x</title>', "La Cafetería"),
+    ("<title>Menú digital</title>", "host.cl"),
+    ("", "host.cl"),
+])
+def test_nombre_comercial_desde_la_propia_pagina(html, esperado):
+    assert ex.nombre_comercial(html, "host.cl") == esperado

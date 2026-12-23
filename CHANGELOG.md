@@ -11,13 +11,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Liberación de mesa:** al marcar limpia se registra `tipo = 'liberacion'` con la última cuenta liquidada; `v_ds_visita_salon` llena `liberacion_en` y `permanencia_hasta_liberacion_min`.
 - **Parámetros de salón:** `PUT /parametros` valida `HH:MM` (00:00–23:59, cierre > apertura) con 422.
 
+### Corregido
+- **Descubrimiento de competidores** (#248): 12 s por servidor de mapas y 40 s como tope por categoría (antes 3 × 30 s dejaban el ciclo colgado en Railway); el mensaje distingue «tiempo de espera agotado».
+- **Nombre del competidor** (#250): un sitio registrado por su dominio toma el nombre comercial de su propia página (`og:site_name`, JSON-LD o `<title>` sin «Carta»/«Menú»); nunca pisa un nombre puesto por una persona.
+- **Pruebas HTTP** (#249) de `vigilancia/ejecutar`, `fuentes/aprobar-descubiertas`, `actividad` y `socios/exportar.csv`: permisos por rol, cuerpo inválido, cabeceras del CSV y datos enmascarados.
+- **Reglas de puntos fijadas contra la referencia PHP** (#256): 1 punto por $100, punto = $5, canje en pesos mínimo 200, vigencia 12 meses; el rechazo bajo el mínimo se prueba en el flujo real del POS.
+- **Versión** (#260): `0.11.0`.
+
+### Agregado
+- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
+
+## [0.11.0] - 2026-12-23
+
+Vigilancia de mercado automática y propia para cafeterías, Club Fadwa con vencimiento programado y actividad de competidores. Una migración (`0153`, solo un CHECK); no se aplica en producción sin orden.
+
 ### Corregido (fidelización, fidelidad con la referencia PHP)
 - **Vencimiento a 12 meses de calendario:** el lote vencía a 360 días (30 × 12), unos 5 a 6 días antes; ahora usa meses de calendario como `DATE_ADD` del PHP.
 - **Puntos vencidos ya no resucitan:** el canje creaba un «lote puente» con la diferencia entre el saldo y los lotes vigentes, que incluía lo vencido, y le daba 12 meses nuevos. Ahora lo vencido se descuenta con un movimiento inmutable `vencimiento` (migración `0153`, reversible) antes de validar el saldo; el puente solo cubre saldo migrado sin lotes.
 - **Campañas por WhatsApp:** `GET /campanas/elegibles?canal=whatsapp` exige consentimiento explícito además de no estar en opt-out.
 
+### Corregido (vigilancia de mercado, tras probarla contra cartas reales de Chillán)
+- **Descubrimiento:** OpenStreetMap devolvía 502 y se contaba como error; ahora se prueban tres servidores públicos en orden, 429/502/503/504 dejan el descubrimiento *diferido*, hay 8 s de pausa entre categorías y el log dice qué falló. Facebook, Instagram, Google y los agregadores de delivery ya no se registran como fuente web (su `robots.txt` no deja leerlos).
+- **Cuota:** las fuentes del sistema nacían con 100 ítems por día y una carta real trae 100 a 250, así que no se guardaba nada; ahora 400. El tamaño máximo de página sube de 512 KB a 2 MB (cartas con imágenes en línea).
+- **Extractor:** una variante de un producto desconocido ya no hereda la confianza del anterior; catálogo ampliado (Nescafé, Express, goteado, brunch, berlín, cinnamon roll, churros, hot cakes y plurales); lo que no es de cafetería (platos de restaurante) queda como observación y **no genera señal**: sobre dos cartas reales, de 168 señales pendientes de revisión se pasó a 0, con 114 señales de cafetería de confianza suficiente.
+- **`MERCADO_URLS_SEMILLA`:** sitios de cafeterías indicados por configuración, que quedan pendientes de aprobación. En Chillán, OpenStreetMap encontró 25 cafeterías y solo 1 con sitio web.
+
 ### Agregado
-- **Salón y ciencia de datos — Fase 1**: migración `0155_salon_ciclo_analitica` (eventos de ciclo, snapshots/canal en cuentas, índice una cuenta abierta por mesa, `salon_parametros`, vistas `v_ds_*`); pedidos QR de mesa con apertura/snapshots; ciclo `cuenta_pedida`, traslado y unión de cuentas; RevPASH real, canales separados, recompra 30d, exportaciones CSV/JSON de visitas; plano `/salon` con estados finos, SLA, ciclo en 1 clic y modos de calor. Sin menú nuevo ni cambios a Inteligencia de Mercado.
 - **Actividad de competidores** (IN-01, IN-02 e IN-03; #198, #199, #200): `GET /cafeteria/mercado/competidores/{id}/actividad` con matriz día × hora en hora de Chile y los 3 mejores tramos (menos de 20 publicaciones: «muestra insuficiente»), top 10 de hashtags con variación contra el período anterior e interacción pública agregada. Solo fuentes aprobadas con fecha de publicación real (API oficial u OSINT); la web pública no entra, porque guarda la fecha de captura. No se guardan comentarios ni quién comenta (RF-085), por eso los temas de comentarios no se calculan y la respuesta lo dice. Vista en el informe por competidor. Sin migraciones; 5 pruebas de backend y 1 de front.
 - **Pantallas de `/gestion` para la vigilancia de mercado y el Club**: en «Competencia», sección «Vigilancia automática» con «Revisar ahora» y aprobación en bloque de las fuentes que descubrió el sistema (con motivo); en «Fidelización», «Descargar socios (CSV)». Solo front; helpers con pruebas (150 en total).
 - **Fidelización: barrido de vencimientos programado, saldos sin puntos vencidos y CSV de socios** (sobre #240): `fidelizacion_tareas.py` corre `expirar_vencidos` (idempotente) al arrancar y cada día a las 03:30 de Chile con candado entre instancias; apagado por defecto (`FIDELIZACION_BARRIDO=1`, `FIDELIZACION_BARRIDO_HORA`). Mientras tanto, caja, ficha de cliente, salón e inteligencia muestran el saldo **vigente** (`saldo_vigente_sql`: descuenta en la lectura los lotes vencidos que aún no se barrieron). `GET /cafeteria/fidelizacion/socios/exportar.csv` (permiso `gestionar_fidelizacion`, auditado): puntos vigentes, por vencer a 30 días y consentimientos, con teléfono y RUN enmascarados a los últimos 4 y celdas neutralizadas contra inyección de fórmulas. Sin migraciones. 6 pruebas nuevas.

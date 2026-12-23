@@ -30,6 +30,7 @@ _ETIQUETA = re.compile(r"<[^>]+>")
 CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Espresso", "Cafés", r"\bespresso\b|\bespreso\b|\bexpreso\b"),
     ("Americano", "Cafés", r"\bamericano\b"),
+    ("Café instantáneo / filtrado", "Cafés", r"\bnescafe\b|\bexpress\b|\binstantaneo\b|\bgoteado\b|\bfiltrado\b|\bcafe de grano\b|\bcafe\b"),
     ("Cortado", "Cafés", r"\bcortado\b|\bmacchiato\b|\bmachiato\b"),
     ("Capuccino", "Cafés", r"\bcap+u(?:c+h?i+no|ch?ino)\b|\bcapuchino\b|\bcapuccino\b|\bcappuccino\b"),
     ("Latte", "Cafés", r"\blat+e\b|\bcafe con leche\b"),
@@ -38,17 +39,17 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Affogato", "Cafés", r"\baffogato\b|\bafogato\b"),
     ("Cold brew", "Cafés fríos", r"\bcold brew\b|\bcoldbrew\b"),
     ("Café helado", "Cafés fríos", r"\bcafe helado\b|\biced (?:coffee|latte)\b|\bfrappe\b|\bfrappuccino\b"),
-    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b"),
+    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
     ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
     ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
     ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
     ("Torta", "Pastelería", r"\btorta\b|\bpie\b|\bcheesecake\b|\btiramisu\b|\bmil hojas\b"),
     ("Brownie", "Pastelería", r"\bbrownie\b"),
-    ("Galleta", "Pastelería", r"\bgalleta\b|\bcookie\b|\balfajor\b|\bmuffin\b|\bcupcake\b|\bdonut\b|\bdona\b"),
+    ("Galleta", "Pastelería", r"\bgalletas?\b|\bcookies?\b|\balfajor(?:es)?\b|\bmuffins?\b|\bcupcakes?\b|\bdonuts?\b|\bdonas?\b|\bberlin(?:es)?\b|\bcinnamon\b|\btartaletas?\b|\bpalmeras?\b|\bchurros?\b|\bhot ?cakes?\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
     ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
     ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
-    ("Desayuno / combo", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b"),
+    ("Brunch / desayuno", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b|\bbenedict\b|\bbreakfast\b|\bhuevos?\b|\beggs?\b|\btoast\b|\bbowl\b|\bpancakes?\b|\bpanqueques?\b|\bwaffles?\b|\bgranola\b|\byogu?rt\b"),
 )
 _CATALOGO_RE = tuple((n, c, re.compile(p)) for n, c, p in CATALOGO)
 
@@ -112,12 +113,14 @@ def _item(etiqueta: str, precio: int, categoria_pagina: str, enlace: str, *, fue
     plano = _plano(etiqueta)
     nombre, categoria = _producto(plano)
     tamano = _tamano(plano)
+    heredado_en_rubro = None
     if nombre is None and previo is not None and tamano is not None:
         nombre, categoria = previo["producto_canonico"], previo["categoria"]  # «Grande $3.200» tras «Latte chico $2.500»
+        heredado_en_rubro = bool(previo["en_rubro"])  # no se «blanquea» un producto desconocido por heredarlo
     base = etiqueta.strip(" -–—·:|•*")
     if not base or len(base) > 140:
         return None
-    conocido = nombre is not None
+    conocido = nombre is not None if heredado_en_rubro is None else heredado_en_rubro
     contexto = f"{plano} {_plano(cola)}".strip()
     tipo = _tipo(contexto)
     vig = _VIGENCIA.search(contexto)
@@ -210,7 +213,7 @@ def extraer_html(html: str, url: str) -> list[dict]:
     return items
 
 
-def extraer_items(html: str, url: str, *, maximo: int = 150) -> list[dict]:
+def extraer_items(html: str, url: str, *, maximo: int = 400) -> list[dict]:
     """JSON-LD primero (más confiable) y HTML después; sin repetir el mismo producto, tamaño, tipo y precio."""
     vistos: set[tuple] = set()
     salida: list[dict] = []
@@ -271,3 +274,39 @@ def candidatas_carta(base_url: str, html: str, *, maximo: int = 3) -> list[str]:
         if len(vistos) >= maximo:
             break
     return vistos
+
+
+_META_SITIO = re.compile(r"<meta[^>]+(?:property|name)=[\"']og:site_name[\"'][^>]*content=[\"']([^\"']+)[\"']|"
+                         r"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*(?:property|name)=[\"']og:site_name[\"']", re.I)
+_TITULO = re.compile(r"<title[^>]*>(.*?)</title>", re.S | re.I)
+_GENERICAS = re.compile(r"\b(?:carta|men[uú]|menu|inicio|home|productos|bienvenid[oa]s?|oficial|digital|online)\b", re.I)
+_TIPOS_NEGOCIO = ("Organization", "LocalBusiness", "CafeOrCoffeeShop", "Restaurant", "FoodEstablishment", "Bakery")
+
+
+def nombre_comercial(html: str, por_defecto: str = "") -> str:
+    """Nombre del negocio según su propia página: og:site_name, JSON-LD de organización o <title> sin «Carta»/«Menú»."""
+    texto = html or ""
+    m = _META_SITIO.search(texto)
+    if m:
+        nombre = _limpio(m.group(1) or m.group(2))
+        if nombre:
+            return nombre[:80]
+    for bloque in _JSONLD.findall(texto):
+        try:
+            datos = json.loads(unescape(bloque).strip())
+        except (ValueError, TypeError):
+            continue
+        nodos = datos if isinstance(datos, list) else datos.get("@graph", [datos]) if isinstance(datos, dict) else []
+        for nodo in nodos:
+            tipo = nodo.get("@type") if isinstance(nodo, dict) else None
+            tipos = tipo if isinstance(tipo, list) else [tipo]
+            if isinstance(nodo, dict) and any(x in _TIPOS_NEGOCIO for x in tipos) and isinstance(nodo.get("name"), str) and nodo["name"].strip():
+                return _limpio(nodo["name"])[:80]
+    t = _TITULO.search(texto)
+    if t:
+        for parte in re.split(r"\s[|\-–—·:]\s", _limpio(t.group(1))):
+            limpia = " ".join(_GENERICAS.sub(" ", parte).split()).strip(" -–—·:|")
+            if len(limpia) >= 3:
+                return limpia[:80]
+    return por_defecto
+

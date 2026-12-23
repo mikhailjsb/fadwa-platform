@@ -216,7 +216,7 @@ def ejecutar_vigilancia(datos: VigilanciaEjecutar,
         return vigilancia_mercado.ejecutar_ciclo(
             mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
             categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
-            descubrir=datos.descubrir)
+            descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()))
 
 
 @router.post("/fuentes/aprobar-descubiertas")

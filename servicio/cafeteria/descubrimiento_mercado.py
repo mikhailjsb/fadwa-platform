@@ -8,6 +8,7 @@ comercial: no se leen ni guardan personas, teléfonos ni correos.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,8 +19,25 @@ from ..core.permisos import Actor
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
-TIMEOUT_SEGUNDOS = 30.0
+# Servidores públicos de Overpass (OpenStreetMap), en orden: si uno está saturado (429, 502, 503, 504) o no responde, se prueba el siguiente.
+OVERPASS_URLS = (
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+)
+ESTADOS_TRANSITORIOS = (429, 502, 503, 504)
+# Una carta de cafetería trae 100 a 250 líneas con precio (probado en Chillán); con la cuota por defecto de 100 el almacenamiento fallaba entero.
+CUOTA_CARTA = 400
+# Redes sociales y agregadores: su robots.txt prohíbe la lectura automática y no son carta web. Se descubren pero no se registran como fuente web.
+DOMINIOS_NO_WEB = ("facebook.com", "instagram.com", "tiktok.com", "twitter.com", "x.com", "linktr.ee", "wa.me", "whatsapp.com",
+                   "google.com", "goo.gl", "maps.app.goo.gl", "youtube.com", "pedidosya.cl", "ubereats.com", "rappi.cl", "tripadvisor.cl")
+
+
+def es_sitio_propio(url: str) -> bool:
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    return bool(host) and not any(host == d or host.endswith("." + d) for d in DOMINIOS_NO_WEB)
+TIMEOUT_POR_SERVIDOR = 12.0   # un servidor lento no debe frenar al siguiente (visto: 3 × 30 s en Railway)
+PRESUPUESTO_CONSULTA = 40.0   # tope total por categoría entre todos los servidores
 MAX_BYTES = 2 * 1024 * 1024
 LIMITE_MAXIMO = 200
 USER_AGENT = "FadwaMarketDiscovery/1.0 (+https://cafeteriafadwa.com; open-data-only)"
@@ -81,12 +99,12 @@ def parsear_overpass(payload: Any) -> list[dict[str, Any]]:
     return negocios
 
 
-def _fetch_overpass(consulta: str) -> tuple[int, Any]:
+def _consultar(url: str, consulta: str) -> tuple[int, Any]:
     cuerpo = urllib.parse.urlencode({"data": consulta}).encode()
-    req = urllib.request.Request(OVERPASS_URL, data=cuerpo, method="POST",
+    req = urllib.request.Request(url, data=cuerpo, method="POST",
                                  headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_SEGUNDOS) as resp:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_POR_SERVIDOR) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise TransicionInvalida("la respuesta del descubrimiento supera el máximo permitido")
@@ -94,7 +112,32 @@ def _fetch_overpass(consulta: str) -> tuple[int, Any]:
     except urllib.error.HTTPError as err:
         return int(err.code), None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise TransicionInvalida(f"no se pudo consultar el descubrimiento abierto: {type(exc).__name__}") from exc
+        agotado = isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+        raise TransicionInvalida("tiempo de espera agotado consultando el descubrimiento abierto" if agotado
+                                 else f"no se pudo consultar el descubrimiento abierto: {type(exc).__name__}") from exc
+
+
+def _fetch_overpass(consulta: str) -> tuple[int, Any]:
+    """Prueba cada servidor en orden. Devuelve el primer resultado utilizable; si todos están saturados, el último estado transitorio
+    (el descubrimiento queda diferido). Un error que no es de saturación (p. ej. consulta inválida, 400) no se reintenta."""
+    ultimo: tuple[int, Any] = (503, None)
+    falla: TransicionInvalida | None = None
+    inicio = time.monotonic()
+    for url in OVERPASS_URLS:
+        if time.monotonic() - inicio > PRESUPUESTO_CONSULTA:
+            break  # sin presupuesto: queda diferido y se reintenta en la próxima franja
+        try:
+            estado, payload = _consultar(url, consulta)
+        except TransicionInvalida as exc:
+            falla = exc
+            continue
+        if estado in ESTADOS_TRANSITORIOS:
+            ultimo = (estado, None)
+            continue
+        return estado, payload
+    if falla is not None and ultimo == (503, None):
+        raise falla
+    return ultimo
 
 
 def descubrir_competidores(
@@ -106,7 +149,7 @@ def descubrir_competidores(
     lim = max(1, min(int(limite), LIMITE_MAXIMO))
     consulta = construir_consulta(zona, categoria, lim)
     estado, payload = (fetcher or _fetch_overpass)(consulta)
-    if estado == 429 or estado == 504:
+    if estado in ESTADOS_TRANSITORIOS:
         return {"estado": "diferida", "http_status": estado, "encontrados": 0, "competidores_nuevos": 0,
                 "duplicados": 0, "fuentes_pendientes": 0}
     if estado >= 400:
@@ -128,12 +171,12 @@ def descubrir_competidores(
             url_publica=n["sitio_web"], clave=f"desc-{n['osm_id']}",
         )
         nuevos += 1
-        if n["sitio_web"] and n["sitio_web"].lower().startswith("https://"):
+        if n["sitio_web"] and n["sitio_web"].lower().startswith("https://") and es_sitio_propio(n["sitio_web"]):
             try:
                 mi.registrar_fuente(
                     actor, empresa_id, comp["competidor_id"], n["sitio_web"], "web_publica",
                     "Inteligencia de negocio", "Sitio comercial público; robots.txt respetado; aprobación humana pendiente",
-                    uso_comercial=True, vigencia_hasta=vigencia, clave=f"desc-f-{n['osm_id']}",
+                    uso_comercial=True, vigencia_hasta=vigencia, cuota_diaria_items=CUOTA_CARTA, clave=f"desc-f-{n['osm_id']}",
                 )
                 fuentes += 1
             except TransicionInvalida:
