@@ -15,6 +15,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .. import iva
 from ..core.permisos import Actor, NoEncontrado
 from . import extractor_cafeteria, lotes
 from .inteligencia_mercado import InteligenciaMercado
@@ -177,10 +178,13 @@ class RadarComercial(Nucleo):
             (sucursal_id, desde, empresa_id, sucursal_id),
         ).fetchall()
         salida = []
+        tasa_iva = iva.tasa(self.c)
         for pid, nombre, version, precio, unidades in filas:
             costo = self._costo_producto(empresa_id, pid, version)
-            margen = (precio - costo) if costo is not None else None
-            margen_pct = round(margen * 100 / precio, 1) if costo is not None and precio else None
+            # El precio de carta incluye IVA y ese IVA es del fisco: el margen real es el precio NETO menos el costo de receta.
+            neto = iva.neto_desde_precio(int(precio), tasa_iva) if precio else 0
+            margen = (neto - costo) if costo is not None else None
+            margen_pct = round(margen * 100 / neto, 1) if costo is not None and neto else None
             vars_ = [
                 {"variante_id": r[0], "nombre": r[1], "precio_clp": r[2]}
                 for r in self.c.execute(
@@ -191,7 +195,7 @@ class RadarComercial(Nucleo):
             ]
             salida.append({
                 "producto_id": pid, "nombre": nombre, "version": version,
-                "precio_clp": precio, "costo_receta_clp": costo,
+                "precio_clp": precio, "precio_neto_clp": neto, "costo_receta_clp": costo,
                 "margen_clp": margen, "margen_pct": margen_pct,
                 "unidades_vendidas": int(unidades), "variantes": vars_,
                 "clave": _plano(nombre),
