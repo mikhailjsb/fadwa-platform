@@ -118,6 +118,14 @@ test('registro de bodega: cantidades con coma y pedido del encargado de compras 
   assert.equal(sinFactor.factor, '') // sin configurar: la persona lo escribe
 })
 
+test('movimientos de inventario: producción se etiqueta aparte de merma y ajuste', async () => {
+  const { NOMBRE_MOVIMIENTO } = await import('../lib/bodega.js')
+  assert.equal(NOMBRE_MOVIMIENTO.produccion, 'Producción')
+  assert.equal(NOMBRE_MOVIMIENTO.merma, 'Merma o baja')
+  assert.notEqual(NOMBRE_MOVIMIENTO.produccion, NOMBRE_MOVIMIENTO.merma)
+  assert.notEqual(NOMBRE_MOVIMIENTO.produccion, NOMBRE_MOVIMIENTO.ajuste)
+})
+
 test('inventario por ubicación: bodega y cocina por separado, recepción con destino y mes del informe', async () => {
   const { enUbicacion, cuerpoLinea, lineaVacia, mesAnterior } = await import('../lib/bodega.js')
   const p = { ubicaciones: [{ tipo: 'almacen', saldo: '25', disponible: '20' }, { tipo: 'operativa', saldo: '-2', disponible: '-2' }, { tipo: 'almacen', saldo: '5', disponible: '5' }] }
