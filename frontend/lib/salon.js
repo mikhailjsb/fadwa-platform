@@ -299,9 +299,53 @@ export function lugaresLibres(cantidad, mesas, elementos, plano, ancho = 80, alt
   return salida
 }
 
+/** Estado grueso (compat caja/plano antiguo): libre | ocupada | guardada. */
 export function estadoMesa(m) {
   if (m.activa === false) return 'guardada'
+  if (m.estado_operativo === 'por_limpiar' || m.por_limpiar) return 'por_limpiar'
   return m.cuenta_id ? 'ocupada' : 'libre'
+}
+
+const ETIQUETAS_OPERATIVO = {
+  libre: 'Libre',
+  esperando_atencion: 'Esperando',
+  en_preparacion: 'En preparación',
+  lista_retiro: 'Lista',
+  servida: 'Servida',
+  por_limpiar: 'Por limpiar',
+  ocupada: 'Ocupada',
+  guardada: 'Guardada',
+}
+
+/** Estado fino del salón (#223). Si no viene del API, se deriva. */
+export function estadoOperativo(m) {
+  if (m.activa === false) return 'guardada'
+  if (m.estado_operativo) return m.estado_operativo
+  if (m.por_limpiar && !m.cuenta_id) return 'por_limpiar'
+  return m.cuenta_id ? 'ocupada' : 'libre'
+}
+
+export function etiquetaOperativo(estado) {
+  return ETIQUETAS_OPERATIVO[estado] || estado || 'Libre'
+}
+
+/** Clase CSS de alerta de permanencia: normal | ambar | alerta. */
+export function clasePermanencia(m) {
+  return m.alerta_permanencia || 'normal'
+}
+
+/** Texto compacto de minutos para el plano («12 min»). */
+export function textoMinutos(minutos) {
+  if (minutos === null || minutos === undefined || Number.isNaN(Number(minutos))) return null
+  const n = Math.max(0, Math.floor(Number(minutos)))
+  return `${n} min`
+}
+
+/** Insignia Club / Nuevo para el plano (null si no aplica). */
+export function insigniaFidelizacion(m) {
+  const f = m.fidelizacion
+  if (!f || !f.tipo) return null
+  return f.tipo === 'club' ? 'Club' : 'Nuevo'
 }
 
 export function mensajeSalon(estado, datos) {

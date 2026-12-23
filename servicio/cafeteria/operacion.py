@@ -76,13 +76,16 @@ class Nucleo:
 
     def _cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str, accion: str, bloquear: bool = True) -> dict:
         fila = self.c.execute(
-            "SELECT id, sucursal_id, modalidad, estado, total_clp, pagado_clp, version, cliente_id "
+            "SELECT id, sucursal_id, modalidad, estado, total_clp, pagado_clp, version, cliente_id, mesa_id "
             "FROM cuentas WHERE empresa_id = %s AND id = %s" + (" FOR UPDATE" if bloquear else ""),
             (empresa_id, cuenta_id),
         ).fetchone()
         if fila is None:
             raise NoEncontrado("recurso no encontrado")
-        cuenta = dict(zip(("id", "sucursal_id", "modalidad", "estado", "total_clp", "pagado_clp", "version", "cliente_id"), fila))
+        cuenta = dict(zip(
+            ("id", "sucursal_id", "modalidad", "estado", "total_clp", "pagado_clp", "version", "cliente_id", "mesa_id"),
+            fila,
+        ))
         actor.exigir(accion, empresa_id, cuenta["sucursal_id"])
         return cuenta
 
@@ -359,6 +362,17 @@ class Nucleo:
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (empresa_id, sucursal_id, cuenta_id, modalidad, mesa_id, responsable, cliente_id, actor.usuario_id),
             )
+            if mesa_id:
+                self.c.execute(
+                    "UPDATE mesas SET por_limpiar = false WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (empresa_id, sucursal_id, mesa_id),
+                )
+                self.c.execute(
+                    "INSERT INTO mesa_sesion_eventos "
+                    "(empresa_id, sucursal_id, mesa_id, cuenta_id, tipo, valor, actor) "
+                    "VALUES (%s, %s, %s, %s, 'apertura', 'esperando_atencion', %s)",
+                    (empresa_id, sucursal_id, mesa_id, cuenta_id, actor.usuario_id),
+                )
             self._auditar(actor, empresa_id, sucursal_id, "abrir_cuenta", "cuenta", cuenta_id, datos={"modalidad": modalidad})
             return {"cuenta_id": cuenta_id, "version": 0}
 
@@ -625,6 +639,18 @@ class Nucleo:
                 salidas += self._registrar_salida(actor, empresa_id, cuenta["sucursal_id"], unidad_id, "venta", pago_id)
             self._evento(empresa_id, "VentaLiquidada", cuenta["id"], cuenta["id"],
                          {"cuenta_id": cuenta["id"], "total_clp": cuenta["total_clp"], "pago_final": pago_id})
+            # Salón (#223): al liquidar una mesa ordinaria queda «por limpiar».
+            if cuenta.get("mesa_id"):
+                self.c.execute(
+                    "UPDATE mesas SET por_limpiar = true WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (empresa_id, cuenta["sucursal_id"], cuenta["mesa_id"]),
+                )
+                self.c.execute(
+                    "INSERT INTO mesa_sesion_eventos "
+                    "(empresa_id, sucursal_id, mesa_id, cuenta_id, tipo, valor, valor_previo, actor) "
+                    "VALUES (%s, %s, %s, %s, 'cierre', 'por_limpiar', 'servida', %s)",
+                    (empresa_id, cuenta["sucursal_id"], cuenta["mesa_id"], cuenta["id"], actor.usuario_id),
+                )
         self._auditar(actor, empresa_id, cuenta["sucursal_id"], "pago_confirmado", "pago", pago_id,
                       datos={"aplicado": aplicado, "cambio": cambio, "liquida": liquida, "salidas": salidas})
         # Pedido web (#221): con el saldo cubierto se libera cocina y el QR de retiro.
