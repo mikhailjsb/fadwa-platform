@@ -1,0 +1,13 @@
+negocio,url,registrar,precios_cafeteria,comparables,verificada,observacion
+Fuente Alemana,https://menu.fuentealemanachillan.cl/,si,61,6,2026-12-23,Carta completa con cafés y pastelería; JSON-LD
+Casa Chocolate,https://www.casachocolatee.cl/carta/,si,71,7,2026-12-23,Carta completa; página de 580 KB
+Cioccolata,https://cioccolata.cl/menucentro/,si,51,11,2026-12-23,Carta del local Centro; incluye brunch
+Panadería Santa Fernanda,https://panaderiasantafernanda.cl/,si,12,2,2026-12-23,Pan y pastelería; pocas bebidas
+Fuente Alemana,https://fuentealemanachillan.cl/product-category/pasteleria/,no,5,0,2026-12-23,Tortas enteras de la tienda: no son porciones; se excluye para no mezclar
+Soho Café,https://cafesoho.cl/,no,0,0,2026-12-23,La carta no está en el HTML (JavaScript o imagen); ver #252
+AMA Café,https://amacafe.cl/,no,0,0,2026-12-23,La carta no está en el HTML (JavaScript o imagen); ver #252
+Murano,https://www.cafemurano.cl/,no,0,0,2026-12-23,Sin precios de cafetería legibles; ver #252
+Buenú (cafetería),https://buenu.cl/cafeteria/carta,no,0,0,2026-12-23,Responde «Carta no disponible» (JavaScript); ver #252
+Pastelería Zasha,https://pasteleriazasha.cl/,no,0,0,2026-12-23,Responde 403 a lectores automáticos: no se evade
+DeCoffee,https://www.decoffee.cl/,no,0,0,2026-12-23,Desayunos a domicilio por encargo; no es carta de cafetería
+Candela Coffee Roasters,https://candelacoffeeroasters.com/,no,4,0,2026-12-23,Tostaduría: vende café en grano; no es carta de cafetería

@@ -318,6 +318,14 @@ def comparativa_de_precios(sucursal_id: str | None = Query(default=None, max_len
         return v.comparativa_precios(actor, empresa, sucursal_id, categoria, competidor_id)
 
 
+@router.get("/posicion")
+def posicion_de_mercado(sucursal_id: str | None = Query(default=None, max_length=80),
+                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Posición de Fadwa frente al mercado por producto y tamaño equivalentes, con cobertura y certificación de fuentes."""
+    with _nucleo(sesion, conexion, VistasMercado) as (vm, actor, empresa):
+        return vm.posicion_mercado(actor, empresa, sucursal_id)
+
+
 @router.get("/alertas-precios")
 def alertas_de_precios(umbral_pct: float = Query(default=10.0, ge=1, le=100), dias: int = Query(default=30, ge=1, le=365),
                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:

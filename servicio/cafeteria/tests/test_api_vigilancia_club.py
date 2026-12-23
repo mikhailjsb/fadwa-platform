@@ -72,3 +72,17 @@ def test_estado_de_vigilancia_y_de_vencimientos_por_http(clientes):  # noqa: F81
     v = ger.get(url)
     assert v.status_code == 200, v.text
     assert set(v.json()) >= {"habilitado", "hora", "proxima", "ultimo_vencimiento", "puntos_vencidos_24h", "puntos_vencidos_sin_descontar"}
+
+
+def test_posicion_de_mercado_por_http(clientes):  # noqa: F811
+    caja, ger = clientes["cajera-a"], clientes["gerente"]
+    assert caja.get(f"{M}/posicion?sucursal_id=A").status_code == 403
+    r = ger.get(f"{M}/posicion?sucursal_id=A")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert set(d) >= {"filas", "hallazgos", "cobertura", "fuentes", "regla", "excluidos_por_atipicos", "modifica_precios"}
+    assert d["modifica_precios"] is False and d["regla"] == {"en_rango_pct": 7.0, "minimo_competidores_para_afirmar": 3}
+    assert set(d["cobertura"]["sin_precios_por_motivo"]) == {"sin_sitio_web", "solo_red_social_o_delivery", "fuente_pendiente_de_aprobacion",
+                                                              "fuente_sin_precios_legibles", "fuente_suspendida_o_revocada"}
+    assert ger.get(f"{M}/posicion?sucursal_id=" + "x" * 81).status_code == 422, "sucursal acotada a 80 caracteres"
+

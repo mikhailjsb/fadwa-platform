@@ -4,17 +4,20 @@ Un fallo aquí no afecta al POS: son consultas que no comparten transacción con
 from __future__ import annotations
 
 import re
+import statistics
 import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from ..core.permisos import Actor, NoEncontrado
+from . import descubrimiento_mercado, extractor_cafeteria
 from .operacion import Nucleo
 
 ZONA = ZoneInfo("America/Santiago")
 DIAS_PROMOCION_VISIBLE = 14          # una promoción se considera «vista» si se capturó en los últimos 14 días (el texto de vigencia es libre)
 UMBRAL_CUOTA = 0.8
+UMBRAL_EN_RANGO_PCT = 7.0   # dentro de ±7 % de la mediana se considera «en rango»
 DIAS_AVISO_VENCIMIENTO = 14
 
 
@@ -25,6 +28,19 @@ def _clave(texto: str) -> str:
 
 def _pct(nuevo: int, anterior: int) -> float:
     return round((nuevo - anterior) * 100 / anterior, 1) if anterior else 0.0
+
+
+def pesos_txt(n: int) -> str:
+    return "$" + f"{int(n):,}".replace(",", ".")
+
+
+def _es_atipico(s: dict) -> bool:
+    """Precios que no son de una taza o una porción (torta entera, bolsa de café, pack): no deben mezclarse con lo comparable."""
+    v = _clave(s["variante"] or "")
+    if v == "entera" or "porciones" in v:
+        return False  # tamaño explícito: se compara contra su equivalente
+    tope = 12_000 if s["categoria"] in ("Cafés", "Cafés fríos", "Otras bebidas") else 15_000
+    return int(s["precio_clp"]) > tope or s["categoria"] == "Venta de café"
 
 
 def _hoy() -> date:
@@ -126,6 +142,131 @@ class VistasMercado(Nucleo):
                    for s in promos if not any(s["competidor_id"] == f["competidor_id"] and _clave(s["producto"]) == _clave(f["producto"]) for f in filas)]
         return {"filas": filas, "promociones_sin_precio_regular": sueltas, "informativo": True, "modifica_precios": False,
                 "nota": "Solo informativo: no cambia los precios de Fadwa. Positivo = la competencia cobra más.", "dias_promocion_visible": DIAS_PROMOCION_VISIBLE}
+
+    # ------------------------------------------------------------------ posición de mercado (estratégica)
+    def posicion_mercado(self, actor: Actor, empresa_id: str, sucursal_id: str | None = None) -> dict:
+        """Dónde está Fadwa frente al mercado, por producto y tamaño equivalentes. Solo informativo (no cambia precios ni carta).
+
+        Reglas que cuidan la relevancia: un precio por competidor (el más reciente), solo lo regular, valores atípicos fuera
+        (tortas enteras contra porciones, bolsas de café contra tazas), y solo se afirma una posición con 3 o más competidores
+        (2 es «baja», 1 «insuficiente»; CA-14.04). Sin tamaño no entra al benchmark equivalente (CA-14.03)."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        senales = self._senales(empresa_id)
+        ultimas: dict = {}
+        for s in senales:  # de la más nueva a la más antigua
+            if s["tipo_precio"] == "regular":
+                ultimas.setdefault((s["competidor_id"], _clave(s["producto"]), _clave(s["variante"] or "")), s)
+        grupos: dict = {}
+        excluidos = 0
+        for (cid, prod, var), s in ultimas.items():
+            if _es_atipico(s):
+                excluidos += 1
+                continue
+            grupos.setdefault((prod, var), []).append(s)
+        propios: dict = {}
+        if sucursal_id:
+            for nombre, precio in self.c.execute(
+                "SELECT p.nombre, v.precio_clp FROM carta_sucursal cs JOIN productos_venta p ON p.empresa_id = cs.empresa_id AND p.id = cs.producto_id "
+                "JOIN producto_versiones v ON v.empresa_id = cs.empresa_id AND v.producto_id = cs.producto_id AND v.version = cs.version "
+                "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible", (empresa_id, sucursal_id)).fetchall():
+                canon, _, tam = extractor_cafeteria.clasificar(nombre)
+                if canon:
+                    propios.setdefault((_clave(canon), _clave(tam or "")), (nombre, int(precio)))
+        filas = []
+        for (prod, var), lista in grupos.items():
+            precios = sorted(int(s["precio_clp"]) for s in lista)
+            mediana = int(round(statistics.median(precios)))
+            n = len(lista)
+            propio = propios.get((prod, var))
+            dif = None if propio is None or not mediana else round((propio[1] - mediana) * 100 / mediana, 1)
+            posicion = "sin_precio_fadwa" if propio is None else ("en_rango" if abs(dif) <= UMBRAL_EN_RANGO_PCT else ("sobre" if dif > 0 else "bajo"))
+            filas.append({
+                "producto": lista[0]["producto"], "variante": lista[0]["variante"], "categoria": lista[0]["categoria"],
+                "comparable": bool(var), "competidores": n, "solidez": "solida" if n >= 3 else ("baja" if n == 2 else "insuficiente"),
+                "minimo_clp": precios[0], "mediana_clp": mediana, "maximo_clp": precios[-1],
+                "fadwa_nombre": None if propio is None else propio[0], "fadwa_precio_clp": None if propio is None else propio[1],
+                "diferencia_vs_mediana_pct": dif, "posicion": posicion,
+                "detalle": sorted(({"competidor": s["competidor"], "precio_clp": int(s["precio_clp"]), "fecha": s["fecha"].isoformat(),
+                                    "fuente": s["enlace"] or s["fuente_url"], "confianza": float(s["confianza"])} for s in lista),
+                                  key=lambda d: d["precio_clp"]),
+            })
+        orden_sol = {"solida": 0, "baja": 1, "insuficiente": 2}
+        filas.sort(key=lambda f: (not f["comparable"], orden_sol[f["solidez"]], f["posicion"] == "sin_precio_fadwa", -abs(f["diferencia_vs_mediana_pct"] or 0), f["producto"].casefold()))
+        hallazgos = []
+        for f in filas:
+            if f["comparable"] and f["fadwa_precio_clp"] and f["solidez"] != "insuficiente" and f["posicion"] in ("sobre", "bajo"):
+                signo = "por encima" if f["posicion"] == "sobre" else "por debajo"
+                hallazgos.append({
+                    "tipo": f["posicion"], "producto": f["producto"], "variante": f["variante"], "solidez": f["solidez"],
+                    "texto": (f"{f['producto']} {f['variante']}: Fadwa cobra {pesos_txt(f['fadwa_precio_clp'])}, {abs(f['diferencia_vs_mediana_pct'])} % {signo} de la mediana "
+                              f"({pesos_txt(f['mediana_clp'])}) de {f['competidores']} competidores."
+                              + ("" if f["solidez"] == "solida" else " Hipótesis con evidencia limitada: se necesitan 3 o más.")),
+                })
+        corte = _hoy() - timedelta(days=DIAS_PROMOCION_VISIBLE)
+        promos = [s for s in senales if s["tipo_precio"] in ("promocional", "combo") and s["fecha"] >= corte][:8]
+        return {
+            "filas": filas, "hallazgos": hallazgos[:6], "excluidos_por_atipicos": excluidos,
+            "promociones": [{"competidor": s["competidor"], "producto": s["producto"], "tipo": s["tipo_precio"], "precio_clp": s["precio_clp"], "vigencia": s["vigencia_texto"]} for s in promos],
+            "cobertura": self._cobertura(empresa_id), "fuentes": self._certificacion_fuentes(empresa_id),
+            "regla": {"en_rango_pct": UMBRAL_EN_RANGO_PCT, "minimo_competidores_para_afirmar": 3},
+            "informativo": True, "modifica_precios": False,
+            "nota": "Solo informativo: no cambia los precios de Fadwa. Un precio por competidor (el más reciente), solo lo regular, sin valores atípicos."}
+
+    def _cobertura(self, empresa_id: str) -> dict:
+        """Qué parte del mercado se está viendo y por qué el resto no: la respuesta honesta a «¿y las demás cafeterías?»."""
+        comps = self.c.execute("SELECT id, url_publica FROM mi_competidores WHERE empresa_id = %s AND activo", (empresa_id,)).fetchall()
+        fuentes: dict = {}
+        for cid, estado in self.c.execute("SELECT competidor_id, estado FROM mi_fuentes WHERE empresa_id = %s", (empresa_id,)).fetchall():
+            fuentes.setdefault(cid, set()).add(estado)
+        con_precios = {r[0] for r in self.c.execute("SELECT DISTINCT competidor_id FROM mi_senales WHERE empresa_id = %s AND estado_revision = 'aprobada' AND precio_clp IS NOT NULL", (empresa_id,)).fetchall()}
+        motivos = {"sin_sitio_web": 0, "solo_red_social_o_delivery": 0, "fuente_pendiente_de_aprobacion": 0, "fuente_sin_precios_legibles": 0, "fuente_suspendida_o_revocada": 0}
+        for cid, url in comps:
+            if cid in con_precios:
+                continue
+            est = fuentes.get(cid, set())
+            if "aprobada" in est:
+                motivos["fuente_sin_precios_legibles"] += 1
+            elif "pendiente" in est:
+                motivos["fuente_pendiente_de_aprobacion"] += 1
+            elif est & {"suspendida", "revocada"}:
+                motivos["fuente_suspendida_o_revocada"] += 1
+            elif url and not descubrimiento_mercado.es_sitio_propio(url):
+                motivos["solo_red_social_o_delivery"] += 1
+            else:
+                motivos["sin_sitio_web"] += 1
+        total = len(comps)
+        return {"competidores_conocidos": total, "con_fuente_aprobada": sum(1 for c, _ in comps if "aprobada" in fuentes.get(c, set())),
+                "con_precios": sum(1 for c, _ in comps if c in con_precios),
+                "cobertura_pct": round(len([1 for c, _ in comps if c in con_precios]) * 100 / total, 1) if total else 0.0,
+                "sin_precios_por_motivo": motivos}
+
+    def _certificacion_fuentes(self, empresa_id: str) -> list[dict]:
+        """Nota por fuente según lo que realmente entrega: A (≥ 20 precios de cafetería, ≥ 5 comparables y lectura de menos de 48 h),
+        B (≥ 8 precios), C (menos), sin datos. Es la certificación de que el dato es relevante."""
+        filas = self.c.execute(
+            "SELECT f.id, c.nombre, f.url, f.estado, "
+            "count(s.id) FILTER (WHERE s.estado_revision = 'aprobada'), "
+            "count(s.id) FILTER (WHERE s.estado_revision = 'aprobada' AND s.comparable_equivalente), "
+            "(SELECT max(r.creado_en) FROM mi_recolecciones r WHERE r.empresa_id = f.empresa_id AND r.fuente_id = f.id AND r.estado = 'ejecutada') "
+            "FROM mi_fuentes f JOIN mi_competidores c ON c.empresa_id = f.empresa_id AND c.id = f.competidor_id "
+            "LEFT JOIN mi_senales s ON s.empresa_id = f.empresa_id AND s.fuente_id = f.id AND s.tipo_precio = 'regular' "
+            "WHERE f.empresa_id = %s GROUP BY f.id, c.nombre, f.url, f.estado, f.empresa_id ORDER BY 5 DESC, c.nombre LIMIT 200", (empresa_id,)).fetchall()
+        salida = []
+        for fid, nombre, url, estado, precios, comparables, ultima in filas:
+            horas = None if ultima is None else (datetime.now(ZONA) - ultima.astimezone(ZONA)).total_seconds() / 3600
+            if estado != "aprobada":
+                nota = "sin_aprobar"
+            elif not precios:
+                nota = "sin_datos"
+            elif precios >= 20 and comparables >= 5 and horas is not None and horas <= 48:
+                nota = "A"
+            elif precios >= 8:
+                nota = "B"
+            else:
+                nota = "C"
+            salida.append({"fuente_id": fid, "competidor": nombre, "url": url, "estado": estado, "precios": int(precios), "comparables": int(comparables),
+                           "ultima_lectura_horas": None if horas is None else round(horas, 1), "nota": nota})
+        return salida
 
     # ------------------------------------------------------------------ alertas de cambio
     def alertas_precios(self, actor: Actor, empresa_id: str, umbral_pct: float = 10.0, dias: int = 30) -> dict:

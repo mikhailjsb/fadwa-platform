@@ -185,13 +185,14 @@ def test_configuracion_desde_entorno(monkeypatch):
     assert vm.configuracion_desde_entorno() is None
     monkeypatch.setenv("MERCADO_VIGILANCIA", "1")
     assert vm.configuracion_desde_entorno() == {"zona": "Chillán", "categorias": vm.CATEGORIAS_POR_DEFECTO,
-                                                "horarios": ("09:00", "16:00"), "urls_semilla": ()}
+                                                "horarios": ("09:00", "16:00"), "urls_semilla": vm.cargar_semillas_archivo()}
     monkeypatch.setenv("MERCADO_ZONA", "Concepción")
     monkeypatch.setenv("MERCADO_CATEGORIAS", "bar, heladeria")
     monkeypatch.setenv("MERCADO_HORARIOS", "07:30,13:00,18:30")
     monkeypatch.setenv("MERCADO_URLS_SEMILLA", "https://a.cl/carta, http://inseguro.cl , https://b.cl")
     assert vm.configuracion_desde_entorno() == {"zona": "Concepción", "categorias": ("bar", "heladeria"),
-                                                "horarios": ("07:30", "13:00", "18:30"), "urls_semilla": ("https://a.cl/carta", "https://b.cl")}
+                                                "horarios": ("07:30", "13:00", "18:30"),
+                                                "urls_semilla": vm.cargar_semillas_archivo() + ("https://a.cl/carta", "https://b.cl")}
 
 
 @pytest.mark.rf("RF-077")
@@ -274,3 +275,29 @@ def test_estado_apagado_cuando_no_esta_habilitada(c, sucursal, monkeypatch):  # 
     monkeypatch.delenv("MERCADO_VIGILANCIA", raising=False)
     e = vm.estado(InteligenciaMercado(c), actor(c, "u-ger"), EMP)
     assert e["habilitada"] is False and e["proxima_franja"] is None
+
+
+@pytest.mark.rf("RF-076")
+def test_varias_urls_de_un_mismo_negocio_comparten_competidor(c, sucursal):  # noqa: F811
+    mi = InteligenciaMercado(c)
+    suf = uuid.uuid4().hex[:6]
+    u1, u2 = f"https://carta-{suf}.example/", f"https://tienda-{suf}.example/pasteleria"
+    n = vm.registrar_semillas(mi, vm.actor_sistema(EMP), EMP, ((f"Negocio {suf}", u1), (f"Negocio {suf}", u2)), "Chillán")
+    assert n == 2
+    comps = c.execute("SELECT count(DISTINCT competidor_id), count(*) FROM mi_fuentes WHERE url = ANY(%s)", ([u.lower().rstrip("/") for u in (u1, u2)],)).fetchone()
+    assert comps == (1, 2), "un negocio con dos sitios no cuenta doble en las estadísticas de mercado"
+    assert vm.registrar_semillas(mi, vm.actor_sistema(EMP), EMP, ((f"Negocio {suf}", u1),), "Chillán") == 0
+
+
+def test_el_archivo_de_fuentes_certificadas_es_consistente():
+    import csv
+    filas = list(csv.DictReader(vm.ARCHIVO_SEMILLAS.open(encoding="utf-8", newline="")))
+    assert len(filas) >= 10 and len({f["url"] for f in filas}) == len(filas), "sin URLs repetidas"
+    for f in filas:
+        assert f["url"].startswith("https://") and f["registrar"] in ("si", "no") and f["negocio"] and f["observacion"]
+        assert f["precios_cafeteria"].isdigit() and f["comparables"].isdigit()
+        if f["registrar"] == "si":
+            assert int(f["precios_cafeteria"]) >= 5, f"{f['negocio']}: solo se registra lo que entrega precios de cafetería"
+    registradas = vm.cargar_semillas_archivo()
+    assert len(registradas) == sum(1 for f in filas if f["registrar"] == "si") >= 4
+    assert not any("facebook" in u or "instagram" in u for _, u in registradas)

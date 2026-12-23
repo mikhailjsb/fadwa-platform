@@ -33,7 +33,7 @@ from .operacion import TransicionInvalida
 
 MAX_BYTES = 2 * 1024 * 1024  # cartas con imágenes en línea pasan de 512 KB; sigue acotado
 TIMEOUT_SEGUNDOS = 8.0
-MAX_REDIRECTS = 3
+MAX_REDIRECTS = 5
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
 
 

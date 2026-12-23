@@ -7,7 +7,8 @@ import { mensajeError } from '../../lib/mensajes.js'
 import {
   ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
   resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
-  textoAlertaPrecio, textoParidad, textoPosicion, textoTramo, textoHashtag,
+  ETIQUETA_NOTA, ETIQUETA_SOLIDEZ, textoConclusion, textoCobertura, textoPosicion,
+  textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
 } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
@@ -49,6 +50,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [historial, setHistorial] = useState(null)
   const [actividad, setActividad] = useState(null)
   const [resVigilancia, setResVigilancia] = useState('')
+  const [posicion, setPosicion] = useState(null)
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -62,8 +64,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       api(`${BASE}/fuentes`).catch(() => null),
       api(`${BASE}/radar/emparejamientos`).catch(() => null),
       api(`${BASE}/vigilancia/estado`).catch(() => null),
+      api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
     ]
-    const [r, p, o, pr, su, f, k, e, v] = await Promise.all(peticiones)
+    const [r, p, o, pr, su, f, k, e, v, pm] = await Promise.all(peticiones)
     if (r && r.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
     if (r && r.estado === 200) setResumen(r.datos)
     if (p && p.estado === 200) setParidad(p.datos)
@@ -74,6 +77,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     if (k && k.estado === 200) setCatalogo(k.datos)
     if (e && e.estado === 200) setEmparejamientos(e.datos)
     if (v && v.estado === 200) setVigilancia(v.datos)
+    if (pm && pm.estado === 200) setPosicion(pm.datos)
   }, [sucursal])
 
   useEffect(() => { cargar() }, [cargar])
@@ -219,6 +223,44 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
       {resultado && <p role="status" className="chico">{resultado}</p>}
 
+      {posicion && (
+        <section className="panel" data-testid="posicion-mercado">
+          <h3>Dónde está Fadwa frente al mercado</h3>
+          <p><strong>{textoConclusion(posicion.filas)}</strong></p>
+          <p className="chico" data-testid="cobertura">{textoCobertura(posicion.cobertura)}</p>
+          {posicion.hallazgos.length > 0 && <ul className="lista" data-testid="hallazgos">{posicion.hallazgos.map((h, i) => <li key={i}><span>{h.texto}</span><span className={`insignia ${h.tipo === 'sobre' ? 'pendiente' : 'ok'}`}>{h.tipo === 'sobre' ? 'más caro' : 'más barato'}</span></li>)}</ul>}
+          {posicion.filas.length === 0 ? <p className="chico">Todavía no hay precios de la competencia. Aprueba las fuentes de la sección «Vigilancia automática».</p> : (
+            <div className="tabla-scroll"><table className="tabla">
+              <thead><tr><th>Producto</th><th>Competidores</th><th>Mínimo</th><th>Mediana</th><th>Máximo</th><th>Fadwa</th><th>Posición</th></tr></thead>
+              <tbody>{posicion.filas.slice(0, 40).map((f, i) => (
+                <tr key={i}>
+                  <td><strong>{f.producto}</strong>{f.variante ? <span className="chico"> · {f.variante}</span> : <span className="chico"> · sin tamaño (referencial)</span>}
+                    <details><summary className="chico">ver precios</summary><ul className="lista">{f.detalle.map((d, j) => <li key={j}><span className="chico">{d.competidor}: {pesos(d.precio_clp)} · {d.fecha}{d.fuente ? <> · <a href={d.fuente} target="_blank" rel="noopener noreferrer">fuente</a></> : null}</span></li>)}</ul></details></td>
+                  <td>{f.competidores} <span className={`insignia ${f.solidez === 'solida' ? 'ok' : 'pendiente'}`}>{ETIQUETA_SOLIDEZ[f.solidez]}</span></td>
+                  <td>{pesos(f.minimo_clp)}</td><td>{pesos(f.mediana_clp)}</td><td>{pesos(f.maximo_clp)}</td>
+                  <td>{f.fadwa_precio_clp ? pesos(f.fadwa_precio_clp) : '—'}</td>
+                  <td className="chico">{f.comparable ? textoPosicion(f) : 'No comparable: falta el tamaño'}</td>
+                </tr>))}</tbody>
+            </table></div>
+          )}
+          {posicion.excluidos_por_atipicos > 0 && <p className="chico">{posicion.excluidos_por_atipicos} precios se dejaron fuera por no ser de una taza o una porción (tortas enteras, bolsas de café).</p>}
+          {posicion.fuentes.length > 0 && (
+            <>
+              <h4>Certificación de las fuentes</h4>
+              <div className="tabla-scroll"><table className="tabla" data-testid="certificacion">
+                <thead><tr><th>Negocio</th><th>Nota</th><th>Precios</th><th>Comparables</th><th>Última lectura</th></tr></thead>
+                <tbody>{posicion.fuentes.map((f) => (
+                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span></td>
+                    <td><span className={`insignia ${f.nota === 'A' || f.nota === 'B' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NOTA[f.nota] || f.nota}</span></td>
+                    <td>{f.precios}</td><td>{f.comparables}</td><td className="chico">{f.ultima_lectura_horas == null ? '—' : `hace ${f.ultima_lectura_horas} h`}</td></tr>))}</tbody>
+              </table></div>
+              <p className="chico">A: 20 o más precios, 5 o más comparables y leída en las últimas 48 h. B: 8 o más precios. C: menos. Solo se afirma una posición con 3 o más competidores.</p>
+            </>
+          )}
+          <p className="chico">{posicion.nota}</p>
+        </section>
+      )}
+
       {sub === 'resumen' && (
         <section className="panel" data-testid="radar-resumen">
           <h3>Resumen ejecutivo</h3>
@@ -283,7 +325,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   <td>{pesos(f.costo_receta_clp)}</td>
                   <td>{f.margen_actual_pct != null ? `${f.margen_actual_pct} %` : '—'}</td>
                   <td>{pesos(f.mediana_mercado_clp)} <span className="chico">(n={f.muestra})</span></td>
-                  <td>{textoPosicion(f.posicion_mercado)}</td>
+                  <td>{textoPosicionRadar(f.posicion_mercado)}</td>
                   <td className="chico">{pesos(f.rango_sugerido_clp.desde)} – {pesos(f.rango_sugerido_clp.hasta)}</td>
                 </tr>
               ))}</tbody>

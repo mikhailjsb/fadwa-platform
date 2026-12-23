@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto,
-  textoParidad, textoPosicion, resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
+  textoParidad, textoPosicionRadar, resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
   textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
+  textoPosicion, textoCobertura, textoConclusion,
 } from '../lib/competencia.js'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
@@ -39,9 +40,9 @@ test('paridad y posición de mercado en palabras', () => {
   assert.equal(textoParidad(-3), '−3,0 %')
   assert.equal(textoParidad(0), 'alineada')
   assert.equal(textoParidad(null), '—')
-  assert.equal(textoPosicion('sobre_mercado'), 'sobre el mercado')
-  assert.equal(textoPosicion('bajo_mercado'), 'bajo el mercado')
-  assert.equal(textoPosicion('alineado'), 'alineada')
+  assert.equal(textoPosicionRadar('sobre_mercado'), 'sobre el mercado')
+  assert.equal(textoPosicionRadar('bajo_mercado'), 'bajo el mercado')
+  assert.equal(textoPosicionRadar('alineado'), 'alineada')
 })
 
 test('textoTramo y textoHashtag', () => {
@@ -92,4 +93,24 @@ test('lineasEstadoBarrido: apagado, y con puntos vencidos sin descontar', () => 
   assert.equal(l[0], 'Corre cada día a las 03:30 (hora de Chile); próxima: 24-12-2026 03:30.')
   assert.equal(l[1], 'Aún no ha vencido ningún punto.')
   assert.match(l[2], /^40 puntos vencidos esperan/)
+})
+
+test('textoPosicion: sobre, bajo, en rango y sin producto equivalente', () => {
+  assert.equal(textoPosicion({ fadwa_precio_clp: 4500, diferencia_vs_mediana_pct: 20, posicion: 'sobre' }), '20 % sobre la mediana')
+  assert.equal(textoPosicion({ fadwa_precio_clp: 2500, diferencia_vs_mediana_pct: -13.8, posicion: 'bajo' }), '13,8 % bajo la mediana')
+  assert.equal(textoPosicion({ fadwa_precio_clp: 3800, diferencia_vs_mediana_pct: 1.3, posicion: 'en_rango' }), 'En rango (+1,3 % de la mediana)')
+  assert.match(textoPosicion({ fadwa_precio_clp: null }), /no tiene este producto equivalente/)
+})
+
+test('textoCobertura dice cuánto se ve y por qué falta el resto', () => {
+  assert.equal(textoCobertura(null), 'Aún no hay competidores registrados.')
+  const t = textoCobertura({ competidores_conocidos: 25, con_precios: 4, cobertura_pct: 16, sin_precios_por_motivo: { sin_sitio_web: 15, solo_red_social_o_delivery: 4, fuente_sin_precios_legibles: 2, fuente_pendiente_de_aprobacion: 0 } })
+  assert.equal(t, 'Se ven los precios de 4 de 25 negocios conocidos (16 %). Los demás: 15 sin sitio web propio; 4 solo red social o delivery (sus términos no permiten leerlos); 2 carta no legible (imagen o JavaScript).')
+})
+
+test('textoConclusion no afirma nada sin 3 competidores', () => {
+  assert.match(textoConclusion([]), /hipótesis/)
+  assert.match(textoConclusion([{ comparable: true, solidez: 'baja' }, { comparable: true, solidez: 'baja' }]), /2 productos llegan a 2 competidores y se necesitan 3 o más/)
+  assert.equal(textoConclusion([{ comparable: true, solidez: 'solida' }]), '1 producto tiene evidencia sólida (3 o más competidores).')
+  assert.match(textoConclusion([{ comparable: false, solidez: 'solida' }]), /hipótesis/, 'lo no comparable (sin tamaño) no cuenta')
 })
