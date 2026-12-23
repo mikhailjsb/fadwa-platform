@@ -370,15 +370,35 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .salon-galeria-item:hover:not(:disabled) { border-color: var(--teal); background: var(--teal-light); color: var(--brown); }
 .salon-miniatura { display: block; }
 .plano-mesa rect, .plano-mesa ellipse { fill: var(--paper); stroke: var(--teal); stroke-width: 3.5; filter: drop-shadow(0 2px 4px rgba(54, 33, 20, .08)); }
-.plano-mesa.libre rect, .plano-mesa.libre ellipse { fill: var(--paper); }
+.plano-mesa.libre rect, .plano-mesa.libre ellipse,
+.plano-mesa.op-libre rect, .plano-mesa.op-libre ellipse { fill: var(--paper); stroke: var(--teal); }
 .plano-mesa.ocupada rect, .plano-mesa.ocupada ellipse { fill: var(--teal-light); stroke: var(--teal); }
+.plano-mesa.op-esperando_atencion rect, .plano-mesa.op-esperando_atencion ellipse { fill: #f6ecd2; stroke: var(--gold); }
+.plano-mesa.op-en_preparacion rect, .plano-mesa.op-en_preparacion ellipse { fill: var(--teal-light); stroke: var(--teal); }
+.plano-mesa.op-lista_retiro rect, .plano-mesa.op-lista_retiro ellipse { fill: #e7f0d8; stroke: #6d8a45; }
+.plano-mesa.op-servida rect, .plano-mesa.op-servida ellipse { fill: #efe4cf; stroke: #8a6a3a; }
+.plano-mesa.op-cuenta_pedida rect, .plano-mesa.op-cuenta_pedida ellipse { fill: #f3ddd6; stroke: var(--danger); }
 .plano-mesa.por_limpiar rect, .plano-mesa.por_limpiar ellipse,
 .plano-mesa.op-por_limpiar rect, .plano-mesa.op-por_limpiar ellipse { fill: #f3ebe0; stroke: var(--muted); }
-.plano-mesa.perm-ambar rect, .plano-mesa.perm-ambar ellipse { stroke: var(--gold); fill: #f6ecd2; }
-.plano-mesa.perm-alerta rect, .plano-mesa.perm-alerta ellipse { stroke: var(--danger); fill: #f6e4e1; }
+.plano-mesa.perm-ambar rect, .plano-mesa.perm-ambar ellipse { stroke: var(--gold); stroke-width: 5; }
+.plano-mesa.perm-alerta rect, .plano-mesa.perm-alerta ellipse { stroke: var(--danger); stroke-width: 5.5; }
+.plano-mesa.sla-espera_pedido rect, .plano-mesa.sla-espera_pedido ellipse,
+.plano-mesa.sla-cocina rect, .plano-mesa.sla-cocina ellipse { stroke-dasharray: 7 4; }
+.plano-mesa.sla-cocina rect, .plano-mesa.sla-cocina ellipse { stroke: var(--danger); }
 .plano-mesa.junta rect, .plano-mesa.junta ellipse { stroke-dasharray: 10 6; }
 .plano-mesa.choque rect, .plano-mesa.choque ellipse { stroke: var(--danger); fill: #f6e4e1; }
 .plano-mesa.elegida rect, .plano-mesa.elegida ellipse { stroke: var(--gold); stroke-width: 7; }
+.plano-mesa.modo-calor.calor-0 rect, .plano-mesa.modo-calor.calor-0 ellipse { fill: var(--paper); stroke: var(--teal); }
+.plano-mesa.modo-calor.calor-1 rect, .plano-mesa.modo-calor.calor-1 ellipse { fill: #e4eeea; stroke: #4a9a9b; }
+.plano-mesa.modo-calor.calor-2 rect, .plano-mesa.modo-calor.calor-2 ellipse { fill: #f6ecd2; stroke: var(--gold); }
+.plano-mesa.modo-calor.calor-3 rect, .plano-mesa.modo-calor.calor-3 ellipse { fill: #e8c98a; stroke: #8a6a3a; }
+.plano-mesa.modo-calor.calor-4 rect, .plano-mesa.modo-calor.calor-4 ellipse { fill: #d9a07a; stroke: #a15a3a; }
+.plano-mesa.modo-calor.calor-5 rect, .plano-mesa.modo-calor.calor-5 ellipse { fill: #c46a52; stroke: var(--danger); }
+.plano-mesa.fuera-garzon { opacity: .34; }
+.plano-mesa.del-garzon rect, .plano-mesa.del-garzon ellipse { stroke-width: 5.5; }
+.plano-sla circle { fill: var(--gold); }
+.plano-sla-cocina circle { fill: var(--danger); }
+.plano-sla text { fill: var(--paper); font-family: var(--sans), system-ui, sans-serif; font-weight: 700; }
 .plano-mesa { cursor: pointer; outline: none; }
 .plano-mesa.movible { cursor: grab; }
 .plano-mesa.movible:active { cursor: grabbing; }
@@ -392,10 +412,26 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .leyenda { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; margin: .6rem 0 0; }
 .leyenda i { display: inline-block; width: .9rem; height: .9rem; border-radius: 3px; border: 2px solid var(--teal); vertical-align: -2px; margin-right: .3rem; background: var(--paper); }
 .leyenda i.l-ocupada { background: var(--teal-light); }
+.leyenda i.l-espera { background: #f6ecd2; border-color: var(--gold); }
+.leyenda i.l-prep { background: var(--teal-light); border-color: var(--teal); }
+.leyenda i.l-lista { background: #e7f0d8; border-color: #6d8a45; }
+.leyenda i.l-servida { background: #efe4cf; border-color: #8a6a3a; }
+.leyenda i.l-cuenta { background: #f3ddd6; border-color: var(--danger); }
 .leyenda i.l-limpiar { background: #f3ebe0; border-color: var(--muted); }
-.leyenda i.l-ambar { background: #f6ecd2; border-color: var(--gold); }
+.leyenda i.l-ambar { background: transparent; border-color: var(--gold); }
+.leyenda i.l-alerta75 { background: transparent; border-color: var(--danger); }
+.leyenda i.l-sla { background: var(--gold); border-color: var(--gold); border-radius: 50%; }
+.leyenda i.l-sla-cocina { background: var(--danger); border-color: var(--danger); border-radius: 50%; }
 .leyenda i.l-elegida { border-color: var(--gold); border-width: 3px; }
 .leyenda i.l-choque { border-color: var(--danger); background: #f6e4e1; }
+.leyenda i.l-calor-1 { background: #e4eeea; border-color: #4a9a9b; }
+.leyenda i.l-calor-3 { background: #e8c98a; border-color: #8a6a3a; }
+.leyenda i.l-calor-5 { background: #c46a52; border-color: var(--danger); }
+.salon-modos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 .7rem; }
+.salon-modos button { min-height: 40px; padding: .4rem .75rem; }
+.salon-ficha-club { display: grid; gap: .2rem; padding: .55rem .65rem; background: var(--cream); border: 1px solid var(--line); border-radius: 10px; }
+.salon-ficha-club p { margin: 0; }
+.salon-ciclo { width: 100%; }
 .salon-resumen {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .65rem;
   margin-bottom: .85rem; padding: .7rem .8rem; background: var(--cream); border: 1px solid var(--line); border-radius: 12px;
@@ -424,6 +460,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .casilla input { width: auto; min-height: 0; }
 .salon-vacio { max-width: 40rem; margin: 2rem auto; }
 .salon-lateral .fila > label { max-width: none; }
+.salon-garzon { display: grid; gap: .45rem; }
 .plano-caja { flex-direction: column; align-items: stretch; gap: .65rem; }
 .plano-caja .plano-salon { width: min(100%, 280px); height: auto; max-height: min(52vh, 520px); margin-inline: auto; }
 .plano-caja-acciones { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto, resumenVigilancia, resumenAprobacion, fuentesPorAprobar, textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido, textoPosicion, textoCobertura, textoConclusion } from '../lib/competencia.js'
+import {
+  textoVariacion, textoVsFadwa, textoAlertaPrecio, resumenDescubrimiento, nivelMasAlto,
+  textoParidad, textoPosicionRadar, resumenVigilancia, resumenAprobacion, fuentesPorAprobar,
+  textoTramo, textoHashtag, lineasEstadoVigilancia, lineasEstadoBarrido,
+  textoPosicion, textoCobertura, textoConclusion,
+  textoEstadoCorrida, textoDisparadaPor, textoEstadoFuente, textoEstadoEmpareje,
+  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb,
+} from '../lib/competencia.js'
+import { readFileSync } from 'node:fs'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
   assert.equal(textoVariacion(-16.7), '−16,7 %')
@@ -28,6 +36,16 @@ test('el resumen del descubrimiento y el nivel de una fuente', () => {
   assert.equal(nivelMasAlto([]), 'ok')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }]), 'atencion')
   assert.equal(nivelMasAlto([{ nivel: 'atencion' }, { nivel: 'bloqueo' }]), 'bloqueo')
+})
+
+test('paridad y posición de mercado en palabras', () => {
+  assert.equal(textoParidad(6.2), '+6,2 %')
+  assert.equal(textoParidad(-3), '−3,0 %')
+  assert.equal(textoParidad(0), 'alineada')
+  assert.equal(textoParidad(null), '—')
+  assert.equal(textoPosicionRadar('sobre_mercado'), 'sobre el mercado')
+  assert.equal(textoPosicionRadar('bajo_mercado'), 'bajo el mercado')
+  assert.equal(textoPosicionRadar('alineado'), 'alineada')
 })
 
 test('textoTramo y textoHashtag', () => {
@@ -100,3 +118,26 @@ test('textoConclusion no afirma nada sin 3 competidores', () => {
   assert.match(textoConclusion([{ comparable: false, solidez: 'solida' }]), /hipótesis/, 'lo no comparable (sin tamaño) no cuenta')
 })
 
+test('estados técnicos se leen en castellano y sin variables de entorno', () => {
+  assert.equal(textoEstadoCorrida('en_curso'), 'En curso')
+  assert.equal(textoEstadoCorrida('ok'), 'Correcta')
+  assert.equal(textoEstadoCorrida('parcial'), 'Parcial')
+  assert.equal(textoDisparadaPor('sistema:vigilancia-mercado'), 'Automática')
+  assert.equal(textoDisparadaPor('a1b2c3d4-e5f6-7890-abcd-ef1234567890'), 'Manual')
+  assert.equal(textoEstadoFuente('pendiente'), 'Pendiente')
+  assert.equal(textoEstadoEmpareje('sugerido'), 'Sugerido')
+  assert.equal(textoSeveridad('atencion'), 'Atención')
+  assert.equal(textoTipoPrecio('promocional'), 'Promoción')
+  assert.equal(textoMetodo('web_publica'), 'Web pública')
+  assert.equal(lineasEstadoVigilancia({ habilitada: false })[0], 'La vigilancia automática está apagada en este ambiente.')
+  assert.doesNotMatch(lineasEstadoVigilancia({ habilitada: false })[0], /MERCADO_/)
+  assert.doesNotMatch(lineasEstadoBarrido({ habilitado: false })[0], /FIDELIZACION_/)
+})
+
+test('el alta de fuente web pide a api() una clave de idempotencia', () => {
+  const clave = claveAltaFuenteWeb()
+  assert.match(clave, /^web-[0-9a-f-]{36}$/i)
+  const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
+  assert.match(fuente, /clave:\s*claveAltaFuenteWeb\(\)/)
+  assert.doesNotMatch(fuente, /headers:\s*\{\s*'Idempotency-Key'/)
+})

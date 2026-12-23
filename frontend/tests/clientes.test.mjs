@@ -11,6 +11,7 @@ import {
   etiquetaConsentimientoWhatsapp,
   formatearRun,
   metricasClub,
+  canalesSalonDesde,
   nombreCanal,
   nombreNivelClub,
   normalizarRun,
@@ -23,6 +24,15 @@ test('etiqueta Club Fadwa muestra nivel y puntos', () => {
   assert.equal(etiquetaClub(null), '')
   assert.equal(nombreNivelClub('oro'), 'Oro')
   assert.equal(nombreCanal('salon'), 'Salón')
+  assert.equal(nombreCanal('mesa'), 'Mesa')
+  assert.equal(nombreCanal('llevar'), 'Para llevar')
+  assert.equal(nombreCanal('web_retiro'), 'Web retiro')
+  assert.equal(nombreCanal('web_mesa'), 'Web mesa')
+  assert.deepEqual(canalesSalonDesde({ mesa: 4, mostrador: 1, llevar: 2, web_retiro: 3, web_mesa: 1 }), {
+    mesa: 4, mostrador: 1, llevar: 2, web_retiro: 3, web_mesa: 1,
+  })
+  assert.equal(canalesSalonDesde({ salon: 2, mostrador: 1, web: 5 }).mesa, 2)
+  assert.equal(canalesSalonDesde({ salon: 2, mostrador: 1, web: 5 }).web_retiro, 5)
 })
 
 test('aviso de puntos al cobrar usa el texto de caja', () => {

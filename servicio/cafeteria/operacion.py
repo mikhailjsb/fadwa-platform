@@ -358,11 +358,33 @@ class Nucleo:
                 ).fetchone()
                 if cliente is None or cliente[0] != "empresa" or not cliente[1]:
                     raise Denegado("crédito solo para empresas autorizadas")
+            zona_snapshot, asientos_snapshot = None, None
+            canal_servicio = "mostrador"
+            if mesa_id:
+                self.c.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                    (empresa_id, f"mesa:{sucursal_id}:{mesa_id}"),
+                )
+                if self.c.execute(
+                    "SELECT 1 FROM mesas WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (empresa_id, sucursal_id, mesa_id),
+                ).fetchone() is None:
+                    raise NoEncontrado("recurso no encontrado")
+                if self.c.execute(
+                    "SELECT 1 FROM cuentas WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND estado = 'abierta'",
+                    (empresa_id, sucursal_id, mesa_id),
+                ).fetchone():
+                    raise TransicionInvalida("la mesa ya tiene una cuenta abierta")
+                from .salon_vivo import snapshots_mesa
+                zona_snapshot, asientos_snapshot = snapshots_mesa(self.c, empresa_id, sucursal_id, mesa_id)
+                canal_servicio = "mesa"
             cuenta_id = _id("CTA")
             self.c.execute(
-                "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, mesa_id, responsable, cliente_id, abierta_por) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (empresa_id, sucursal_id, cuenta_id, modalidad, mesa_id, responsable, cliente_id, actor.usuario_id),
+                "INSERT INTO cuentas (empresa_id, sucursal_id, id, modalidad, mesa_id, responsable, cliente_id, abierta_por, "
+                "canal_servicio, zona_snapshot, asientos_snapshot) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (empresa_id, sucursal_id, cuenta_id, modalidad, mesa_id, responsable, cliente_id, actor.usuario_id,
+                 canal_servicio, zona_snapshot, asientos_snapshot),
             )
             if mesa_id:
                 self.c.execute(

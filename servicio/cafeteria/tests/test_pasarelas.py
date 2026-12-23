@@ -95,12 +95,15 @@ def test_migracion_0149_idempotente_y_reversible():
             # Reaplicar el SQL no rompe (idempotente a nivel DDL IF NOT EXISTS).
             c.execute((Path(DIRECTORIO_MIGRACIONES) / "0149_pasarelas_y_barrera_pago.sql").read_text(encoding="utf-8"))
             c.commit()
+            c.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0155_salon_ciclo_analitica.sql").read_text(encoding="utf-8"))
             c.execute((Path(DIRECTORIO_MIGRACIONES) / "reversiones" / "0149_pasarelas_y_barrera_pago.sql").read_text(encoding="utf-8"))
             c.commit()
             assert c.execute(
                 "SELECT count(*) FROM information_schema.tables WHERE table_name = 'pasarelas_pago'"
             ).fetchone() == (0,)
-        assert aplicar_migraciones(_url(nombre)) == ["0149_pasarelas_y_barrera_pago"]
+        assert aplicar_migraciones(_url(nombre)) == [
+            "0149_pasarelas_y_barrera_pago", "0155_salon_ciclo_analitica",
+        ]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

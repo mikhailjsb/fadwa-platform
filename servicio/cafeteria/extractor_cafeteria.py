@@ -39,9 +39,7 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Affogato", "Cafés", r"\baffogato\b|\bafogato\b"),
     ("Cold brew", "Cafés fríos", r"\bcold brew\b|\bcoldbrew\b"),
     ("Café helado", "Cafés fríos", r"\bcafe helado\b|\biced (?:coffee|latte)\b|\bfrappe\b|\bfrappuccino\b"),
-    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
-    ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
-    ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
+    # Pastelería antes de bebidas con «chocolate»: «Torta de chocolate» no debe caer en Chocolate caliente.
     ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
     ("Torta", "Pastelería", r"\btortas?\b|\bmil hojas\b"),
     ("Pie de limón / frutas", "Pastelería", r"\bpie\b|\bpies\b"),
@@ -58,6 +56,11 @@ CATALOGO: tuple[tuple[str, str, str], ...] = (
     ("Churros", "Pastelería", r"\bchurros?\b"),
     ("Hot cakes", "Pastelería", r"\bhot ?cakes?\b"),
     ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
+    ("Queque", "Pastelería", r"\bqueques?\b"),
+    ("Tarta", "Pastelería", r"\btartas?\b"),
+    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
+    ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
+    ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
     ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
     ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
     ("Brunch / desayuno", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b|\bbenedict\b|\bbreakfast\b|\bhuevos?\b|\beggs?\b|\btoast\b|\bbowl\b|\bpancakes?\b|\bpanqueques?\b|\bwaffles?\b|\bgranola\b|\byogu?rt\b"),
@@ -114,12 +117,20 @@ def _tamano(plano: str) -> str | None:
 
 
 _BOLSA = re.compile(r"\b\d{2,4}\s?(?:gr?|grs|gramos|kg)\b|\bbolsa\b|\bgrano\b|\bmolido\b|\bcapsulas?\b")
+# «Desayuno americano» / «Sándwich americano» no son el café Americano.
+_NO_AMERICANO = re.compile(r"\b(?:desayuno|once|brunch|breakfast|sandwich|sanguche)\b")
+# Pastelería o brunch con chocolate: no es la bebida.
+_NO_CHOCOLATE = re.compile(r"\b(?:queques?|tartas?|panqueques?|waffles?|tortas?|brownies?|galletas?|muffins?)\b")
 
 
 def _producto(plano: str) -> tuple[str | None, str | None]:
     if re.search(r"\bcafe\b", plano) and _BOLSA.search(plano):
         return "Café en grano (bolsa)", "Venta de café"  # retail: no se compara con el café de la carta
     for nombre, categoria, patron in _CATALOGO_RE:
+        if nombre == "Americano" and _NO_AMERICANO.search(plano):
+            continue
+        if nombre == "Chocolate caliente" and _NO_CHOCOLATE.search(plano):
+            continue
         if patron.search(plano):
             return nombre, categoria
     return None, None
@@ -275,12 +286,15 @@ def texto_observacion(it: dict) -> str:
 
 def a_senal(it: dict) -> dict:
     """Salida estructurada que valida `InteligenciaMercado.validar_salida_ia` (campos cerrados, precio entero o None)."""
+    enlace = it.get("enlace") or ""
     salida = {
         "categoria": it["categoria"], "producto_nombre": it["producto_nombre"], "canal": "web_publica",
         "tipo_precio": it["tipo_precio"], "precio_clp": it["precio_clp"], "moneda": "CLP",
-        "extractor_version": EXTRACTOR_VERSION, "confianza": it["confianza"], "enlace": it["enlace"][:300],
+        "extractor_version": EXTRACTOR_VERSION, "confianza": it["confianza"],
         "vigencia_verificable": False,
     }
+    if enlace:
+        salida["enlace"] = enlace[:300]
     if it["variante_tamano"]:
         salida["variante_tamano"] = it["variante_tamano"]
     if it["vigencia_texto"]:
