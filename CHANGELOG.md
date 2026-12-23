@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.13.0] - 2026-12-23
+
+Eliminar mesas creadas por error, aprobar o rechazar fuentes una a una con vista previa y contacto comercial público del competidor (migración `0156`, que no se aplica en producción sin orden).
+
 ### Agregado
 - **Contacto comercial público del competidor** (IN-04, #201): migración `0156` (teléfono, correo comercial, sitio, fuente, fecha y conteo de datos descartados en `mi_competidor_perfil`; reversible, **no se aplica en producción sin orden**). Al leer el sitio aprobado de un negocio se guardan su teléfono (JSON-LD, enlace `tel:` o junto a «reservas»/«teléfono»), su correo comercial, dirección y horario; **lo que parece personal no se guarda**: los correos de gmail, hotmail, outlook, yahoo, etc. solo se cuentan para revisión humana. No pisa la dirección ni el horario que vienen de OpenStreetMap. Teléfonos chilenos normalizados (+56 9 XXXX XXXX, fijos con su código de área). Se ve en «Competencia» junto al historial de precios y en `GET .../competidores/{id}/informe`.
 
