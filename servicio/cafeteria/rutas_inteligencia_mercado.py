@@ -9,7 +9,8 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..rutas import comun
-from . import colector_mercado, descubrimiento_mercado
+from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
+from .actividad_competencia import ActividadCompetencia
 from .inteligencia_mercado import InteligenciaMercado
 from .vistas_mercado import VistasMercado, informe_a_csv
 from .rutas import _nucleo
@@ -53,6 +54,16 @@ class FuenteNueva(_Estricto):
 
 class Motivo(_Estricto):
     motivo: str = Field(min_length=5, max_length=300)
+
+
+class VigilanciaEjecutar(_Estricto):
+    zona: str | None = Field(default=None, min_length=1, max_length=80)
+    descubrir: StrictBool = True
+
+
+class AprobacionEnBloque(_Estricto):
+    motivo: str = Field(min_length=5, max_length=300)
+    fuente_ids: list[str] | None = Field(default=None, max_length=200)
 
 
 class RecoleccionEjecutar(_Estricto):
@@ -195,6 +206,27 @@ def descubrir(datos: DescubrimientoDatos,
             mi, actor, empresa, datos.zona, datos.categoria, limite=datos.limite)
 
 
+@router.post("/vigilancia/ejecutar")
+def ejecutar_vigilancia(datos: VigilanciaEjecutar,
+                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Corre ahora el ciclo automático (descubrir competidores y sincronizar fuentes aprobadas). Lo mismo que hace el hilo."""
+    cfg = vigilancia_mercado.configuracion_desde_entorno() or {}
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        actor.exigir("ejecutar_recoleccion_mercado", empresa, None)
+        return vigilancia_mercado.ejecutar_ciclo(
+            mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
+            categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
+            descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()))
+
+
+@router.post("/fuentes/aprobar-descubiertas")
+def aprobar_descubiertas(datos: AprobacionEnBloque,
+                         sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Aprueba en bloque las fuentes que registró el sistema (quien aprueba es una persona distinta a quien registra)."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return vigilancia_mercado.aprobar_descubiertas(mi, actor, empresa, datos.motivo, datos.fuente_ids)
+
+
 @router.post("/senales")
 def registrar_senal(datos: SenalNueva, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
@@ -273,6 +305,14 @@ def alertas_de_precios(umbral_pct: float = Query(default=10.0, ge=1, le=100), di
                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, VistasMercado) as (v, actor, empresa):
         return v.alertas_precios(actor, empresa, umbral_pct, dias)
+
+
+@router.get("/competidores/{competidor_id}/actividad")
+def actividad_del_competidor(competidor_id: str, desde: date | None = Query(default=None), hasta: date | None = Query(default=None),
+                             sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Frecuencia de publicación, hashtags e interacción agregada de un competidor (IN-01 a IN-03). Solo lectura."""
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.actividad(actor, empresa, competidor_id, desde=desde, hasta=hasta)
 
 
 @router.get("/competidores/{competidor_id}/informe")

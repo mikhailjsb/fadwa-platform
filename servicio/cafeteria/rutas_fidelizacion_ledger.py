@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..rutas import comun
+from . import exportaciones
 from .fidelizacion_ledger import FidelizacionLedger
 from .rutas import _nucleo
 
@@ -103,10 +104,24 @@ def canjear(socio_id: str, datos: Canje, idempotency_key: str | None = Header(de
         return fl.canjear(actor, empresa, socio_id, datos.puntos, datos.recompensa, clave=clave)
 
 
-@router.get("/campanas/elegibles")
-def elegibles(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+@router.get("/socios/exportar.csv")
+def exportar_socios_csv(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    """CSV de socios con teléfono y RUN enmascarados y el saldo vigente. Exige `gestionar_fidelizacion`; queda auditado."""
     with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
-        return {"elegibles": fl.elegibles_campana(actor, empresa)}
+        encabezado, filas = fl.exportar_socios(actor, empresa)
+    return exportaciones.planilla_csv("socios_club_fadwa", encabezado, filas)
+
+
+@router.get("/campanas/elegibles")
+def elegibles(canal: str | None = None, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
+        return {"elegibles": fl.elegibles_campana(actor, empresa, canal)}
+
+
+@router.post("/vencimientos/procesar")
+def procesar_vencimientos(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, FidelizacionLedger) as (fl, actor, empresa):
+        return fl.expirar_vencidos(actor, empresa)
 
 
 @router.post("/migraciones/ensayo")

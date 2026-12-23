@@ -1,0 +1,276 @@
+"""Extractor propio de cartas y precios para el rubro cafetería (RF-078, SDD-14).
+
+Sin LLM ni servicios de pago: entiende la carta de una cafetería local de Chile.
+- Estrategias en orden de confianza: JSON-LD (schema.org Menu/Product/Offer) y HTML con encabezados como categoría.
+- Normaliza el producto a una clave canónica (Capuccino = Cappuccino = Capuchino) para comparar con la carta de Fadwa.
+- Reconoce tamaño (chico, grande, 12 oz, 350 ml), tipo de precio (regular, promocional, combo) y vigencia textual.
+- No infiere lo que no está: sin tamaño no es comparable (CA-14.03); producto fuera del rubro baja la confianza y va a revisión.
+- Solo texto comercial público: no recoge datos de personas.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from html import unescape
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+EXTRACTOR_VERSION = "cafeteria-cl/1.0"
+PRECIO_MIN, PRECIO_MAX = 300, 200_000
+
+_PRECIO = re.compile(r"\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,6})|(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{3,6})\s*(?:clp|pesos)\b", re.I)
+_IGNORADOS = re.compile(r"<(script|style|noscript|svg|head)\b.*?</\1>", re.S | re.I)
+_JSONLD = re.compile(r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.S | re.I)
+_ENCABEZADO = re.compile(r"<h([1-4])\b[^>]*>(.*?)</h\1>", re.S | re.I)
+_CORTE = re.compile(r"</?(?:p|div|li|tr|td|th|br|section|article|ul|ol|table|span|dt|dd)\b[^>]*>", re.I)
+_ETIQUETA = re.compile(r"<[^>]+>")
+
+# (nombre para mostrar, categoría, patrón sobre texto sin tildes y en minúsculas)
+CATALOGO: tuple[tuple[str, str, str], ...] = (
+    ("Espresso", "Cafés", r"\bespresso\b|\bespreso\b|\bexpreso\b"),
+    ("Americano", "Cafés", r"\bamericano\b"),
+    ("Café instantáneo / filtrado", "Cafés", r"\bnescafe\b|\bexpress\b|\binstantaneo\b|\bgoteado\b|\bfiltrado\b|\bcafe de grano\b|\bcafe\b"),
+    ("Cortado", "Cafés", r"\bcortado\b|\bmacchiato\b|\bmachiato\b"),
+    ("Capuccino", "Cafés", r"\bcap+u(?:c+h?i+no|ch?ino)\b|\bcapuchino\b|\bcapuccino\b|\bcappuccino\b"),
+    ("Latte", "Cafés", r"\blat+e\b|\bcafe con leche\b"),
+    ("Flat white", "Cafés", r"\bflat white\b"),
+    ("Mocaccino", "Cafés", r"\bmoc+a+c+ino\b|\bmocha\b|\bmoka\b"),
+    ("Affogato", "Cafés", r"\baffogato\b|\bafogato\b"),
+    ("Cold brew", "Cafés fríos", r"\bcold brew\b|\bcoldbrew\b"),
+    ("Café helado", "Cafés fríos", r"\bcafe helado\b|\biced (?:coffee|latte)\b|\bfrappe\b|\bfrappuccino\b"),
+    ("Chocolate caliente", "Otras bebidas", r"\bchocolate (?:caliente|con leche)\b|\bchocolate\b|\bleche (?:caliente|con)\b"),
+    ("Té / infusión", "Otras bebidas", r"\bte\b|\binfusion(?:es)?\b|\bchai\b|\bmatcha\b|\bmate\b"),
+    ("Jugo / limonada", "Otras bebidas", r"\bjugo\b|\blimonada\b|\bsmoothie\b|\bbatido\b"),
+    ("Kuchen", "Pastelería", r"\bkuchen\b|\bkuchenes\b"),
+    ("Torta", "Pastelería", r"\btorta\b|\bpie\b|\bcheesecake\b|\btiramisu\b|\bmil hojas\b"),
+    ("Brownie", "Pastelería", r"\bbrownie\b"),
+    ("Galleta", "Pastelería", r"\bgalletas?\b|\bcookies?\b|\balfajor(?:es)?\b|\bmuffins?\b|\bcupcakes?\b|\bdonuts?\b|\bdonas?\b|\bberlin(?:es)?\b|\bcinnamon\b|\btartaletas?\b|\bpalmeras?\b|\bchurros?\b|\bhot ?cakes?\b"),
+    ("Croissant", "Pastelería", r"\bcroissant\b|\bcroasant\b|\bmedialuna\b"),
+    ("Sándwich", "Salados", r"\bsandwich\b|\bsanguche\b|\bciabatta\b|\bbarros luco\b|\bchacarero\b|\bavocado toast\b|\btostada\b"),
+    ("Empanada / salado", "Salados", r"\bempanada\b|\bquiche\b|\bwrap\b|\bensalada\b"),
+    ("Brunch / desayuno", "Desayunos y combos", r"\bdesayuno\b|\bonce\b|\bbrunch\b|\bcombo\b|\bbenedict\b|\bbreakfast\b|\bhuevos?\b|\beggs?\b|\btoast\b|\bbowl\b|\bpancakes?\b|\bpanqueques?\b|\bwaffles?\b|\bgranola\b|\byogu?rt\b"),
+)
+_CATALOGO_RE = tuple((n, c, re.compile(p)) for n, c, p in CATALOGO)
+
+_TAMANOS = (
+    ("chico", re.compile(r"\b(?:chico|chica|pequen[oa]|small|mini)\b")),
+    ("mediano", re.compile(r"\b(?:mediano|mediana|medium|regular)\b")),
+    ("grande", re.compile(r"\b(?:grande|large|xl|jumbo)\b")),
+    ("doble", re.compile(r"\bdoble\b")),
+)
+_VOLUMEN = re.compile(r"\b(\d{2,3})\s?(ml|cc|oz|onz)\b")
+_COMBO = re.compile(r"\bcombo\b|\bdesayuno\b|\bonce\b|\bbrunch\b|\b\d\s?x\s?\d\b|\bpack\b|\bduo\b|\+")
+_PROMO = re.compile(r"\bpromo(?:cion)?\b|\boferta\b|\bdcto\b|\bdescuento\b|\b\d{1,2}\s?%|\bantes\b")
+_VIGENCIA = re.compile(r"\b(?:hasta|valido hasta|solo hasta)\s+(?:el\s+)?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2}[/-]\d{1,2}|\d{1,2} de [a-z]+)")
+_CARTA_ENLACE = re.compile(r"carta|menu|productos|tienda|promo|ofertas|desayuno|cafe", re.I)
+
+
+def _plano(texto: str) -> str:
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", sin_tildes).strip()
+
+
+def _limpio(fragmento: str) -> str:
+    return " ".join(unescape(_ETIQUETA.sub(" ", fragmento)).split())
+
+
+def precio_clp(texto: str) -> int | None:
+    """Primer precio razonable en CLP del texto (3.500, 3,500, 3500 → 3500); None si no hay o es absurdo."""
+    for m in _PRECIO.finditer(texto or ""):
+        bruto = (m.group(1) or m.group(2) or "").replace(".", "").replace(",", "")
+        if bruto.isdigit() and PRECIO_MIN <= int(bruto) <= PRECIO_MAX:
+            return int(bruto)
+    return None
+
+
+def _tamano(plano: str) -> str | None:
+    m = _VOLUMEN.search(plano)
+    if m:
+        return f"{m.group(1)} {'oz' if m.group(2) in ('oz', 'onz') else m.group(2)}"
+    for nombre, patron in _TAMANOS:
+        if patron.search(plano):
+            return nombre
+    return None
+
+
+def _producto(plano: str) -> tuple[str | None, str | None]:
+    for nombre, categoria, patron in _CATALOGO_RE:
+        if patron.search(plano):
+            return nombre, categoria
+    return None, None
+
+
+def _tipo(plano: str) -> str:
+    if _COMBO.search(plano):
+        return "combo"
+    return "promocional" if _PROMO.search(plano) else "regular"
+
+
+def _item(etiqueta: str, precio: int, categoria_pagina: str, enlace: str, *, fuente: str, previo: dict | None = None,
+          cola: str = "") -> dict | None:
+    """`cola` es el texto que sigue al precio («hasta el domingo», «2x1»): solo cuenta para el tipo y la vigencia."""
+    plano = _plano(etiqueta)
+    nombre, categoria = _producto(plano)
+    tamano = _tamano(plano)
+    heredado_en_rubro = None
+    if nombre is None and previo is not None and tamano is not None:
+        nombre, categoria = previo["producto_canonico"], previo["categoria"]  # «Grande $3.200» tras «Latte chico $2.500»
+        heredado_en_rubro = bool(previo["en_rubro"])  # no se «blanquea» un producto desconocido por heredarlo
+    base = etiqueta.strip(" -–—·:|•*")
+    if not base or len(base) > 140:
+        return None
+    conocido = nombre is not None if heredado_en_rubro is None else heredado_en_rubro
+    contexto = f"{plano} {_plano(cola)}".strip()
+    tipo = _tipo(contexto)
+    vig = _VIGENCIA.search(contexto)
+    confianza = 0.9 if (fuente == "jsonld" and conocido) else 0.8 if conocido else 0.5
+    return {
+        "producto_canonico": nombre or base[:80],
+        "producto_nombre": (nombre if nombre and tipo == "regular" else base[:80]) or "Producto",
+        "nombre_original": base[:120], "categoria": categoria or categoria_pagina or "Sin categoría",
+        "variante_tamano": tamano, "precio_clp": precio, "tipo_precio": tipo,
+        "vigencia_texto": vig.group(0) if vig else None, "confianza": confianza, "fuente": fuente,
+        "en_rubro": conocido, "enlace": enlace,
+    }
+
+
+def _recorrer_jsonld(nodo: Any, categoria: str, salida: list[tuple[str, str, int]]) -> None:
+    if isinstance(nodo, list):
+        for x in nodo:
+            _recorrer_jsonld(x, categoria, salida)
+    elif isinstance(nodo, dict):
+        nombre = nodo.get("name") if isinstance(nodo.get("name"), str) else None
+        oferta = nodo.get("offers")
+        ofertas = oferta if isinstance(oferta, list) else [oferta] if isinstance(oferta, dict) else []
+        precio = None
+        for o in ofertas + [nodo]:
+            if isinstance(o, dict) and o.get("price") not in (None, ""):
+                bruto = str(o["price"]).replace(".", "").replace(",", ".") if str(o["price"]).count(".") > 1 else str(o["price"]).replace(",", ".")
+                try:
+                    precio = int(round(float(bruto)))
+                except ValueError:
+                    precio = None
+                if precio:
+                    break
+        if nombre and precio and PRECIO_MIN <= precio <= PRECIO_MAX:
+            salida.append((categoria, nombre, precio))
+        subcat = nombre if nodo.get("@type") in ("MenuSection", "Menu") and nombre else categoria
+        for clave, valor in nodo.items():
+            if clave in ("offers",) or not isinstance(valor, (dict, list)):
+                continue
+            _recorrer_jsonld(valor, subcat, salida)
+
+
+def extraer_jsonld(html: str, url: str) -> list[dict]:
+    items: list[dict] = []
+    for bloque in _JSONLD.findall(html or ""):
+        try:
+            datos = json.loads(unescape(bloque).strip())
+        except (ValueError, TypeError):
+            continue
+        hallados: list[tuple[str, str, int]] = []
+        _recorrer_jsonld(datos, "", hallados)
+        for categoria, nombre, precio in hallados:
+            it = _item(nombre, precio, categoria, url, fuente="jsonld")
+            if it:
+                items.append(it)
+    return items
+
+
+def extraer_html(html: str, url: str) -> list[dict]:
+    """Líneas con precio; los encabezados h1-h4 sirven de categoría; soporta «Chico $2.500 · Grande $3.200»."""
+    texto = _IGNORADOS.sub(" ", html or "")
+    texto = _ENCABEZADO.sub(lambda m: f"\n@@H@@{_limpio(m.group(2))}\n", texto)
+    texto = _CORTE.sub("\n", texto)
+    categoria_pagina, items, previo_texto, ultimo = "", [], "", None
+    for crudo in texto.splitlines():
+        linea = " ".join(unescape(_ETIQUETA.sub(" ", crudo)).split())
+        if not linea:
+            continue
+        if linea.startswith("@@H@@"):
+            titulo = linea[5:].strip()
+            _, cat = _producto(_plano(titulo))
+            categoria_pagina = cat if cat and not precio_clp(titulo) else titulo[:40]
+            previo_texto, ultimo = "", None
+            continue
+        marcas = list(_PRECIO.finditer(linea))
+        if not marcas:
+            previo_texto = linea
+            continue
+        inicio = 0
+        for m in marcas:
+            etiqueta = linea[inicio:m.start()].strip() or previo_texto
+            valor = precio_clp(m.group(0))
+            inicio = m.end()
+            if valor is None:
+                continue
+            siguiente = marcas[marcas.index(m) + 1].start() if marcas.index(m) + 1 < len(marcas) else len(linea)
+            it = _item(etiqueta, valor, categoria_pagina, url, fuente="html", previo=ultimo, cola=linea[m.end():siguiente])
+            if it:
+                items.append(it)
+                ultimo = it
+    return items
+
+
+def extraer_items(html: str, url: str, *, maximo: int = 400) -> list[dict]:
+    """JSON-LD primero (más confiable) y HTML después; sin repetir el mismo producto, tamaño, tipo y precio."""
+    vistos: set[tuple] = set()
+    salida: list[dict] = []
+    for it in extraer_jsonld(html, url) + extraer_html(html, url):
+        clave = (_plano(it["producto_canonico"]), it["variante_tamano"], it["tipo_precio"], it["precio_clp"])
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        it["referencia_externa"] = f"cafe-{len(salida) + 1}"
+        it["texto"] = texto_observacion(it)
+        salida.append(it)
+        if len(salida) >= maximo:
+            break
+    return salida
+
+
+def texto_observacion(it: dict) -> str:
+    """Texto estable (mismo contenido → mismo hash): un cambio de precio produce otra observación y queda la historia."""
+    partes = [f"[{it['categoria']}] {it['producto_canonico']}"]
+    if it["variante_tamano"]:
+        partes.append(it["variante_tamano"])
+    if it["tipo_precio"] != "regular":
+        partes.append(f"({it['tipo_precio']})")
+    base = " ".join(partes) + f" · ${it['precio_clp']} CLP"
+    return base + (f" · {it['vigencia_texto']}" if it["vigencia_texto"] else "")
+
+
+def a_senal(it: dict) -> dict:
+    """Salida estructurada que valida `InteligenciaMercado.validar_salida_ia` (campos cerrados, precio entero o None)."""
+    salida = {
+        "categoria": it["categoria"], "producto_nombre": it["producto_nombre"], "canal": "web_publica",
+        "tipo_precio": it["tipo_precio"], "precio_clp": it["precio_clp"], "moneda": "CLP",
+        "extractor_version": EXTRACTOR_VERSION, "confianza": it["confianza"], "enlace": it["enlace"][:300],
+        "vigencia_verificable": False,
+    }
+    if it["variante_tamano"]:
+        salida["variante_tamano"] = it["variante_tamano"]
+    if it["vigencia_texto"]:
+        salida["vigencia_texto"] = it["vigencia_texto"]
+    return salida
+
+
+def candidatas_carta(base_url: str, html: str, *, maximo: int = 3) -> list[str]:
+    """Enlaces de la misma página web que parecen carta, menú o promociones (rastreo acotado, nunca otros dominios)."""
+    base = urlparse(base_url)
+    vistos: list[str] = []
+    for m in re.finditer(r"<a\b[^>]*href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", _IGNORADOS.sub(" ", html or ""), re.S | re.I):
+        destino = urljoin(base_url, unescape(m.group(1)).strip())
+        p = urlparse(destino)
+        if p.scheme != "https" or p.hostname != base.hostname or p.path in ("", "/", base.path):
+            continue
+        if p.path.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".css", ".js", ".zip")):
+            continue
+        if _CARTA_ENLACE.search(p.path) or _CARTA_ENLACE.search(_limpio(m.group(2))):
+            limpio = destino.split("#")[0]
+            if limpio not in vistos and limpio != base_url:
+                vistos.append(limpio)
+        if len(vistos) >= maximo:
+            break
+    return vistos

@@ -201,10 +201,22 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         _preparar_base_de_datos(configuracion, aplicacion)
         app.state.database_url = configuracion.database_url
         app.state.pool = db_pool.crear_pool(configuracion.database_url)
+        if configuracion.tareas_de_fondo:
+            from .cafeteria import fidelizacion_tareas
+            cfg_barrido = fidelizacion_tareas.configuracion_desde_entorno()
+            if cfg_barrido:
+                app.state.hilo_barrido = fidelizacion_tareas.iniciar_hilo(
+                    configuracion.database_url, aplicacion.nucleo.empresa.id, **cfg_barrido)
         if configuracion.tareas_de_fondo and configuracion.vapid_private_key:
             from .cafeteria import push
             claves_push = push.ClavesVapid.desde_entorno(configuracion.vapid_private_key, configuracion.vapid_subject)
             app.state.hilo_push = push.iniciar_hilo(configuracion.database_url, claves_push)
+        if configuracion.tareas_de_fondo:
+            from .cafeteria import vigilancia_mercado
+            cfg_vigilancia = vigilancia_mercado.configuracion_desde_entorno()
+            if cfg_vigilancia:
+                app.state.hilo_vigilancia = vigilancia_mercado.iniciar_hilo(
+                    configuracion.database_url, aplicacion.nucleo.empresa.id, **cfg_vigilancia)
     logging.getLogger("servicio.sesion").info(
         "nucleo_empresa id=%s nombre=%s sintetica=%s",
         aplicacion.nucleo.empresa.id, aplicacion.nucleo.empresa.nombre, aplicacion.nucleo.empresa.es_sintetico,

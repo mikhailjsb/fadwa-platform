@@ -7,7 +7,7 @@ Reglas estrictas de cumplimiento y seguridad:
 - `osintgram_experimental` solo corre con OSINTGRAM_EXPERIMENTAL_HABILITADO=1 y HIKERAPI_KEY, sobre fuentes aprobadas
   con licencia comercial, vía proveedor HTTPS (HikerAPI) y solo métricas agregadas de la publicación (texto, enlace,
   interacciones, fecha). Nunca ubicaciones, listas de personas ni seguimiento de individuos (RF-085 / CA-14.10).
-- Protección SSRF: exige HTTPS, bloquea hosts locales/privados/link-local, acota tamaño (512 KB) y timeout (8 s).
+- Protección SSRF: exige HTTPS, bloquea hosts locales/privados/link-local, acota tamaño (2 MB) y timeout (8 s).
 - Normaliza respuestas JSON de APIs oficiales (p. ej. Meta/Instagram Graph API comercial `data[]` o catálogos públicos
   `categories[].items[]`) y delega siempre en `InteligenciaMercado.ejecutar_recoleccion` (cuotas, deduplicación SHA-256,
   manejo 429/401/403 y detección de prompt injection).
@@ -27,10 +27,11 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from ..core.permisos import Actor, NoEncontrado
+from . import extractor_cafeteria
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import TransicionInvalida
 
-MAX_BYTES = 512 * 1024
+MAX_BYTES = 2 * 1024 * 1024  # cartas con imágenes en línea pasan de 512 KB; sigue acotado
 TIMEOUT_SEGUNDOS = 8.0
 MAX_REDIRECTS = 3
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
@@ -238,7 +239,7 @@ def _leer_bytes(url: str) -> tuple[int, bytes]:
         with _opener_seguro().open(req, timeout=TIMEOUT_SEGUNDOS) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
-                raise TransicionInvalida("la página de la fuente supera el máximo permitido (512 KB)")
+                raise TransicionInvalida("la página de la fuente supera el máximo permitido (2 MB)")
             return resp.status, raw
     except TransicionInvalida:
         raise
@@ -258,7 +259,7 @@ def _fetch_https_json(url: str, bearer: str | None = None, cabecera: str = "Auth
         with _opener_seguro().open(req, timeout=TIMEOUT_SEGUNDOS) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
-                raise TransicionInvalida("la respuesta de la fuente comercial supera el máximo permitido (512 KB)")
+                raise TransicionInvalida("la respuesta de la fuente comercial supera el máximo permitido (2 MB)")
             try:
                 return resp.status, json.loads(raw.decode("utf-8"))
             except ValueError as exc:
@@ -319,6 +320,56 @@ def sincronizar_fuente_oficial(
         return mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=status)
     if status >= 400:
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
-    items = parsear_payload_oficial(url_segura, payload)
+    if metodo == "web_publica" and isinstance(payload, str):
+        items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
+    else:
+        items = parsear_payload_oficial(url_segura, payload)
     res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=items, http_status=status)
-    return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items)}
+    senales = _registrar_senales(mi, actor, empresa_id, res.get("observaciones", []), items) if metodo == "web_publica" else 0
+    return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+
+
+def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tuple[int, Any]], bearer: str | None,
+                     *, resolver_dns: bool) -> list[dict[str, Any]]:
+    """Extractor propio para cafeterías. Si la página principal da poco, sigue hasta 3 páginas de carta del mismo sitio
+    (cada una con la misma política: HTTPS, anti-SSRF y robots.txt). Sin resultados, cae al extractor genérico."""
+    items = extractor_cafeteria.extraer_items(html, url)
+    if len(items) < 5:
+        for candidata in extractor_cafeteria.candidatas_carta(url, html):
+            try:
+                validar_url_publica_https(candidata, resolver_dns=resolver_dns)
+                estado, cuerpo = llamar(candidata, bearer)
+            except TransicionInvalida:
+                continue  # robots, tamaño o conexión: se omite esa página y se sigue con las demás
+            if estado < 400 and isinstance(cuerpo, str):
+                items += extractor_cafeteria.extraer_items(cuerpo, candidata)
+        vistos, unicos = set(), []
+        for it in items:
+            clave = (it["producto_canonico"], it["variante_tamano"], it["tipo_precio"], it["precio_clp"])
+            if clave not in vistos:
+                vistos.add(clave)
+                unicos.append({**it, "referencia_externa": f"cafe-{len(unicos) + 1}"})
+        items = unicos
+    return items or parsear_html_publico(url, html)
+
+
+def _registrar_senales(mi: InteligenciaMercado, actor: Actor, empresa_id: str, obs_ids: list[str], items: list[dict]) -> int:
+    """Convierte cada observación nueva en una señal de precio estructurada (alimenta comparativa y alertas)."""
+    # Lo fuera del rubro cafetería (platos de restaurante, etc.) queda como observación, pero no genera señal: inundaría la revisión humana.
+    por_ref = {it["referencia_externa"]: it for it in items if "precio_clp" in it and it.get("en_rubro", True)}
+    if not obs_ids or not por_ref:
+        return 0
+    filas = mi.c.execute(
+        "SELECT id, referencia_externa FROM mi_observaciones WHERE empresa_id = %s AND id = ANY(%s)", (empresa_id, obs_ids)
+    ).fetchall()
+    creadas = 0
+    for oid, ref in filas:
+        it = por_ref.get(ref)
+        if it is None:
+            continue
+        try:
+            mi.registrar_senal(actor, empresa_id, oid, extractor_cafeteria.a_senal(it))
+            creadas += 1
+        except TransicionInvalida:
+            continue  # salida rechazada por el esquema cerrado: la observación queda, sin señal
+    return creadas
