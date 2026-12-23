@@ -54,3 +54,18 @@ def test_csv_de_socios_permisos_cabeceras_y_datos_enmascarados(clientes):  # noq
     assert "puntos vigentes" in texto and "Dalal Prueba" in texto
     assert "12345678" not in texto and "+56912345678" not in texto, "ni el teléfono ni el RUN completos"
     assert "****5678" in texto and "****6785" in texto
+
+
+def test_estado_de_vigilancia_y_de_vencimientos_por_http(clientes):  # noqa: F811
+    caja, ger = clientes["cajera-a"], clientes["gerente"]
+    assert caja.get(f"{M}/vigilancia/estado").status_code == 403
+    r = ger.get(f"{M}/vigilancia/estado")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert set(d) >= {"habilitada", "horarios", "proxima_franja", "ultima_recoleccion", "fuentes", "recolecciones_24h", "senales", "ultimo_error"}
+    assert d["horarios"] == ["09:00", "16:00"] and set(d["recolecciones_24h"]) == {"ejecutada", "diferida", "fallida", "suspendida"}
+    url = "/cafeteria/fidelizacion/vencimientos/estado"
+    assert caja.get(url).status_code == 403
+    v = ger.get(url)
+    assert v.status_code == 200, v.text
+    assert set(v.json()) >= {"habilitado", "hora", "proxima", "ultimo_vencimiento", "puntos_vencidos_24h", "puntos_vencidos_sin_descontar"}

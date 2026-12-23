@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenAprobacion, resumenDescubrimiento, resumenVigilancia, fuentesPorAprobar, textoAlertaPrecio, textoHashtag, textoTramo, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
+import { ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenAprobacion, resumenDescubrimiento, resumenVigilancia, fuentesPorAprobar, lineasEstadoVigilancia, textoAlertaPrecio, textoHashtag, textoTramo, textoVariacion, textoVsFadwa } from '../../lib/competencia.js'
 
 const BASE = '/cafeteria/mercado'
 
@@ -26,20 +26,23 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [ocupado, setOcupado] = useState(false)
   const [motivo, setMotivo] = useState('Sitios comerciales públicos revisados')
   const [resVigilancia, setResVigilancia] = useState('')
+  const [estadoVig, setEstadoVig] = useState(null)
 
   const cargar = useCallback(async () => {
     const u = Math.min(Math.max(Number(umbral) || 10, 1), 100)
-    const [f, c, a, k] = await Promise.all([
+    const [f, c, a, k, ev] = await Promise.all([
       api(`${BASE}/fuentes/estado`).catch(() => null),
       api(`${BASE}/comparativa-precios?sucursal_id=${encodeURIComponent(sucursal)}`).catch(() => null),
       api(`${BASE}/alertas-precios?umbral_pct=${u}`).catch(() => null),
       api(`${BASE}/fuentes`).catch(() => null),
+      api(`${BASE}/vigilancia/estado`).catch(() => null),
     ])
     if (f && f.estado === 200) setFuentes(f.datos)
     else if (f && f.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
     if (c && c.estado === 200) setComparativa(c.datos)
     if (a && a.estado === 200) setAlertas(a.datos)
     if (k && k.estado === 200) setCatalogo(k.datos)
+    if (ev && ev.estado === 200) setEstadoVig(ev.datos)
   }, [sucursal, umbral])
   useEffect(() => { cargar() }, [cargar])
 
@@ -193,6 +196,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         <section className="panel" data-testid="vigilancia">
           <h3>Vigilancia automática de la competencia</h3>
           <p className="chico">El sistema busca cafeterías de la zona y lee sus cartas públicas dos veces al día (mañana y tarde). No hay captura manual: tú solo apruebas las fuentes nuevas.</p>
+          {estadoVig && <ul className="lista" data-testid="estado-vigilancia">{lineasEstadoVigilancia(estadoVig).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>}
           <div className="fila">
             <button className="primario" onClick={ejecutarVigilancia} disabled={ocupado} data-testid="ejecutar-vigilancia">{ocupado ? 'Trabajando…' : 'Revisar ahora'}</button>
           </div>

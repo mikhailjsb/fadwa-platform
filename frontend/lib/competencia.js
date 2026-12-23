@@ -1,5 +1,5 @@
 // Textos y reglas de las vistas de competencia (estado de fuentes, comparativa, alertas, informe, descubrimiento).
-import { pesos } from './formato.js'
+import { pesos, fechaHoraChile } from './formato.js'
 
 /** «+5,2 %» / «−16,7 %» / «sin cambios» / «—» (sin dato anterior). Nunca inventa una variación. */
 export function textoVariacion(pct) {
@@ -65,3 +65,30 @@ export function resumenAprobacion(r) {
 export function fuentesPorAprobar(fuentes = []) {
   return fuentes.filter((f) => f.estado === 'pendiente' && f.registrado_por === 'sistema:vigilancia-mercado')
 }
+
+// Líneas de estado de la vigilancia para la tarjeta de /gestion (ver #259).
+export function lineasEstadoVigilancia(e) {
+  if (!e) return []
+  if (!e.habilitada) return ['La vigilancia automática está apagada en este ambiente (falta MERCADO_VIGILANCIA=1).']
+  const r = e.recolecciones_24h || {}
+  const f = e.fuentes || {}
+  const l = [
+    `Revisa a las ${(e.horarios || []).join(' y ')} (hora de Chile)${e.proxima_franja ? `; próxima: ${fechaHoraChile(e.proxima_franja)}` : ''}.`,
+    e.ultima_recoleccion ? `Última lectura de una fuente: ${fechaHoraChile(e.ultima_recoleccion)}.` : 'Aún no ha leído ninguna fuente.',
+    `Fuentes: ${f.aprobadas || 0} aprobadas, ${f.pendientes || 0} por aprobar${f.suspendidas ? `, ${f.suspendidas} suspendidas` : ''}.`,
+    `Últimas 24 h: ${r.ejecutada || 0} lecturas correctas${r.diferida ? `, ${r.diferida} diferidas` : ''}${r.fallida ? `, ${r.fallida} fallidas` : ''}${r.suspendida ? `, ${r.suspendida} suspendidas` : ''}.`,
+  ]
+  if (e.senales && e.senales.total) l.push(`Precios guardados: ${e.senales.total}${e.senales.en_revision ? ` (${e.senales.en_revision} esperan revisión)` : ''}.`)
+  if (e.ultimo_error) l.push(`Último aviso (${fechaHoraChile(e.ultimo_error.en)}): ${e.ultimo_error.detalle}`)
+  return l
+}
+
+export function lineasEstadoBarrido(b) {
+  if (!b) return []
+  if (!b.habilitado) return ['El barrido diario de vencimientos está apagado en este ambiente (falta FIDELIZACION_BARRIDO=1).']
+  const l = [`Corre cada día a las ${b.hora} (hora de Chile); próxima: ${fechaHoraChile(b.proxima)}.`]
+  l.push(b.ultimo_vencimiento ? `Último vencimiento descontado: ${fechaHoraChile(b.ultimo_vencimiento)}; en 24 h: ${b.puntos_vencidos_24h} puntos.` : 'Aún no ha vencido ningún punto.')
+  if (b.puntos_vencidos_sin_descontar > 0) l.push(`${b.puntos_vencidos_sin_descontar} puntos vencidos esperan el próximo barrido (las pantallas ya no los cuentan).`)
+  return l
+}
+
