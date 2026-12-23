@@ -252,7 +252,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <div className="tabla-scroll"><table className="tabla" data-testid="certificacion">
                 <thead><tr><th>Negocio</th><th>Nota</th><th>Precios</th><th>Comparables</th><th>Última lectura</th></tr></thead>
                 <tbody>{posicion.fuentes.map((f) => (
-                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span></td>
+                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span>{f.ultimo_aviso && <><br /><span className="chico" data-testid="aviso-fuente">Último aviso: {f.ultimo_aviso}</span></>}</td>
                     <td><span className={`insignia ${f.nota === 'A' || f.nota === 'B' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NOTA[f.nota] || f.nota}</span></td>
                     <td>{f.precios}</td><td>{f.comparables}</td><td className="chico">{f.ultima_lectura_horas == null ? '—' : `hace ${f.ultima_lectura_horas} h`}</td></tr>))}</tbody>
               </table></div>

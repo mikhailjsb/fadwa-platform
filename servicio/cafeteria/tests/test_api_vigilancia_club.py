@@ -86,3 +86,16 @@ def test_posicion_de_mercado_por_http(clientes):  # noqa: F811
                                                               "fuente_sin_precios_legibles", "fuente_suspendida_o_revocada"}
     assert ger.get(f"{M}/posicion?sucursal_id=" + "x" * 81).status_code == 422, "sucursal acotada a 80 caracteres"
 
+
+def test_revisar_ahora_responde_409_si_ya_hay_una_revision_en_curso(clientes):  # noqa: F811
+    from servicio.cafeteria import vigilancia_mercado as vm
+    ger = clientes["gerente"]
+    with psycopg.connect(clientes["url"], autocommit=True) as otra:
+        assert otra.execute("SELECT pg_try_advisory_lock(%s)", (vm._CANDADO,)).fetchone()[0]   # el hilo o una persona ya está revisando
+        try:
+            r = ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False})
+            assert r.status_code == 409 and "revisión en curso" in r.json()["detail"]
+        finally:
+            otra.execute("SELECT pg_advisory_unlock(%s)", (vm._CANDADO,))
+    assert ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False}).status_code == 200, "liberado el candado, vuelve a funcionar"
+
