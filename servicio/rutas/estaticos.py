@@ -16,18 +16,20 @@ from fastapi.responses import FileResponse, Response
 router = APIRouter()
 
 RAIZ = (Path(__file__).resolve().parents[1] / "static" / "fidelizacion").resolve()
+RAIZ_CLUB = (Path(__file__).resolve().parents[1] / "static" / "club").resolve()
 _NOMBRE = re.compile(r"^(fuentes/)?[A-Za-z0-9][A-Za-z0-9._-]*$")
 _TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-          ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+          ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
+          ".svg": "image/svg+xml"}
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; "
        "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
-def _archivo(nombre: str):
+def _archivo(raiz: Path, nombre: str):
     if not _NOMBRE.match(nombre):
         return None
-    ruta = (RAIZ / nombre).resolve()
-    if RAIZ not in ruta.parents or not ruta.is_file() or ruta.suffix not in _TIPOS:
+    ruta = (raiz / nombre).resolve()
+    if raiz not in ruta.parents or not ruta.is_file() or ruta.suffix not in _TIPOS:
         return None
     return ruta
 
@@ -44,12 +46,28 @@ def pantalla() -> Response:
 
 @router.get("/admin/fidelizacion/{nombre:path}", include_in_schema=False)
 def recurso(nombre: str) -> Response:
-    ruta = _archivo(nombre)
+    ruta = _archivo(RAIZ, nombre)
+    return _responder(ruta) if ruta else Response(status_code=404)
+
+
+@router.get("/club/mis-puntos", include_in_schema=False)
+def club_sin_barra() -> Response:
+    return Response(status_code=308, headers={"Location": "/club/mis-puntos/"})
+
+
+@router.get("/club/mis-puntos/", include_in_schema=False)
+def club_pantalla() -> Response:
+    return _responder(RAIZ_CLUB / "index.html")
+
+
+@router.get("/club/mis-puntos/{nombre:path}", include_in_schema=False)
+def club_recurso(nombre: str) -> Response:
+    ruta = _archivo(RAIZ_CLUB, nombre)
     return _responder(ruta) if ruta else Response(status_code=404)
 
 
 def _responder(ruta: Path) -> Response:
-    es_recurso_estable = ruta.suffix in (".woff2", ".png")
+    es_recurso_estable = ruta.suffix in (".woff2", ".png", ".svg")
     return FileResponse(
         ruta,
         media_type=_TIPOS[ruta.suffix],

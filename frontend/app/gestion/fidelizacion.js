@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { enteroPositivo } from '../../lib/gestion.js'
-import { nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
+import {
+  etiquetaConsentimientoWhatsapp,
+  formatearRun,
+  nombreCanal,
+  nombreNivelClub,
+} from '../../lib/clientes.js'
 
 const BASE = '/cafeteria/fidelizacion'
 
@@ -153,10 +158,10 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
 
       <section className="panel bloque" data-testid="directorio-clientes">
         <h3>Directorio unificado de clientes</h3>
-        <p className="chico">Busca por nombre, celular o RUT. Ves visitas, gasto, canal habitual y puntos del Club.</p>
+        <p className="chico">Busca por celular, RUN, nombre o código socio. Ves visitas, gasto, canal habitual y puntos del Club.</p>
         <form className="fila" onSubmit={(e) => { e.preventDefault(); cargarDirectorio(dirQ) }}>
           <label>Buscar cliente
-            <input value={dirQ} onChange={(e) => setDirQ(e.target.value)} placeholder="Nombre, celular o RUT" autoComplete="off" />
+            <input value={dirQ} onChange={(e) => setDirQ(e.target.value)} placeholder="Celular, RUN, nombre o código" autoComplete="off" />
           </label>
           <button className="primario" type="submit">Buscar</button>
           <button type="button" onClick={() => { setDirQ(''); cargarDirectorio('') }}>Ver recientes</button>
@@ -166,7 +171,7 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
           <div className="tabla-scroll"><table className="tabla">
             <thead>
               <tr>
-                <th>Cliente</th><th>Visitas</th><th>Gasto</th><th>Canal</th><th>Puntos</th><th>Nivel Club</th>
+                <th>Cliente</th><th>RUN / código</th><th>WhatsApp</th><th>Visitas</th><th>Gasto</th><th>Canal</th><th>Puntos</th><th>Pts 30 d</th><th>Nivel Club</th>
               </tr>
             </thead>
             <tbody>
@@ -174,12 +179,22 @@ export function PanelFidelizacion({ puedeOperar, ejecutar }) {
                 <tr key={c.cliente_id}>
                   <td>
                     <strong>{c.nombre || 'Sin nombre'}</strong>
-                    <div className="chico">{c.telefono_e164 || c.rut || '—'}</div>
+                    <div className="chico">{c.telefono_e164 || '—'}</div>
+                  </td>
+                  <td className="chico">
+                    {c.run_normalizado ? formatearRun(c.run_normalizado) : (c.codigo_socio || c.club?.codigo_socio || '—')}
+                  </td>
+                  <td className="chico">
+                    {etiquetaConsentimientoWhatsapp(
+                      c.consentimiento_whatsapp ?? c.club?.consentimiento_whatsapp,
+                      c.consentimiento_whatsapp_en ?? c.club?.consentimiento_whatsapp_en,
+                    )}
                   </td>
                   <td>{c.visitas ?? 0}</td>
                   <td>{pesos(c.gasto_historico_clp)}</td>
                   <td>{nombreCanal(c.canal_habitual)}</td>
                   <td>{c.club ? c.club.saldo_puntos : '—'}</td>
+                  <td>{c.club?.puntos_por_vencer_30d ?? c.puntos_por_vencer_30d ?? '—'}</td>
                   <td>{c.club ? nombreNivelClub(c.club.nivel) : 'Sin Club'}</td>
                 </tr>
               ))}

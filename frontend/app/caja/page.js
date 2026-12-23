@@ -12,7 +12,19 @@ import { Turno } from './turno.js'
 import PlanoSalon from '../salon/plano.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
-import { avisoPuntosGanados, catalogoCanjeable, cuerpoVinculoCliente, etiquetaClub, nombreNivelClub } from '../../lib/clientes.js'
+import {
+  avisoPuntosGanados,
+  canjePesosDisponible,
+  catalogoCanjeable,
+  cuerpoAltaCliente,
+  cuerpoVinculoCliente,
+  detalleSaldoClub,
+  equivalentePesos,
+  etiquetaClub,
+  identificadorClienteFila,
+  nombreNivelClub,
+  normalizarRun,
+} from '../../lib/clientes.js'
 import { normalizarTelefonoCl } from '../../lib/telefono_cl.js'
 
 // Caja: pestaña Venta (mesas, cuenta abierta, carta, envío a cocina y cobro) y pestaña Turno
@@ -570,6 +582,9 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
         <p className="fila club-cuenta" data-testid="badge-club-cuenta">
           <span className="insignia ok">{etiquetaClub(detalle.club)}</span>
           {detalle.club.nombre ? <span className="chico">{detalle.club.nombre}</span> : null}
+          {detalleSaldoClub(detalle.club) ? (
+            <span className="chico">{detalleSaldoClub(detalle.club)}</span>
+          ) : null}
           {detalle.estado === 'abierta' && !detalle.local && (
             <button type="button" disabled={ocupado} data-testid="desvincular-cliente-cuenta"
               onClick={() => desvincularClienteCuenta(cuentaId, onRefrescar, onAviso)}>
@@ -788,9 +803,14 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
   const [mostrarAlta, setMostrarAlta] = useState(false)
   const [altaNombre, setAltaNombre] = useState('')
   const [altaTel, setAltaTel] = useState('')
+  const [altaRun, setAltaRun] = useState('')
+  const [altaCorreo, setAltaCorreo] = useState('')
+  const [altaWa, setAltaWa] = useState(false)
+  const [canjePesosPts, setCanjePesosPts] = useState('')
   const [eligiendo, setEligiendo] = useState(false)
   const club = detalle?.club
   const canjes = catalogoCanjeable(detalle?.catalogo_fidelizacion, club?.saldo_puntos)
+  const puedeCanjePesos = canjePesosDisponible(club?.saldo_puntos)
 
   useEffect(() => {
     setClienteQ('')
@@ -798,6 +818,10 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
     setMostrarAlta(false)
     setAltaNombre('')
     setAltaTel('')
+    setAltaRun('')
+    setAltaCorreo('')
+    setAltaWa(false)
+    setCanjePesosPts('')
   }, [cuentaId])
 
   async function buscarCliente(e) {
@@ -842,12 +866,25 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
   async function altaYVincular(e) {
     e.preventDefault()
     const nombre = altaNombre.trim()
-    const tel = normalizarTelefonoCl(altaTel)
+    const tel = altaTel.trim() ? normalizarTelefonoCl(altaTel) : null
+    const runNorm = altaRun.trim() ? normalizarRun(altaRun) : null
     if (nombre.length < 2) return onAviso?.({ tipo: 'error', texto: 'Escribe el nombre del cliente.' })
-    if (!tel) return onAviso?.({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
+    if (!tel && !runNorm) {
+      return onAviso?.({ tipo: 'error', texto: 'Indica celular o RUN (al menos uno).' })
+    }
+    if (altaTel.trim() && !tel) return onAviso?.({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
+    if (altaRun.trim() && !runNorm) return onAviso?.({ tipo: 'error', texto: 'El RUN no es válido (revisa el dígito verificador).' })
+    const cuerpoAlta = cuerpoAltaCliente({
+      nombre,
+      telefono: tel,
+      run: runNorm,
+      correo: altaCorreo,
+      consentimiento_whatsapp: altaWa,
+    })
+    const claveAlta = tel || runNorm
     setEligiendo(true)
     try {
-      const alta = await accion(`cli-alta:${tel}`, '/cafeteria/clientes', { nombre, telefono: tel, inscribir_club: true })
+      const alta = await accion(`cli-alta:${claveAlta}`, '/cafeteria/clientes', cuerpoAlta)
       if (alta.estado !== 200) {
         onAviso?.({ tipo: 'error', texto: mensajeError(alta.estado, alta.datos) })
         return
@@ -859,9 +896,45 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
         setMostrarAlta(false)
         setAltaNombre('')
         setAltaTel('')
+        setAltaRun('')
+        setAltaCorreo('')
+        setAltaWa(false)
         await onRefrescar?.()
       } else {
         onAviso?.({ tipo: 'error', texto: mensajeError(vin.estado, vin.datos) })
+      }
+    } catch (err) {
+      onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
+    } finally {
+      setEligiendo(false)
+    }
+  }
+
+  async function canjearPesos(e) {
+    e?.preventDefault?.()
+    const saldo = Number(club?.saldo_puntos)
+    const pts = Number(String(canjePesosPts).replace(/\D/g, ''))
+    if (!Number.isFinite(pts) || pts < 200) {
+      return onAviso?.({ tipo: 'error', texto: 'El canje en pesos requiere al menos 200 puntos.' })
+    }
+    if (pts > saldo) return onAviso?.({ tipo: 'error', texto: 'No alcanzan los puntos para ese monto.' })
+    setEligiendo(true)
+    try {
+      const r = await accion(
+        `cuenta-canje-pesos:${cuentaId}:${pts}`,
+        `/cafeteria/cuentas/${cuentaId}/canje-fidelizacion`,
+        { puntos: pts, tipo: 'pesos' },
+      )
+      if (r.estado === 200) {
+        const desc = equivalentePesos(pts)
+        onAviso?.({
+          tipo: 'ok',
+          texto: `Canje en pesos por ${desc.toLocaleString('es-CL')} $. Quedan ${r.datos.saldo_puntos} pts.`,
+        })
+        setCanjePesosPts('')
+        await onRefrescar?.()
+      } else {
+        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
       }
     } catch (err) {
       onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
@@ -897,7 +970,7 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
       <div className="cliente-cobro" data-testid="cliente-cobro">
         <label>Cliente / club / fiado
           <span className="fila" style={{ gap: '.4rem' }}>
-            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Nombre, celular o RUT" autoComplete="off"
+            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Celular, RUN, nombre o código" autoComplete="off"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarCliente(e) } }} />
             <button type="button" onClick={buscarCliente} disabled={bloqueado || clienteQ.trim().length < 2}>
               {buscando ? 'Buscando…' : 'Buscar'}
@@ -915,7 +988,7 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
                     {c.credito ? ` · fiado ${c.credito.autorizado ? '' : '(sin crédito)'}` : ''}
                   </span>
                   <span>
-                    {c.club ? `${c.club.saldo_puntos} pts` : (c.telefono_e164 || '')}
+                    {c.club ? `${c.club.saldo_puntos} pts` : identificadorClienteFila(c)}
                     {c.credito ? ` · saldo ${pesos(c.credito.saldo_pendiente_clp)}` : ''}
                   </span>
                 </button>
@@ -932,13 +1005,29 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
             <label>Nombre
               <input value={altaNombre} onChange={(e) => setAltaNombre(e.target.value)} autoComplete="name" required minLength={2} />
             </label>
-            <label>Celular +56 9
-              <input type="tel" inputMode="tel" value={altaTel} onChange={(e) => setAltaTel(e.target.value)} placeholder="+56 9 1234 5678" autoComplete="tel" required />
+            <label>Celular +56 9 <span className="chico">(opcional si hay RUN)</span>
+              <input type="tel" inputMode="tel" value={altaTel} onChange={(e) => setAltaTel(e.target.value)} placeholder="+56 9 1234 5678" autoComplete="tel" />
+            </label>
+            <label>RUN <span className="chico">(opcional si hay celular)</span>
+              <input value={altaRun} onChange={(e) => setAltaRun(e.target.value)} placeholder="12.345.678-9" autoComplete="off" />
+            </label>
+            <label>Correo
+              <input type="email" value={altaCorreo} onChange={(e) => setAltaCorreo(e.target.value)} autoComplete="email" />
+            </label>
+            <label className="fila" style={{ alignItems: 'center', gap: '.5rem' }}>
+              <input type="checkbox" checked={altaWa} onChange={(e) => setAltaWa(e.target.checked)} />
+              Acepto recibir WhatsApp
             </label>
             <button className="primario" disabled={bloqueado}>Inscribir y vincular</button>
           </form>
         )}
       </div>
+      {club && (
+        <p className="chico club-saldo-extra" data-testid="club-saldo-detalle">
+          Nivel {nombreNivelClub(club.nivel) || '—'} · Saldo {club.saldo_puntos} pts
+          {detalleSaldoClub(club) ? ` · ${detalleSaldoClub(club)}` : ''}
+        </p>
+      )}
       {club && Number(club.saldo_puntos) > 0 && (
         <div className="canje-fidelizacion" data-testid="canje-fidelizacion">
           <h3>Canjear beneficio</h3>
@@ -953,6 +1042,24 @@ function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
                 </li>
               ))}
             </ul>
+          )}
+          {puedeCanjePesos && (
+            <form className="canje-pesos" data-testid="canje-pesos" onSubmit={canjearPesos} style={{ marginTop: '.75rem' }}>
+              <p className="chico">Canje en pesos (mín. 200 pts, 1 pt = $5)</p>
+              <span className="fila" style={{ gap: '.4rem', flexWrap: 'wrap' }}>
+                <input
+                  inputMode="numeric"
+                  value={canjePesosPts}
+                  onChange={(e) => setCanjePesosPts(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Puntos a canjear"
+                  style={{ maxWidth: 140 }}
+                />
+                <span className="chico">
+                  {canjePesosPts ? `≈ ${equivalentePesos(Number(canjePesosPts)).toLocaleString('es-CL')} $` : ''}
+                </span>
+                <button type="submit" className="primario" disabled={bloqueado}>Canjear en $</button>
+              </span>
+            </form>
           )}
         </div>
       )}

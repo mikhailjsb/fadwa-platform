@@ -13,6 +13,12 @@ import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
 import PlanoSalon from './plano.js'
 import { normalizarTelefonoCl } from '../../lib/telefono_cl.js'
+import {
+  cuerpoAltaCliente,
+  cuerpoVinculoCliente,
+  identificadorClienteFila,
+  normalizarRun,
+} from '../../lib/clientes.js'
 
 // Plano del salón: ver cómo está el local y, quien lo administra, ubicar y mover las mesas (eventos) y guardar distribuciones.
 export default function Salon() {
@@ -41,6 +47,9 @@ export default function Salon() {
   const [preferenciasRapidas, setPreferenciasRapidas] = useState('')
   const [altaClubNombre, setAltaClubNombre] = useState('')
   const [altaClubTel, setAltaClubTel] = useState('')
+  const [altaClubRun, setAltaClubRun] = useState('')
+  const [altaClubCorreo, setAltaClubCorreo] = useState('')
+  const [altaClubWa, setAltaClubWa] = useState(false)
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
@@ -133,6 +142,9 @@ export default function Salon() {
     setPreferenciasRapidas(elegida?.fidelizacion?.preferencias || '')
     setAltaClubNombre('')
     setAltaClubTel('')
+    setAltaClubRun('')
+    setAltaClubCorreo('')
+    setAltaClubWa(false)
   }, [elegida?.mesa_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -146,8 +158,8 @@ export default function Salon() {
     const t = setTimeout(async () => {
       setClubBuscando(true)
       try {
-        const r = await api(`/cafeteria/sucursales/${sucursal}/salon/socios?q=${encodeURIComponent(q)}`)
-        if (!cancelado && r.estado === 200) setClubResultados(r.datos.socios || [])
+        const r = await api(`/cafeteria/clientes?q=${encodeURIComponent(q)}`)
+        if (!cancelado && r.estado === 200) setClubResultados(r.datos.clientes || [])
         else if (!cancelado) setClubResultados([])
       } catch {
         if (!cancelado) setClubResultados([])
@@ -628,7 +640,7 @@ export default function Salon() {
                                   type="search"
                                   value={clubQ}
                                   disabled={ocupado}
-                                  placeholder="Nombre o celular"
+                                  placeholder="Celular, RUN, nombre o código"
                                   onChange={(e) => setClubQ(e.target.value)}
                                   data-testid="buscar-club"
                                 />
@@ -636,31 +648,36 @@ export default function Salon() {
                               {clubBuscando && <p className="chico">Buscando…</p>}
                               {clubResultados.length > 0 && (
                                 <ul className="salon-club-lista" data-testid="resultados-club">
-                                  {clubResultados.map((s) => (
-                                    <li key={s.socio_id}>
-                                      <button
-                                        type="button"
-                                        disabled={ocupado}
-                                        onClick={() => {
-                                          operarMesa(
-                                            `salon-cli-${elegida.mesa_id}`,
-                                            `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
-                                            {
-                                              socio_id: s.socio_id,
-                                              preferencias: preferenciasRapidas.trim() || null,
-                                            },
-                                            `Vinculado: ${s.nombre || 'socio Club'}.`,
-                                          )
-                                          setClubQ('')
-                                          setClubResultados([])
-                                        }}
-                                      >
-                                        {s.nombre || 'Sin nombre'}
-                                        {s.identificador ? ` · ${s.identificador}` : ''}
-                                        {s.nivel ? ` · ${s.nivel}` : ''}
-                                      </button>
-                                    </li>
-                                  ))}
+                                  {clubResultados.map((s) => {
+                                    const sid = s.cliente_id || s.club?.socio_id || s.socio_id
+                                    return (
+                                      <li key={sid}>
+                                        <button
+                                          type="button"
+                                          disabled={ocupado}
+                                          onClick={() => {
+                                            const vinculo = cuerpoVinculoCliente(s) || (sid ? { socio_id: sid } : null)
+                                            if (!vinculo) return
+                                            operarMesa(
+                                              `salon-cli-${elegida.mesa_id}`,
+                                              `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
+                                              {
+                                                ...vinculo,
+                                                preferencias: preferenciasRapidas.trim() || null,
+                                              },
+                                              `Vinculado: ${s.nombre || 'socio Club'}.`,
+                                            )
+                                            setClubQ('')
+                                            setClubResultados([])
+                                          }}
+                                        >
+                                          {s.nombre || 'Sin nombre'}
+                                          {s.club?.nivel ? ` · ${s.club.nivel}` : ''}
+                                          {identificadorClienteFila(s) ? ` · ${identificadorClienteFila(s)}` : ''}
+                                        </button>
+                                      </li>
+                                    )
+                                  })}
                                 </ul>
                               )}
                               <label>O celular del Club
@@ -695,27 +712,49 @@ export default function Salon() {
                             onSubmit={(e) => {
                               e.preventDefault()
                               const nombre = altaClubNombre.trim()
-                              const tel = normalizarTelefonoCl(altaClubTel)
+                              const tel = altaClubTel.trim() ? normalizarTelefonoCl(altaClubTel) : null
+                              const runNorm = altaClubRun.trim() ? normalizarRun(altaClubRun) : null
                               if (nombre.length < 2) {
                                 setAviso({ tipo: 'error', texto: 'Escribe el nombre para inscribir al Club.' })
                                 return
                               }
-                              if (!tel) {
+                              if (!tel && !runNorm) {
+                                setAviso({ tipo: 'error', texto: 'Indica celular o RUN (al menos uno).' })
+                                return
+                              }
+                              if (altaClubTel.trim() && !tel) {
                                 setAviso({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
                                 return
                               }
+                              if (altaClubRun.trim() && !runNorm) {
+                                setAviso({ tipo: 'error', texto: 'El RUN no es válido (revisa el dígito verificador).' })
+                                return
+                              }
+                              const alta = cuerpoAltaCliente({
+                                nombre,
+                                telefono: tel,
+                                run: runNorm,
+                                correo: altaClubCorreo,
+                                consentimiento_whatsapp: altaClubWa,
+                              })
                               operarMesa(
-                                `salon-alta-${elegida.mesa_id}-${tel}`,
+                                `salon-alta-${elegida.mesa_id}-${tel || runNorm}`,
                                 `/cafeteria/sucursales/${sucursal}/salon/mesas/${elegida.mesa_id}/cliente`,
                                 {
-                                  telefono: tel,
-                                  nombre,
+                                  ...alta,
+                                  run: alta.run,
+                                  telefono: alta.telefono,
+                                  correo: alta.correo,
+                                  consentimiento_whatsapp: alta.consentimiento_whatsapp,
                                   preferencias: preferenciasRapidas.trim() || null,
                                 },
                                 `${nombre} quedó inscrito en el Club y vinculado a la mesa.`,
                               )
                               setAltaClubNombre('')
                               setAltaClubTel('')
+                              setAltaClubRun('')
+                              setAltaClubCorreo('')
+                              setAltaClubWa(false)
                             }}
                           >
                             <p className="chico" style={{ margin: 0 }}>Alta rápida</p>
@@ -727,7 +766,7 @@ export default function Salon() {
                                 onChange={(e) => setAltaClubNombre(e.target.value)}
                               />
                             </label>
-                            <label>Celular +56 9
+                            <label>Celular +56 9 <span className="chico">(opcional si hay RUN)</span>
                               <input
                                 type="tel"
                                 inputMode="tel"
@@ -738,7 +777,42 @@ export default function Salon() {
                                 onChange={(e) => setAltaClubTel(e.target.value)}
                               />
                             </label>
-                            <button type="submit" className="primario" disabled={ocupado || altaClubNombre.trim().length < 2 || !altaClubTel.trim()}>
+                            <label>RUN <span className="chico">(opcional si hay celular)</span>
+                              <input
+                                value={altaClubRun}
+                                disabled={ocupado}
+                                placeholder="12.345.678-9"
+                                autoComplete="off"
+                                onChange={(e) => setAltaClubRun(e.target.value)}
+                              />
+                            </label>
+                            <label>Correo
+                              <input
+                                type="email"
+                                value={altaClubCorreo}
+                                disabled={ocupado}
+                                autoComplete="email"
+                                onChange={(e) => setAltaClubCorreo(e.target.value)}
+                              />
+                            </label>
+                            <label className="fila" style={{ alignItems: 'center', gap: '.5rem' }}>
+                              <input
+                                type="checkbox"
+                                checked={altaClubWa}
+                                disabled={ocupado}
+                                onChange={(e) => setAltaClubWa(e.target.checked)}
+                              />
+                              Acepto recibir WhatsApp
+                            </label>
+                            <button
+                              type="submit"
+                              className="primario"
+                              disabled={
+                                ocupado
+                                || altaClubNombre.trim().length < 2
+                                || (!altaClubTel.trim() && !altaClubRun.trim())
+                              }
+                            >
                               Inscribir y vincular
                             </button>
                           </form>

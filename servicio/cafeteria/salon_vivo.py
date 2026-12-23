@@ -504,13 +504,19 @@ class SalonVivo(Nucleo):
             if cuenta is None:
                 raise TransicionInvalida("la mesa no tiene cuenta abierta")
             destino = socio_id
-            cliente_unificado = None
             if destino is None and telefono:
                 from .telefono_cl import normalizar_telefono_cl
                 e164 = normalizar_telefono_cl(telefono)
                 destino = socio_id_por_telefono(self.c, empresa_id, e164)
                 if destino is None:
-                    # Alta rápida: nombre + celular → cliente + socio Club y vínculo a la mesa.
+                    fila = self.c.execute(
+                        "SELECT id FROM fidelizacion_socios "
+                        "WHERE empresa_id = %s AND telefono_e164 = %s",
+                        (empresa_id, e164),
+                    ).fetchone()
+                    destino = fila[0] if fila else None
+                if destino is None:
+                    # Alta rápida: nombre + celular → socio Club y vínculo a la mesa.
                     nom = (nombre or "").strip()
                     if len(nom) < 2:
                         raise TransicionInvalida(
@@ -521,25 +527,22 @@ class SalonVivo(Nucleo):
                         actor, empresa_id, nom, telefono=e164, inscribir_club=True,
                         sucursal_id=sucursal_id,
                     )
-                    destino = (alta.get("club") or {}).get("socio_id")
-                    cliente_unificado = alta.get("cliente_id")
+                    destino = (alta.get("club") or {}).get("socio_id") or alta.get("cliente_id")
                     if not destino:
                         raise TransicionInvalida("no se pudo inscribir al Club Fadwa")
             if destino is not None:
                 ok = self.c.execute(
-                    "SELECT id, cliente_id FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
+                    "SELECT id FROM fidelizacion_socios WHERE empresa_id = %s AND id = %s",
                     (empresa_id, destino),
                 ).fetchone()
                 if ok is None:
                     raise NoEncontrado("recurso no encontrado")
-                cliente_unificado = cliente_unificado or ok[1]
             previo = cuenta.get("socio_fidelizacion_id")
             self.c.execute(
                 "UPDATE cuentas SET socio_fidelizacion_id = %s, "
-                "cliente_unificado_id = COALESCE(%s, cliente_unificado_id), "
                 "preferencias_cliente = COALESCE(%s, preferencias_cliente), "
                 "version = version + 1 WHERE empresa_id = %s AND id = %s",
-                (destino, cliente_unificado, preferencias, empresa_id, cuenta["cuenta_id"]),
+                (destino, preferencias, empresa_id, cuenta["cuenta_id"]),
             )
             self._registrar_evento(
                 empresa_id, sucursal_id, mesa_id,
@@ -550,7 +553,7 @@ class SalonVivo(Nucleo):
                 "mesa_id": mesa_id,
                 "cuenta_id": cuenta["cuenta_id"],
                 "socio_fidelizacion_id": destino,
-                "cliente_unificado_id": cliente_unificado,
+                "cliente_id": destino,
                 "fidelizacion": self._socio(empresa_id, destino, con_pii=True),
             }
 

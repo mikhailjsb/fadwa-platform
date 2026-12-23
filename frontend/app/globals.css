@@ -454,3 +454,43 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .panel.bloque { gap: .5rem; margin-bottom: 0; }
 .panel.bloque > p { margin: 0; }
 .pedidos-web { max-height: min(40vh, 22rem); overflow-y: auto; overscroll-behavior: contain; padding-right: .25rem; }
+
+/* Portal público Mis puntos (Club Fadwa) */
+.mis-puntos-portal {
+  min-height: 100dvh;
+  background: linear-gradient(165deg, var(--cream) 0%, var(--paper) 45%, var(--teal-light) 100%);
+  color: var(--brown);
+  padding: 1.5rem max(1rem, calc((100% - 520px) / 2)) 2.5rem;
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+}
+.mis-puntos-hero { text-align: center; padding: 1rem 0 .25rem; border-bottom: 3px solid var(--gold); }
+.mis-puntos-marca {
+  font-family: var(--serif), Georgia, serif;
+  font-size: 1.15rem;
+  color: var(--teal);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  margin: 0;
+}
+.mis-puntos-hero h1 {
+  font-family: var(--serif), Georgia, serif;
+  font-size: clamp(1.85rem, 5vw, 2.4rem);
+  margin: .35rem 0;
+  color: var(--brown);
+}
+.mis-puntos-lead { margin: 0 auto; max-width: 28rem; color: var(--muted); }
+.mis-puntos-busqueda { border-top: 4px solid var(--teal); }
+.mis-puntos-form { display: grid; gap: .75rem; }
+.mis-puntos-form label { display: grid; gap: .35rem; font-weight: 500; }
+.mis-puntos-ficha { display: grid; gap: 1rem; border-top: 4px solid var(--gold); }
+.mis-puntos-saldo { text-align: center; padding: .5rem 0; }
+.mis-puntos-pts { font-family: var(--serif), Georgia, serif; font-size: 2.5rem; margin: .25rem 0; color: var(--teal); }
+.mis-puntos-pts strong { font-weight: 600; }
+.mis-puntos-codigo { text-align: center; padding: .75rem; background: var(--teal-light); border-radius: 12px; border: 1px dashed var(--teal); }
+.mis-puntos-codigo-valor { font-size: 1.35rem; font-weight: 600; letter-spacing: .08em; margin: .35rem 0; }
+.mis-puntos-qr { max-width: 180px; margin: .5rem auto; display: block; border-radius: 8px; background: #fff; padding: .35rem; }
+.mis-puntos-wa { padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: #fbf6ea; }
+.mis-puntos-cartola h2 { font-size: 1.05rem; margin: 0 0 .5rem; color: var(--teal); }
+.mis-puntos-pie { text-align: center; color: var(--muted); margin-top: .5rem; }

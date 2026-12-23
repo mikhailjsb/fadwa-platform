@@ -670,11 +670,14 @@ class Caja(Nucleo):
         unificados = Clientes(self.c).buscar(actor, empresa_id, q, limite=limite, sucursal_id=sucursal_id)
         with self.c.transaction():
             socios = self.c.execute(
-                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas, cliente_id "
+                "SELECT id, identificador, nombre, nivel, saldo_puntos, opt_out_campanas, "
+                "telefono_e164, codigo_socio "
                 "FROM fidelizacion_socios WHERE empresa_id = %s "
-                "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s) "
+                "AND (lower(coalesce(nombre, '')) LIKE %s OR lower(coalesce(identificador, '')) LIKE %s "
+                "OR coalesce(telefono_e164, '') LIKE %s OR upper(coalesce(codigo_socio, '')) LIKE %s "
+                "OR coalesce(run_normalizado, '') LIKE %s) "
                 "ORDER BY nombre NULLS LAST LIMIT %s",
-                (empresa_id, like, like, limite),
+                (empresa_id, like, like, like, f"%{q.upper()}%", like, limite),
             ).fetchall()
             credito = self.c.execute(
                 "SELECT id, rut, razon_social, tipo, credito_autorizado FROM clientes_credito "
@@ -702,7 +705,9 @@ class Caja(Nucleo):
             "club": [
                 {
                     "socio_id": s[0], "identificador": s[1], "nombre": s[2], "nivel": s[3],
-                    "saldo_puntos": int(s[4] or 0), "opt_out": bool(s[5]), "cliente_id": s[6],
+                    "saldo_puntos": int(s[4] or 0), "opt_out": bool(s[5]),
+                    "cliente_id": s[0],  # canónico = socio
+                    "telefono_e164": s[6], "codigo_socio": s[7],
                 }
                 for s in socios
             ],

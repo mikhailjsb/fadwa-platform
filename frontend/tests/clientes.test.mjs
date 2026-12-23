@@ -2,12 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   avisoPuntosGanados,
+  canjePesosDisponible,
   catalogoCanjeable,
+  cuerpoAltaCliente,
   cuerpoVinculoCliente,
+  equivalentePesos,
   etiquetaClub,
+  etiquetaConsentimientoWhatsapp,
+  formatearRun,
   metricasClub,
   nombreCanal,
   nombreNivelClub,
+  normalizarRun,
+  validarRunModulo11,
 } from '../lib/clientes.js'
 import { SECCIONES_GESTION } from '../lib/navegacion.js'
 
@@ -65,6 +72,34 @@ test('métricas Club leen clientes_club o fidelizacion', () => {
   })
   assert.equal(salon.tasa_recurrencia_pct, 18)
   assert.equal(metricasClub({}), null)
+})
+
+test('RUN chileno: módulo 11 y formato de pantalla', () => {
+  assert.equal(normalizarRun('12.345.678-5'), '12345678-5')
+  assert.equal(validarRunModulo11('12345678-5'), true)
+  assert.equal(validarRunModulo11('12345678-9'), false)
+  assert.equal(formatearRun('12345678-5'), '12.345.678-5')
+})
+
+test('equivalente en pesos y canje mínimo', () => {
+  assert.equal(equivalentePesos(40), 200)
+  assert.equal(equivalentePesos(null), 0)
+  assert.equal(canjePesosDisponible(199), false)
+  assert.equal(canjePesosDisponible(200), true)
+})
+
+test('alta rápida y consentimiento WhatsApp', () => {
+  const cuerpo = cuerpoAltaCliente({
+    nombre: 'Ana',
+    telefono: '+56912345678',
+    run: '12.345.678-5',
+    consentimiento_whatsapp: true,
+  })
+  assert.equal(cuerpo.nombre, 'Ana')
+  assert.equal(cuerpo.run, '12345678-5')
+  assert.equal(cuerpo.consentimiento_whatsapp, true)
+  assert.equal(etiquetaConsentimientoWhatsapp(false), 'No recibe WhatsApp')
+  assert.equal(etiquetaConsentimientoWhatsapp(true), 'Acepta WhatsApp')
 })
 
 test('la pestaña de gestión se llama Fidelización y Club', () => {

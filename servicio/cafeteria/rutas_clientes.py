@@ -21,7 +21,9 @@ class ClienteNuevo(_Estricto):
     telefono: str | None = Field(default=None, max_length=40)
     correo: str | None = Field(default=None, max_length=120)
     rut: str | None = Field(default=None, max_length=20)
+    run: str | None = Field(default=None, max_length=20)
     notas_preferencias: str | None = Field(default=None, max_length=500)
+    consentimiento_whatsapp: StrictBool = False
     inscribir_club: StrictBool = True
 
 
@@ -33,7 +35,13 @@ class VincularCuenta(_Estricto):
 
 
 class CanjeCuenta(_Estricto):
-    codigo: str = Field(min_length=1, max_length=40)
+    codigo: str | None = Field(default=None, max_length=40)
+    puntos: int | None = Field(default=None, ge=1, le=1_000_000)
+    tipo: str | None = Field(default=None, max_length=20)
+
+
+class ConsentimientoWhatsapp(_Estricto):
+    consentimiento_whatsapp: StrictBool
 
 
 @router.get("/clientes")
@@ -66,8 +74,9 @@ def alta_cliente(
     with _nucleo(sesion, conexion, Clientes) as (svc, actor, empresa):
         return svc.alta_rapida(
             actor, empresa, datos.nombre,
-            telefono=datos.telefono, correo=datos.correo, rut=datos.rut,
+            telefono=datos.telefono, correo=datos.correo, rut=datos.rut, run=datos.run,
             notas_preferencias=datos.notas_preferencias,
+            consentimiento_whatsapp=bool(datos.consentimiento_whatsapp),
             inscribir_club=bool(datos.inscribir_club), clave=clave,
         )
 
@@ -98,5 +107,24 @@ def canje_fidelizacion_cuenta(
     conexion=Depends(comun.conexion),
 ) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
+    puntos_pesos = None
+    if (datos.tipo or "").lower() == "pesos" or (datos.puntos and not datos.codigo):
+        puntos_pesos = datos.puntos
     with _nucleo(sesion, conexion, Nucleo) as (n, actor, empresa):
-        return n.canjear_fidelizacion_cuenta(actor, empresa, cuenta_id, datos.codigo, clave=clave)
+        return n.canjear_fidelizacion_cuenta(
+            actor, empresa, cuenta_id, datos.codigo,
+            puntos_pesos=puntos_pesos, clave=clave,
+        )
+
+
+@router.post("/clientes/{cliente_id}/consentimiento-whatsapp")
+def consentimiento_whatsapp(
+    cliente_id: str,
+    datos: ConsentimientoWhatsapp,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, Clientes) as (svc, actor, empresa):
+        return svc.configurar_consentimiento_whatsapp(
+            actor, empresa, cliente_id, bool(datos.consentimiento_whatsapp),
+        )

@@ -46,6 +46,8 @@ PUBLICAS = {
     ("POST", "/sesion"), ("DELETE", "/sesion"), ("POST", "/auth/google/totp"),
     # Webhook de pasarelas: autenticación por firma HMAC, no por sesión (#222).
     ("POST", "/api/v1/public/webhooks/pasarelas/{proveedor}"),
+    # Portal Mis puntos: consentimiento WhatsApp del propio socio (identificado por celular/código).
+    ("POST", "/publico/club/consentimiento"),
 }
 # Operaciones que solo administración puede hacer.
 SOLO_ADMIN = [

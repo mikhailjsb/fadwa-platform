@@ -1,5 +1,8 @@
 /** Textos y filtros de identificación de clientes / Club Fadwa (sin red). */
 
+const FACTOR_PESO_POR_PUNTO = 5
+const CANJE_PESOS_MINIMO_PTS = 200
+
 const NIVELES = { bronce: 'Bronce', plata: 'Plata', oro: 'Oro' }
 const CANALES = { salon: 'Salón', mostrador: 'Mostrador', web: 'Internet' }
 
@@ -9,12 +12,131 @@ export function nombreNivelClub(nivel) {
   return NIVELES[clave] || String(nivel)
 }
 
+export function equivalentePesos(puntos) {
+  const n = Number(puntos)
+  if (!Number.isFinite(n)) return 0
+  return Math.round(n * FACTOR_PESO_POR_PUNTO)
+}
+
+export function canjePesosDisponible(saldoPuntos) {
+  const saldo = Number(saldoPuntos)
+  return Number.isFinite(saldo) && saldo >= CANJE_PESOS_MINIMO_PTS
+}
+
 export function etiquetaClub(club) {
   if (!club) return ''
   const nivel = nombreNivelClub(club.nivel) || 'socio'
   const pts = Number(club.saldo_puntos)
   const puntos = Number.isFinite(pts) ? pts : 0
   return `Club Fadwa · ${nivel} · ${puntos} pts`
+}
+
+/** Línea extra en caja: vencimiento y equivalente en pesos. */
+export function detalleSaldoClub(club) {
+  if (!club) return ''
+  const partes = []
+  const venc = Number(club.puntos_por_vencer_30d)
+  if (Number.isFinite(venc) && venc > 0) partes.push(`${venc} pts vencen en 30 días`)
+  const eq = club.equivalente_pesos_clp != null
+    ? Number(club.equivalente_pesos_clp)
+    : equivalentePesos(club.saldo_puntos)
+  if (Number.isFinite(eq) && eq > 0) partes.push(`≈ ${eq.toLocaleString('es-CL')} $ en beneficios`)
+  return partes.join(' · ')
+}
+
+function limpiarRunEntrada(texto) {
+  if (texto == null || texto === '') return ''
+  return String(texto).replace(/[^0-9Kk]/g, '').toUpperCase()
+}
+
+function digitoVerificadorRun(cuerpo) {
+  if (!/^\d{6,8}$/.test(cuerpo)) return null
+  let suma = 0
+  let multiplo = 2
+  for (let i = cuerpo.length - 1; i >= 0; i -= 1) {
+    suma += Number(cuerpo[i]) * multiplo
+    multiplo = multiplo === 7 ? 2 : multiplo + 1
+  }
+  const resto = 11 - (suma % 11)
+  if (resto === 11) return '0'
+  if (resto === 10) return 'K'
+  return String(resto)
+}
+
+/** Devuelve `12345678-9` o null si el RUN no pasa módulo 11. */
+export function normalizarRun(texto) {
+  const limpio = limpiarRunEntrada(texto)
+  if (limpio.length < 2) return null
+  const cuerpo = limpio.slice(0, -1)
+  const dv = limpio.slice(-1)
+  if (!/^\d{6,8}$/.test(cuerpo)) return null
+  const esperado = digitoVerificadorRun(cuerpo)
+  if (esperado !== dv) return null
+  return `${cuerpo}-${dv}`
+}
+
+export function validarRunModulo11(run) {
+  return normalizarRun(run) !== null
+}
+
+/** `12345678-9` → `12.345.678-9` para pantalla. */
+export function formatearRun(run) {
+  const canon = typeof run === 'string' && run.includes('-') ? run : normalizarRun(run)
+  if (!canon) return run ? String(run) : ''
+  const m = /^(\d{6,8})-([0-9K])$/.exec(canon)
+  if (!m) return canon
+  let cuerpo = m[1]
+  const dv = m[2]
+  const partes = []
+  while (cuerpo.length) {
+    partes.push(cuerpo.slice(-3))
+    cuerpo = cuerpo.slice(0, -3)
+  }
+  return `${partes.reverse().join('.')}-${dv}`
+}
+
+export function etiquetaConsentimientoWhatsapp(consentimiento, consentimientoEn) {
+  if (!consentimiento) return 'No recibe WhatsApp'
+  if (consentimientoEn) {
+    try {
+      const f = new Date(consentimientoEn)
+      if (!Number.isNaN(f.getTime())) {
+        return `WhatsApp desde ${f.toLocaleDateString('es-CL')}`
+      }
+    } catch { /* ignore */ }
+  }
+  return 'Acepta WhatsApp'
+}
+
+/** Cuerpo POST /cafeteria/clientes (alta rápida). Al menos teléfono o RUN. */
+export function cuerpoAltaCliente({
+  nombre,
+  telefono,
+  run,
+  correo,
+  consentimiento_whatsapp = false,
+  inscribir_club = true,
+}) {
+  const body = {
+    nombre: String(nombre || '').trim(),
+    inscribir_club: !!inscribir_club,
+    consentimiento_whatsapp: !!consentimiento_whatsapp,
+  }
+  const tel = telefono ? String(telefono).trim() : ''
+  if (tel) body.telefono = tel
+  const runNorm = run ? normalizarRun(run) : null
+  if (runNorm) body.run = runNorm
+  const mail = correo ? String(correo).trim() : ''
+  if (mail) body.correo = mail
+  return body
+}
+
+export function identificadorClienteFila(fila) {
+  if (!fila) return ''
+  const run = fila.run_normalizado || fila.rut
+  if (run) return formatearRun(run)
+  if (fila.codigo_socio) return `Cód. ${fila.codigo_socio}`
+  return fila.telefono_e164 || ''
 }
 
 export function avisoPuntosGanados(fidelizacion) {
