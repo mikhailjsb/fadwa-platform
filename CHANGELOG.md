@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido (decisiones comerciales: el impacto es margen NETO y no se infla)
+Auditoría de la Fase 2 (#280). Los montos que se le prometen a Gerencia estaban inflados y mezclaban ingresos con margen:
+- **IVA:** el margen se calculaba como precio de carta (con IVA) menos costo, y el IVA entraba como ganancia. Ahora `_carta_y_ventas` usa el precio **neto** (`precio_neto_clp`) y el margen es neto menos costo de receta; el piso de costo también se compara en neto.
+- **Ajuste de precio:** saltaba de una vez a la mediana del mercado (+40 % en un producto bajo) y suponía que nadie compraba menos. Ahora sube **un escalón** (a lo más +8 %, en múltiplos de $100, sin pasar la mediana) y muestra la **sensibilidad** de la demanda (RF-081): margen neto mensual si no cae la demanda, si cae 0,5 % o 1 % por cada 1 % de alza. Se guarda el escenario conservador y no se propone si ni con demanda sensible se paga. Caso de prueba: lo que antes prometía $100.000 al mes ahora son entre $5.048 y $16.800.
+- **Combo en hora valle y reactivación del Club:** el «impacto» era un 15 % de la venta bruta y un 30 % del ticket bruto, es decir ingresos con IVA. Ahora es margen neto (neto × supuesto × margen neto de los productos) y los supuestos (15 % y 30 %) quedan a la vista en la evidencia.
+- **Contraoferta a promoción rival:** el «impacto» era todo el margen que el producto ya deja, no el efecto de la decisión. Ahora se informa cuánto margen **se cede** por responder y cuántas ventas al mes hay que proteger para que se pague.
+- **Pantalla:** «Margen neto estimado / mes (sin IVA)». El KPI deja de sumar ingresos con margen.
+- **Prueba de zona horaria** del ciclo comercial: el contraste con UTC ahora es explícito y no depende de la zona de sesión de la base.
+
 ### Agregado
 - **Ciclo comercial cerrado — Fase 2:** migración `0157_ciclo_comercial` (decisiones comerciales, bitácora de transiciones, panel curado de Chillán y canal de captura; reversible, **no se aplica en producción sin orden**). Motor que cruza Competencia + Recetas/Costos + Salón/RevPASH + Club Fadwa para proponer ajustes de precio, combos en hora valle, reactivación del Club y contraofertas a promociones, con impacto en CLP/mes solo cuando hay ventas POS reales. Panel de 9 cafeterías de Chillán con siembra idempotente, captura rápida por texto o foto/PDF (visión con vista previa) y CSV/URL. Subpestaña «Decisiones» por defecto en Competencia, con KPIs, aprobar/ejecutar/medir/descartar y exportación de audiencia Club. Las recomendaciones no cambian precios.
 

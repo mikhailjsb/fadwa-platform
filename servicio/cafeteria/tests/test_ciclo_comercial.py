@@ -400,7 +400,7 @@ def test_dow_hora_en_zona_santiago_lunes_2330(c, sucursal):  # noqa: F811
     assert dia_lun == 0 and int(filas[1]) == 23  # lunes 23:00 CLT, no martes
     # Sin AT TIME ZONE en DOW, UTC haría martes (DOW=2) a las 02:00.
     filas_utc = c.execute(
-        "SELECT EXTRACT(DOW FROM COALESCE(liquidada_en, abierta_en))::int, "
+        "SELECT EXTRACT(DOW FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'UTC'))::int, "
         "EXTRACT(HOUR FROM (COALESCE(liquidada_en, abierta_en) AT TIME ZONE 'America/Santiago'))::int "
         "FROM cuentas WHERE id = %s",
         (cu,),

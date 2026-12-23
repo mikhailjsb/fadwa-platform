@@ -427,7 +427,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           <p className="chico">Propuestas listas para aprobar, ejecutar y medir. No cambian precios solas.</p>
           {decisiones?.kpis && (
             <ul className="lista" data-testid="kpis-ciclo">
-              <li><span>Impacto estimado / mes</span><strong>{decisiones.kpis.impacto_estimado_mensual_clp ? pesos(decisiones.kpis.impacto_estimado_mensual_clp) : '—'}</strong></li>
+              <li><span>Margen neto estimado / mes (sin IVA)</span><strong>{decisiones.kpis.impacto_estimado_mensual_clp ? pesos(decisiones.kpis.impacto_estimado_mensual_clp) : '—'}</strong></li>
               <li><span>RevPASH en horas valle</span><strong>{decisiones.kpis.revpash_horas_valle_clp != null ? pesos(decisiones.kpis.revpash_horas_valle_clp) : '—'}</strong></li>
               <li><span>Socios recuperables</span><strong>{decisiones.kpis.socios_recuperables_count ?? 0}</strong></li>
               <li><span>Panel Chillán cubierto</span><strong>{textoCoberturaPanel(decisiones.kpis.cobertura_panel_chillan)}</strong></li>
@@ -459,7 +459,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               </div>
               <p className="chico">{d.resumen}</p>
               <p><strong>Acción:</strong> {d.accion_sugerida}</p>
-              <p><strong>Impacto:</strong> {textoImpactoDecision(d)}</p>
+              <p><strong>Margen estimado:</strong> {textoImpactoDecision(d)}</p>
               {evidenciaDecisionLineas(d).length > 0 && (
                 <ul className="lista">{evidenciaDecisionLineas(d).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
               )}
