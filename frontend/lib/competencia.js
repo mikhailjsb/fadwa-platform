@@ -566,3 +566,79 @@ export function textoHuecoSurtido(fila) {
   return n ? `Lo ofrecen ${n} competidores (sin detalle de precio aún)` : 'Sin competidores con precio'
 }
 
+const EMOJI_STOCK = { ok: '🟢', stock_bajo: '🟡', sin_stock: '🔴', sin_dato: '⚪' }
+
+/** Badge legible de stock/receta (sin códigos internos). */
+export function textoBadgeStock(stock) {
+  if (!stock) return null
+  if (stock.etiqueta) {
+    const emoji = EMOJI_STOCK[stock.estado] || '⚪'
+    // Evitar duplicar emoji si el backend ya lo incluyera.
+    return stock.etiqueta.startsWith('🟢') || stock.etiqueta.startsWith('🟡')
+      || stock.etiqueta.startsWith('🔴') || stock.etiqueta.startsWith('⚪')
+      ? stock.etiqueta
+      : `${emoji} ${stock.etiqueta}`
+  }
+  const emoji = EMOJI_STOCK[stock.estado] || '⚪'
+  if (stock.estado === 'sin_stock') {
+    const f = stock.insumos_faltantes || []
+    if (f.length === 1) return `${emoji} Sin stock · falta ${f[0]}`
+    if (f.length > 1) return `${emoji} Sin stock · faltan ${f.length} insumos`
+    return `${emoji} Sin stock`
+  }
+  if (stock.estado === 'stock_bajo') {
+    const p = stock.porciones_disponibles
+    return p != null ? `${emoji} Stock bajo · ${p} porciones` : `${emoji} Stock bajo`
+  }
+  if (stock.estado === 'ok') {
+    const p = stock.porciones_disponibles
+    return p != null ? `${emoji} Stock OK · ${p} porciones` : `${emoji} Stock OK`
+  }
+  return `${emoji} Sin receta · stock no evaluable`
+}
+
+export function claseBadgeStock(stock) {
+  if (!stock) return ''
+  if (stock.estado === 'sin_stock') return 'rojo'
+  if (stock.estado === 'stock_bajo') return 'amarillo'
+  if (stock.estado === 'ok') return 'verde'
+  return ''
+}
+
+/** Chip de proveedor con precio y marca de mejor oferta. */
+export function textoChipProveedor(comp) {
+  if (!comp) return ''
+  if (comp.etiqueta) return comp.etiqueta
+  const precio = comp.precio_unitario_clp != null ? pesos(Math.round(Number(comp.precio_unitario_clp))) : '—'
+  if (comp.es_mejor) return `${comp.proveedor} ${precio} · Mejor precio`
+  return `${comp.proveedor} ${precio}`
+}
+
+export function textoCantidadCompra(item) {
+  if (!item) return '—'
+  const n = Number(item.cantidad_sugerida)
+  if (!Number.isFinite(n)) return '—'
+  const u = item.unidad || ''
+  return `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${u}`.trim()
+}
+
+export function textoDesbloqueaProductos(lista = []) {
+  const nombres = (lista || []).map((x) => x.producto).filter(Boolean)
+  if (!nombres.length) return 'Sin productos de carta vinculados'
+  if (nombres.length === 1) return `Desbloquea: ${nombres[0]}`
+  if (nombres.length === 2) return `Desbloquea: ${nombres[0]} y ${nombres[1]}`
+  return `Desbloquea: ${nombres.slice(0, 2).join(', ')} y ${nombres.length - 2} más`
+}
+
+export function resumenPanelAbastecimiento(panel) {
+  if (!panel) return ''
+  const r = panel.resumen || {}
+  const insumos = r.insumos_a_comprar || 0
+  const alertas = r.productos_en_alerta || 0
+  if (!insumos && !alertas) return 'Stock alineado con la demanda proyectada: nada urgente que comprar.'
+  const costo = panel.costo_total_estimado_clp != null
+    ? ` · reposición al mejor precio ≈ ${pesos(panel.costo_total_estimado_clp)}`
+    : ''
+  return `${insumos} insumo(s) a comprar · ${alertas} producto(s) en alerta de stock${costo}`
+}
+

@@ -13,6 +13,8 @@ import {
   textoTemaAudiencia, textoSemaforo, textoAlcanceOsint, FILTROS_ALCANCE_OSINT,
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
+  textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
+  textoDesbloqueaProductos, resumenPanelAbastecimiento,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -287,5 +289,46 @@ test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códig
   const iRes = fuente.indexOf("{ id: 'resumen'")
   const iMat = fuente.indexOf("{ id: 'matriz'")
   assert.ok(iRes >= 0 && iMat > iRes, 'resumen va antes que matriz en SUBS')
+})
+
+test('helpers stock/receta y mejor proveedor', () => {
+  assert.match(textoBadgeStock({ estado: 'ok', etiqueta: 'Stock OK · 45 porciones' }), /🟢.*Stock OK · 45 porciones/)
+  assert.match(textoBadgeStock({
+    estado: 'stock_bajo', insumos_faltantes: ['Leche de avena'], porciones_disponibles: 2,
+  }), /🟡.*Stock bajo/)
+  assert.match(textoBadgeStock({
+    estado: 'sin_stock', insumos_faltantes: ['Leche', 'Azúcar'],
+  }), /🔴.*faltan 2 insumos/)
+  assert.equal(claseBadgeStock({ estado: 'sin_stock' }), 'rojo')
+  assert.equal(claseBadgeStock({ estado: 'ok' }), 'verde')
+  assert.match(textoChipProveedor({
+    proveedor: 'Lácteos Sur', precio_unitario_clp: 1850, es_mejor: true,
+    etiqueta: 'Lácteos Sur $1.850 · Mejor precio (−14%)',
+  }), /Mejor precio/)
+  assert.match(textoChipProveedor({ proveedor: 'Norte', precio_unitario_clp: 2150 }), /Norte/)
+  assert.equal(textoCantidadCompra({ cantidad_sugerida: 5600, unidad: 'ml' }), '5.600 ml')
+  assert.match(textoDesbloqueaProductos([{ producto: 'Latte avena' }]), /Desbloquea: Latte avena/)
+  assert.match(resumenPanelAbastecimiento({
+    resumen: { insumos_a_comprar: 2, productos_en_alerta: 1 },
+    costo_total_estimado_clp: 12000,
+  }), /2 insumo/)
+  assert.match(resumenPanelAbastecimiento({ resumen: { insumos_a_comprar: 0, productos_en_alerta: 0 } }), /nada urgente/)
+})
+
+test('UI stock/recetas y panel qué comprar en competencia', () => {
+  const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
+  assert.match(fuente, /data-testid="panel-abastecimiento"/)
+  assert.match(fuente, /data-testid="badge-stock"/)
+  assert.match(fuente, /Qué comprar y mejor proveedor/)
+  assert.match(fuente, /Preparar orden de compra/)
+  assert.match(fuente, /\/radar\/abastecimiento/)
+  assert.match(fuente, /preparar-orden/)
+  assert.match(fuente, /PanelAbastecimiento/)
+  assert.match(fuente, /BadgeStock/)
+  assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+  assert.match(css, /\.ci-abastecimiento/)
+  assert.match(css, /\.ci-barra-proveedores/)
+  assert.match(css, /\.ci-chip-mejor/)
 })
 

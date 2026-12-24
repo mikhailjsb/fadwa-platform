@@ -21,6 +21,8 @@ import {
   ETIQUETA_OSINT_SEV, FILTROS_ALCANCE_OSINT, queryAlcanceOsint, filtrarAlertasOsint,
   resumenPulsoAudiencia, textoTemaAudiencia, textoAlcanceOsint, textoCobertura,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
+  textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
+  textoDesbloqueaProductos, resumenPanelAbastecimiento,
 } from '../../lib/competencia.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, BarrasIndiceCategoria, BurbujasImpacto,
@@ -45,6 +47,113 @@ const RADIOS_M = [300, 600, 1000, 2000]
 function BadgeSemaforo({ valor }) {
   const clase = valor === 'rojo' || valor === 'amarillo' || valor === 'verde' ? valor : ''
   return <span className={`ci-badge ${clase}`}>{textoSemaforo(valor)}</span>
+}
+
+function BadgeStock({ stock, onClick }) {
+  const texto = textoBadgeStock(stock)
+  if (!texto) return null
+  const clase = claseBadgeStock(stock)
+  if (onClick && stock?.tiene_alerta) {
+    return (
+      <button
+        type="button"
+        className={`ci-badge ${clase} ci-badge-stock`}
+        data-testid="badge-stock"
+        onClick={onClick}
+        title="Ver qué comprar y mejor proveedor"
+      >
+        {texto}
+      </button>
+    )
+  }
+  return <span className={`ci-badge ${clase} ci-badge-stock`} data-testid="badge-stock">{texto}</span>
+}
+
+function BarraPreciosProveedor({ barra }) {
+  if (!barra || !barra.length) return null
+  return (
+    <div className="ci-barra-proveedores" data-testid="barra-precios-proveedor">
+      {barra.map((b) => (
+        <div key={b.proveedor_id || b.proveedor} className="ci-barra-prov-fila">
+          <span className="chico ci-barra-prov-nombre">{b.proveedor}</span>
+          <div className="ci-barra-prov-track" role="presentation">
+            <div
+              className={`ci-barra-prov-fill${b.es_mejor ? ' mejor' : ''}`}
+              style={{ width: `${Math.max(8, Math.min(100, Number(b.pct_barra) || 0))}%` }}
+            />
+          </div>
+          <span className="chico">{pesos(Math.round(Number(b.precio_unitario_clp) || 0))}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PanelAbastecimiento({ panel, puedeGestionar, ocupado, onPrepararOrden }) {
+  if (!panel) return null
+  const items = panel.items || []
+  return (
+    <div className="ci-abastecimiento" data-testid="panel-abastecimiento">
+      <h4>Qué comprar y mejor proveedor</h4>
+      <p className="chico">{resumenPanelAbastecimiento(panel)}</p>
+      <p className="chico">{panel.nota}</p>
+      {(panel.productos_en_alerta || []).length > 0 && (
+        <ul className="ci-chips-competidores" data-testid="alertas-stock-productos">
+          {(panel.productos_en_alerta || []).slice(0, 8).map((p) => (
+            <li key={p.producto_id} className="ci-chip-competidor">
+              <BadgeStock stock={p} />
+              <span className="chico"> {p.producto}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {items.length === 0 && (
+        <p className="chico">No hay insumos con quiebre o cobertura corta para el horizonte de {panel.dias_cobertura} días.</p>
+      )}
+      <ul className="lista ci-compra-lista">
+        {items.map((item) => (
+          <li key={item.insumo_id} className="ci-compra-item" data-testid={`compra-item-${item.insumo_id}`}>
+            <div className="ci-compra-cuerpo">
+              <strong>{item.nombre}</strong>
+              <p className="chico">
+                Pedir {textoCantidadCompra(item)}
+                {item.stock_actual != null && ` · stock actual ${Number(item.stock_actual).toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${item.unidad || ''}`}
+              </p>
+              <p className="chico">{textoDesbloqueaProductos(item.desbloquea)}</p>
+              <div className="ci-chips-competidores" data-testid={`chips-proveedor-${item.insumo_id}`}>
+                {(item.comparativa || []).map((c) => (
+                  <span
+                    key={c.proveedor_id || c.proveedor}
+                    className={`ci-chip-competidor${c.es_mejor ? ' ci-chip-mejor' : ''}`}
+                  >
+                    {textoChipProveedor(c)}
+                  </span>
+                ))}
+              </div>
+              <BarraPreciosProveedor barra={item.barra_precios} />
+              {item.costo_reposicion_estimado_clp != null && (
+                <p className="chico">Costo estimado al mejor precio: {pesos(item.costo_reposicion_estimado_clp)}</p>
+              )}
+            </div>
+            {puedeGestionar && item.puede_preparar_orden && item.mejor_proveedor && (
+              <button
+                type="button"
+                className="primario"
+                disabled={ocupado}
+                data-testid={`preparar-oc-${item.insumo_id}`}
+                onClick={() => onPrepararOrden(item)}
+              >
+                Preparar orden de compra
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {panel.costo_total_estimado_clp != null && items.length > 0 && (
+        <p className="chico"><strong>Total estimado al mejor precio:</strong> {pesos(panel.costo_total_estimado_clp)}</p>
+      )}
+    </div>
+  )
 }
 
 function BadgeOsint({ sev }) {
@@ -197,6 +306,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [contacto, setContacto] = useState(null)
   const [surtido, setSurtido] = useState(null)
   const [mapaLeafletCaido, setMapaLeafletCaido] = useState(false)
+  const [abastecimiento, setAbastecimiento] = useState(null)
+  const [focoCompra, setFocoCompra] = useState(null)
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -224,8 +335,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/radar/resumen?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/radar/surtido?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/abastecimiento?sucursal_id=${s}&dias_cobertura=14`).catch(() => null),
     ]
-    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r, sur] = await Promise.all(peticiones)
+    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r, sur, ab] = await Promise.all(peticiones)
     if (m && m.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
     if (m && m.estado === 200) setMatriz(m.datos)
     if (pred && pred.estado === 200) setPrediccion(pred.datos)
@@ -241,6 +353,10 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     if (pm && pm.estado === 200) setPosicion(pm.datos)
     if (r && r.estado === 200) setResumen(r.datos)
     if (sur && sur.estado === 200) setSurtido(sur.datos)
+    if (ab && ab.estado === 200) setAbastecimiento(ab.datos)
+    else if (pred && pred.estado === 200 && pred.datos?.abastecimiento) {
+      setAbastecimiento(pred.datos.abastecimiento)
+    }
   }, [sucursal, radioM, osintFiltro, filtroAlcanceOsint])
 
   useEffect(() => { cargar() }, [cargar])
@@ -361,6 +477,55 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       if (r.estado === 200) await cargar()
     } finally {
       setOcupado(false)
+    }
+  }
+
+  async function prepararOrdenCompra(item) {
+    if (!item?.mejor_proveedor?.proveedor_id) {
+      setAviso('No hay proveedor con precio histórico para este insumo.')
+      return
+    }
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(
+        `${BASE}/radar/abastecimiento/preparar-orden?sucursal_id=${encodeURIComponent(sucursal)}`,
+        {
+          metodo: 'POST',
+          cuerpo: {
+            proveedor_id: item.mejor_proveedor.proveedor_id,
+            lineas: [{
+              insumo_id: item.insumo_id,
+              cantidad: Number(item.cantidad_sugerida),
+              precio_unitario_clp: item.mejor_precio_unitario_clp ?? null,
+            }],
+          },
+          clave: typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `oc-ci-${crypto.randomUUID()}`
+            : `oc-ci-${Date.now()}`,
+        },
+      )
+      if (r.estado === 200) {
+        setResultado(r.datos.mensaje || `Borrador ${r.datos.orden_id} listo.`)
+        if (r.datos.redirigir && typeof window !== 'undefined') {
+          window.open(r.datos.redirigir, '_blank', 'noopener,noreferrer')
+        }
+        await cargar()
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  function irACompraDesdeStock(stock) {
+    setFocoCompra(stock?.producto_id || null)
+    setSub('resumen')
+    if (typeof document !== 'undefined') {
+      requestAnimationFrame(() => {
+        document.querySelector('[data-testid="panel-abastecimiento"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
     }
   }
 
@@ -769,6 +934,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   <span>
                     <strong>{p.producto}</strong>
                     <br /><span className="chico">{p.categoria} · brecha {textoParidad(p.brecha_pct)} · {textoImpactoMatriz(p)}</span>
+                    <br /><BadgeStock stock={p.stock} onClick={() => irACompraDesdeStock(p.stock)} />
                   </span>
                   {p.ahora_en_temporada && <span className="ci-badge amarillo">Temporada alta</span>}
                 </li>
@@ -887,6 +1053,16 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               </li>
             ))}
           </ul>
+
+          <PanelAbastecimiento
+            panel={abastecimiento || prediccion?.abastecimiento}
+            puedeGestionar={puedeGestionar}
+            ocupado={ocupado}
+            onPrepararOrden={prepararOrdenCompra}
+          />
+          {focoCompra && (
+            <p className="chico" data-testid="foco-compra">Filtrado desde alerta de stock del producto seleccionado.</p>
+          )}
         </section>
       )}
 
@@ -944,7 +1120,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               </thead>
               <tbody>{filasFiltradas.map((f) => (
                 <tr key={f.producto_id} className={claseSemaforo(f.semaforo)}>
-                  <td><strong>{f.producto}</strong><div className="chico">{f.categoria}</div></td>
+                  <td>
+                    <strong>{f.producto}</strong>
+                    <div className="chico">{f.categoria}</div>
+                    <div><BadgeStock stock={f.stock} onClick={() => irACompraDesdeStock(f.stock)} /></div>
+                  </td>
                   <td>{pesos(f.precio_fadwa_clp)}</td>
                   {competidoresMatriz.map((c) => {
                     const col = (f.competidores || []).find((x) => x.competidor_id === c.competidor_id)
