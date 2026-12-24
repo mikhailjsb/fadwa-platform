@@ -154,6 +154,21 @@ async def subir_evidencia(turno_id: str, archivo: UploadFile = File(...), tipo: 
         return c.subir_evidencia(actor, empresa, turno_id, tipo, archivo.filename or "voucher", archivo.content_type or "", contenido, nota)
 
 
+@router.post("/turnos/{turno_id}/leer-voucher")
+async def leer_voucher(turno_id: str, archivo: UploadFile = File(...), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Guarda el voucher de Getnet tal cual y lo lee con el proveedor de visión: devuelve montos SUGERIDOS (no entran al cierre hasta confirmarlos)."""
+    contenido = await archivo.read(MAXIMO_EVIDENCIA + 1)
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        return c.leer_voucher(actor, empresa, turno_id, archivo.filename or "voucher", archivo.content_type or "", contenido)
+
+
+@router.get("/lectura-voucher")
+def estado_lectura(sesion=Depends(comun.requerir_sesion)) -> dict:
+    """¿Está activa la lectura automática del voucher? (depende del proveedor de visión configurado)"""
+    from .. import vision
+    return vision.estado()
+
+
 @router.get("/turnos/{turno_id}/evidencias/{evidencia_id}")
 def ver_evidencia(turno_id: str, evidencia_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> Response:
     with _cierre(sesion, conexion) as (c, actor, empresa):

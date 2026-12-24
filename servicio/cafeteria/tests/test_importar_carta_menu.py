@@ -122,7 +122,8 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
         aplicar_migraciones(_url(nombre))
         rev = DIRECTORIO_MIGRACIONES / "reversiones"
         with psycopg.connect(_url(nombre), autocommit=True) as c:
-            # Revertir en orden inverso: 0161 → 0160 → 0159 → 0158 → 0157 → 0156 → 0155 → 0154 → 0137.
+            # Revertir en orden inverso: 0166 → 0161 → 0160 → 0159 → 0158 → 0157 → 0156 → 0155 → 0154 → 0137.
+            c.execute((rev / "0166_lectura_voucher.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0161_cierre_estructurado.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0160_extras_modificadores.sql").read_text(encoding="utf-8"))
             c.execute((rev / "0159_receta_variantes.sql").read_text(encoding="utf-8"))
@@ -150,6 +151,7 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
             "0159_receta_variantes",
             "0160_extras_modificadores",
             "0161_cierre_estructurado",
+            "0166_lectura_voucher",
         ]
         # Idempotencia: reaplicar 0157 no falla.
         with psycopg.connect(_url(nombre), autocommit=True) as c:

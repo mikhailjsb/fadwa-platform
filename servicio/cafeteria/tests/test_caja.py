@@ -369,6 +369,7 @@ def test_migracion_0108_se_revierte_y_se_vuelve_a_aplicar():
         reversion = (carpeta / "0108_cafeteria_caja.sql").read_text(encoding="utf-8")
         with psycopg.connect(_url(nombre)) as c:
             # Las reversiones van en orden inverso: primero conciliación (0135) y custodia (0113), que dependen de caja.
+            c.execute((carpeta / "0166_lectura_voucher.sql").read_text(encoding="utf-8"))
             c.execute((carpeta / "0161_cierre_estructurado.sql").read_text(encoding="utf-8"))
             c.execute((carpeta / "0135_custodia_conciliacion.sql").read_text(encoding="utf-8"))
             c.execute((carpeta / "0113_cafeteria_custodia_depositos.sql").read_text(encoding="utf-8"))
@@ -378,7 +379,7 @@ def test_migracion_0108_se_revierte_y_se_vuelve_a_aplicar():
             assert c.execute("SELECT count(*) FROM ajustes_plataforma WHERE clave = 'caja_tolerancia_revision_clp'").fetchone()[0] == 0
             assert c.execute("SELECT to_regclass('pagos')").fetchone()[0] == "pagos"
         assert aplicar_migraciones(_url(nombre)) == [
-            "0108_cafeteria_caja", "0113_cafeteria_custodia_depositos", "0135_custodia_conciliacion", "0161_cierre_estructurado",
+            "0108_cafeteria_caja", "0113_cafeteria_custodia_depositos", "0135_custodia_conciliacion", "0161_cierre_estructurado", "0166_lectura_voucher",
         ]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:

@@ -19,7 +19,8 @@ from datetime import date, datetime
 from psycopg.types.json import Json
 
 from ..core.permisos import Actor, Denegado, NoEncontrado
-from . import lotes
+from .. import vision
+from . import lectura_voucher, lotes
 from .caja import Caja, DatoInvalido, _iso, _monto, _pesos, _texto
 from .operacion import TransicionInvalida
 from .titulares_venta import TitularesVenta
@@ -54,6 +55,13 @@ PLANTILLA_BASE = {
     "secciones": {s: True for s in SECCIONES},
     "etiquetas": {},
 }
+
+
+def _hora(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).astimezone(lectura_voucher.ZONA).strftime("%d/%m %H:%M")
+    except ValueError:
+        return iso
 
 
 def _entero(valor, campo: str, *, minimo: int = 0, maximo: int = 1_000_000_000) -> int:
@@ -252,6 +260,54 @@ class CierreEstructurado(TitularesVenta, Caja):
                           datos={"turno_id": turno_id, "tipo": tipo, "sha256": huella, "tamano": len(contenido)})
         return {"evidencia_id": evidencia_id, "sha256": huella, "tamano": len(contenido)}
 
+    def leer_voucher(self, actor: Actor, empresa_id: str, turno_id: str, nombre: str, mime: str, contenido: bytes, *, proveedor=None) -> dict:
+        """Guarda el voucher tal cual y lo lee con el proveedor de visión. Devuelve montos SUGERIDOS: nada entra al cierre hasta que la persona confirma.
+        Si la lectura está apagada o falla, la foto queda guardada igual y se avisa para digitar a mano."""
+        evidencia = self.subir_evidencia(actor, empresa_id, turno_id, "voucher_resumen", nombre, mime, contenido, "enviada para lectura automática")
+        resultado = {"evidencia_id": evidencia["evidencia_id"], "sha256": evidencia["sha256"], "leido": False, "partidas": [], "avisos": []}
+        try:
+            proveedor = proveedor or vision.proveedor_configurado()
+        except vision.VisionNoConfigurada as error:
+            proveedor, resultado["avisos"] = None, [str(error)]
+        if proveedor is None:
+            resultado["avisos"].append("La lectura automática del voucher no está activa: la foto quedó guardada; anota los montos a mano.")
+            return resultado
+        try:
+            lectura = lectura_voucher.normalizar(lectura_voucher.extraer(proveedor, contenido, mime))
+        except (vision.VisionFallida, vision.VisionNoConfigurada) as error:
+            resultado["avisos"].append(f"No pude leer el voucher ({error}). La foto quedó guardada; anota los montos a mano.")
+            return resultado
+        if lectura["tipo"] != "cierre_terminal" or lectura["compras"]["total"]["monto_clp"] is None:
+            resultado["avisos"].append("Esta imagen no parece el voucher de cierre de terminal de Getnet (no encontré el total de ventas). La foto quedó guardada.")
+            return resultado
+        with self.c.transaction():
+            lectura_id = lotes.nuevo_id("LEC")
+            self.c.execute(
+                "INSERT INTO caja_voucher_lecturas (empresa_id, id, turno_id, evidencia_id, proveedor, modelo, resultado, creado_por) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (empresa_id, lectura_id, turno_id, evidencia["evidencia_id"], getattr(proveedor, "nombre", "?"),
+                 getattr(proveedor, "modelo_usado", None) or getattr(proveedor, "modelo", None), Json(lectura), actor.usuario_id))
+            turno = self._turno(actor, empresa_id, turno_id, "ver_caja")
+            self._auditar(actor, empresa_id, turno["sucursal_id"], "leer_voucher_cierre", "caja_voucher_lectura", lectura_id,
+                          datos={"turno_id": turno_id, "evidencia_id": evidencia["evidencia_id"], "proveedor": getattr(proveedor, "nombre", "?")})
+        if lectura["coherencia"]["cuadra"] is False:
+            resultado["avisos"].append(f"Ojo: en el voucher las partes suman {_pesos(lectura['coherencia']['suma_partes_clp'])} y el total dice "
+                                       f"{_pesos(lectura['coherencia']['total_leido_clp'])}. Revisa la foto: puede ser una lectura errónea o un error del voucher.")
+        resultado.update(leido=True, lectura_id=lectura_id, lectura=lectura, partidas=lectura_voucher.partidas_sugeridas(lectura, self._conceptos(empresa_id)))
+        return resultado
+
+    def _lectura_vigente(self, empresa_id: str, turno_id: str) -> dict | None:
+        fila = self.c.execute("SELECT id, evidencia_id, proveedor, modelo, resultado, creado_en FROM caja_voucher_lecturas WHERE empresa_id = %s AND turno_id = %s "
+                              "ORDER BY creado_en DESC LIMIT 1", (empresa_id, turno_id)).fetchone()
+        return None if fila is None else {"lectura_id": fila[0], "evidencia_id": fila[1], "proveedor": fila[2], "modelo": fila[3], "resultado": fila[4], "en": _iso(fila[5])}
+
+    def _tarjeta_en_ventana(self, empresa_id: str, sucursal_id: str, desde: str, hasta: str) -> dict:
+        """Lo cobrado con tarjeta entre el cierre anterior de la terminal y el actual: el voucher no cierra a medianoche, el sistema se compara en SU ventana."""
+        monto, cantidad = self.c.execute(
+            "SELECT COALESCE(sum(monto_clp), 0), count(*) FILTER (WHERE tipo = 'cobro') FROM caja_movimientos WHERE empresa_id = %s AND sucursal_id = %s "
+            "AND medio = 'tarjeta' AND tipo IN ('cobro', 'reversa_cobro') AND creado_en > %s AND creado_en <= %s",
+            (empresa_id, sucursal_id, datetime.fromisoformat(desde), datetime.fromisoformat(hasta))).fetchone()
+        return {"desde": desde, "hasta": hasta, "sistema_clp": int(monto), "sistema_cantidad": int(cantidad)}
+
     def evidencia(self, actor: Actor, empresa_id: str, turno_id: str, evidencia_id: str) -> dict:
         turno = self._turno(actor, empresa_id, turno_id, "ver_caja")
         fila = self.c.execute("SELECT nombre, mime, contenido, sha256 FROM caja_evidencias WHERE empresa_id = %s AND turno_id = %s AND id = %s",
@@ -330,7 +386,16 @@ class CierreEstructurado(TitularesVenta, Caja):
         transferencia = {"sistema_clp": totales["por_medio_clp"]["transferencia"],
                          "declarado_clp": (cuadratura.get("transferencia") or {}).get("declarado_clp") if isinstance(cuadratura, dict) and cerrado else None}
         propinas = {"tarjeta_clp": propina_t, "efectivo_clp": propina_e, "total_clp": (propina_t or 0) + (propina_e or 0)}
-        validaciones = self._validar(turno, efectivo, tarjeta, propinas, personas, fundacion)
+        lectura = self._lectura_vigente(empresa_id, turno_id)
+        ventana = None
+        if lectura:
+            tarjeta["voucher"]["lectura"] = lectura
+            r = lectura["resultado"]
+            if r.get("fecha_cierre") and r.get("cierre_anterior"):
+                ventana = {**self._tarjeta_en_ventana(empresa_id, turno["sucursal_id"], r["cierre_anterior"], r["fecha_cierre"]),
+                           "voucher_clp": r["compras"]["total"]["monto_clp"], "voucher_cantidad": r["compras"]["total"]["cantidad"]}
+                tarjeta["ventana"] = ventana
+        validaciones = self._validar(turno, efectivo, tarjeta, propinas, personas, fundacion, ventana)
         total_sistema = totales["total_ventas_clp"]
         planilla = {  # lo mismo que la planilla en papel, calculado
             "inicio_caja_conteo_clp": turno["efectivo_contado_clp"], "efectivo_clp": efectivo["ventas_efectivo_clp"],
@@ -359,7 +424,7 @@ class CierreEstructurado(TitularesVenta, Caja):
                                "WHERE empresa_id = %s AND turno_id = %s ORDER BY creado_en", (empresa_id, turno_id)).fetchall()],
         }
 
-    def _validar(self, turno: dict, efectivo: dict, tarjeta: dict, propinas: dict, personas: list, fundacion: int | None) -> list[dict]:
+    def _validar(self, turno: dict, efectivo: dict, tarjeta: dict, propinas: dict, personas: list, fundacion: int | None, ventana: dict | None = None) -> list[dict]:
         """Las verificaciones que hoy hace la cajera con calculadora, hechas por el sistema."""
         out: list[dict] = []
 
@@ -375,7 +440,21 @@ class CierreEstructurado(TitularesVenta, Caja):
             else:
                 v("voucher_suma", "ok", "El voucher cuadra consigo mismo: las partes suman su total.")
         total_ref = vc["total_declarado_clp"] if vc["total_declarado_clp"] is not None else vc["suma_componentes_clp"]
-        if total_ref is None:
+        if ventana is not None and ventana["voucher_clp"] is not None:
+            # El voucher informa su período (cierre anterior -> cierre actual): se compara contra lo que el sistema cobró en ESE lapso, no contra el turno.
+            desde, hasta = _hora(ventana["desde"]), _hora(ventana["hasta"])
+            d = ventana["voucher_clp"] - ventana["sistema_clp"]
+            if d == 0:
+                v("voucher_ventana", "ok", f"Del {desde} al {hasta} (lo que cubre el voucher) el sistema registró lo mismo que Getnet: {_pesos(ventana['sistema_clp'])}.")
+            else:
+                pista = " La diferencia es igual a las propinas: es probable que el total del voucher las incluya." if propinas["tarjeta_clp"] and abs(d) == propinas["tarjeta_clp"] else ""
+                v("voucher_ventana", "error", f"Del {desde} al {hasta} (lo que cubre el voucher) Getnet informa {_pesos(ventana['voucher_clp'])} y el sistema registró "
+                  f"{_pesos(ventana['sistema_clp'])}: diferencia de {_pesos(abs(d))}.{pista}")
+            if ventana["voucher_cantidad"] is not None and ventana["voucher_cantidad"] != ventana["sistema_cantidad"]:
+                v("voucher_cantidad", "aviso", f"En ese período el voucher informa {ventana['voucher_cantidad']} operaciones y el sistema {ventana['sistema_cantidad']}.")
+            if total_ref is None:
+                v("voucher_sin_confirmar", "aviso", "Leí el voucher pero falta confirmar y guardar los montos en el cierre.")
+        elif total_ref is None:
             if tarjeta["sistema_clp"]:
                 v("voucher_falta", "aviso", f"Hay {_pesos(tarjeta['sistema_clp'])} cobrados con tarjeta y falta anotar el voucher de Getnet.")
         else:

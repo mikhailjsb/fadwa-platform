@@ -54,6 +54,18 @@ export function partidasCambiadas(valores, estado) {
   return { partidas, corrige, problemas }
 }
 
+/** Pone en el formulario lo que leyó el voucher (sin guardar nada): devuelve los valores y cuáles ítems vinieron de la lectura. */
+export function aplicarSugerencias(valores, partidas) {
+  const nuevos = { ...valores }
+  const ids = []
+  for (const p of partidas || []) {
+    const previo = valores[p.concepto_id] || { monto: '', cantidad: '' }
+    nuevos[p.concepto_id] = { monto: String(p.monto_clp), cantidad: p.cantidad !== undefined && p.cantidad !== null ? String(p.cantidad) : previo.cantidad }
+    ids.push(p.concepto_id)
+  }
+  return { valores: nuevos, ids }
+}
+
 /** Papel -> tamaño de página y ancho del contenido al imprimir. */
 export function medidasPapel(papel) {
   if (papel === 'termico58') return { pagina: '58mm auto', margen: '0', ancho: '48mm', letra: '9pt' }
