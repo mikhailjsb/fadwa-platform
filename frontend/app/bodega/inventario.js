@@ -163,8 +163,8 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
         {elegido && contenido !== 1 && (
           <label>En qué medida
             <select value={medida} onChange={(e) => setMedida(e.target.value)}>
-              <option value="envases">Envases de {cantidad(contenido, elegido.unidad)}</option>
-              <option value="unidad">{cantidad(1, elegido.unidad).replace(/^1 /, '')} sueltos</option>
+              <option value="envases">envases completos de {cantidad(contenido, elegido.unidad)}</option>
+              <option value="unidad">{cantidad(1, elegido.unidad).replace(/^1 /, '')} (cantidad exacta)</option>
             </select>
           </label>
         )}
@@ -186,6 +186,7 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
         <button className="primario" disabled={ocupado || !elegido || n === null || origen === destino || (sobra && !(corrige && excepcional && nota.trim().length >= 10))}
           onClick={trasladar}>Pasar a cocina</button>
       </div>
+      {elegido && n !== null && <p className="chico" role="status" data-testid="resumen-traslado"><strong>Vas a pasar {cantidad(pide, elegido.unidad)}</strong> de {elegido.nombre} a {nombreDe(destino).toLowerCase()}{contenido !== 1 && medida === 'envases' ? ` (${cuanto} envase(s) de ${cantidad(contenido, elegido.unidad)})` : ''}.</p>}
       {enOrigen && <p className="chico">En {nombreDe(origen).toLowerCase()} hay {cantidad(enOrigen.disponible, elegido.unidad)} disponibles.</p>}
       {sobra && !corrige && <p className="alerta chico">No hay tanto en {nombreDe(origen).toLowerCase()}. Si de verdad lo sacaste, avisa a administración para que cuente la bodega.</p>}
       {sobra && corrige && (

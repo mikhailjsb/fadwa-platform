@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido
+- **Bodega**: «Insumos» y «Recetas y extras» las veía administración, pero solo gerencia puede guardarlas (daba «Tu rol no permite esta acción» después de llenar el formulario); ahora solo las ve gerencia. «Recibir compra» y «Contar stock» solo aparecen a quien puede registrarlas. «Qué tengo» muestra primero el inventario (la lista de compras bajaba el inventario fuera de la pantalla). «Pasar a cocina» muestra el resumen «Vas a pasar 400.000 g» antes de anotar, porque «400 envases de 1.000 g» y «400 g» se confundían.
+- `scripts/demo_local.py` ya carga los datos de demo (la app crea la empresa al migrar y el script creía que ya estaba cargada).
+
 ### Cambiado
 - **Bodega, más simple de entender** (UX): pestañas con nombres llanos («Qué tengo», «Pasar a cocina», «Recibir compra», «Contar stock») y una línea de ayuda bajo cada una que explica para qué sirve. **Recibir compra** pasa de 12 campos por producto a 5 (producto, cuántos llegaron, cuánto trae cada uno, precio, vencimiento) con una vista previa en vivo («Entran 2.000 g · $24 por g»); rechazos, cuarentena, lote y lugar quedan en «Si algo llegó mal», que se abre solo si tiene datos; la orden o pedido se elige en un solo selector. **Contar** parte en la bodega, muestra la unidad junto a la cantidad y pide contar sin mirar el sistema. **Pasar a cocina** explica por qué hay que anotarlo.
 
