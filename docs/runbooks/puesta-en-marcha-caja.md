@@ -54,8 +54,8 @@ extra, las ventas ya hechas no cambian. Un extra desactivado o no habilitado par
 
 ## 5. Lo que todavía NO cubre
 Son límites reales, no detalles:
-1. **Extras con receta propia**: ya cobran y descuentan (ver sección de extras). Lo que falta es una pantalla para definirlos: hoy se cargan por la API
-   (`PUT /cafeteria/modificadores/{id}`). Un «sin azúcar» sin receta solo se escribe en la observación.
+1. **Extras con receta propia**: ya cobran y descuentan (ver sección de extras) y se definen en Bodega → «Recetas y extras», igual que la receta de cada tamaño.
+   Un «sin azúcar» sin receta propia solo cobra (o se escribe en la observación).
 2. **Margen y costo por tamaño** en el Radar y en la ingeniería de menú: usan el precio y la receta base del producto. Con tamaños, esos márgenes son
    aproximados hasta que se calculen por variante.
 3. **Sub-recetas** (por ejemplo el café ya preparado o una masa): hoy cada receta lleva sus insumos directos.

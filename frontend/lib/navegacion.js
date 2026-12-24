@@ -28,6 +28,7 @@ export const GRUPOS_BODEGA = [
     id: 'produccion',
     nombre: 'Recetas y producción',
     pestanas: [
+      ['recetas', 'Recetas y extras'],
       ['descongelacion', 'Descongelación', { simulacion: true }],
     ],
   },

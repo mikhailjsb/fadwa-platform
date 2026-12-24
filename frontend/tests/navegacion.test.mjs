@@ -18,7 +18,7 @@ test('bodega se organiza en como máximo 5 grupos operativos', () => {
 
 test('grupos de bodega filtran pestañas del rol sin perder ids', () => {
   const admin = [
-    'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion',
+    'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion', 'recetas',
     'reportes', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
   ]
   const grupos = gruposBodegaVisibles(admin)
