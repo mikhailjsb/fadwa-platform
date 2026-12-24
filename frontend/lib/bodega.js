@@ -369,3 +369,100 @@ export function resumenEntrada(l, unidad) {
 export function tieneDetalles(l) {
   return ['rechazada', 'cuarentena', 'motivo', 'lote_proveedor', 'ubicacion_id'].some((k) => String(l[k] || '').trim() !== '')
 }
+
+/** Etiqueta visible del badge de coincidencia al escanear un documento (sin códigos internos). */
+export function etiquetaConfianza(confianza) {
+  if (confianza === 'alta') return 'Coincidencia alta'
+  if (confianza === 'media') return 'Revisar'
+  return 'Elegir insumo'
+}
+
+/** Clase CSS del badge de coincidencia. */
+export function claseConfianza(confianza) {
+  if (confianza === 'alta') return 'confianza-alta'
+  if (confianza === 'media') return 'confianza-media'
+  return 'confianza-baja'
+}
+
+/**
+ * Respuesta de `/leer-documento` → estado listo para el formulario de recepción.
+ * No inventa precios ni cantidades: solo copia lo que vino del documento.
+ */
+export function prellenarRecepcionDesdeDocumento(respuesta) {
+  const doc = respuesta?.documento || {}
+  const proveedorId = respuesta?.proveedor?.proveedor_id || ''
+  const guia = doc.folio != null && doc.folio !== '' ? String(doc.folio) : ''
+  const lineasDoc = Array.isArray(respuesta?.lineas) ? respuesta.lineas : []
+  const lineas = lineasDoc.length
+    ? lineasDoc.map((l) => ({
+      ...lineaVacia(),
+      insumo_id: l.insumo_id || '',
+      recibida: l.cantidad != null && l.cantidad !== '' ? String(l.cantidad) : '',
+      costo_unitario_clp: l.precio_unitario_clp != null && l.precio_unitario_clp !== ''
+        ? String(l.precio_unitario_clp) : '',
+      descripcion_documento: l.descripcion_documento || '',
+      nota_manuscrita: l.nota_manuscrita || '',
+      confianza: l.confianza || 'baja',
+      candidatos: Array.isArray(l.candidatos) ? l.candidatos : [],
+    }))
+    : [lineaVacia()]
+  return {
+    proveedor_id: proveedorId,
+    guia,
+    lineas,
+    resumen: {
+      emisor: doc.emisor_razon_social || respuesta?.proveedor?.razon_social || '',
+      rut: doc.emisor_rut || '',
+      folio: guia,
+      fecha: doc.fecha_emision || '',
+      total: doc.monto_total_clp ?? null,
+      timbre_verificado: !!respuesta?.timbre_verificado,
+      alertas: Array.isArray(respuesta?.alertas) ? respuesta.alertas : [],
+      aviso: respuesta?.aviso || null,
+      vision_disponible: respuesta?.vision_disponible !== false,
+    },
+  }
+}
+
+/**
+ * Respuesta de `/leer-conteo` → filas para prellenar conteo.
+ * Alta/media con insumo quedan listas; baja van a sin coincidencia.
+ */
+export function prellenarConteoDesdeFoto(respuesta) {
+  const filas = Array.isArray(respuesta?.filas) ? respuesta.filas : []
+  const listas = []
+  const sin = []
+  for (const f of filas) {
+    const fila = {
+      descripcion_documento: f.descripcion_documento || '',
+      cantidad: f.cantidad != null && f.cantidad !== '' ? String(f.cantidad) : '',
+      unidad: f.unidad || '',
+      insumo_id: f.insumo_id || '',
+      insumo_nombre: f.insumo_nombre || '',
+      confianza: f.confianza || 'baja',
+      candidatos: Array.isArray(f.candidatos) ? f.candidatos : [],
+    }
+    if (fila.insumo_id && (fila.confianza === 'alta' || fila.confianza === 'media')) listas.push(fila)
+    else sin.push(fila)
+  }
+  const extras = Array.isArray(respuesta?.sin_coincidencia) ? respuesta.sin_coincidencia : []
+  for (const e of extras) {
+    if (!sin.some((s) => s.descripcion_documento === (e.descripcion_documento || ''))) {
+      sin.push({
+        descripcion_documento: e.descripcion_documento || '',
+        cantidad: e.cantidad != null ? String(e.cantidad) : '',
+        unidad: '',
+        insumo_id: '',
+        insumo_nombre: '',
+        confianza: 'baja',
+        candidatos: Array.isArray(e.candidatos) ? e.candidatos : [],
+      })
+    }
+  }
+  return {
+    listas,
+    sin_coincidencia: sin,
+    aviso: respuesta?.aviso || null,
+    vision_disponible: respuesta?.vision_disponible !== false,
+  }
+}

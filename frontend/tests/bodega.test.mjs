@@ -4,6 +4,9 @@ import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVenc
 import { problemaCorreccionCantidad, problemaCorreccionImporte, rangoPeriodo, precioVisible, contenidoInsumo, problemaPrecio, TIPOS_TEMPERATURA, rangoTemperatura } from '../lib/bodega.js'
 import { textoCambio, edicionEncargo, revisionEncargo } from '../lib/bodega.js'
 import { textoPedidoProveedor, enlaceWhatsapp, problemaPedidoProveedor } from '../lib/bodega.js'
+import {
+  claseConfianza, etiquetaConfianza, prellenarConteoDesdeFoto, prellenarRecepcionDesdeDocumento,
+} from '../lib/bodega.js'
 
 const linea = (x) => ({ ...lineaVacia(), insumo_id: 'leche', recibida: '10', ...x })
 
@@ -248,4 +251,77 @@ test('pedido al proveedor directo por su página o por WhatsApp: el mensaje se a
   assert.match(problemaPedidoProveedor({ canal: 'web', sitio: 'proveedor.example' }), /https/)
   assert.match(problemaPedidoProveedor({ canal: 'whatsapp', whatsapp: '123' }), /código del país/)
   assert.equal(problemaPedidoProveedor({ canal: '' }), null)
+})
+
+test('escanear documento: prellena proveedor, guía, líneas y badges de confianza', () => {
+  const prep = prellenarRecepcionDesdeDocumento({
+    vision_disponible: true,
+    timbre_verificado: true,
+    aviso: null,
+    alertas: ['Revisa la suma de líneas'],
+    proveedor: { proveedor_id: 'prv-1', razon_social: 'Distribuidora' },
+    documento: {
+      emisor_rut: '76123456-0', emisor_razon_social: 'Distribuidora', folio: '1001',
+      fecha_emision: '2026-11-18', monto_total_clp: 47362,
+    },
+    lineas: [
+      { insumo_id: 'leche', descripcion_documento: 'Leche 1 L', cantidad: 10, precio_unitario_clp: 900, confianza: 'alta', candidatos: [{ insumo_id: 'leche', nombre: 'Leche' }] },
+      { insumo_id: null, descripcion_documento: 'Cosa rara', cantidad: 2, precio_unitario_clp: null, confianza: 'baja', candidatos: [] },
+    ],
+  })
+  assert.equal(prep.proveedor_id, 'prv-1')
+  assert.equal(prep.guia, '1001')
+  assert.equal(prep.lineas.length, 2)
+  assert.equal(prep.lineas[0].insumo_id, 'leche')
+  assert.equal(prep.lineas[0].recibida, '10')
+  assert.equal(prep.lineas[0].costo_unitario_clp, '900')
+  assert.equal(prep.lineas[0].descripcion_documento, 'Leche 1 L')
+  assert.equal(prep.lineas[0].confianza, 'alta')
+  assert.equal(prep.lineas[1].insumo_id, '')
+  assert.equal(prep.lineas[1].confianza, 'baja')
+  assert.equal(prep.resumen.timbre_verificado, true)
+  assert.equal(prep.resumen.total, 47362)
+  assert.deepEqual(prep.resumen.alertas, ['Revisa la suma de líneas'])
+  assert.equal(etiquetaConfianza('alta'), 'Coincidencia alta')
+  assert.equal(etiquetaConfianza('media'), 'Revisar')
+  assert.equal(etiquetaConfianza('baja'), 'Elegir insumo')
+  assert.equal(claseConfianza('alta'), 'confianza-alta')
+  assert.equal(cuerpoLinea(prep.lineas[0]).insumo_id, 'leche')
+  assert.equal('descripcion_documento' in cuerpoLinea(prep.lineas[0]), false)
+})
+
+test('escanear documento: fallback sin visión deja línea vacía y aviso', () => {
+  const prep = prellenarRecepcionDesdeDocumento({
+    vision_disponible: false,
+    aviso: 'Lectura por visión no configurada en este entorno; puedes subir el XML del SII o completar manualmente',
+    timbre_verificado: true,
+    alertas: [],
+    proveedor: null,
+    documento: { folio: '55', emisor_rut: '76123456-0', monto_total_clp: 1000 },
+    lineas: [],
+  })
+  assert.equal(prep.proveedor_id, '')
+  assert.equal(prep.guia, '55')
+  assert.equal(prep.lineas.length, 1)
+  assert.equal(prep.lineas[0].insumo_id, '')
+  assert.equal(prep.resumen.vision_disponible, false)
+  assert.match(prep.resumen.aviso, /visión no configurada|XML/i)
+})
+
+test('contar: prellena alta/media y deja sin coincidencia lo de baja confianza', () => {
+  const prep = prellenarConteoDesdeFoto({
+    vision_disponible: true,
+    filas: [
+      { insumo_id: 'leche', insumo_nombre: 'Leche', cantidad: 12, unidad: 'L', confianza: 'alta', descripcion_documento: 'Leche' },
+      { insumo_id: 'cafe', insumo_nombre: 'Café', cantidad: 5, unidad: 'kg', confianza: 'media', descripcion_documento: 'Cafe grano' },
+      { insumo_id: null, cantidad: 3, confianza: 'baja', descripcion_documento: 'Cosa rara', candidatos: [] },
+    ],
+    sin_coincidencia: [{ descripcion_documento: 'Cosa rara', cantidad: 3, candidatos: [] }],
+  })
+  assert.equal(prep.listas.length, 2)
+  assert.equal(prep.listas[0].insumo_id, 'leche')
+  assert.equal(prep.listas[0].cantidad, '12')
+  assert.equal(prep.listas[1].confianza, 'media')
+  assert.equal(prep.sin_coincidencia.length, 1)
+  assert.equal(prep.sin_coincidencia[0].descripcion_documento, 'Cosa rara')
 })
