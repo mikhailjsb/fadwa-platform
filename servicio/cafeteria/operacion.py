@@ -1172,15 +1172,29 @@ class Nucleo:
             (empresa_id, cuenta_id),
         ).fetchall()
         pagos = self.c.execute(
-            "SELECT p.id, p.medio, p.monto_clp, p.aplicado_clp, p.cambio_clp, p.estado, r.id IS NOT NULL FROM pagos p "
+            "SELECT p.id, p.medio, p.monto_clp, p.aplicado_clp, p.cambio_clp, p.estado, p.referencia_externa, "
+            "r.id IS NOT NULL FROM pagos p "
             "LEFT JOIN reversas_pago r ON r.empresa_id = p.empresa_id AND r.pago_id = p.id "
             "WHERE p.empresa_id = %s AND p.cuenta_id = %s ORDER BY p.creado_en",
             (empresa_id, cuenta_id),
         ).fetchall()
         cuenta["unidades"] = [dict(zip(("unidad_id", "producto", "precio_clp", "observacion", "estacion", "estado", "linea_id"), f))
                               for f in unidades]
-        cuenta["pagos"] = [dict(zip(("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "revertido"), f))
-                           for f in pagos]
+        # referencia_externa es aditivo: sirve al comprobante (voucher) sin romper clientes previos.
+        cuenta["pagos"] = [dict(zip(
+            ("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "referencia_externa", "revertido"), f,
+        )) for f in pagos]
+        # Responsable y nombre de mesa para origen del comprobante (aditivo).
+        extra = self.c.execute(
+            "SELECT c.responsable, m.nombre FROM cuentas c "
+            "LEFT JOIN mesas m ON m.empresa_id = c.empresa_id AND m.sucursal_id = c.sucursal_id AND m.id = c.mesa_id "
+            "WHERE c.empresa_id = %s AND c.id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        if extra:
+            cuenta["responsable"] = extra[0]
+            if extra[1]:
+                cuenta["mesa_nombre"] = extra[1]
         web = self.c.execute(
             "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
             (empresa_id, cuenta_id),
