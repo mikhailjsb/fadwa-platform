@@ -21,11 +21,13 @@ if (esProduccion) {
   seguridad.push({ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' })
   seguridad.push({
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'",
+    value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'",
   })
 }
 
 export default {
+  // Imagen Docker de producción: `node server.js` sirve el build standalone.
+  output: 'standalone',
   // No revelar el stack en cabeceras HTTP.
   poweredByHeader: false,
   // Solo desarrollo: Next 16 bloquea los recursos de `next dev` pedidos desde 127.0.0.1 y el front no hidrata

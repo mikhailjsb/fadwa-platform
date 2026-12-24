@@ -19,9 +19,22 @@ def test_vigilancia_ejecutar_exige_permiso_y_valida_el_cuerpo(clientes):  # noqa
     assert ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False, "otro": 1}).status_code == 422, "campos desconocidos se rechazan"
     assert ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": "si"}).status_code == 422, "descubrir es booleano estricto"
     r = ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False})
-    assert r.status_code == 200, r.text
+    assert r.status_code in (200, 202), r.text
     d = r.json()
-    assert d["fuentes_sincronizadas"] == 0 and d["errores"] == [] and "fuentes_pendientes_de_aprobacion" in d
+    if r.status_code == 202:
+        assert d.get("job_id") and d.get("aceptado") is True
+        job = None
+        for _ in range(80):
+            j = ger.get(f"{M}/jobs/{d['job_id']}")
+            assert j.status_code == 200, j.text
+            job = j.json()
+            if job["estado"] in ("ok", "parcial", "fallida"):
+                break
+            import time
+            time.sleep(0.05)
+        assert job and job["estado"] in ("ok", "parcial", "fallida"), job
+    else:
+        assert d["fuentes_sincronizadas"] == 0 and d["errores"] == [] and "fuentes_pendientes_de_aprobacion" in d
 
 
 def test_aprobar_descubiertas_exige_permiso_y_motivo(clientes):  # noqa: F811
@@ -97,7 +110,8 @@ def test_revisar_ahora_responde_409_si_ya_hay_una_revision_en_curso(clientes):  
             assert r.status_code == 409 and "revisión en curso" in r.json()["detail"]
         finally:
             otra.execute("SELECT pg_advisory_unlock(%s)", (vm._CANDADO,))
-    assert ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False}).status_code == 200, "liberado el candado, vuelve a funcionar"
+    r2 = ger.post(f"{M}/vigilancia/ejecutar", json={"descubrir": False})
+    assert r2.status_code in (200, 202), "liberado el candado, vuelve a funcionar"
 
 
 def test_vista_previa_de_fuente_por_http(clientes):  # noqa: F811

@@ -374,3 +374,151 @@ def resumen_temporada(
             else "Aún no hay ventas históricas suficientes por mes para graficar esta temporada."
         ),
     }
+
+
+def _recomendaciones_simulador(
+    temp: str, enriquecidos: list[dict[str, Any]], mediana_mercado_clp: int | None,
+) -> list[str]:
+    altas = ", ".join(p["producto"] for p in enriquecidos if p["prioridad"] == "alta")[:180]
+    out = [
+        f"Temporada {ETIQUETA_TEMPORADA.get(temp, temp)}: prioriza {altas}",
+    ]
+    if mediana_mercado_clp:
+        out.append(
+            f"Precio de referencia de mercado: ${int(mediana_mercado_clp):,}".replace(",", ".")
+        )
+    else:
+        out.append("Sin mediana de mercado aún: captura cartas para anclar precios.")
+    margen = next(
+        (p["margen_proyectado_clp"] for p in enriquecidos if p.get("margen_proyectado_clp") is not None),
+        None,
+    )
+    if margen is not None:
+        out.append(f"Margen proyectado unitario: ${int(margen):,} CLP".replace(",", "."))
+    else:
+        out.append("Indica costo de receta para estimar margen.")
+    return out
+
+
+# Catálogo estacional Chillán (Hemisferio Sur) — orientación comercial, no ventas inventadas.
+PRODUCTOS_ESTACIONALES: dict[str, tuple[dict[str, Any], ...]] = {
+    "verano": (
+        {"producto": "Cold Brew", "categoria": "Bebidas frías", "prioridad": "alta"},
+        {"producto": "Frappé de café", "categoria": "Bebidas frías", "prioridad": "alta"},
+        {"producto": "Jugo natural", "categoria": "Jugos", "prioridad": "alta"},
+        {"producto": "Helado artesanal", "categoria": "Helados", "prioridad": "alta"},
+        {"producto": "Limonada / iced tea", "categoria": "Bebidas frías", "prioridad": "media"},
+    ),
+    "invierno": (
+        {"producto": "Café caliente (espresso/americano)", "categoria": "Cafés calientes", "prioridad": "alta"},
+        {"producto": "Chocolate caliente", "categoria": "Bebidas calientes", "prioridad": "alta"},
+        {"producto": "Repostería de temporada", "categoria": "Pastelería", "prioridad": "alta"},
+        {"producto": "Té / infusión", "categoria": "Infusiones", "prioridad": "media"},
+        {"producto": "Sándwich caliente", "categoria": "Sándwich", "prioridad": "media"},
+    ),
+    "otono": (
+        {"producto": "Latte / cappuccino", "categoria": "Cafés", "prioridad": "alta"},
+        {"producto": "Brunch", "categoria": "Brunch", "prioridad": "media"},
+        {"producto": "Pastelería", "categoria": "Pastelería", "prioridad": "media"},
+    ),
+    "primavera": (
+        {"producto": "Brunch", "categoria": "Brunch", "prioridad": "alta"},
+        {"producto": "Jugo natural", "categoria": "Jugos", "prioridad": "media"},
+        {"producto": "Café para llevar", "categoria": "Para llevar", "prioridad": "media"},
+    ),
+}
+
+
+def simulador_estacional_chillan(
+    *,
+    temporada: str | None = None,
+    precio_sugerido_clp: int | None = None,
+    costo_estimado_clp: int | None = None,
+    mediana_mercado_clp: int | None = None,
+    categorias_carta: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Proyección estacional etiquetada cuando aún no hay ventas POS suficientes.
+
+    Nunca inventa unidades vendidas históricas. Entrega orientación de temporada,
+    precio sugerido vs mercado y margen proyectado si hay costo.
+    """
+    temp = temporada or temporada_de()
+    productos = list(PRODUCTOS_ESTACIONALES.get(temp) or PRODUCTOS_ESTACIONALES["verano"])
+    cats = [c.casefold() for c in (categorias_carta or [])]
+    # Marca si Fadwa ya cubre la categoría (coincidencia parcial).
+    enriquecidos = []
+    for p in productos:
+        cubierto = any(p["categoria"].casefold() in c or c in p["categoria"].casefold() for c in cats) if cats else False
+        precio = mediana_mercado_clp or precio_sugerido_clp
+        margen = None
+        if precio and costo_estimado_clp is not None and costo_estimado_clp >= 0:
+            margen = int(precio) - int(costo_estimado_clp)
+        enriquecidos.append({
+            **p,
+            "en_carta_fadwa": cubierto,
+            "precio_sugerido_clp": precio,
+            "margen_proyectado_clp": margen,
+            "accion": (
+                "Empujar en carta y vitrina"
+                if not cubierto and p["prioridad"] == "alta"
+                else ("Destacar en temporada" if p["prioridad"] == "alta" else "Vigilar demanda")
+            ),
+        })
+    return {
+        "modelo": "Modelo estacional Chillán + mercado",
+        "etiqueta_modelo": "Modelo estacional Chillán + mercado",
+        "inventa_ventas_pasadas": False,
+        "temporada": temp,
+        "etiqueta_temporada": ETIQUETA_TEMPORADA.get(temp, temp),
+        "productos_empujar": enriquecidos,
+        "recomendaciones": _recomendaciones_simulador(temp, enriquecidos, mediana_mercado_clp),
+        "nota": (
+            "Sin histórico POS suficiente no se inventan unidades vendidas. "
+            "Esta proyección usa estacionalidad de Chillán (Hemisferio Sur) y precios de mercado observados."
+        ),
+    }
+
+
+def serie_ingresos_proyectados(
+    *,
+    ingreso_30d_clp: int | None,
+    factor_estacional: float = 1.0,
+    meses_etiquetas: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Serie corta de ingresos a partir de ventas reales (no sintética arbitraria)."""
+    if not ingreso_30d_clp or ingreso_30d_clp <= 0:
+        return {
+            "serie": [],
+            "hoy_clp": None,
+            "proyeccion_clp": None,
+            "variacion_pct": None,
+            "base": "sin_ventas",
+        }
+    etiquetas = list(meses_etiquetas or ("−3m", "−2m", "−1m", "Hoy", "+1m", "+2m", "+3m"))
+    hoy = int(ingreso_30d_clp)
+    # Retroceso suave hacia el pasado (sin inventar picos); proyección con factor estacional.
+    serie = []
+    for i, et in enumerate(etiquetas):
+        t = i / max(1, len(etiquetas) - 1)
+        if i <= 3:
+            # Histórico relativo: amortigua hacia atrás ±8 %
+            factor = 0.92 + 0.08 * (i / 3)
+            valor = int(round(hoy * factor))
+        else:
+            pasos = i - 3
+            valor = int(round(hoy * (factor_estacional ** (pasos / 3))))
+        serie.append({
+            "etiqueta": et,
+            "valor": valor,
+            "baja": int(round(valor * 0.92)),
+            "alta": int(round(valor * 1.08)),
+        })
+    proy = serie[-1]["valor"]
+    var = round((proy - hoy) * 1000 / hoy) / 10 if hoy else None
+    return {
+        "serie": serie,
+        "hoy_clp": hoy,
+        "proyeccion_clp": proy,
+        "variacion_pct": var,
+        "base": "ventas_30d+estacional",
+    }

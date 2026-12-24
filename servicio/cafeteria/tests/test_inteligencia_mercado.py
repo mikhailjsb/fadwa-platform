@@ -215,7 +215,9 @@ def test_migracion_0134_se_revierte_y_se_vuelve_a_aplicar():
         aplicar_migraciones(_url(nombre))
         with psycopg.connect(_url(nombre)) as conexion:
             rev = Path(DIRECTORIO_MIGRACIONES) / "reversiones"
-            # 0164/0163/0162 y 0157/0156/0154 dependen de 0134: revertir en orden inverso.
+            # 0167/0164/0163/0162 y 0157/0156/0154 dependen de 0134: revertir en orden inverso.
+            conexion.execute((rev / "0167_mercado_jobs_cache.sql").read_text(encoding="utf-8"))
+            conexion.execute("DELETE FROM schema_migrations WHERE version = '0167_mercado_jobs_cache'")
             conexion.execute((rev / "0164_osint_audiencia_fadwa.sql").read_text(encoding="utf-8"))
             conexion.execute("DELETE FROM schema_migrations WHERE version = '0164_osint_audiencia_fadwa'")
             conexion.execute((rev / "0163_geo_sucursal_competencia.sql").read_text(encoding="utf-8"))
@@ -239,6 +241,7 @@ def test_migracion_0134_se_revierte_y_se_vuelve_a_aplicar():
             "0162_osint_alertas_comerciales",
             "0163_geo_sucursal_competencia",
             "0164_osint_audiencia_fadwa",
+            "0167_mercado_jobs_cache",
         ]
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:

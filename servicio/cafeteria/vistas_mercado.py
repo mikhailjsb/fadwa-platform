@@ -53,11 +53,12 @@ class VistasMercado(Nucleo):
         actor.exigir("ver_inteligencia_mercado", empresa_id, None)
         hoy = _hoy()
         filas = self.c.execute(
-            "SELECT f.id, f.competidor_id, c.nombre, f.url, f.metodo, f.estado, f.vigencia_hasta, f.cuota_diaria_items, f.presupuesto_mensual_clp, f.uso_comercial, f.motivo_estado "
+            "SELECT f.id, f.competidor_id, c.nombre, f.url, f.metodo, f.estado, f.vigencia_hasta, f.cuota_diaria_items, "
+            "f.presupuesto_mensual_clp, f.uso_comercial, f.motivo_estado, f.canal_captura "
             "FROM mi_fuentes f JOIN mi_competidores c ON c.empresa_id = f.empresa_id AND c.id = f.competidor_id "
             "WHERE f.empresa_id = %s ORDER BY c.nombre, f.creado_en LIMIT 300", (empresa_id,)).fetchall()
         salida = []
-        for fid, cid, cnombre, url, metodo, estado, vig, cuota, presupuesto, comercial, motivo in filas:
+        for fid, cid, cnombre, url, metodo, estado, vig, cuota, presupuesto, comercial, motivo, canal_cap in filas:
             items_hoy, costo_mes = self.c.execute(
                 "SELECT COALESCE(sum(items_nuevos) FILTER (WHERE estado = 'ejecutada' AND (creado_en AT TIME ZONE 'America/Santiago')::date = %s), 0), "
                 "COALESCE(sum(costo_clp) FILTER (WHERE date_trunc('month', creado_en AT TIME ZONE 'America/Santiago') = date_trunc('month', %s::timestamp)), 0) "
@@ -79,8 +80,28 @@ class VistasMercado(Nucleo):
             if presupuesto and costo_mes >= presupuesto * UMBRAL_CUOTA: alertas.append({"nivel": "atencion", "texto": f"Presupuesto del mes al {round(costo_mes * 100 / presupuesto)} %."})
             if bloqueos: alertas.append({"nivel": "atencion", "texto": f"{bloqueos} bloqueos (401, 403 o 429) en 30 días."})
             if ultima and ultima[0] == "fallida": alertas.append({"nivel": "atencion", "texto": f"La última recolección falló: {(ultima[3] or 'sin detalle')[:120]}"})
+            es_sintetica = bool(url and "captura.local" in url.lower())
+            etiqueta_tipo = {
+                "texto_libre": "Texto libre",
+                "foto_carta": "Foto de carta",
+                "web_publica": "Carta web",
+                "csv": "CSV",
+            }.get(canal_cap) or (
+                "OpenStreetMap" if metodo == "manual" and es_sintetica else None
+            ) or {
+                "web_publica": "Carta web",
+                "api_oficial": "API oficial",
+                "manual": "Captura manual",
+                "osintgram_experimental": "Redes (experimental)",
+            }.get(metodo, metodo)
             salida.append({
-                "fuente_id": fid, "competidor_id": cid, "competidor": cnombre, "url": url, "metodo": metodo, "estado": estado,
+                "fuente_id": fid, "competidor_id": cid, "competidor": cnombre,
+                "url": None if es_sintetica else url,
+                "url_publica": None if es_sintetica else url,
+                "es_captura_interna": es_sintetica,
+                "canal_captura": canal_cap,
+                "tipo_fuente": etiqueta_tipo,
+                "metodo": metodo, "estado": estado,
                 "vigencia_hasta": vig.isoformat(), "dias_para_vencer": dias, "uso_comercial": bool(comercial),
                 "cuota_diaria_items": cuota, "items_hoy": int(items_hoy), "presupuesto_mensual_clp": presupuesto, "costo_mes_clp": int(costo_mes),
                 "ultima_recoleccion": None if ultima is None else {"estado": ultima[0], "en": ultima[1].isoformat(), "http_status": ultima[2], "items_nuevos": ultima[4]},
