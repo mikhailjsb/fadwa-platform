@@ -81,7 +81,7 @@ export const AYUDA_BODEGA = {
   recibidos: 'Pedidos que ya llegaron y están por cerrar.',
   aprobar: 'Cosas que esperan una decisión de administración: cuarentenas, diferencias y órdenes.',
   correcciones: 'Correcciones de cantidades o importes ya registrados, con su motivo.',
-  descongelacion: 'Vista orientativa de descongelación por porciones.',
+  descongelacion: 'Marca un lote como congelado, descongela por porciones y cierra cada porción como usada o descartada.',
 }
 
 /** Grupo que contiene una pestaña de bodega. */
