@@ -345,6 +345,8 @@ def main() -> int:
         cliente.close()
         ir(page, FRONT + "/caja", "K5-caja")
         try:
+            # POS: el retiro vive en la pestaña «Pedidos web» (también /caja#pedidos-web).
+            page.get_by_role("tab", name=re.compile(r"Pedidos web", re.I)).click()
             page.wait_for_selector("[data-testid=codigo-retiro]:enabled", timeout=20000)   # se activa cuando la caja ya conoce su local
             page.fill("[data-testid=codigo-retiro]", codigo.lower())               # el personal puede escribirlo en minúsculas
             page.click("[data-testid=buscar-retiro]")
