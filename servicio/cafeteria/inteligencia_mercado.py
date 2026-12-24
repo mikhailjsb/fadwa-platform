@@ -140,14 +140,27 @@ class InteligenciaMercado(Nucleo):
                 "WHERE empresa_id = %s ORDER BY creado_en DESC LIMIT 200", (empresa_id,),
             ).fetchall()
         ]
-        fnts = [
-            {"fuente_id": r[0], "competidor_id": r[1], "url": r[2], "metodo": r[3], "estado": r[4],
-             "vigencia_hasta": r[5].isoformat(), "registrado_por": r[6], "aprobado_por": r[7]}
-            for r in self.c.execute(
-                "SELECT id, competidor_id, url, metodo, estado, vigencia_hasta, registrado_por, aprobado_por "
-                "FROM mi_fuentes WHERE empresa_id = %s ORDER BY creado_en DESC LIMIT 200", (empresa_id,),
-            ).fetchall()
-        ]
+        fnts = []
+        for r in self.c.execute(
+            "SELECT id, competidor_id, url, metodo, estado, vigencia_hasta, registrado_por, aprobado_por, canal_captura "
+            "FROM mi_fuentes WHERE empresa_id = %s ORDER BY creado_en DESC LIMIT 200", (empresa_id,),
+        ).fetchall():
+            url = r[2]
+            sintetica = bool(url and "captura.local" in url.lower())
+            fnts.append({
+                "fuente_id": r[0], "competidor_id": r[1],
+                "url": None if sintetica else url,
+                "url_publica": None if sintetica else url,
+                "es_captura_interna": sintetica,
+                "metodo": r[3], "estado": r[4],
+                "vigencia_hasta": r[5].isoformat(), "registrado_por": r[6], "aprobado_por": r[7],
+                "canal_captura": r[8],
+                "tipo_fuente": {
+                    "texto_libre": "Texto libre", "foto_carta": "Foto de carta",
+                    "web_publica": "Carta web", "csv": "CSV",
+                }.get(r[8]) or ({"web_publica": "Carta web", "api_oficial": "API oficial",
+                                 "manual": "Captura manual"}.get(r[3], r[3])),
+            })
         return {"competidores": comp, "fuentes": fnts}
 
     def listar_eventos_locales(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:

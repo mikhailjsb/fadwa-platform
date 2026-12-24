@@ -21,6 +21,7 @@ import re
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, time as hora_del_dia, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,7 +33,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from ..core.permisos import Actor, Denegado, Membresia
-from . import colector_mercado, descubrimiento_mercado
+from . import colector_mercado, descubrimiento_mercado, mercado_jobs
 from .inteligencia_mercado import InteligenciaMercado, normalizar_url_fuente
 from .operacion import TransicionInvalida, _id
 
@@ -43,6 +44,7 @@ ZONA_CHILE = ZoneInfo("America/Santiago")
 HORARIOS_POR_DEFECTO = ("09:00", "16:00")  # mañana y tarde, hora de Chile
 CATEGORIAS_POR_DEFECTO = ("cafeteria", "panaderia", "pasteleria", "tienda_cafe")
 MAX_FUENTES_POR_CICLO = 25
+MAX_WORKERS_FUENTES = 10
 _CANDADO = zlib.crc32(b"fadwa.vigilancia_mercado")
 
 
@@ -159,6 +161,39 @@ def purgar_retencion(mi: InteligenciaMercado, empresa_id: str) -> int:
         "AND o.capturado_en < now() - make_interval(days => f.retencion_dias)", (empresa_id,)).rowcount
 
 
+def _sincronizar_fuente_aislada(
+    database_url: str | None,
+    empresa_id: str,
+    fuente_id: str,
+    *,
+    conexion_compartida: psycopg.Connection | None = None,
+    fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
+) -> dict[str, Any]:
+    """Una fuente en su propia conexión (seguro para ThreadPool)."""
+    def _correr(conn: psycopg.Connection) -> dict[str, Any]:
+        mi = InteligenciaMercado(conn)
+        actor = actor_sistema(empresa_id)
+        res = colector_mercado.sincronizar_fuente_oficial(
+            mi, actor, empresa_id, fuente_id, fetcher=fetcher_fuente,
+        )
+        return {
+            "fuente_id": fuente_id,
+            "estado": res.get("estado"),
+            "items_recibidos": res.get("items_recibidos", 0),
+            "desde_cache": bool(res.get("desde_cache")),
+            "cache_motivo": res.get("cache_motivo"),
+            "senales_creadas": res.get("senales_creadas", 0),
+        }
+
+    if conexion_compartida is not None and (fetcher_fuente is not None or not database_url):
+        # Pruebas con fetcher inyectado: una sola conexión, sin hilos.
+        return _correr(conexion_compartida)
+    if not database_url:
+        raise TransicionInvalida("se requiere database_url para sincronización concurrente")
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        return _correr(conn)
+
+
 def ejecutar_ciclo(
     mi: InteligenciaMercado, empresa_id: str, *, zona: str, categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
     limite: int = 50, intervalo_horas: int = 20, descubrir: bool = True, urls_semilla: tuple = (),
@@ -166,8 +201,11 @@ def ejecutar_ciclo(
     fetcher_descubrimiento: Callable[[str], tuple[int, Any]] | None = None,
     fetcher_fuente: Callable[[str, str | None], tuple[int, Any]] | None = None,
     disparada_por: str | None = None,
+    database_url: str | None = None,
+    max_workers: int = MAX_WORKERS_FUENTES,
+    on_progreso: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict:
-    """Un ciclo completo. Cada paso aísla sus errores: una fuente caída no detiene a las demás ni al POS."""
+    """Un ciclo completo. Fuentes en paralelo (lotes); una caída no detiene a las demás ni al POS."""
     actor = actor_sistema(empresa_id)
     quien = disparada_por or SISTEMA
     cerrar_corridas_colgadas(mi, empresa_id)
@@ -180,7 +218,11 @@ def ejecutar_ciclo(
         )
     except Exception:  # noqa: BLE001 — sin tabla aún o error: el ciclo igual corre
         corrida_id = None
-    resumen: dict[str, Any] = {"descubrimiento": [], "fuentes": [], "errores": [], "corrida_id": corrida_id}
+    resumen: dict[str, Any] = {
+        "descubrimiento": [], "fuentes": [], "errores": [], "corrida_id": corrida_id,
+        "eficiencia": {"fuentes_total": 0, "desde_cache": 0, "actualizadas": 0, "segundos": 0.0},
+    }
+    t0 = time.monotonic()
     if urls_semilla:
         try:
             resumen["semillas_nuevas"] = registrar_semillas(mi, actor, empresa_id, urls_semilla, zona)
@@ -195,14 +237,80 @@ def ejecutar_ciclo(
                     mi, actor, empresa_id, zona, categoria, limite=limite, fetcher=fetcher_descubrimiento)})
             except Exception as e:  # noqa: BLE001 — aislar por categoría
                 resumen["errores"].append(f"descubrimiento {categoria}: {e}")
-    for fuente_id in fuentes_vencidas_de_revision(mi, empresa_id, intervalo_horas):
-        try:
-            res = colector_mercado.sincronizar_fuente_oficial(mi, actor, empresa_id, fuente_id, fetcher=fetcher_fuente)
-            resumen["fuentes"].append({"fuente_id": fuente_id, "estado": res.get("estado"),
-                                       "items_recibidos": res.get("items_recibidos", 0)})
-        except Exception as e:  # noqa: BLE001 — aislar por fuente
-            resumen["errores"].append(f"fuente {fuente_id}: {e}")
+
+    pendientes = fuentes_vencidas_de_revision(mi, empresa_id, intervalo_horas)
+    resumen["eficiencia"]["fuentes_total"] = len(pendientes)
+    if on_progreso:
+        on_progreso({
+            "fase": "sincronizando",
+            "fuentes_total": len(pendientes),
+            "fuentes_hechas": 0,
+            "desde_cache": 0,
+            "actualizadas": 0,
+        })
+
+    # Concurrente solo en producción (database_url + sin fetcher de prueba).
+    usar_pool = bool(database_url) and fetcher_fuente is None and len(pendientes) > 1
+    if usar_pool:
+        hechos = 0
+        cache_n = 0
+        act_n = 0
+        with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(pendientes)))) as pool:
+            futs = {
+                pool.submit(
+                    _sincronizar_fuente_aislada, database_url, empresa_id, fid,
+                ): fid for fid in pendientes
+            }
+            for fut in as_completed(futs):
+                fid = futs[fut]
+                try:
+                    fila = fut.result()
+                    resumen["fuentes"].append(fila)
+                    if fila.get("desde_cache"):
+                        cache_n += 1
+                    else:
+                        act_n += 1
+                except Exception as e:  # noqa: BLE001
+                    resumen["errores"].append(f"fuente {fid}: {e}")
+                hechos += 1
+                if on_progreso:
+                    on_progreso({
+                        "fase": "sincronizando",
+                        "fuentes_total": len(pendientes),
+                        "fuentes_hechas": hechos,
+                        "desde_cache": cache_n,
+                        "actualizadas": act_n,
+                    })
+        resumen["eficiencia"]["desde_cache"] = cache_n
+        resumen["eficiencia"]["actualizadas"] = act_n
+    else:
+        cache_n = act_n = 0
+        for i, fuente_id in enumerate(pendientes):
+            try:
+                fila = _sincronizar_fuente_aislada(
+                    database_url, empresa_id, fuente_id,
+                    conexion_compartida=mi.c, fetcher_fuente=fetcher_fuente,
+                )
+                resumen["fuentes"].append(fila)
+                if fila.get("desde_cache"):
+                    cache_n += 1
+                else:
+                    act_n += 1
+            except Exception as e:  # noqa: BLE001 — aislar por fuente
+                resumen["errores"].append(f"fuente {fuente_id}: {e}")
+            if on_progreso:
+                on_progreso({
+                    "fase": "sincronizando",
+                    "fuentes_total": len(pendientes),
+                    "fuentes_hechas": i + 1,
+                    "desde_cache": cache_n,
+                    "actualizadas": act_n,
+                })
+        resumen["eficiencia"]["desde_cache"] = cache_n
+        resumen["eficiencia"]["actualizadas"] = act_n
+
     resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
+    resumen["eficiencia"]["segundos"] = round(time.monotonic() - t0, 2)
     try:
         resumen["texto_purgado"] = purgar_retencion(mi, empresa_id)
     except Exception as e:  # noqa: BLE001 — la purga no debe tumbar el ciclo
@@ -221,6 +329,153 @@ def ejecutar_ciclo(
             _log.warning("no se pudo cerrar la corrida de vigilancia %s", corrida_id, exc_info=True)
     resumen["estado_corrida"] = estado_final
     return resumen
+
+
+def encolar_vigilancia(
+    conexion: psycopg.Connection,
+    database_url: str,
+    empresa_id: str,
+    *,
+    actor: Actor,
+    zona: str,
+    descubrir: bool = False,
+    categorias: tuple[str, ...] = CATEGORIAS_POR_DEFECTO,
+    urls_semilla: tuple = (),
+    intervalo_horas: int = 1,
+) -> dict[str, Any]:
+    """Crea un job y lanza el ciclo en segundo plano. Respuesta inmediata (<100 ms)."""
+    actor.exigir("ejecutar_recoleccion_mercado", empresa_id, None)
+    # Si el candado ya está tomado, 409 vía excepción de dominio.
+    with candado(conexion) as libre:
+        if not libre:
+            raise TransicionInvalida(
+                "Ya hay una revisión en curso (programada o de otra persona). Espera a que termine."
+            )
+        # Liberamos de inmediato: el hilo lo vuelve a tomar. Evita bloquear el request.
+    job_id = mercado_jobs.crear_job(
+        conexion, empresa_id, tipo="vigilancia", creado_por=actor.usuario_id,
+        progreso={"fase": "en_cola", "fuentes_total": 0, "fuentes_hechas": 0},
+    )
+
+    def _worker() -> None:
+        try:
+            with psycopg.connect(database_url, autocommit=True) as conn:
+                mercado_jobs.actualizar_job(
+                    conn, empresa_id, job_id, estado="en_curso",
+                    progreso={"fase": "iniciando", "fuentes_total": 0, "fuentes_hechas": 0},
+                )
+                with candado(conn) as libre2:
+                    if not libre2:
+                        mercado_jobs.actualizar_job(
+                            conn, empresa_id, job_id, estado="fallida",
+                            resumen={"error": "candado ocupado"}, terminar=True,
+                        )
+                        return
+
+                    def _prog(p: dict) -> None:
+                        mercado_jobs.actualizar_job(conn, empresa_id, job_id, progreso=p)
+
+                    resumen = ejecutar_ciclo(
+                        InteligenciaMercado(conn), empresa_id,
+                        zona=zona, categorias=categorias, intervalo_horas=intervalo_horas,
+                        descubrir=descubrir, urls_semilla=urls_semilla,
+                        database_url=database_url, disparada_por=actor.usuario_id,
+                        on_progreso=_prog,
+                    )
+                    mercado_jobs.actualizar_job(
+                        conn, empresa_id, job_id,
+                        estado=resumen.get("estado_corrida") or "ok",
+                        progreso={
+                            "fase": "listo",
+                            "fuentes_total": resumen.get("eficiencia", {}).get("fuentes_total", 0),
+                            "fuentes_hechas": resumen.get("fuentes_sincronizadas", 0),
+                            "desde_cache": resumen.get("eficiencia", {}).get("desde_cache", 0),
+                            "actualizadas": resumen.get("eficiencia", {}).get("actualizadas", 0),
+                        },
+                        resumen={k: v for k, v in resumen.items() if k != "corrida_id"},
+                        terminar=True,
+                    )
+        except Exception as exc:  # noqa: BLE001
+            _log.exception("job vigilancia %s", job_id)
+            try:
+                with psycopg.connect(database_url, autocommit=True) as conn:
+                    mercado_jobs.actualizar_job(
+                        conn, empresa_id, job_id, estado="fallida",
+                        resumen={"error": str(exc)[:300]}, terminar=True,
+                    )
+            except Exception:  # noqa: BLE001
+                mercado_jobs.actualizar_job(
+                    None, empresa_id, job_id, estado="fallida",
+                    resumen={"error": str(exc)[:300]}, terminar=True,
+                )
+
+    mercado_jobs.lanzar_en_hilo(f"vigilancia-job-{job_id}", _worker)
+    return {
+        "job_id": job_id,
+        "estado": "en_cola",
+        "aceptado": True,
+        "modifica_precios": False,
+        "mensaje": "Revisión en segundo plano. Consulta el progreso con el job_id.",
+    }
+
+
+def encolar_osint(
+    conexion: psycopg.Connection,
+    database_url: str,
+    empresa_id: str,
+    *,
+    actor: Actor,
+) -> dict[str, Any]:
+    """Escaneo OSINT público en segundo plano."""
+    actor.exigir("ejecutar_recoleccion_mercado", empresa_id, None)
+    job_id = mercado_jobs.crear_job(
+        conexion, empresa_id, tipo="osint", creado_por=actor.usuario_id,
+        progreso={"fase": "en_cola"},
+    )
+    usuario = actor.usuario_id
+
+    def _worker() -> None:
+        from .actividad_competencia import ActividadCompetencia
+        from .osint_recolector import escanear_osint_publico
+        try:
+            with psycopg.connect(database_url, autocommit=True) as conn:
+                mercado_jobs.actualizar_job(
+                    conn, empresa_id, job_id, estado="en_curso",
+                    progreso={"fase": "escaneando"},
+                )
+                # Actor de sistema: el hilo no reutiliza el Actor HTTP.
+                sist = actor_sistema(empresa_id)
+                resumen = escanear_osint_publico(
+                    ActividadCompetencia(conn), sist, empresa_id,
+                )
+                resumen["disparada_por"] = usuario
+                mercado_jobs.actualizar_job(
+                    conn, empresa_id, job_id, estado="ok",
+                    progreso={"fase": "listo", "senales": resumen.get("senales_creadas", 0)},
+                    resumen=resumen, terminar=True,
+                )
+        except Exception as exc:  # noqa: BLE001
+            _log.exception("job osint %s", job_id)
+            try:
+                with psycopg.connect(database_url, autocommit=True) as conn:
+                    mercado_jobs.actualizar_job(
+                        conn, empresa_id, job_id, estado="fallida",
+                        resumen={"error": str(exc)[:300]}, terminar=True,
+                    )
+            except Exception:  # noqa: BLE001
+                mercado_jobs.actualizar_job(
+                    None, empresa_id, job_id, estado="fallida",
+                    resumen={"error": str(exc)[:300]}, terminar=True,
+                )
+
+    mercado_jobs.lanzar_en_hilo(f"osint-job-{job_id}", _worker)
+    return {
+        "job_id": job_id,
+        "estado": "en_cola",
+        "aceptado": True,
+        "modifica_precios": False,
+        "mensaje": "Escaneo OSINT en segundo plano.",
+    }
 
 
 def estado_ultima_corrida(mi: InteligenciaMercado, actor: Actor, empresa_id: str) -> dict:
@@ -302,12 +557,15 @@ def _hay_recoleccion_desde(conexion: psycopg.Connection, empresa_id: str, desde:
 
 
 def _correr(conexion: psycopg.Connection, empresa_id: str, zona: str, categorias: tuple[str, ...], descubrir: bool,
-            urls_semilla: tuple = ()) -> None:
+            urls_semilla: tuple = (), *, database_url: str | None = None) -> None:
     with candado(conexion) as libre:
         if not libre:
             return  # otra instancia o una revisión manual ya está en curso
-        r = ejecutar_ciclo(InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
-                           intervalo_horas=0, descubrir=descubrir, urls_semilla=urls_semilla)
+        r = ejecutar_ciclo(
+            InteligenciaMercado(conexion), empresa_id, zona=zona, categorias=categorias,
+            intervalo_horas=0, descubrir=descubrir, urls_semilla=urls_semilla,
+            database_url=database_url,
+        )
         _log.info("vigilancia_mercado fuentes=%s errores=%s pendientes=%s", r["fuentes_sincronizadas"],
                   len(r["errores"]), r["fuentes_pendientes_de_aprobacion"])
         for detalle in r["errores"][:5]:
@@ -336,12 +594,19 @@ def iniciar_hilo(database_url: str, empresa_id: str, *, zona: str, categorias: t
                         if urls_semilla:
                             registrar_semillas(InteligenciaMercado(conexion), actor_sistema(empresa_id), empresa_id, urls_semilla, zona)
                         if not _hay_recoleccion_desde(conexion, empresa_id, ultimo):
-                            _correr(conexion, empresa_id, zona, categorias, descubrir=True, urls_semilla=urls_semilla)
+                            _correr(
+                                conexion, empresa_id, zona, categorias, descubrir=True,
+                                urls_semilla=urls_semilla, database_url=database_url,
+                            )
                 primera_vez = False
                 franja = proximo_horario(datetime.now(ZONA_CHILE), horarios)
                 time.sleep(max(1.0, (franja - datetime.now(ZONA_CHILE)).total_seconds()))
                 with psycopg.connect(database_url, autocommit=True) as conexion:
-                    _correr(conexion, empresa_id, zona, categorias, descubrir=franja.strftime("%H:%M") == horarios[0], urls_semilla=urls_semilla)
+                    _correr(
+                        conexion, empresa_id, zona, categorias,
+                        descubrir=franja.strftime("%H:%M") == horarios[0],
+                        urls_semilla=urls_semilla, database_url=database_url,
+                    )
             except Exception:  # noqa: BLE001 — el hilo no debe morir; el siguiente ciclo reintenta
                 _log.exception("vigilancia de mercado")
                 primera_vez = False

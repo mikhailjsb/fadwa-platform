@@ -12,6 +12,8 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from psycopg.types.json import Jsonb
+
 from ..core.permisos import Actor, NoEncontrado
 from .operacion import Nucleo, TransicionInvalida, _id
 from .osint_nlp import (
@@ -213,7 +215,7 @@ class ActividadCompetencia(Nucleo):
                     meta["sentimiento"], meta["severidad"], meta["precios_detectados"],
                     meta["descuentos_detectados"], meta["hashtags"],
                     meta["productos_mencionados"], observacion_id,
-                    {**(datos or {}), "temas": meta["temas"], "alcance": alcance_n},
+                    Jsonb({**(datos or {}), "temas": meta["temas"], "alcance": alcance_n}),
                 ),
             )
             titulo_alerta = self._titulo_alerta(nombre_origen, meta, alcance=alcance_n)
@@ -225,7 +227,7 @@ class ActividadCompetencia(Nucleo):
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     empresa_id, aid, sid, competidor_id, alcance_n, meta["tipo"], meta["severidad"],
-                    titulo_alerta[:200], detalle[:800], meta["sentimiento"], payload,
+                    titulo_alerta[:200], detalle[:800], meta["sentimiento"], Jsonb(payload),
                 ),
             )
         return {

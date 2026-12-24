@@ -370,7 +370,7 @@ export function textoImpactoMatriz(fila) {
   return `${pesos(0)} / mes`
 }
 
-export function filtrarFilasMatriz(filas = [], { categoria, semaforo, busqueda, tramo, competidorId } = {}) {
+export function filtrarFilasMatriz(filas = [], { categoria, semaforo, busqueda, tramo, competidorId, cruce } = {}) {
   const q = (busqueda || '').trim().toLowerCase()
   return filas.filter((f) => {
     if (categoria && f.categoria !== categoria) return false
@@ -388,8 +388,85 @@ export function filtrarFilasMatriz(filas = [], { categoria, semaforo, busqueda, 
       if (tramo === 'p5_p15' && !(b >= 5 && b < 15)) return false
       if (tramo === 'gt_p15' && !(b >= 15)) return false
     }
+    if (cruce === 'con' && f.mediana_mercado_clp == null) return false
+    if (cruce === 'sin' && f.mediana_mercado_clp != null) return false
     return true
   })
+}
+
+function absONulo(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return null
+  return Math.abs(Number(n))
+}
+
+/** Mayor impacto mensual primero; sin dato al final. Empate: mayor |brecha %|. */
+export function ordenarFilasMatriz(filas = []) {
+  return [...(filas || [])].sort((a, b) => {
+    const ia = absONulo(a?.impacto_mensual_clp)
+    const ib = absONulo(b?.impacto_mensual_clp)
+    if (ia == null && ib != null) return 1
+    if (ia != null && ib == null) return -1
+    if (ia != null && ib != null && ia !== ib) return ib - ia
+    const ba = absONulo(a?.brecha_pct)
+    const bb = absONulo(b?.brecha_pct)
+    if (ba == null && bb != null) return 1
+    if (ba != null && bb == null) return -1
+    if (ba != null && bb != null && ba !== bb) return bb - ba
+    return 0
+  })
+}
+
+const ETIQUETA_CANAL_FUENTE = {
+  texto_libre: 'Texto libre',
+  foto_carta: 'Foto de carta',
+  web_publica: 'Carta web',
+  csv: 'CSV',
+  carta_fisica: 'Carta física',
+}
+
+function esUrlCapturaInterna(url) {
+  return Boolean(url && String(url).toLowerCase().includes('captura.local'))
+}
+
+/** Etiqueta de tipo de fuente para badges (nunca códigos internos). */
+export function textoTipoFuente(f) {
+  if (!f) return '—'
+  if (f.tipo_fuente && !['web_publica', 'manual', 'api_oficial', 'osintgram_experimental'].includes(f.tipo_fuente)) {
+    return f.tipo_fuente
+  }
+  const canal = f.canal_captura
+  if (canal && ETIQUETA_CANAL_FUENTE[canal]) return ETIQUETA_CANAL_FUENTE[canal]
+  const url = f.url_publica || f.url
+  if (f.es_captura_interna || esUrlCapturaInterna(url) || esUrlCapturaInterna(f.url)) {
+    if (f.metodo === 'manual' || !f.metodo) return 'OpenStreetMap'
+  }
+  if (f.tipo_fuente) return ETIQUETA_CANAL_FUENTE[f.tipo_fuente] || textoMetodo(f.tipo_fuente)
+  return textoMetodo(f.metodo)
+}
+
+/** URL visible de una fuente: nunca muestra captura.local. */
+export function etiquetaUrlFuente(f) {
+  if (!f) return 'Captura manual (sin URL pública)'
+  const url = f.url_publica || f.url
+  if (!url || esUrlCapturaInterna(url) || f.es_captura_interna) {
+    return 'Captura manual (sin URL pública)'
+  }
+  return url
+}
+
+/** «17 fuentes · 12 desde caché · 5 actualizadas en 1,4 s» */
+export function resumenEficienciaCaptura(resumen) {
+  if (!resumen) return ''
+  const e = resumen.eficiencia && typeof resumen.eficiencia === 'object' ? resumen.eficiencia : resumen
+  const total = Number(e.fuentes_total ?? e.fuentes_sincronizadas ?? 0) || 0
+  const cache = Number(e.desde_cache ?? 0) || 0
+  const act = Number(e.actualizadas ?? 0) || 0
+  const segs = e.segundos
+  const tiempo = segs == null || Number.isNaN(Number(segs))
+    ? ''
+    : ` en ${Number(segs).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
+  const fuentes = `${total} ${total === 1 ? 'fuente' : 'fuentes'}`
+  return `${fuentes} · ${cache} desde caché · ${act} actualizadas${tiempo}`
 }
 
 /** Placeholder de captura: nombres reales de la carta si hay; si no, mensaje neutro. */

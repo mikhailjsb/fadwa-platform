@@ -29,6 +29,8 @@ from .ciencia_datos_mercado import (
     prioridad_estacional_categoria,
     proyectar_demanda_30d,
     resumen_temporada,
+    serie_ingresos_proyectados,
+    simulador_estacional_chillan,
     temporada_de,
 )
 from .inteligencia_abastecimiento import InteligenciaAbastecimiento
@@ -1596,16 +1598,53 @@ class RadarComercial(Nucleo):
             )
         except Exception:  # noqa: BLE001
             _log.exception("no se pudo armar panel de abastecimiento en predicción")
+        # Serie de ingresos reales (o vacío) + simulador estacional si faltan ventas.
+        ingreso_30 = sum((v30.get(c) or {}).get("ingreso_clp", 0) for c in cats) if v30 else 0
+        factor_global = 1.0
+        altas = [p for p in proyecciones if p.get("prioridad_estacional") == "alta" and p.get("factor_estacional")]
+        if altas:
+            factor_global = sum(p["factor_estacional"] for p in altas) / len(altas)
+        serie_ing = serie_ingresos_proyectados(
+            ingreso_30d_clp=ingreso_30 or None, factor_estacional=factor_global,
+        )
+        con_proyeccion = [p for p in proyecciones if p.get("unidades_proyectadas") is not None]
+        simulador = None
+        if len(con_proyeccion) == 0:
+            medianas = [
+                p.get("precio_objetivo", {}).get("mediana_clp")
+                for p in lanzamientos
+                if (p.get("precio_objetivo") or {}).get("mediana_clp")
+            ]
+            med = int(round(sum(medianas) / len(medianas))) if medianas else None
+            simulador = simulador_estacional_chillan(
+                temporada=temp,
+                mediana_mercado_clp=med,
+                categorias_carta=[p.get("categoria") or "" for p in carta],
+            )
+            # Adjunta insumos sugeridos desde abastecimiento si hay panel.
+            if abastecimiento and simulador:
+                simulador["insumos_sugeridos"] = [
+                    {
+                        "insumo": it.get("nombre"),
+                        "pedir": it.get("cantidad_sugerida"),
+                        "unidad": it.get("unidad"),
+                        "mejor_proveedor": (it.get("mejor_proveedor") or {}).get("proveedor"),
+                    }
+                    for it in (abastecimiento.get("items") or [])[:8]
+                ]
         return {
             "temporada_actual": temp,
             "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
             "proyeccion_30d": proyecciones,
             "lanzamientos_sugeridos": lanzamientos[:20],
+            "serie_ingresos": serie_ing,
+            "simulador_estacional": simulador,
             "abastecimiento": abastecimiento,
             "modifica_precios": False,
             "nota": (
                 "Proyección informativa con ventas reales y factor estacional de Chillán. "
-                "Sin histórico suficiente no se inventan unidades ni ingresos. "
+                "Sin histórico suficiente no se inventan unidades ni ingresos; "
+                "se muestra el modelo estacional Chillán + mercado. "
                 "El bloque de compra usa stock real y recetas; no cambia precios ni emite órdenes solo."
             ),
         }
