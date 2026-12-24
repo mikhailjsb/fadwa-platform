@@ -444,14 +444,52 @@ class RadarComercial(Nucleo):
         ).fetchall()
         por: dict[str, list[dict]] = {}
         for r in filas:
-            clave = r[2] or f"nom:{_plano(r[3])}"
-            por.setdefault(clave, []).append({
+            fila = {
                 "precio_id": r[0], "competidor_id": r[1], "catalogo_id": r[2],
                 "producto_nombre": r[3], "variante_tamano": r[4], "precio_clp": r[5],
                 "confianza": float(r[6]), "enlace": r[7],
                 "observado_en": r[8].isoformat() if r[8] else None, "categoria": r[9],
-            })
+            }
+            # Indexar por catálogo y también por nombre: el cruce no se pierde si el
+            # precio quedó en un catálogo genérico y la carta usa otro nombre real.
+            if r[2]:
+                por.setdefault(r[2], []).append(fila)
+            por.setdefault(f"nom:{_plano(r[3])}", []).append(fila)
         return por
+
+    def _precios_para_cruce(
+        self, empresa_id: str, mercado: dict[str, list[dict]], cats: dict[str, dict],
+        *, catalogo_id: str | None, clave_producto: str,
+    ) -> list[dict]:
+        """Precios de mercado afines al producto (catálogo, sinónimo o nombre observado)."""
+        ids: list[str] = []
+        if catalogo_id:
+            ids.append(catalogo_id)
+        clave = _plano(clave_producto)
+        for cid, info in cats.items():
+            nom = _plano(info["nombre"])
+            if nom == clave or _coincide_clave(clave, nom):
+                if cid not in ids:
+                    ids.append(cid)
+        for cid, texto in self.c.execute(
+            "SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s",
+            (empresa_id,),
+        ).fetchall():
+            t = _plano(texto)
+            if t and (t == clave or _coincide_clave(clave, t)):
+                if cid not in ids:
+                    ids.append(cid)
+        vistos: set[str] = set()
+        out: list[dict] = []
+        for k in [*ids, f"nom:{clave}"]:
+            for fila in mercado.get(k, []):
+                pid = str(fila.get("precio_id") or "")
+                if pid and pid in vistos:
+                    continue
+                if pid:
+                    vistos.add(pid)
+                out.append(fila)
+        return out
 
     # ------------------------------------------------------------------ endpoints analíticos
     def resumen(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
@@ -539,7 +577,9 @@ class RadarComercial(Nucleo):
                     if _plano(info["nombre"]) == p["clave"]:
                         cid = c_id
                         break
-            precios = mercado.get(cid or f"nom:{p['clave']}", [])
+            precios = self._precios_para_cruce(
+                empresa_id, mercado, cats, catalogo_id=cid, clave_producto=p["clave"],
+            )
             valores = [x["precio_clp"] for x in precios]
             est = _resumen_mercado(valores)
             mediana = est["mediana"]
@@ -1233,14 +1273,33 @@ class RadarComercial(Nucleo):
         actor.exigir("aprobar_fuente_mercado", empresa_id, None)
         nuevo = "confirmado" if aprobar else "rechazado"
         with self.c.transaction():
+            actual = self.c.execute(
+                "SELECT id, catalogo_id, producto_id, variante_id, estado FROM mi_emparejamientos "
+                "WHERE empresa_id = %s AND id = %s",
+                (empresa_id, emparejamiento_id),
+            ).fetchone()
+            if actual is None:
+                raise NoEncontrado("emparejamiento no encontrado")
+            if aprobar:
+                ya = self.c.execute(
+                    "SELECT id, catalogo_id, producto_id FROM mi_emparejamientos "
+                    "WHERE empresa_id = %s AND producto_id = %s "
+                    "AND COALESCE(variante_id, '') = COALESCE(%s, '') AND estado = 'confirmado'",
+                    (empresa_id, actual[2], actual[3]),
+                ).fetchone()
+                if ya:
+                    # Idempotente: si el producto ya está confirmado (p. ej. auto-empareje), no choca el índice único.
+                    return {
+                        "emparejamiento_id": ya[0], "estado": "confirmado",
+                        "catalogo_id": ya[1], "producto_id": ya[2],
+                        "confirmado_por": actor.usuario_id,
+                    }
             fila = self.c.execute(
                 "UPDATE mi_emparejamientos SET estado = %s, confirmado_por = %s, motivo = %s, "
                 "actualizado_en = clock_timestamp() "
                 "WHERE empresa_id = %s AND id = %s RETURNING id, catalogo_id, producto_id",
                 (nuevo, actor.usuario_id, (motivo or "")[:300], empresa_id, emparejamiento_id),
             ).fetchone()
-            if fila is None:
-                raise NoEncontrado("emparejamiento no encontrado")
         return {
             "emparejamiento_id": fila[0], "estado": nuevo,
             "catalogo_id": fila[1], "producto_id": fila[2],

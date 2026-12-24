@@ -23,3 +23,5 @@ ALTER TABLE mi_osint_senales
 
 ALTER TABLE mi_osint_senales ALTER COLUMN competidor_id SET NOT NULL;
 ALTER TABLE mi_osint_alertas ALTER COLUMN competidor_id SET NOT NULL;
+
+DELETE FROM schema_migrations WHERE version = '0164_osint_audiencia_fadwa';

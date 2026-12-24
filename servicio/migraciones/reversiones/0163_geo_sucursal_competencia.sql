@@ -9,3 +9,5 @@ ALTER TABLE sucursales
     DROP COLUMN IF EXISTS longitud,
     DROP COLUMN IF EXISTS latitud,
     DROP COLUMN IF EXISTS direccion;
+
+DELETE FROM schema_migrations WHERE version = '0163_geo_sucursal_competencia';
