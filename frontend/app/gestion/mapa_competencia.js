@@ -11,14 +11,32 @@ const DEFAULT_LNG = -72.097311
 const ANILLOS_M = [300, 600, 1000, 2000]
 
 const COLOR_SEMAFORO = {
-  rojo: '#b9382c',
-  amarillo: '#c48a1c',
-  verde: '#2b7a5b',
+  rojo: '#c8523f',
+  amarillo: '#c99a2e',
+  verde: '#3f8a5c',
   sin_dato: '#8a7d72',
 }
 
 function colorPin(semaforo) {
   return COLOR_SEMAFORO[semaforo] || COLOR_SEMAFORO.sin_dato
+}
+
+function etiquetaRadio(m) {
+  return m >= 1000 ? `${m / 1000} km` : `${m} m`
+}
+
+function claseAmenaza(semaforo) {
+  if (semaforo === 'rojo') return 'ci-b-down'
+  if (semaforo === 'amarillo') return 'ci-b-flat'
+  if (semaforo === 'verde') return 'ci-b-up'
+  return 'ci-b-flat'
+}
+
+function textoAmenaza(semaforo) {
+  if (semaforo === 'rojo') return 'Amenaza alta'
+  if (semaforo === 'amarillo') return 'Amenaza media'
+  if (semaforo === 'verde') return 'Amenaza baja'
+  return textoSemaforo(semaforo)
 }
 
 export function MapaCompetenciaLeaflet({
@@ -28,11 +46,18 @@ export function MapaCompetenciaLeaflet({
   seleccionado = null,
   onSeleccionar,
   onTilesFallo,
+  onCambiarRadio,
+  radios = ANILLOS_M,
+  puedeDescubrir = false,
+  ocupado = false,
+  onDescubrir,
 }) {
   const hostRef = useRef(null)
   const mapRef = useRef(null)
-  const marcadoresRef = useRef([])
+  const layerRef = useRef(null)
+  const marcadoresRef = useRef(new Map())
   const anillosRef = useRef([])
+  const fadwaRef = useRef(null)
   const [tilesOk, setTilesOk] = useState(true)
   const [mapaListo, setMapaListo] = useState(false)
 
@@ -41,16 +66,19 @@ export function MapaCompetenciaLeaflet({
     lng: ancla?.longitud ?? DEFAULT_LNG,
   }), [ancla?.latitud, ancla?.longitud])
 
-  const visibles = useMemo(() => (
-    (competidores || []).filter((c) => (
+  const visibles = useMemo(() => {
+    const list = (competidores || []).filter((c) => (
       c.latitud != null && c.longitud != null
       && (radioMax == null || c.distancia_m == null || c.distancia_m <= radioMax)
     ))
-  ), [competidores, radioMax])
+    return [...list].sort((a, b) => (a.distancia_m ?? 1e9) - (b.distancia_m ?? 1e9))
+  }, [competidores, radioMax])
 
   const ficha = useMemo(() => (
-    (competidores || []).find((c) => c.competidor_id === seleccionado) || null
-  ), [competidores, seleccionado])
+    (competidores || []).find((c) => c.competidor_id === seleccionado)
+    || visibles[0]
+    || null
+  ), [competidores, seleccionado, visibles])
 
   useEffect(() => {
     if (!tilesOk || !hostRef.current) return undefined
@@ -68,13 +96,21 @@ export function MapaCompetenciaLeaflet({
 
       const map = L.map(hostRef.current, {
         center: [centro.lat, centro.lng],
-        zoom: 15,
+        zoom: 14,
         zoomControl: true,
-        scrollWheelZoom: true,
+        scrollWheelZoom: false,
       })
       mapRef.current = map
 
-      const capa = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      // Invalidar tamaño tras pintar para evitar tiles partidos en contenedores con border-radius
+      requestAnimationFrame(() => {
+        try { map.invalidateSize(true) } catch { /* noop */ }
+      })
+      setTimeout(() => {
+        try { map.invalidateSize(true) } catch { /* noop */ }
+      }, 120)
+
+      const capa = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
       })
@@ -86,14 +122,22 @@ export function MapaCompetenciaLeaflet({
         }
       })
       capa.addTo(map)
+      layerRef.current = capa
 
-      L.circleMarker([centro.lat, centro.lng], {
-        radius: 11,
-        color: '#fffdf7',
-        weight: 2.5,
-        fillColor: '#307f80',
-        fillOpacity: 1,
-      }).addTo(map).bindTooltip(ancla?.nombre || 'Cafetería Fadwa', { direction: 'top' })
+      const fadwaIcon = L.divIcon({
+        className: 'ci-pin-wrap',
+        html: '<div class="ci-pin ci-pin-fad" aria-hidden="true"></div>',
+        iconSize: [40, 40],
+        iconAnchor: [20, 40],
+      })
+      fadwaRef.current = L.marker([centro.lat, centro.lng], {
+        icon: fadwaIcon,
+        zIndexOffset: 1000,
+        interactive: false,
+      }).addTo(map).bindTooltip(ancla?.nombre || 'Cafetería Fadwa', {
+        direction: 'right',
+        offset: [18, -18],
+      })
 
       setMapaListo(true)
     })()
@@ -101,12 +145,15 @@ export function MapaCompetenciaLeaflet({
     return () => {
       cancelado = true
       setMapaListo(false)
+      marcadoresRef.current.clear()
+      anillosRef.current = []
+      fadwaRef.current = null
       if (mapRef.current) {
         mapRef.current.remove()
         mapRef.current = null
       }
     }
-  }, [centro.lat, centro.lng, tilesOk, onTilesFallo])
+  }, [centro.lat, centro.lng, tilesOk, onTilesFallo, ancla?.nombre])
 
   useEffect(() => {
     const map = mapRef.current
@@ -115,45 +162,77 @@ export function MapaCompetenciaLeaflet({
     let cancelado = false
     ;(async () => {
       const L = (await import('leaflet')).default
-      if (cancelado) return
+      if (cancelado || !mapRef.current) return
 
       anillosRef.current.forEach((x) => x.remove())
       anillosRef.current = []
-      ANILLOS_M.filter((r) => r <= (radioMax || 2000)).forEach((r, i) => {
-        const c = L.circle([centro.lat, centro.lng], {
+      ANILLOS_M.forEach((r, i) => {
+        const activo = r <= (radioMax || 2000)
+        const circle = L.circle([centro.lat, centro.lng], {
           radius: r,
           color: '#b69143',
-          opacity: 0.55,
-          weight: 1,
+          weight: activo ? 2 : 1,
+          opacity: activo ? 0.85 : 0.35,
+          dashArray: i % 2 ? '2 6' : '8 6',
           fillColor: '#307f80',
-          fillOpacity: i === 0 ? 0.06 : 0.03,
+          fillOpacity: activo ? (0.045 + (i === 0 ? 0.05 : 0)) : 0.01,
           interactive: false,
         }).addTo(map)
-        anillosRef.current.push(c)
+        const sur = L.latLng(centro.lat, centro.lng).toBounds(r * 2).getSouth()
+        const label = L.marker([sur, centro.lng], {
+          icon: L.divIcon({
+            className: '',
+            html: `<span class="ci-ringlab">${etiquetaRadio(r)}</span>`,
+            iconSize: [0, 0],
+            iconAnchor: [22, 6],
+          }),
+          interactive: false,
+        }).addTo(map)
+        anillosRef.current.push(circle, label)
       })
 
-      marcadoresRef.current.forEach((m) => m.remove())
-      marcadoresRef.current = []
+      const vivos = new Set()
       visibles.forEach((c) => {
+        vivos.add(c.competidor_id)
         const sel = seleccionado === c.competidor_id
-        const m = L.circleMarker([c.latitud, c.longitud], {
-          radius: sel ? 12 : 9,
-          color: sel ? '#362114' : '#fffdf7',
-          weight: sel ? 3 : 2,
-          fillColor: colorPin(c.semaforo),
-          fillOpacity: 0.93,
+          || (!seleccionado && ficha?.competidor_id === c.competidor_id)
+        const html = `<div class="ci-pin${sel ? ' ci-pin-sel' : ''}" style="background:${colorPin(c.semaforo)}"></div>`
+        const icon = L.divIcon({
+          className: 'ci-pin-wrap',
+          html,
+          iconSize: [30, 30],
+          iconAnchor: [15, 30],
         })
-        const dist = c.distancia_m != null ? `${Number(c.distancia_m).toLocaleString('es-CL')} m` : 'sin distancia'
+        let m = marcadoresRef.current.get(c.competidor_id)
+        if (!m) {
+          m = L.marker([c.latitud, c.longitud], { icon })
+          m.on('click', () => onSeleccionar?.(c.competidor_id))
+          m.addTo(map)
+          marcadoresRef.current.set(c.competidor_id, m)
+        } else {
+          m.setLatLng([c.latitud, c.longitud])
+          m.setIcon(icon)
+        }
+        const dist = c.distancia_m != null
+          ? `${Number(c.distancia_m).toLocaleString('es-CL')} m`
+          : 'sin distancia'
         m.bindTooltip(`${c.nombre} · ${dist}`, { direction: 'top', opacity: 0.95 })
-        m.on('click', () => onSeleccionar?.(sel ? null : c.competidor_id))
-        m.on('mouseover', () => m.openTooltip())
-        m.addTo(map)
-        marcadoresRef.current.push(m)
       })
+      for (const [id, m] of [...marcadoresRef.current.entries()]) {
+        if (!vivos.has(id)) {
+          m.remove()
+          marcadoresRef.current.delete(id)
+        }
+      }
+
+      try { map.invalidateSize(true) } catch { /* noop */ }
     })()
 
     return () => { cancelado = true }
-  }, [centro.lat, centro.lng, mapaListo, tilesOk, visibles, seleccionado, radioMax, onSeleccionar])
+  }, [
+    centro.lat, centro.lng, mapaListo, tilesOk, visibles, seleccionado,
+    radioMax, onSeleccionar, ficha?.competidor_id,
+  ])
 
   if (!tilesOk) {
     return (
@@ -167,47 +246,142 @@ export function MapaCompetenciaLeaflet({
 
   return (
     <div className="ci-mapa-layout" data-testid="mapa-leaflet-chillan">
-      <div ref={hostRef} className="ci-mapa-leaflet" aria-label="Mapa de competencia Chillán" />
-      <aside className="ci-mapa-panel" aria-live="polite">
-        <h4 className="ci-mapa-panel-titulo">
-          {ficha ? ficha.nombre : (ancla?.nombre || 'Cafetería Fadwa')}
-        </h4>
-        {!ficha && (
-          <p className="chico">
-            {ancla?.direccion || 'Arturo Prat 430 Loc 14, Chillán'}
-            <br />Centro del radar · anillos {ANILLOS_M.filter((r) => r <= radioMax).map((r) => (r >= 1000 ? `${r / 1000} km` : `${r} m`)).join(' · ')}
-          </p>
-        )}
-        {ficha && (
-          <SuggestionCard competidor={ficha} onCerrar={() => onSeleccionar?.(null)} />
-        )}
-        {!ficha && (
-          <p className="chico ci-mapa-ayuda">Haz clic en un pin para ver distancia, índice de precios y semáforo.</p>
-        )}
+      <div className="ci-mapa-host">
+        <div ref={hostRef} className="ci-mapa-leaflet" aria-label="Mapa de competencia Chillán" />
+      </div>
+      <aside className="ci-mapa-side" aria-live="polite">
+        <div className="ci-card ci-mapa-card">
+          <div className="ci-seg" role="group" aria-label="Radio del mapa" data-testid="selector-radio">
+            {(radios.length ? radios : ANILLOS_M).map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={radioMax === r ? 'on' : ''}
+                onClick={() => onCambiarRadio?.(r)}
+              >
+                {etiquetaRadio(r)}
+              </button>
+            ))}
+          </div>
+          <h3>Competidores por radio</h3>
+          <p className="ci-hint">Haz clic en un pin o en la lista para ver el detalle</p>
+          {puedeDescubrir && (
+            <button
+              type="button"
+              className="ci-btn-teal"
+              disabled={ocupado}
+              onClick={onDescubrir}
+              data-testid="descubrir-osm"
+              style={{ width: '100%', marginBottom: 12 }}
+            >
+              {ocupado ? 'Buscando…' : 'Descubrir en OpenStreetMap'}
+            </button>
+          )}
+          <div className="ci-mapa-lista">
+            {visibles.length === 0 && (
+              <p className="chico">No hay competidores geolocalizados en este radio.</p>
+            )}
+            {visibles.map((c) => {
+              const on = (seleccionado || ficha?.competidor_id) === c.competidor_id
+              return (
+                <button
+                  key={c.competidor_id}
+                  type="button"
+                  className={`ci-li${on ? ' on' : ''}`}
+                  onClick={() => onSeleccionar?.(c.competidor_id)}
+                >
+                  <i style={{ background: colorPin(c.semaforo) }} aria-hidden="true" />
+                  <b>{c.nombre}</b>
+                  <em>
+                    {c.distancia_m != null
+                      ? `${Number(c.distancia_m).toLocaleString('es-CL')} m`
+                      : '—'}
+                  </em>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="ci-card ci-mapa-card" data-testid="mapa-detalle">
+          {ficha ? (
+            <DetalleCompetidor
+              competidor={ficha}
+              ancla={ancla}
+              onCerrar={() => onSeleccionar?.(null)}
+              onAnalisis={() => onSeleccionar?.(ficha.competidor_id)}
+            />
+          ) : (
+            <>
+              <h3>{ancla?.nombre || 'Cafetería Fadwa'}</h3>
+              <p className="ci-hint" style={{ margin: 0 }}>
+                {ancla?.direccion || 'Arturo Prat 430, Loc 14, Chillán'}
+              </p>
+              <p className="chico" style={{ marginTop: 10 }}>
+                Centro del radar · anillos {ANILLOS_M.map(etiquetaRadio).join(' · ')}
+              </p>
+            </>
+          )}
+        </div>
       </aside>
     </div>
   )
 }
 
-function SuggestionCard({ competidor: c, onCerrar }) {
+function DetalleCompetidor({ competidor: c, ancla, onCerrar }) {
   return (
-    <div className="ci-mapa-tarjeta">
-      {c.direccion && <p className="chico">{c.direccion}</p>}
-      <p className="chico">{textoDistanciaCompetidor(c)}</p>
-      {c.rating != null && (
-        <p className="chico">Valoración: {String(c.rating).replace('.', ',')}</p>
-      )}
-      <p className="chico">
-        Índice precios: {textoIndicePrecio(c.indice_vs_fadwa)}
-      </p>
-      <p><span className={`ci-badge ${c.semaforo === 'rojo' || c.semaforo === 'amarillo' || c.semaforo === 'verde' ? c.semaforo : ''}`}>{textoSemaforo(c.semaforo)}</span></p>
-      {(c.estrategia || c.clasificacion_estrategia) && (
-        <p className="chico">Estrategia: {c.estrategia || c.clasificacion_estrategia}</p>
-      )}
-      {c.alertas_osint_nuevas > 0 && (
-        <p className="chico">{c.alertas_osint_nuevas} alertas OSINT nuevas</p>
-      )}
-      <button type="button" className="ci-link-comp" onClick={onCerrar}>Quitar selección</button>
-    </div>
+    <>
+      <div className="ci-mapa-detalle-cab">
+        <div>
+          <h3>{c.nombre}</h3>
+          <p className="ci-hint" style={{ margin: 0 }}>
+            {c.direccion ? `${c.direccion}, Chillán` : 'Chillán'}
+          </p>
+        </div>
+        <span className={`ci-badge ${claseAmenaza(c.semaforo)}`}>{textoAmenaza(c.semaforo)}</span>
+      </div>
+      <div className="ci-mapa-rows">
+        <div className="ci-rowk">
+          <span>Distancia a Fadwa</span>
+          <b>{textoDistanciaCompetidor(c)}</b>
+        </div>
+        {c.rating != null && (
+          <div className="ci-rowk">
+            <span>Valoración</span>
+            <b>{String(c.rating).replace('.', ',')}</b>
+          </div>
+        )}
+        <div className="ci-rowk">
+          <span>Índice vs Fadwa</span>
+          <b>{textoIndicePrecio(c.indice_vs_fadwa)}</b>
+        </div>
+        {(c.estrategia || c.clasificacion_estrategia) && (
+          <div className="ci-rowk">
+            <span>Estrategia</span>
+            <b>{c.estrategia || c.clasificacion_estrategia}</b>
+          </div>
+        )}
+        {c.alertas_osint_nuevas > 0 && (
+          <div className="ci-rowk">
+            <span>Alertas OSINT nuevas</span>
+            <b>{c.alertas_osint_nuevas}</b>
+          </div>
+        )}
+      </div>
+      <div className="ci-lectura">
+        <b>Lectura:</b>{' '}
+        {c.semaforo === 'rojo'
+          ? 'Presión alta de precios o surtido frente a Fadwa.'
+          : c.semaforo === 'amarillo'
+            ? 'Paridad cercana: vigilar cambios de carta y promos.'
+            : c.semaforo === 'verde'
+              ? 'Amenaza baja relativa al índice de precios actual.'
+              : 'Sin cruce de precios suficiente para clasificar.'}
+        {ancla?.nombre ? ` Centro: ${ancla.nombre}.` : ''}
+      </div>
+      <button type="button" className="ci-link-comp" onClick={onCerrar} style={{ marginTop: 10 }}>
+        Quitar selección
+      </button>
+    </>
   )
 }
