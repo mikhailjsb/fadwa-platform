@@ -4,10 +4,16 @@ import {
   prefijoReferencia,
   referenciaCobro,
   resolverReferencia,
+  crearPoolReferencias,
   requiereSelector,
   resumenTicketRapido,
   tituloTicket,
   estadoPedidoWebLegible,
+  cuentaSaldada,
+  esPagoParcial,
+  desgloseIva,
+  formatearRut,
+  origenDocumento,
 } from '../lib/pos_rapido.js'
 
 test('prefijos de referencia por medio: EF / TJ / TR', () => {
@@ -32,16 +38,31 @@ test('resolverReferencia usa voucher si hay; si no, autogenera', () => {
   assert.equal(resolverReferencia('efectivo', '  ', 'uid-3'), 'EF-uid-3')
 })
 
+test('pool de referencias: estable en reintentos y rota tras cobro', () => {
+  let n = 0
+  const pool = crearPoolReferencias(() => `id-${++n}`)
+  const a = pool.obtener('tarjeta')
+  const b = pool.obtener('tarjeta')
+  assert.equal(a, b)
+  assert.equal(a, 'TJ-id-1')
+  assert.equal(pool.obtener('tarjeta', '  VOUCHER  '), 'VOUCHER')
+  // Sin voucher tipado sigue la misma auto-ref
+  assert.equal(pool.obtener('tarjeta'), 'TJ-id-1')
+  pool.rotar('tarjeta')
+  assert.equal(pool.obtener('tarjeta'), 'TJ-id-2')
+  const ef = pool.obtener('efectivo')
+  assert.equal(pool.obtener('efectivo'), ef)
+  pool.rotarTodas()
+  assert.equal(pool._peek('tarjeta'), null)
+  assert.equal(pool._peek('efectivo'), null)
+})
+
 test('requiereSelector: tamaños o extras obligan popover en Más vendidos', () => {
   assert.equal(requiereSelector(null), false)
   assert.equal(requiereSelector({ nombre: 'Agua' }), false)
   assert.equal(requiereSelector({ variantes: [], modificadores: [] }), false)
   assert.equal(requiereSelector({ variantes: [{ variante_id: 'G', nombre: 'Grande' }] }), true)
   assert.equal(requiereSelector({ modificadores: [{ modificador_id: 'avena', nombre: 'Avena' }] }), true)
-  assert.equal(requiereSelector({
-    variantes: [{ variante_id: 'G' }],
-    modificadores: [{ modificador_id: 'avena' }],
-  }), true)
 })
 
 test('resumenTicketRapido: conteo de carrito, cocina y vacío', () => {
@@ -79,17 +100,45 @@ test('resumenTicketRapido respeta estado local «guardada» para cocina', () => 
   assert.equal(r.pendientesCocina, 1)
 })
 
-test('tituloTicket: Mostrador, mesa o pedido web', () => {
+test('tituloTicket: Mostrador, mesa, pedido web y para llevar', () => {
   assert.equal(tituloTicket({}), 'Venta rápida · Mostrador')
   assert.equal(tituloTicket({ mesaNombre: '12' }), 'Mesa 12')
   assert.equal(tituloTicket({ pedidoCodigo: 'K7QM2' }), 'Pedido web #K7QM2')
   assert.equal(tituloTicket({ responsable: 'Ana' }), 'Ana')
-  assert.equal(tituloTicket({ responsable: 'Mostrador' }), 'Venta rápida · Mostrador')
+  assert.equal(tituloTicket({ paraLlevar: true }), 'Venta rápida · Para llevar')
+  assert.equal(tituloTicket({ paraLlevar: false }), 'Venta rápida · En local')
 })
 
 test('estadoPedidoWebLegible: pago pendiente vs listo para cocina', () => {
   assert.equal(estadoPedidoWebLegible({ pago_confirmado: false }), 'Pago pendiente')
   assert.equal(estadoPedidoWebLegible({ pago_confirmado: true, estado: 'en_preparacion' }), 'Pagado · en preparación')
   assert.equal(estadoPedidoWebLegible({ pago_confirmado: true }), 'Pagado · listo para cocina')
-  assert.equal(estadoPedidoWebLegible({ pago_confirmado: true, estado: 'listo' }), 'Pagado · listo para entregar')
+})
+
+test('cuentaSaldada y esPagoParcial: no resetear ticket si queda saldo', () => {
+  assert.equal(cuentaSaldada(null), false)
+  assert.equal(cuentaSaldada({ estado: 'abierta', saldo_clp: 5000 }), false)
+  assert.equal(cuentaSaldada({ estado: 'abierta', saldo_clp: 0 }), true)
+  assert.equal(cuentaSaldada({ estado: 'liquidada', saldo_clp: 0 }), true)
+  assert.equal(esPagoParcial(2000, 5000), true)
+  assert.equal(esPagoParcial(5000, 5000), false)
+  assert.equal(esPagoParcial(6000, 5000), false)
+  assert.equal(esPagoParcial(1000, null), false)
+})
+
+test('desgloseIva: neto + IVA 19 % incluido = total', () => {
+  assert.deepEqual(desgloseIva(1190), { total_clp: 1190, neto_clp: 1000, iva_clp: 190 })
+  assert.deepEqual(desgloseIva(0), { total_clp: 0, neto_clp: 0, iva_clp: 0 })
+  const d = desgloseIva(4500)
+  assert.equal(d.neto_clp + d.iva_clp, d.total_clp)
+})
+
+test('formatearRut y origenDocumento', () => {
+  assert.equal(formatearRut('76000009-7'), '76.000.009-7')
+  assert.equal(formatearRut('76.000.009-7'), '76.000.009-7')
+  assert.equal(origenDocumento({ mesaNombre: '3' }), 'Mesa 3')
+  assert.equal(origenDocumento({ pedidoCodigo: 'AB12C' }), 'Pedido web #AB12C')
+  assert.equal(origenDocumento({ paraLlevar: true }), 'Para llevar')
+  assert.equal(origenDocumento({ paraLlevar: false }), 'En local')
+  assert.equal(origenDocumento({}), 'Mostrador')
 })

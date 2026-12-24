@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { pesos, nombreEstado } from '../../lib/formato.js'
-import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
+import { puedeImprimir } from '../../lib/comprobante.js'
 import { avisoPuntosGanados, etiquetaClub } from '../../lib/clientes.js'
-import { resolverReferencia, resumenTicketRapido, tituloTicket } from '../../lib/pos_rapido.js'
+import { crearPoolReferencias, resumenTicketRapido, tituloTicket } from '../../lib/pos_rapido.js'
 import { totalReferencia } from '../../lib/carrito.js'
 import { ClienteClubDrawer } from './cliente_club.js'
+import { ComprobanteFadwa } from './membrete_fadwa.js'
 
 const BILLETES_CLP = [5000, 10000, 20000]
 
@@ -16,28 +17,6 @@ export function imprimirComprobante() {
   window.addEventListener('afterprint', quitar)
   document.body.classList.add('imprime-comprobante')
   window.print()
-}
-
-function Comprobante({ detalle }) {
-  const ahora = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })
-  return (
-    <div className="comprobante solo-imprimir" aria-hidden="true">
-      <h2 style={{ textAlign: 'center' }}>Cafetería Fadwa</h2>
-      <p className="chico" style={{ textAlign: 'center' }}>{ahora} · cuenta {String(detalle.cuenta_id || detalle.id || '').slice(-6)}</p>
-      <div className="tabla-scroll"><table className="tabla">
-        <tbody>
-          {lineasComprobante(detalle).map((l) => (
-            <tr key={`${l.producto}|${l.precio_clp}`}><td>{l.cantidad} × {l.producto}</td><td style={{ textAlign: 'right' }}>{pesos(l.subtotal_clp)}</td></tr>
-          ))}
-          <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{pesos(detalle.total_clp)}</strong></td></tr>
-          {pagosComprobante(detalle).map((p, i) => (
-            <tr key={i}><td>Pagado con {p.medio}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}</td><td style={{ textAlign: 'right' }}>{pesos(p.aplicado_clp)}</td></tr>
-          ))}
-        </tbody>
-      </table></div>
-      <p className="chico" style={{ textAlign: 'center', marginTop: '.6rem' }}><strong>{AVISO_COMPROBANTE}</strong></p>
-    </div>
-  )
 }
 
 /**
@@ -67,11 +46,17 @@ export function TicketPos({
   destacarCobro,
   sheetAbierto,
   onCerrarSheet,
+  paraLlevar,
+  onParaLlevar,
+  empresa,
+  sucursalInfo,
+  atendidoPor,
+  ticketKey,
 }) {
   const [clubAbierto, setClubAbierto] = useState(false)
-  const [paraLlevar, setParaLlevar] = useState(true)
   const abierta = !detalle || detalle.estado === 'abierta'
   const esperaPagoWeb = detalle?.pedido_web === true && detalle?.pago_confirmado === false
+  const esMostradorLibre = !mesaNombre && !pedidoCodigo && (!detalle?.mesa_id)
   const resumen = resumenTicketRapido({
     carrito,
     unidades: detalle?.unidades || [],
@@ -79,15 +64,17 @@ export function TicketPos({
   })
   const titulo = tituloTicket({
     pestana,
-    mesaNombre,
+    mesaNombre: mesaNombre || detalle?.mesa_nombre,
     pedidoCodigo,
     responsable: detalle?.responsable || clienteLocal?.nombre,
+    paraLlevar: esMostradorLibre ? paraLlevar : undefined,
   })
   const saldo = detalle?.saldo_clp
   const totalMostrar = detalle
     ? (detalle.saldo_clp ?? detalle.total_clp)
     : totalReferencia(carrito)
   const porEnviar = resumen.pendientesCocina + resumen.itemsCarrito
+  const detalleImpresion = ventaCobrada?.detalle || (puedeImprimir(detalle) ? detalle : null)
 
   return (
     <section
@@ -102,18 +89,43 @@ export function TicketPos({
       {ventaCobrada && (
         <div className="aviso ok banner-venta-cobrada" role="status" data-testid="venta-cobrada">
           <div>
-            <strong>Venta cobrada</strong>
+            <strong>{ventaCobrada.parcial ? 'Pago parcial registrado' : 'Venta cobrada'}</strong>
             {ventaCobrada.vuelto > 0 && <span> · Vuelto {pesos(ventaCobrada.vuelto)}</span>}
+            {ventaCobrada.saldoRestante > 0 && (
+              <span data-testid="saldo-restante"> · Saldo restante {pesos(ventaCobrada.saldoRestante)}</span>
+            )}
             {ventaCobrada.textoExtra ? <span className="chico"> · {ventaCobrada.textoExtra}</span> : null}
           </div>
           <div className="fila">
             {ventaCobrada.puedeImprimir && (
               <button type="button" className="no-imprimir" onClick={imprimirComprobante}>Imprimir comprobante</button>
             )}
-            <button type="button" className="primario" onClick={onNuevoTicket}>Nueva venta</button>
+            {!ventaCobrada.parcial && (
+              <button type="button" className="primario" onClick={onNuevoTicket}>Nueva venta</button>
+            )}
+            {ventaCobrada.parcial && (
+              <button type="button" onClick={() => onAviso?.({ tipo: 'ok', texto: 'Continúa cobrando el saldo restante.' })}>
+                Seguir cobrando
+              </button>
+            )}
           </div>
-          {ventaCobrada.detalle && puedeImprimir(ventaCobrada.detalle) && <Comprobante detalle={ventaCobrada.detalle} />}
         </div>
+      )}
+
+      {detalleImpresion && (
+        <ComprobanteFadwa
+          detalle={detalleImpresion}
+          empresa={empresa}
+          sucursal={sucursalInfo}
+          atendidoPor={atendidoPor}
+          paraLlevar={paraLlevar}
+          origen={tituloTicket({
+            mesaNombre: mesaNombre || detalleImpresion.mesa_nombre,
+            pedidoCodigo: pedidoCodigo || detalleImpresion.pedido_codigo,
+            responsable: detalleImpresion.responsable,
+            paraLlevar,
+          })}
+        />
       )}
 
       <div className="ticket-cabecera">
@@ -122,15 +134,18 @@ export function TicketPos({
           {detalle?.estimado && <p className="chico alerta">Montos estimados (sin conexión).</p>}
         </div>
         <div className="ticket-cabecera-acciones">
-          <button
-            type="button"
-            className={`chip-toggle ${paraLlevar ? 'activo' : ''}`}
-            onClick={() => setParaLlevar((v) => !v)}
-            aria-pressed={paraLlevar}
-            title="Modalidad de entrega"
-          >
-            {paraLlevar ? 'Para llevar' : 'En local'}
-          </button>
+          {esMostradorLibre && (
+            <button
+              type="button"
+              className={`chip-toggle ${paraLlevar ? 'activo' : ''}`}
+              onClick={() => onParaLlevar?.(!paraLlevar)}
+              aria-pressed={!!paraLlevar}
+              title="Modalidad de entrega"
+              data-testid="toggle-para-llevar"
+            >
+              {paraLlevar ? 'Para llevar' : 'En local'}
+            </button>
+          )}
           <button type="button" className="chip-club" onClick={() => setClubAbierto(true)} data-testid="abrir-cliente-club">
             {detalle?.club
               ? etiquetaClub(detalle.club)
@@ -181,7 +196,7 @@ export function TicketPos({
         ))}
       </div>
 
-      {(detalle?.pagos || []).length > 0 && !ventaCobrada && (
+      {(detalle?.pagos || []).length > 0 && !(ventaCobrada && !ventaCobrada.parcial) && (
         <ul className="lista ticket-pagos">
           {detalle.pagos.map((p) => (
             <li key={p.pago_id}>
@@ -217,6 +232,7 @@ export function TicketPos({
             destacado={destacarCobro}
             onCobrar={onCobrarRapido}
             club={detalle?.club}
+            ticketKey={ticketKey}
           />
         )}
       </div>
@@ -235,25 +251,37 @@ export function TicketPos({
   )
 }
 
-function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club }) {
+function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club, ticketKey }) {
   const [medio, setMedio] = useState('efectivo')
   const [monto, setMonto] = useState('')
   const [voucher, setVoucher] = useState('')
   const [mostrarVoucher, setMostrarVoucher] = useState(false)
+  const poolRef = useRef(crearPoolReferencias())
   const saldoEfectivo = saldo !== null && saldo !== undefined ? saldo : totalCarrito
   const valor = monto === '' ? saldoEfectivo : Number(monto)
   const vuelto = medio === 'efectivo' && saldoEfectivo !== null && valor > saldoEfectivo ? valor - saldoEfectivo : 0
-  const puede = valor > 0 && (carritoOSaldo(saldo, totalCarrito))
+  const puede = valor > 0 && carritoOSaldo(saldo, totalCarrito)
+
+  // Nuevo ticket → nuevas referencias (idempotencia fresca).
+  useEffect(() => {
+    poolRef.current.rotarTodas()
+  }, [ticketKey])
 
   useEffect(() => {
     function onTecla(e) {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && e.key !== 'F8' && e.key !== 'F9') return
       if (e.key === 'F8') {
         e.preventDefault()
-        if (!ocupado && puede) onCobrar('efectivo', saldoEfectivo, resolverReferencia('efectivo'))
+        if (!ocupado && puede) {
+          const ref = poolRef.current.obtener('efectivo')
+          onCobrar('efectivo', saldoEfectivo, ref).then((ok) => { if (ok) poolRef.current.rotar('efectivo') })
+        }
       } else if (e.key === 'F9') {
         e.preventDefault()
-        if (!ocupado && puede) onCobrar('tarjeta', saldoEfectivo, resolverReferencia('tarjeta', voucher))
+        if (!ocupado && puede) {
+          const ref = poolRef.current.obtener('tarjeta', voucher)
+          onCobrar('tarjeta', saldoEfectivo, ref).then((ok) => { if (ok) poolRef.current.rotar('tarjeta') })
+        }
       }
     }
     window.addEventListener('keydown', onTecla)
@@ -263,13 +291,15 @@ function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club }
   async function cobrarMedio(m, montoForzado) {
     const mto = montoForzado != null ? montoForzado : valor
     if (!(mto > 0)) return
-    const ref = resolverReferencia(m, m === 'efectivo' ? '' : voucher)
+    const ref = poolRef.current.obtener(m, m === 'efectivo' ? '' : voucher)
     const ok = await onCobrar(m, mto, ref)
     if (ok) {
+      poolRef.current.rotar(m)
       setMonto('')
       setVoucher('')
       setMostrarVoucher(false)
     }
+    // Si falló, se reutiliza la misma ref en el próximo intento (idempotencia).
   }
 
   return (

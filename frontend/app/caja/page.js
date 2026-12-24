@@ -9,7 +9,7 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { cuerpoVinculoCliente } from '../../lib/clientes.js'
-import { resumenTicketRapido } from '../../lib/pos_rapido.js'
+import { cuentaSaldada, esPagoParcial, resumenTicketRapido } from '../../lib/pos_rapido.js'
 import { Turno } from './turno.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { CatalogoPos } from './catalogo_pos.js'
@@ -52,6 +52,8 @@ export default function Caja() {
   const [ventaCobrada, setVentaCobrada] = useState(null)
   const [destacarCobro, setDestacarCobro] = useState(false)
   const [sheetTicket, setSheetTicket] = useState(false)
+  const [paraLlevar, setParaLlevar] = useState(true)
+  const [ticketKey, setTicketKey] = useState(0)
   const buscarRef = useRef(null)
   const sincronizando = useRef(false)
   const flujoRef = useRef(false)
@@ -307,7 +309,10 @@ export default function Caja() {
     let id = cuentaId
     let det = detalle
     if (!id) {
-      const nombre = clienteLocal?.nombre || 'Mostrador'
+      const base = clienteLocal?.nombre || 'Mostrador'
+      const nombre = clienteLocal?.nombre
+        ? base
+        : (paraLlevar ? 'Mostrador · Para llevar' : 'Mostrador · En local')
       id = await abrirCuenta('ordinaria', null, nombre, { silencioso: true })
       if (!id) return null
       // Vincular cliente Club si ya se eligió antes de abrir cuenta.
@@ -353,6 +358,7 @@ export default function Caja() {
   }
 
   async function enviarACocina() {
+    if (flujoRef.current) return false
     flujoRef.current = true
     setOcupado(true)
     try {
@@ -387,6 +393,7 @@ export default function Caja() {
   }
 
   async function cobrarRapido(medio, monto, referencia) {
+    if (flujoRef.current) return false
     flujoRef.current = true
     setOcupado(true)
     setAviso(null)
@@ -397,18 +404,40 @@ export default function Caja() {
       const cuerpo = { medio, monto_clp: monto, referencia_externa: referencia }
       const saldo = det?.saldo_clp
       const vuelto = saldo !== null && saldo !== undefined && medio === 'efectivo' && monto > saldo ? monto - saldo : 0
+      const parcialPrevisto = esPagoParcial(monto, saldo)
 
       if (esLocal(id) || det?.local) {
         cola.encolar('pago', id, cuerpo, undefined, { aplicado: monto - vuelto })
         refrescarCola()
-        setAviso({ tipo: 'ok', texto: `Cobro guardado sin conexión.${vuelto ? ` Vuelto estimado: ${pesos(vuelto)}.` : ''} Se enviará al volver internet.` })
-        setVentaCobrada({
-          vuelto,
-          textoExtra: 'Guardado sin conexión',
-          puedeImprimir: false,
-          detalle: null,
+        const detLocal = detalleLocal(id)
+        const saldoEst = parcialPrevisto && saldo != null ? saldo - monto : 0
+        setAviso({
+          tipo: 'ok',
+          texto: parcialPrevisto
+            ? `Pago parcial guardado sin conexión. Saldo restante estimado ${pesos(saldoEst)}.`
+            : `Cobro guardado sin conexión.${vuelto ? ` Vuelto estimado: ${pesos(vuelto)}.` : ''} Se enviará al volver internet.`,
         })
-        resetTicketMostrador(false)
+        if (parcialPrevisto) {
+          setDetalle(detLocal)
+          setVentaCobrada({
+            parcial: true,
+            vuelto: 0,
+            saldoRestante: saldoEst,
+            textoExtra: 'Guardado sin conexión',
+            puedeImprimir: false,
+            detalle: null,
+          })
+          setSheetTicket(true)
+        } else {
+          setVentaCobrada({
+            vuelto,
+            textoExtra: 'Guardado sin conexión',
+            puedeImprimir: false,
+            detalle: null,
+          })
+          resetTicketMostrador(false)
+          setSheetTicket(true)
+        }
         return true
       }
 
@@ -417,6 +446,9 @@ export default function Caja() {
         `/cafeteria/cuentas/${id}/pagos`,
         cuerpo,
         (d) => {
+          if (d.saldo_clp > 0) {
+            return `Pago parcial registrado. Saldo restante ${pesos(d.saldo_clp)}.`
+          }
           const base = d.cambio_clp ? `Pago registrado. Vuelto: ${pesos(d.cambio_clp)}` : 'Pago registrado.'
           const pts = avisoPuntosGanados(d.fidelizacion)
           return pts ? `${base} ${pts}` : base
@@ -427,15 +459,38 @@ export default function Caja() {
       if (r.encolado) {
         setVentaCobrada({ vuelto, textoExtra: 'Guardado sin conexión', puedeImprimir: false, detalle: null })
         resetTicketMostrador(false)
+        setSheetTicket(true)
         return true
       }
-      // Recargar detalle liquidado para comprobante, luego dejar listo nuevo ticket.
+
       let detFinal = null
       try {
         const rf = await api(`/cafeteria/cuentas/${id}/detalle`)
         if (rf.estado === 200) detFinal = rf.datos
       } catch { /* ok */ }
+
+      const saldoRestante = detFinal?.saldo_clp ?? r.saldo_clp ?? 0
+      const sigueAbierta = detFinal ? !cuentaSaldada(detFinal) : (r.saldo_clp > 0)
       const cambio = r.cambio_clp || vuelto || 0
+
+      if (sigueAbierta) {
+        setCuentaId(id)
+        if (detFinal) setDetalle(detFinal)
+        else await cargarCuenta(id)
+        setCarrito([])
+        setVentaCobrada({
+          parcial: true,
+          vuelto: cambio,
+          saldoRestante,
+          textoExtra: avisoPuntosGanados(r.fidelizacion) || '',
+          puedeImprimir: detFinal ? puedeImprimir(detFinal) : false,
+          detalle: detFinal,
+        })
+        setAviso({ tipo: 'ok', texto: `Pago parcial registrado · Saldo restante ${pesos(saldoRestante)}` })
+        setSheetTicket(true)
+        return true
+      }
+
       setVentaCobrada({
         vuelto: cambio,
         textoExtra: avisoPuntosGanados(r.fidelizacion) || '',
@@ -443,11 +498,12 @@ export default function Caja() {
         detalle: detFinal,
       })
       resetTicketMostrador(false)
+      // Mantener sheet abierto en móvil para poder tocar «Imprimir comprobante».
+      setSheetTicket(true)
       return true
     } finally {
       flujoRef.current = false
       setOcupado(false)
-      setSheetTicket(false)
     }
   }
 
@@ -457,6 +513,7 @@ export default function Caja() {
     setCarrito([])
     setClienteLocal(null)
     setPedidoWeb(null)
+    setTicketKey((k) => k + 1)
     if (limpiarBanner) setVentaCobrada(null)
     if (pestana !== 'mostrador' && pestana !== 'turno') setPestana('mostrador')
   }
@@ -464,6 +521,8 @@ export default function Caja() {
   function nuevoTicket() {
     resetTicketMostrador(true)
     setAviso(null)
+    setSheetTicket(false)
+    setParaLlevar(true)
   }
 
   function quitarLineaCompleta(clave) {
@@ -484,6 +543,30 @@ export default function Caja() {
 
   const localDeMesa = (m) => (enCola.pendientes.find((i) => i.tipo === 'abrir' && i.cuerpo.mesa_id === m.mesa_id) || {}).cuentaRef
   const cuentaDeMesa = (m) => m.cuenta_id || localDeMesa(m)
+
+  /** Al ir a Mostrador: no arrastrar una mesa/pedido web al cobro de mostrador. */
+  function cambiarPestana(id) {
+    setMenuMas(false)
+    setAviso(null)
+    if (id === 'mostrador') {
+      const esMesa = !!cuentaId && !!mesas.find((m) => cuentaDeMesa(m) === cuentaId)
+      const esWeb = !!pedidosWeb.find((p) => p.cuenta_id === cuentaId) || (pedidoWeb && pedidoWeb.cuenta_id === cuentaId)
+      if (esMesa || esWeb || detalle?.mesa_id || detalle?.pedido_web) {
+        if (carrito.length > 0) {
+          const ok = typeof window === 'undefined' || window.confirm('Hay productos sin guardar en el ticket. ¿Descartarlos y abrir Mostrador limpio?')
+          if (!ok) return
+        }
+        setCuentaId('')
+        setDetalle(null)
+        setCarrito([])
+        setPedidoWeb(null)
+        setClienteLocal(null)
+        setVentaCobrada(null)
+        setTicketKey((k) => k + 1)
+      }
+    }
+    setPestana(id)
+  }
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
   const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const sinMesa = [
@@ -504,6 +587,8 @@ export default function Caja() {
   const totalBarra = vista?.saldo_clp ?? vista?.total_clp ?? totalReferencia(carrito)
   const nPedidos = pedidosWeb.length
   const enVenta = pestana === 'mostrador' || pestana === 'mesas' || pestana === 'pedidos'
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
+  const empresaInfo = ambito?.empresa || null
 
   return (
     <>
@@ -546,7 +631,7 @@ export default function Caja() {
               role="tab"
               aria-selected={pestana === id}
               className={pestana === id ? 'primario' : ''}
-              onClick={() => { setPestana(id); setAviso(null); setMenuMas(false) }}
+              onClick={() => cambiarPestana(id)}
             >
               {id === 'pedidos' ? `${nombre} (${nPedidos})` : nombre}
             </button>
@@ -633,7 +718,7 @@ export default function Caja() {
                 carrito={carrito}
                 ocupado={ocupado}
                 cuentaId={cuentaId}
-                mesaNombre={mesaActiva?.nombre}
+                mesaNombre={mesaActiva?.nombre || vista?.mesa_nombre}
                 pedidoCodigo={pedidoActivo?.codigo}
                 clienteLocal={clienteLocal}
                 onClienteLocal={setClienteLocal}
@@ -650,6 +735,12 @@ export default function Caja() {
                 destacarCobro={destacarCobro}
                 sheetAbierto={sheetTicket}
                 onCerrarSheet={() => setSheetTicket(false)}
+                paraLlevar={paraLlevar}
+                onParaLlevar={setParaLlevar}
+                empresa={empresaInfo}
+                sucursalInfo={sucursalInfo}
+                atendidoPor={ambito?.usuario}
+                ticketKey={ticketKey}
               />
             </div>
           </div>

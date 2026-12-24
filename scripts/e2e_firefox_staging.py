@@ -308,6 +308,9 @@ def main() -> int:
             ir(page, FRONT + "/caja", "J5-caja")
             page.wait_for_load_state("networkidle", timeout=20000)
             time.sleep(2)
+            # POS: las mesas viven en la pestaña «Mesas» (Mostrador es el default).
+            page.get_by_role("tab", name=re.compile(r"^Mesas$", re.I)).click()
+            time.sleep(0.5)
             cuerpo = page.inner_text("body")
             comprobar("J5", "La caja muestra las mesas del local", "Mesa 1" in cuerpo or page.locator("button:has-text('Mesa 1')").count() > 0 or page.locator("option:has-text('Mesa 1')").count() > 0, cuerpo[:140].replace("\n", " "))
             capturar(page, "J5-caja-con-mesas")
