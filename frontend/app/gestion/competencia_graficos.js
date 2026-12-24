@@ -235,19 +235,19 @@ export function RadarGeoespacial({ ancla, competidores = [], radioMax = 2000, se
   )
 }
 
-/** Barras apiladas OSINT por competidor + sentimiento. */
+/** Barras apiladas OSINT por competidor / audiencia + sentimiento. */
 export function BarrasOsintCompetidor({ barras = [] }) {
   const w = 520
   const rowH = 36
-  const pad = { t: 8, r: 16, b: 28, l: 110 }
+  const pad = { t: 8, r: 16, b: 28, l: 120 }
   const h = pad.t + pad.b + Math.max(1, barras.length) * rowH
   const innerW = w - pad.l - pad.r
   const maxT = Math.max(1, ...barras.map((b) => b.total || 0))
 
   return (
     <figure className="ci-grafico" data-testid="barras-osint">
-      <figcaption>Señales OSINT por competidor (semana)</figcaption>
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Volumen OSINT por competidor" className="ci-svg">
+      <figcaption>Señales OSINT: audiencia Fadwa y competencia (semana)</figcaption>
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Volumen OSINT por origen" className="ci-svg">
         {barras.length === 0 && (
           <text x={w / 2} y={h / 2} textAnchor="middle" fontSize="12" fill={COLOR.muted}>Aún no hay señales OSINT registradas</text>
         )}
@@ -261,8 +261,9 @@ export function BarrasOsintCompetidor({ barras = [] }) {
             { n: b.promos || 0, c: COLOR.rojo, k: 'promos' },
             { n: b.cambios_precio || 0, c: COLOR.brown, k: 'precios' },
           ]
+          const key = b.competidor_id || b.alcance || `fila-${i}`
           return (
-            <g key={b.competidor_id}>
+            <g key={key}>
               <text x={pad.l - 8} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>{b.competidor}</text>
               {segs.map((s) => {
                 const ww = scale(s.n)

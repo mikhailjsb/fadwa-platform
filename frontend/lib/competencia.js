@@ -476,3 +476,47 @@ export function textoClasificacionEstrategia(clasificacion) {
   return clasificacion || 'Sin clasificación aún'
 }
 
+export const FILTROS_ALCANCE_OSINT = [
+  { id: 'todo', label: 'Todo' },
+  { id: 'audiencia_fadwa', label: 'Audiencia Fadwa' },
+  { id: 'competencia', label: 'Competencia' },
+]
+
+export function textoAlcanceOsint(alcance) {
+  if (alcance === 'audiencia_fadwa') return 'Audiencia Fadwa'
+  if (alcance === 'competencia') return 'Competencia'
+  return 'Todo'
+}
+
+export function queryAlcanceOsint(filtro) {
+  if (filtro === 'audiencia_fadwa' || filtro === 'competencia') return filtro
+  return null
+}
+
+export function filtrarAlertasOsint(alertas = [], filtroAlcance) {
+  if (!filtroAlcance || filtroAlcance === 'todo') return alertas
+  return alertas.filter((a) => (a.alcance || (a.competidor_id ? 'competencia' : 'audiencia_fadwa')) === filtroAlcance)
+}
+
+export function textoTemaAudiencia(tema) {
+  return ({
+    atencion: 'Atención',
+    cafe: 'Café',
+    espera: 'Espera',
+    productos: 'Productos',
+    ambiente: 'Ambiente',
+    precio: 'Precio',
+  })[tema] || tema || '—'
+}
+
+/** Resumen corto del pulso de audiencia para UI. */
+export function resumenPulsoAudiencia(pulso) {
+  if (!pulso) return 'Sin señales de audiencia Fadwa aún'
+  const s = pulso.sentimiento || {}
+  const total = pulso.total_senales || 0
+  if (!total) return 'Sin señales de audiencia Fadwa aún'
+  const temas = (pulso.temas_frecuentes || []).slice(0, 3).map((t) => t.etiqueta || textoTemaAudiencia(t.tema))
+  const base = `${total} señales · +${s.positivo || 0} / ≈${s.neutro || 0} / −${s.negativo || 0}`
+  return temas.length ? `${base} · temas: ${temas.join(', ')}` : base
+}
+

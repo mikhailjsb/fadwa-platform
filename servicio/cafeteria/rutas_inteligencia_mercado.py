@@ -367,10 +367,14 @@ def informe_del_competidor(competidor_id: str, formato: str = Query(default="jso
 
 # ------------------------------------------------------------------ Centro de Alertas OSINT
 class SenalOsintNueva(_Estricto):
-    competidor_id: str = Field(min_length=1, max_length=80)
+    competidor_id: str | None = Field(default=None, max_length=80)
+    alcance: str = Field(default="competencia", pattern="^(audiencia_fadwa|competencia)$")
     texto: str = Field(min_length=3, max_length=8000)
     tipo: str | None = Field(default=None, pattern="^(post|comentario|promocion|cambio_precio|lanzamiento_carta|horario_evento|resena)$")
-    canal: str = Field(default="manual", pattern="^(manual|web_publica|rss|instagram|facebook|google_maps|archivo|observacion)$")
+    canal: str = Field(
+        default="manual",
+        pattern="^(manual|web_publica|rss|instagram|facebook|x|google_maps|archivo|observacion)$",
+    )
     titulo: str = Field(default="", max_length=150)
     enlace: str | None = Field(default=None, max_length=300)
     publicado_en: datetime | None = None
@@ -386,6 +390,7 @@ def osint_alertas(
     tipo: str | None = Query(default=None, pattern="^(post|comentario|promocion|cambio_precio|lanzamiento_carta|horario_evento|resena)$"),
     severidad: str | None = Query(default=None, pattern="^(alta|seguimiento|oportunidad)$"),
     estado: str | None = Query(default=None, pattern="^(nueva|revisada|descartada)$"),
+    alcance: str | None = Query(default=None, pattern="^(audiencia_fadwa|competencia)$"),
     dias: int = Query(default=30, ge=1, le=180),
     limite: int = Query(default=100, ge=1, le=500),
     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
@@ -393,7 +398,7 @@ def osint_alertas(
     with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
         return ac.listar_alertas_osint(
             actor, empresa, competidor_id=competidor_id, tipo=tipo,
-            severidad=severidad, estado=estado, dias=dias, limite=limite,
+            severidad=severidad, estado=estado, alcance=alcance, dias=dias, limite=limite,
         )
 
 
@@ -406,7 +411,7 @@ def osint_registrar_senal(
         return ac.registrar_senal_osint(
             actor, empresa, competidor_id=datos.competidor_id, texto=datos.texto,
             tipo=datos.tipo, canal=datos.canal, titulo=datos.titulo,
-            enlace=datos.enlace, publicado_en=datos.publicado_en,
+            enlace=datos.enlace, publicado_en=datos.publicado_en, alcance=datos.alcance,
         )
 
 
