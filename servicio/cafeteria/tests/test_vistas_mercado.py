@@ -105,6 +105,6 @@ def test_panel_de_fuentes_comparativa_alertas_e_informe_solo_leen_y_avisan(c, su
     with pytest.raises(NoEncontrado):
         v.informe_competidor(ger, EMP, "NO-EXISTE")
     csv = informe_a_csv({**inf, "precios": inf["precios"] + [{"producto": "=HYPERLINK(\"x\")", "variante": None, "precio_clp": 1, "variacion_pct": None, "fecha": "2026-01-01", "confianza": 0.9, "fuente": None}]})
-    assert csv.startswith('"Informe de competidor"') and "'=HYPERLINK" in csv and "\r\n" in csv        # una celda no puede ejecutarse como fórmula
+    assert csv.startswith("\ufeff") and '"Informe de competidor"' in csv and "'=HYPERLINK" in csv and "\r\n" in csv and ";" in csv
     # solo lectura: nada de esto cambió datos
     assert c.execute("SELECT count(*) FROM mi_senales WHERE empresa_id = %s AND competidor_id = %s", (EMP, comp)).fetchone()[0] == 3

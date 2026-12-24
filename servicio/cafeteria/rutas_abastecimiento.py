@@ -63,9 +63,10 @@ def proveedores(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexio
 
 
 @router.get("/{sucursal_id}/ordenes")
-def ordenes(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+def ordenes(sucursal_id: str, recibidas_dias: int = 0, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+    """Órdenes abiertas; con `recibidas_dias` (máx. 120) suma las ya recibidas completas, que aún se pueden facturar."""
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.ordenes_abiertas(actor, empresa, sucursal_id)
+        return a.ordenes_abiertas(actor, empresa, sucursal_id, recibidas_dias=recibidas_dias)
 
 
 @router.get("/{sucursal_id}/pedidos-por-recibir")

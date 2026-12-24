@@ -18,7 +18,7 @@ export const GRUPOS_BODEGA = [
     nombre: 'Compras',
     pestanas: [
       ['pedir', 'Pedir'],
-      ['compras', 'Facturas'],
+      ['compras', 'Órdenes y facturas'],
       ['pagar', 'Pagar'],
       ['precios', 'Precios'],
       ['recibidos', 'Pedidos recibidos'],
@@ -75,7 +75,7 @@ export const AYUDA_BODEGA = {
   recetas: 'Cuánto de cada insumo lleva cada producto y cada tamaño, y qué descuentan los extras. Es lo que la caja descuenta al vender.',
   temperaturas: 'Registro de temperaturas de refrigeración y congelación.',
   pedir: 'Pide a compras lo que falta. Compras lo ve y arma la orden.',
-  compras: 'Facturas y órdenes de compra de los proveedores.',
+  compras: 'Órdenes de compra a proveedores y sus facturas, en el orden del trabajo: ordenar, esperar la mercadería, registrar la factura. Lo que se usa poco está plegado abajo.',
   pagar: 'Pagos a proveedores contra sus facturas.',
   precios: 'Cuánto cuesta cada insumo según las compras; sirve para calcular el costo de las recetas.',
   recibidos: 'Pedidos que ya llegaron y están por cerrar.',

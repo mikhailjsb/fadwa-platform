@@ -1622,8 +1622,8 @@ class CicloComercial(Nucleo):
     def audiencia_csv(self, actor: Actor, empresa_id: str, decision_id: str) -> str:
         datos = self.audiencia(actor, empresa_id, decision_id)
         buf = io.StringIO()
-        w = csv.writer(buf)
-        w.writerow(["nombre", "nivel", "dias_sin_visita", "saldo_puntos", "canal_habilitado"])
+        w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        w.writerow(["Nombre", "Nivel", "Días sin visita", "Saldo puntos", "Canal habilitado"])
         for s in datos["socios"]:
             w.writerow([s["nombre"], s["nivel"], s["dias_sin_visita"], s["saldo_puntos"], s["canal_habilitado"]])
-        return buf.getvalue()
+        return "\ufeff" + buf.getvalue()

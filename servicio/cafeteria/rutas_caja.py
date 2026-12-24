@@ -131,9 +131,10 @@ def corte_x(turno_id: str, formato: str = Query(default="json", pattern="^(json|
     """Corte X (parcial): totales del turno sin cerrarlo. Exportable a CSV/Excel/PDF."""
     with _caja(sesion, conexion) as (c, actor, empresa):
         datos = c.corte(actor, empresa, turno_id, tipo="x")
-    if formato == "json":
-        return datos
-    return _exportar_corte(datos, formato)
+        if formato == "json":
+            return datos
+        return _exportar_corte(datos, formato, conexion=conexion, empresa_id=empresa,
+                               usuario=getattr(sesion, "nombre", None) or actor.usuario_id)
 
 
 @router.get("/turnos/{turno_id}/corte-z")
@@ -142,9 +143,10 @@ def corte_z(turno_id: str, formato: str = Query(default="json", pattern="^(json|
     """Corte Z: documento del cierre de turno (el turno debe estar cerrado)."""
     with _caja(sesion, conexion) as (c, actor, empresa):
         datos = c.corte(actor, empresa, turno_id, tipo="z")
-    if formato == "json":
-        return datos
-    return _exportar_corte(datos, formato)
+        if formato == "json":
+            return datos
+        return _exportar_corte(datos, formato, conexion=conexion, empresa_id=empresa,
+                               usuario=getattr(sesion, "nombre", None) or actor.usuario_id)
 
 
 @router.get("/{sucursal_id}/productos-rapidos")
@@ -161,37 +163,20 @@ def buscar_clientes(sucursal_id: str, q: str = Query(min_length=2, max_length=80
         return c.buscar_clientes(actor, empresa, sucursal_id, q)
 
 
-def _exportar_corte(datos: dict, formato: str):
-    from .exportaciones import respuesta_tabla
+def _exportar_corte(datos: dict, formato: str, *, conexion=None, empresa_id: str | None = None,
+                    usuario: str | None = None):
+    from .documentos_pdf import cargar_identidad
+    from .exportaciones import exportar_corte
 
-    medio = datos.get("por_medio_clp") or {}
-    encabezado = ["Campo", "Valor"]
-    filas = [
-        ["Tipo", datos.get("etiqueta")],
-        ["Sucursal", datos.get("sucursal_id")],
-        ["Caja", datos.get("caja")],
-        ["Fecha de negocio", datos.get("fecha_negocio")],
-        ["Turno", datos.get("turno_id")],
-        ["Estado", datos.get("estado_turno")],
-        ["Abierto por", datos.get("abierto_por")],
-        ["Fondo inicial", datos.get("fondo_inicial_clp")],
-        ["Efectivo", medio.get("efectivo")],
-        ["Tarjeta", medio.get("credito_tarjeta")],
-        ["Transferencia", medio.get("transferencia")],
-        ["Fiado", medio.get("fiado")],
-        ["Ingresos", datos.get("ingresos_clp")],
-        ["Egresos", datos.get("egresos_clp")],
-        ["Retiros", datos.get("retiros_clp")],
-        ["Cantidad de ventas", datos.get("cantidad_ventas")],
-        ["Total ventas", datos.get("total_ventas_clp")],
-        ["Ticket promedio", datos.get("ticket_promedio_clp")],
-        ["Anulaciones / devoluciones", datos.get("anulaciones_devoluciones_clp")],
-        ["Efectivo esperado", datos.get("efectivo_esperado_clp")],
-        ["Efectivo contado", datos.get("efectivo_contado_clp")],
-        ["Diferencia de arqueo", datos.get("diferencia_arqueo_clp")],
-    ]
-    nombre = f"corte_{datos.get('tipo_corte')}_{datos.get('turno_id')}"
-    return respuesta_tabla(nombre, encabezado, filas, formato, titulo=datos.get("etiqueta") or "Corte de caja")
+    identidad = None
+    if conexion is not None and empresa_id:
+        try:
+            identidad = cargar_identidad(
+                conexion, empresa_id, datos.get("sucursal_id"), usuario=usuario,
+            )
+        except LookupError:
+            identidad = None
+    return exportar_corte(datos, formato, identidad=identidad)
 
 
 # ---------------------------------------------------------------- comandos
