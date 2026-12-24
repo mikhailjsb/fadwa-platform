@@ -160,6 +160,22 @@ class RadarComercial(Nucleo):
             total += Decimal(cantidad) * Decimal(costo)
         return _entero(total)
 
+    def _costo_variante(self, empresa_id: str, producto_id: str, version: int, variante_id: str) -> int | None:
+        """Costo de receta de un tamaño: su receta vigente; si no tiene propia, la base del producto (igual que la caja al descontar)."""
+        lineas = self.c.execute(
+            "SELECT r.insumo_id, r.cantidad FROM receta_variante_lineas r WHERE r.empresa_id = %s AND r.producto_id = %s AND r.variante_id = %s "
+            "AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id "
+            "AND x.variante_id = r.variante_id)", (empresa_id, producto_id, variante_id)).fetchall()
+        if not lineas:
+            return self._costo_producto(empresa_id, producto_id, version)
+        total = Decimal(0)
+        for insumo_id, cantidad in lineas:
+            costo = lotes.costo_vigente(self.c, empresa_id, insumo_id)
+            if costo is None:
+                return None
+            total += Decimal(cantidad) * Decimal(costo)
+        return _entero(total)
+
     def _carta_y_ventas(self, empresa_id: str, sucursal_id: str, dias: int = DIAS_VENTAS) -> list[dict]:
         """Productos de la carta con precio, costo de receta y unidades vendidas en el POS."""
         desde = datetime.now(ZONA) - timedelta(days=dias)
@@ -181,23 +197,43 @@ class RadarComercial(Nucleo):
         tasa_iva = iva.tasa(self.c)
         for pid, nombre, version, precio, unidades in filas:
             costo = self._costo_producto(empresa_id, pid, version)
+            vars_ = []
+            for vid, vnombre, vprecio in self.c.execute(
+                    "SELECT id, name, precio_clp FROM producto_variantes "
+                    "WHERE empresa_id = %s AND producto_id = %s AND activo ORDER BY orden, id",
+                    (empresa_id, pid)).fetchall():
+                vcosto = self._costo_variante(empresa_id, pid, version, vid)
+                vneto = iva.neto_desde_precio(int(vprecio), tasa_iva) if vprecio else 0
+                vunidades = self.c.execute(
+                    "SELECT COALESCE(sum(l.cantidad), 0) FROM lineas_cuenta l "
+                    "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
+                    "WHERE l.empresa_id = %s AND l.producto_id = %s AND l.variante_id = %s "
+                    "AND cu.sucursal_id = %s AND cu.estado = 'liquidada' AND cu.modalidad <> 'credito' "
+                    "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s", (empresa_id, pid, vid, sucursal_id, desde)).fetchone()[0]
+                vmargen = (vneto - vcosto) if vcosto is not None else None
+                vars_.append({"variante_id": vid, "nombre": vnombre, "precio_clp": vprecio, "precio_neto_clp": vneto,
+                              "costo_receta_clp": vcosto, "margen_clp": vmargen,
+                              "margen_pct": round(vmargen * 100 / vneto, 1) if vmargen is not None and vneto else None,
+                              "unidades_vendidas": int(vunidades)})
+            if vars_:
+                # Con tamaños, la caja cobra y descuenta por tamaño: el producto es el promedio de sus tamaños ponderado por lo que se vendió
+                # (partes iguales si aún no hay ventas). Nunca el precio y la receta base, que ya no son lo que se vende.
+                pesos = [v["unidades_vendidas"] for v in vars_]
+                if not sum(pesos):
+                    pesos = [1] * len(vars_)
+                total_p = sum(pesos)
+                precio = int(round(sum(v["precio_clp"] * w for v, w in zip(vars_, pesos)) / total_p))
+                costo = (int(round(sum(v["costo_receta_clp"] * w for v, w in zip(vars_, pesos)) / total_p))
+                         if all(v["costo_receta_clp"] is not None for v in vars_) else None)
             # El precio de carta incluye IVA y ese IVA es del fisco: el margen real es el precio NETO menos el costo de receta.
             neto = iva.neto_desde_precio(int(precio), tasa_iva) if precio else 0
             margen = (neto - costo) if costo is not None else None
             margen_pct = round(margen * 100 / neto, 1) if costo is not None and neto else None
-            vars_ = [
-                {"variante_id": r[0], "nombre": r[1], "precio_clp": r[2]}
-                for r in self.c.execute(
-                    "SELECT id, name, precio_clp FROM producto_variantes "
-                    "WHERE empresa_id = %s AND producto_id = %s AND activo ORDER BY orden, id",
-                    (empresa_id, pid),
-                ).fetchall()
-            ]
             salida.append({
                 "producto_id": pid, "nombre": nombre, "version": version,
                 "precio_clp": precio, "precio_neto_clp": neto, "costo_receta_clp": costo,
                 "margen_clp": margen, "margen_pct": margen_pct,
-                "unidades_vendidas": int(unidades), "variantes": vars_,
+                "unidades_vendidas": int(unidades), "variantes": vars_, "tiene_tamanos": bool(vars_),
                 "clave": _plano(nombre),
             })
         return salida

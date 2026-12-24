@@ -56,8 +56,8 @@ extra, las ventas ya hechas no cambian. Un extra desactivado o no habilitado par
 Son límites reales, no detalles:
 1. **Extras con receta propia**: ya cobran y descuentan (ver sección de extras) y se definen en Bodega → «Recetas y extras», igual que la receta de cada tamaño.
    Un «sin azúcar» sin receta propia solo cobra (o se escribe en la observación).
-2. **Margen y costo por tamaño** en el Radar y en la ingeniería de menú: usan el precio y la receta base del producto. Con tamaños, esos márgenes son
-   aproximados hasta que se calculen por variante.
+2. **Margen por tamaño**: el Radar y la ingeniería de menú ya calculan costo y margen de cada tamaño; el producto es el promedio ponderado por lo vendido.
+   Las propuestas de precio no se hacen para productos con tamaños (se decide por tamaño). Los **extras** todavía no entran en el costo.
 3. **Sub-recetas** (por ejemplo el café ya preparado o una masa): hoy cada receta lleva sus insumos directos.
 4. **Mermas de preparación** (lo que se pierde al cortar o moler): la receta es la cantidad que va en el producto, no la que se compra.
 5. Un **pedido de la web** descuenta por tamaño igual que el mostrador (probado). Como en la caja, si falta stock el pedido igual entra (D-04) y la diferencia queda a la vista.
