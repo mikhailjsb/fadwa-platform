@@ -9,7 +9,7 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { cuerpoVinculoCliente } from '../../lib/clientes.js'
-import { cuentaSaldada, esPagoParcial, resumenTicketRapido } from '../../lib/pos_rapido.js'
+import { cuentaSaldada, decisionTicketTrasCobroOffline, resumenTicketRapido } from '../../lib/pos_rapido.js'
 import { Turno } from './turno.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { CatalogoPos } from './catalogo_pos.js'
@@ -57,6 +57,7 @@ export default function Caja() {
   const buscarRef = useRef(null)
   const sincronizando = useRef(false)
   const flujoRef = useRef(false)
+  const cambiarPestanaRef = useRef(() => {})
 
   useEffect(() => {
     if (!ambito || !sucursal || typeof window === 'undefined') return
@@ -176,13 +177,13 @@ export default function Caja() {
     }
   }, [sucursal, cuentaId, cargarSucursal, cargarCuenta])
 
-  // Atajos globales F2 / F4 / Esc.
+  // Atajos globales F2 / F4 / Esc. F2 usa cambiarPestana para no arrastrar mesa/pedido web.
   useEffect(() => {
     function onTecla(e) {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !['F2', 'F4', 'Escape'].includes(e.key)) return
       if (e.key === 'F2') {
         e.preventDefault()
-        setPestana('mostrador')
+        cambiarPestanaRef.current('mostrador')
         setTimeout(() => buscarRef.current?.focus(), 0)
       } else if (e.key === 'F4') {
         e.preventDefault()
@@ -404,40 +405,11 @@ export default function Caja() {
       const cuerpo = { medio, monto_clp: monto, referencia_externa: referencia }
       const saldo = det?.saldo_clp
       const vuelto = saldo !== null && saldo !== undefined && medio === 'efectivo' && monto > saldo ? monto - saldo : 0
-      const parcialPrevisto = esPagoParcial(monto, saldo)
 
       if (esLocal(id) || det?.local) {
         cola.encolar('pago', id, cuerpo, undefined, { aplicado: monto - vuelto })
         refrescarCola()
-        const detLocal = detalleLocal(id)
-        const saldoEst = parcialPrevisto && saldo != null ? saldo - monto : 0
-        setAviso({
-          tipo: 'ok',
-          texto: parcialPrevisto
-            ? `Pago parcial guardado sin conexión. Saldo restante estimado ${pesos(saldoEst)}.`
-            : `Cobro guardado sin conexión.${vuelto ? ` Vuelto estimado: ${pesos(vuelto)}.` : ''} Se enviará al volver internet.`,
-        })
-        if (parcialPrevisto) {
-          setDetalle(detLocal)
-          setVentaCobrada({
-            parcial: true,
-            vuelto: 0,
-            saldoRestante: saldoEst,
-            textoExtra: 'Guardado sin conexión',
-            puedeImprimir: false,
-            detalle: null,
-          })
-          setSheetTicket(true)
-        } else {
-          setVentaCobrada({
-            vuelto,
-            textoExtra: 'Guardado sin conexión',
-            puedeImprimir: false,
-            detalle: null,
-          })
-          resetTicketMostrador(false)
-          setSheetTicket(true)
-        }
+        aplicarCobroOffline({ id, local: true, monto, saldo, vuelto })
         return true
       }
 
@@ -457,9 +429,8 @@ export default function Caja() {
       )
       if (!r) return false
       if (r.encolado) {
-        setVentaCobrada({ vuelto, textoExtra: 'Guardado sin conexión', puedeImprimir: false, detalle: null })
-        resetTicketMostrador(false)
-        setSheetTicket(true)
+        // Misma regla que cuenta local: pago parcial no resetea el ticket.
+        aplicarCobroOffline({ id, local: false, monto, saldo, vuelto })
         return true
       }
 
@@ -505,6 +476,44 @@ export default function Caja() {
       flujoRef.current = false
       setOcupado(false)
     }
+  }
+
+  /** Cobro encolado/offline: parcial mantiene cuenta; total resetea el ticket. */
+  function aplicarCobroOffline({ id, local, monto, saldo, vuelto }) {
+    const decision = decisionTicketTrasCobroOffline({ monto, saldoAntes: saldo, vuelto })
+    if (decision.parcial) {
+      if (local) setDetalle(detalleLocal(id))
+      else {
+        setCuentaId(id)
+        setCarrito([])
+      }
+      setVentaCobrada({
+        parcial: true,
+        vuelto: 0,
+        saldoRestante: decision.saldoRestante,
+        textoExtra: 'Guardado sin conexión',
+        puedeImprimir: false,
+        detalle: null,
+      })
+      setAviso({
+        tipo: 'ok',
+        texto: `Pago parcial guardado sin conexión. Saldo restante estimado ${pesos(decision.saldoRestante)}.`,
+      })
+      setSheetTicket(true)
+      return
+    }
+    setVentaCobrada({
+      vuelto: decision.vuelto,
+      textoExtra: 'Guardado sin conexión',
+      puedeImprimir: false,
+      detalle: null,
+    })
+    setAviso({
+      tipo: 'ok',
+      texto: `Cobro guardado sin conexión.${decision.vuelto ? ` Vuelto estimado: ${pesos(decision.vuelto)}.` : ''} Se enviará al volver internet.`,
+    })
+    resetTicketMostrador(false)
+    setSheetTicket(true)
   }
 
   function resetTicketMostrador(limpiarBanner = true) {
@@ -567,6 +576,7 @@ export default function Caja() {
     }
     setPestana(id)
   }
+  cambiarPestanaRef.current = cambiarPestana
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
   const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const sinMesa = [

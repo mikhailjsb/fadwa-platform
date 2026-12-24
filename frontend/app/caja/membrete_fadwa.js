@@ -17,7 +17,7 @@ export function MembreteFadwa({
   meta = {},
 }) {
   const razon = empresa?.razon_social || 'Cafetería Fadwa'
-  const rut = empresa?.rut ? formatearRut(empresa.rut) : null
+  const rut = formatearRut(empresa?.rut) // '' si es relleno o inválido → se omite
   const localNombre = sucursal?.nombre || ''
   const localidad = sucursal?.localidad || ''
   const localLinea = [localNombre, localidad].filter(Boolean).join(' · ')

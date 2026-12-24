@@ -136,6 +136,19 @@ export function esPagoParcial(monto, saldo) {
 }
 
 /**
+ * Decisión de UI tras un cobro guardado sin conexión / encolado:
+ * el pago parcial no resetea el ticket; el cobro total sí.
+ */
+export function decisionTicketTrasCobroOffline({ monto, saldoAntes, vuelto = 0 } = {}) {
+  const parcial = esPagoParcial(monto, saldoAntes)
+  if (parcial) {
+    const resto = Math.max(0, Number(saldoAntes) - Number(monto))
+    return { resetear: false, parcial: true, saldoRestante: resto, vuelto: 0 }
+  }
+  return { resetear: true, parcial: false, saldoRestante: 0, vuelto: Number(vuelto) || 0 }
+}
+
+/**
  * Desglose de IVA incluido (19 % Chile): neto = round(total/1.19), IVA = total − neto.
  * Solo presentación del comprobante; el servicio no cambia.
  */
@@ -145,10 +158,18 @@ export function desgloseIva(totalClp) {
   return { total_clp: total, neto_clp: neto, iva_clp: total - neto }
 }
 
-/** RUT chileno legible: `76.000.009-7`. */
+/**
+ * RUT chileno legible: `76.000.009-7`.
+ * Devuelve '' si es relleno de migración (`pendiente-…`, `sintetico-…`) o no cumple
+ * formato chileno (7–8 dígitos + DV 0-9/K), para omitir la línea en el membrete.
+ */
 export function formatearRut(rut) {
-  const raw = String(rut || '').trim().toUpperCase().replace(/[^0-9K]/g, '')
-  if (raw.length < 2) return String(rut || '')
+  const original = String(rut || '').trim()
+  if (!original) return ''
+  const lower = original.toLowerCase()
+  if (lower.startsWith('pendiente-') || lower.startsWith('sintetico-') || lower.startsWith('sintético-')) return ''
+  const raw = original.toUpperCase().replace(/[^0-9K]/g, '')
+  if (!/^[0-9]{7,8}[0-9K]$/.test(raw)) return ''
   const cuerpo = raw.slice(0, -1)
   const dv = raw.slice(-1)
   const conPuntos = cuerpo.replace(/\B(?=(\d{3})+(?!\d))/g, '.')

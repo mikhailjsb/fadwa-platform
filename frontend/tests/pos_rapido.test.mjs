@@ -11,6 +11,7 @@ import {
   estadoPedidoWebLegible,
   cuentaSaldada,
   esPagoParcial,
+  decisionTicketTrasCobroOffline,
   desgloseIva,
   formatearRut,
   origenDocumento,
@@ -126,6 +127,23 @@ test('cuentaSaldada y esPagoParcial: no resetear ticket si queda saldo', () => {
   assert.equal(esPagoParcial(1000, null), false)
 })
 
+test('decisionTicketTrasCobroOffline: parcial no resetea; total sí', () => {
+  assert.deepEqual(
+    decisionTicketTrasCobroOffline({ monto: 2000, saldoAntes: 5000, vuelto: 0 }),
+    { resetear: false, parcial: true, saldoRestante: 3000, vuelto: 0 },
+  )
+  assert.deepEqual(
+    decisionTicketTrasCobroOffline({ monto: 5000, saldoAntes: 5000, vuelto: 0 }),
+    { resetear: true, parcial: false, saldoRestante: 0, vuelto: 0 },
+  )
+  assert.deepEqual(
+    decisionTicketTrasCobroOffline({ monto: 6000, saldoAntes: 5000, vuelto: 1000 }),
+    { resetear: true, parcial: false, saldoRestante: 0, vuelto: 1000 },
+  )
+  // Sin saldo conocido (p. ej. detalle incompleto): no tratar como parcial.
+  assert.equal(decisionTicketTrasCobroOffline({ monto: 2000, saldoAntes: null }).resetear, true)
+})
+
 test('desgloseIva: neto + IVA 19 % incluido = total', () => {
   assert.deepEqual(desgloseIva(1190), { total_clp: 1190, neto_clp: 1000, iva_clp: 190 })
   assert.deepEqual(desgloseIva(0), { total_clp: 0, neto_clp: 0, iva_clp: 0 })
@@ -133,9 +151,20 @@ test('desgloseIva: neto + IVA 19 % incluido = total', () => {
   assert.equal(d.neto_clp + d.iva_clp, d.total_clp)
 })
 
-test('formatearRut y origenDocumento', () => {
+test('formatearRut omite relleno e inválidos; formatea RUT chileno', () => {
   assert.equal(formatearRut('76000009-7'), '76.000.009-7')
   assert.equal(formatearRut('76.000.009-7'), '76.000.009-7')
+  assert.equal(formatearRut('1234567-K'), '1.234.567-K')
+  assert.equal(formatearRut('pendiente-local-1'), '')
+  assert.equal(formatearRut('sintetico-empresa-x'), '')
+  assert.equal(formatearRut('sintético-empresa-x'), '')
+  assert.equal(formatearRut('no-es-rut'), '')
+  assert.equal(formatearRut('123'), '')
+  assert.equal(formatearRut(''), '')
+  assert.equal(formatearRut(null), '')
+})
+
+test('origenDocumento', () => {
   assert.equal(origenDocumento({ mesaNombre: '3' }), 'Mesa 3')
   assert.equal(origenDocumento({ pedidoCodigo: 'AB12C' }), 'Pedido web #AB12C')
   assert.equal(origenDocumento({ paraLlevar: true }), 'Para llevar')
