@@ -107,7 +107,7 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
           <button onClick={() => window.print()} disabled={!historial || !historial.length}>Imprimir</button>
           <a className="enlace" href={urlApi(`${BASE}/${sucursal}/temperaturas.csv?${consulta}`)} download>Descargar planilla</a>
         </div>
-        <div className="solo-imprimir membrete-fadwa">
+        <div className="solo-imprimir membrete-fadwa-doc">
           <div className="membrete-cabecera">
             <img src="/insignia-96.png" alt="Cafetería Fadwa" width={56} height={56} />
             <div>

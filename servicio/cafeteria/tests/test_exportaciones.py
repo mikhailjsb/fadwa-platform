@@ -8,9 +8,17 @@ from pathlib import Path
 import pypdfium2 as pdfium
 from openpyxl import load_workbook
 
-from servicio.cafeteria.documentos_pdf import IdentidadDocumento, documento_tabla_pdf
+from servicio.cafeteria.documentos_pdf import (
+    IdentidadDocumento,
+    documento_tabla_pdf,
+    normalizar_razon_social,
+    normalizar_rut,
+)
 from servicio.cafeteria.exportaciones import (
+    _es_sumable,
+    _parece_moneda,
     celda,
+    exportar_corte,
     planilla_csv,
     planilla_pdf,
     planilla_xlsx,
@@ -177,6 +185,74 @@ def test_xlsx_vacio_mensaje():
     plano = " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
     assert "Sin movimientos registrados en el período consultado" in plano
     assert IDENTIDAD.razon_social in plano
+
+
+def test_normaliza_rut_y_razon_relleno():
+    assert normalizar_razon_social("Empresa pendiente XYZ") == "Cafetería Fadwa"
+    assert normalizar_razon_social("") == "Cafetería Fadwa"
+    assert normalizar_razon_social("Cafetería Fadwa SpA") == "Cafetería Fadwa SpA"
+    assert normalizar_rut("pendiente-abc") == ""
+    assert normalizar_rut("sintetico-1") == ""
+    assert normalizar_rut("76.123.456-7") == "76.123.456-7"
+    assert normalizar_rut("76123456-7") == "76123456-7"
+    assert normalizar_rut("123") == ""
+
+
+def test_cantidad_de_ventas_no_es_moneda_ni_suma_precio_unitario():
+    assert _parece_moneda("Cantidad de ventas") is False
+    assert _parece_moneda("Ventas netas ($)") is True
+    assert _es_sumable("Último precio") is False
+    assert _es_sumable("Costo unitario") is False
+    assert _es_sumable("Valor Bodega") is True
+    assert _es_sumable("Valor total") is True
+    assert _es_sumable("Bodega") is True
+
+    datos = {
+        "tipo_corte": "x", "etiqueta": "Corte X (parcial)", "turno_id": "T1",
+        "sucursal_id": "A", "caja": "Caja 1", "estado_turno": "abierto",
+        "fecha_negocio": "2026-12-24", "abierto_por": "Ana",
+        "fondo_inicial_clp": 50000,
+        "por_medio_clp": {"efectivo": 1000, "debito": 0, "credito_tarjeta": 0,
+                          "transferencia": 0, "fiado": 0},
+        "ingresos_clp": 0, "egresos_clp": 0, "retiros_clp": 0,
+        "cantidad_ventas": 57, "total_ventas_clp": 10000, "ticket_promedio_clp": 175,
+        "anulaciones_devoluciones_clp": 0, "efectivo_esperado_clp": 51000,
+        "efectivo_contado_clp": None, "diferencia_arqueo_clp": None,
+    }
+    r = exportar_corte(datos, "xlsx", identidad=IDENTIDAD)
+    wb = load_workbook(io.BytesIO(r.body))
+    ws = wb.active
+    # Busca la fila «Cantidad de ventas» y verifica que el valor sea 57 sin formato $.
+    encontrado = False
+    for row in ws.iter_rows(min_row=1, max_row=40):
+        if row[0].value == "Cantidad de ventas":
+            assert row[1].value == 57
+            fmt = (row[1].number_format or "").lower()
+            assert "$" not in fmt
+            encontrado = True
+            break
+    assert encontrado
+
+
+def test_inventario_15_cols_sin_cortar_montos_en_pdf():
+    """15 columnas reales de inventario: montos y encabezados no se parten a mitad."""
+    enc = [
+        "Código", "Producto", "Unidad", "Bodega", "Cocina", "Total",
+        "No apto (vencido o bloqueado)", "Mínimo", "Contenido del envase",
+        "Última recepción", "Próximo vencimiento",
+        "Último precio", "Valor Bodega", "Valor Cocina", "Valor total",
+    ]
+    filas = [[
+        "I-001", "Café Árabe", "kg", 10, 5, 15, 0, 8, 1,
+        "20-12-2026", "20-06-2027", 4200, 12600, 500, 13100,
+    ] for _ in range(5)]
+    r = documento_tabla_pdf("inv15", "Inventario", enc, filas, identidad=IDENTIDAD)
+    txt = _texto_pdf(r.body)
+    assert "$12.600" in txt or "12.600" in txt
+    assert "Mínimo" in txt
+    assert "Valor Bodega" in txt or ("Valor" in txt and "Bodega" in txt)
+    assert "Mínim" not in txt.replace("Mínimo", "")  # no fragmento suelto
+    assert "CafØ" not in txt
 
 
 def test_seis_documentos_pdf_y_extraccion_utf8(tmp_path: Path | None = None):

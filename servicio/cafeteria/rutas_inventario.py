@@ -194,7 +194,7 @@ def kardex(sucursal_id: str, insumo_id: str, desde: str | None = Query(default=N
     return respuesta_tabla(
         f"kardex_{insumo_id}_{inicio}_{fin}", encabezado, filas, formato,
         titulo=f"Kardex · {datos['nombre']}", hoja="Kardex",
-        identidad=identidad, periodo=periodo, glosa=glosa, orientacion="portrait",
+        identidad=identidad, periodo=periodo, glosa=glosa, orientacion=None,
         mensaje_vacio="Sin movimientos registrados en el período consultado",
         totales=False,
     )

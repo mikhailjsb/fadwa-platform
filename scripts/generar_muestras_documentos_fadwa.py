@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Genera PDFs/XLSX de muestra y PNG de páginas en /opt/cursor/artifacts/documentos-fadwa/."""
+"""Genera PDFs/XLSX de muestra y PNG de páginas en /opt/cursor/artifacts/documentos-fadwa/.
+
+Usa las columnas REALES de Inventario (15), Movimientos (16) y Kardex (9).
+"""
 from __future__ import annotations
 
 import io
@@ -29,14 +32,27 @@ IDENTIDAD = IdentidadDocumento(
 
 TILDES = ["Café Árabe", "Champiñón", "Aliños", "Acompañamiento"]
 
+# Columnas reales (con costos) — Inventario 15 cols, Movimientos 16, Kardex 9/10
+ENC_INV = [
+    "Código", "Producto", "Unidad", "Bodega", "Cocina", "Total",
+    "No apto (vencido o bloqueado)", "Mínimo", "Contenido del envase",
+    "Última recepción", "Próximo vencimiento",
+    "Último precio", "Valor Bodega", "Valor Cocina", "Valor total",
+]
+ENC_MOV = [
+    "N°", "Fecha", "Hora", "Producto", "Ubicación", "Movimiento", "Cantidad", "Unidad",
+    "Saldo en la ubicación", "Origen", "Destino", "Motivo o documento", "Usuario",
+    "Traslado", "Lote", "Costo unitario",
+]
+ENC_KARDEX = ["Fecha", "Hora", "Tipo", "Cantidad", "Saldo", "Ubicación", "Referencia", "Motivo", "Usuario"]
+
 
 def pdf_a_png(pdf_bytes: bytes, prefijo: str) -> list[Path]:
-    doc = pdfium.PdfDocument(pdf_bytes)
+    doc = pdfium.PdfDocument(io.BytesIO(pdf_bytes))
     rutas = []
     for i in range(len(doc)):
         page = doc[i]
-        bitmap = page.render(scale=2)
-        pil = bitmap.to_pil()
+        pil = page.render(scale=2).to_pil()
         dest = OUT / f"{prefijo}_p{i + 1}.png"
         pil.save(dest, "PNG")
         rutas.append(dest)
@@ -45,60 +61,55 @@ def pdf_a_png(pdf_bytes: bytes, prefijo: str) -> list[Path]:
 
 
 def main() -> None:
-    # 1) Inventario (>100 filas, tildes)
-    enc_inv = ["Código", "Producto", "Bodega", "Cocina", "Total", "Valor Bodega", "Valor Cocina", "Valor total"]
+    # 1) Inventario 15 columnas reales, >100 filas, tildes
     filas_inv = []
     for i in range(110):
         filas_inv.append([
-            f"I-{i + 1:03d}", TILDES[i % 4] + f" {i + 1}",
-            10 + i, 5, 15 + i, (10 + i) * 100, 500, (15 + i) * 100,
+            f"I-{i + 1:03d}", TILDES[i % 4] + f" {i + 1}", "kg",
+            10 + i, 5, 15 + i, 0, 8, 1,
+            "20-12-2026", "20-06-2027",
+            4200, (10 + i) * 100, 500, (15 + i) * 100 + 500,
         ])
     pdf_inv = documento_tabla_pdf(
-        "inventario", "Inventario", enc_inv, filas_inv, identidad=IDENTIDAD,
+        "inventario", "Inventario", ENC_INV, filas_inv, identidad=IDENTIDAD,
         glosa=[("Insumos", "110"), ("Bajo mínimo", "3"), ("No aptos", "1"), ("Valorización", "$1.265.500")],
-        orientacion="landscape",
+        orientacion=None,
     )
     (OUT / "inventario.pdf").write_bytes(pdf_inv.body)
     pdf_a_png(pdf_inv.body, "inventario")
-
     xlsx_inv = planilla_xlsx(
-        "inventario", enc_inv, filas_inv, hoja="Inventario", titulo="Inventario",
+        "inventario", ENC_INV, filas_inv, hoja="Inventario", titulo="Inventario",
         identidad=IDENTIDAD, glosa=[("Insumos", "110")],
     )
     (OUT / "inventario.xlsx").write_bytes(xlsx_inv.body)
 
-    # 2) Movimientos
-    enc_mov = ["N°", "Fecha", "Hora", "Producto", "Ubicación", "Movimiento", "Cantidad", "Unidad",
-               "Saldo", "Origen", "Destino", "Motivo", "Usuario", "Traslado", "Lote", "Costo unitario"]
+    # 2) Movimientos 16 columnas
     filas_mov = [
         [1, "24-12-2026", "09:15", "Café Árabe", "Bodega", "Compra recibida", 25, "kg", 25, "", "", "Guía 12", "Ana", "", "L1", 4200],
-        [2, "24-12-2026", "10:00", "Champiñón", "Cocina", "Traslado", 2, "kg", 8, "Bodega", "Cocina", "", "Luis", "T1", "L2", 1800],
-        [3, "24-12-2026", "11:30", "Aliños", "Cocina", "Venta", -0.2, "kg", 1.5, "", "", "Receta", "POS", "", "L3", 900],
+        [2, "24-12-2026", "10:00", "Champiñón", "Cocina", "Traslado", 2, "kg", 8, "Bodega", "Cocina", "Nota cocina", "Luis", "T1", "L2", 1800],
+        [3, "24-12-2026", "11:30", "Aliños", "Cocina", "Venta", -0.2, "kg", 1.5, "", "", "Receta Acompañamiento", "POS", "", "L3", 900],
     ]
     pdf_mov = documento_tabla_pdf(
-        "movimientos", "Movimientos", enc_mov, filas_mov, identidad=IDENTIDAD,
-        periodo="2026-12-01 a 2026-12-24", glosa=[("Movimientos", "3")], orientacion="landscape",
+        "movimientos", "Movimientos", ENC_MOV, filas_mov, identidad=IDENTIDAD,
+        periodo="2026-12-01 a 2026-12-24", glosa=[("Movimientos", "3")], orientacion=None,
     )
     (OUT / "movimientos.pdf").write_bytes(pdf_mov.body)
     pdf_a_png(pdf_mov.body, "movimientos")
 
-    # 3) Kardex vacío (caso staging)
-    enc_k = ["Fecha", "Hora", "Tipo", "Cantidad", "Saldo", "Ubicación", "Referencia", "Motivo", "Usuario"]
+    # 3) Kardex vacío + lleno (9 cols → landscape automático)
     pdf_k = documento_tabla_pdf(
-        "kardex_vacio", "Kardex · Champiñón", enc_k, [],
+        "kardex_vacio", "Kardex · Champiñón", ENC_KARDEX, [],
         identidad=IDENTIDAD, periodo="2026-11-24 a 2026-12-24",
         glosa=[("Insumo", "Champiñón"), ("Unidad", "kg"), ("Saldo inicial", "0"), ("Saldo final", "0")],
         mensaje_vacio="Sin movimientos registrados en el período consultado",
-        orientacion="portrait",
     )
     (OUT / "kardex_vacio.pdf").write_bytes(pdf_k.body)
     pngs = pdf_a_png(pdf_k.body, "kardex_vacio")
-    # Alias pedido explícitamente
     if pngs:
         (OUT / "kardex_vacio.png").write_bytes(pngs[0].read_bytes())
 
     xlsx_k = planilla_xlsx(
-        "kardex", enc_k, [], hoja="Kardex", titulo="Kardex · Champiñón",
+        "kardex", ENC_KARDEX, [], hoja="Kardex", titulo="Kardex · Champiñón",
         identidad=IDENTIDAD, periodo="2026-11-24 a 2026-12-24",
         glosa=[("Insumo", "Champiñón"), ("Saldo inicial", "0")],
         mensaje_vacio="Sin movimientos registrados en el período consultado",
@@ -106,16 +117,14 @@ def main() -> None:
     )
     (OUT / "kardex.xlsx").write_bytes(xlsx_k.body)
 
-    # Kardex con filas (tildes)
     filas_k = [
         ["24-12-2026", "09:00", "Compra / entrada", 5, 5, "Bodega", "R1", "Guía", "Ana"],
         ["24-12-2026", "12:00", "Venta / receta", -1, 4, "Cocina", "S1", "Café Árabe", "POS"],
     ]
     pdf_k2 = documento_tabla_pdf(
-        "kardex", "Kardex · Café Árabe", enc_k, filas_k, identidad=IDENTIDAD,
+        "kardex", "Kardex · Café Árabe", ENC_KARDEX, filas_k, identidad=IDENTIDAD,
         periodo="2026-12-01 a 2026-12-24",
         glosa=[("Insumo", "Café Árabe"), ("Saldo inicial", "0"), ("Saldo final", "4")],
-        orientacion="portrait",
     )
     (OUT / "kardex.pdf").write_bytes(pdf_k2.body)
     pdf_a_png(pdf_k2.body, "kardex")
@@ -144,6 +153,11 @@ def main() -> None:
     (OUT / "corte_z.pdf").write_bytes(pdf_z.body)
     pdf_a_png(pdf_z.body, "corte_z")
 
+    # Corte X Excel: Cantidad de ventas NO debe ser moneda
+    from servicio.cafeteria.exportaciones import exportar_corte
+    xlsx_corte = exportar_corte(datos_corte, "xlsx", identidad=IDENTIDAD)
+    (OUT / "corte_x.xlsx").write_bytes(xlsx_corte.body)
+
     # 6) Ventas y márgenes
     enc_v = ["Posición", "Código", "Producto", "Estación", "Unidades netas",
              "Ventas netas ($)", "Costo histórico ($)", "Margen contribución ($)"]
@@ -161,49 +175,36 @@ def main() -> None:
     (OUT / "ventas_margenes.pdf").write_bytes(pdf_v.body)
     pdf_a_png(pdf_v.body, "ventas_margenes")
 
-    # Intentar LibreOffice para revisar xlsx visualmente
+    # LibreOffice si está disponible
     soffice = None
     for cand in ("soffice", "libreoffice"):
         if subprocess.run(["which", cand], capture_output=True).returncode == 0:
             soffice = cand
             break
     if soffice:
-        for nombre in ("inventario", "kardex"):
-            xlsx = OUT / f"{nombre}.xlsx"
-            subprocess.run(
-                [soffice, "--headless", "--convert-to", "pdf", "--outdir", str(OUT), str(xlsx)],
-                check=False, capture_output=True,
-            )
-            pdf_conv = OUT / f"{nombre}.pdf"
-            # No sobrescribir PDFs nativos: renombrar conversión
-            conv = OUT / f"{nombre}_desde_xlsx.pdf"
-            generado = OUT / f"{nombre}.pdf"
-            # inventario.pdf ya existe (nativo); la conversión de xlsx puede chocar.
-            # Buscar el más reciente si LibreOffice escribió encima — guardamos copia aparte.
-            if (OUT / f"{nombre}.pdf").exists():
-                # Re-generar nativo si fue pisado: para inventario/kardex regeneramos PNG desde xlsx via pdfium si existe
-                pass
-            # Convertir PDF resultante de xlsx si LibreOffice creó uno con nombre del xlsx
-            # Mejor: convertir a un directorio temporal
         tmp = OUT / "_xlsx_pdf"
         tmp.mkdir(exist_ok=True)
-        for nombre in ("inventario", "kardex"):
+        for nombre in ("inventario", "kardex", "corte_x"):
+            xlsx = OUT / f"{nombre}.xlsx"
+            if not xlsx.exists():
+                continue
             subprocess.run(
-                [soffice, "--headless", "--convert-to", "pdf", "--outdir", str(tmp), str(OUT / f"{nombre}.xlsx")],
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", str(tmp), str(xlsx)],
                 check=False, capture_output=True,
             )
             src = tmp / f"{nombre}.pdf"
             if src.exists():
-                dest_pdf = OUT / f"{nombre}_xlsx.pdf"
-                dest_pdf.write_bytes(src.read_bytes())
-                pdf_a_png(dest_pdf.read_bytes(), f"{nombre}_xlsx")
+                dest = OUT / f"{nombre}_xlsx.pdf"
+                dest.write_bytes(src.read_bytes())
+                pdf_a_png(dest.read_bytes(), f"{nombre}_xlsx")
         print("LibreOffice: conversiones xlsx→pdf/png OK")
     else:
-        # Verificación estructural openpyxl (sin soffice)
-        for nombre in ("inventario", "kardex"):
-            wb = load_workbook(io.BytesIO((OUT / f"{nombre}.xlsx").read_bytes()))
+        for nombre in ("inventario", "kardex", "corte_x"):
+            path = OUT / f"{nombre}.xlsx"
+            if not path.exists():
+                continue
+            wb = load_workbook(io.BytesIO(path.read_bytes()))
             ws = wb.active
-            assert ws._images, nombre
             meta = OUT / f"{nombre}_xlsx_meta.txt"
             meta.write_text(
                 f"hoja={ws.title}\nimages={len(ws._images)}\nfreeze={ws.freeze_panes}\n"

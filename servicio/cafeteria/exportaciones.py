@@ -41,8 +41,8 @@ _CREMA = "F8F4EB"
 
 _DIR = Path(__file__).resolve().parent
 _LOGO_CANDIDATOS = (
+    _DIR / "recursos" / "insignia-96.png",
     _DIR.parent.parent / "frontend" / "public" / "insignia-96.png",
-    Path("/agent/repos/fadwa-platform/frontend/public/insignia-96.png"),
 )
 
 _NUM_RE = re.compile(r"^-?\d+(?:[.,]\d+)?$")
@@ -103,8 +103,19 @@ def _a_numero(valor: Any) -> int | float | None:
         return None
 
 
+def _parece_conteo(encabezado: str) -> bool:
+    """Cantidades/porcentajes: numéricos, nunca formato moneda (evita «Cantidad de ventas» → $)."""
+    h = (encabezado or "").lower()
+    if "%" in h or "porcentaje" in h or "participación" in h or "participacion" in h:
+        return True
+    return any(k in h for k in ("cantidad", "unidades", "conteo", "visitas", "permanencia",
+                                "rotación", "rotacion", "posición", "posicion"))
+
+
 def _parece_moneda(encabezado: str) -> bool:
     h = (encabezado or "").lower()
+    if _parece_conteo(h):
+        return False
     claves = ("clp", "valor", "precio", "monto", "venta", "costo", "margen", "fondo",
               "efectivo", "ingreso", "egreso", "retiro", "ticket", "arqueo", "diferencia",
               "débito", "debito", "fiado", "($)", "total $")
@@ -113,12 +124,34 @@ def _parece_moneda(encabezado: str) -> bool:
 
 def _parece_numero(encabezado: str) -> bool:
     h = (encabezado or "").lower()
-    if _parece_moneda(h):
+    if _parece_moneda(h) or _parece_conteo(h):
         return True
-    claves = ("cantidad", "unidades", "saldo", "mínimo", "minimo", "rotación", "rotacion",
-              "permanencia", "visitas", "posición", "posicion", "n°", "nº", "total",
-              "no apto", "contenido")
+    claves = ("saldo", "mínimo", "minimo", "n°", "nº", "total", "no apto", "contenido",
+              "bodega", "cocina")
     return any(k in h for k in claves)
+
+
+def _es_sumable(encabezado: str) -> bool:
+    """Solo columnas aditivas (cantidades/valores totales). Nunca precios unitarios."""
+    h = (encabezado or "").lower().strip()
+    if any(x in h for x in ("unitario", "último precio", "ultimo precio")):
+        return False
+    if re.search(r"(^|\s)precio(\s|$)", h) and "venta" not in h and "valor" not in h:
+        return False
+    if any(x in h for x in ("posición", "posicion", "código", "codigo", "rotación", "rotacion",
+                            "mínimo", "minimo", "n°", "nº", "%", "saldo")):
+        return False
+    if h.startswith("valor ") or h in ("total", "valor total", "bodega", "cocina"):
+        return True
+    if "no apto" in h:
+        return True
+    if any(x in h for x in ("ventas netas", "margen contribución", "margen contribucion",
+                            "costo histórico", "costo historico",
+                            "unidades netas", "unidades brutas", "unidades devueltas")):
+        return True
+    if h == "cantidad":
+        return True
+    return False
 
 
 def planilla_csv(nombre: str, encabezado: list[str], filas: list[list], *, separador: str = ";") -> Response:
@@ -154,8 +187,10 @@ def _escribir_cabecera_xlsx(ws, identidad: IdentidadDocumento | None, titulo: st
 
     fila = 2
     if identidad:
+        razon = identidad.razon_social or "Cafetería Fadwa"
+        linea_emp = f"{razon} · RUT {identidad.rut}" if identidad.rut else razon
         ws.merge_cells(start_row=fila, start_column=2, end_row=fila, end_column=max(2, n_cols))
-        ws.cell(fila, 2, f"{identidad.razon_social} · RUT {identidad.rut}").font = font_meta
+        ws.cell(fila, 2, linea_emp).font = font_meta
         fila += 1
         suc = identidad.sucursal_nombre or ""
         if identidad.localidad:
@@ -305,7 +340,14 @@ def planilla_xlsx(
                     num = _a_numero(bruto)
                     if num is not None:
                         c.value = num
-                        c.number_format = '"$"#,##0' if monedas[i] else "#,##0.##"
+                        # Tablas Concepto|Monto: no formatear conteos (p. ej. Cantidad de ventas) como $.
+                        etiqueta_fila = str(fila[0]).lower() if fila else ""
+                        es_conteo_fila = any(
+                            k in etiqueta_fila
+                            for k in ("cantidad", "unidades", "conteo", "visitas")
+                        )
+                        usar_moneda = monedas[i] and not es_conteo_fila
+                        c.number_format = '"$"#,##0' if usar_moneda else "#,##0.##"
                         c.alignment = Alignment(horizontal="right")
                     else:
                         c.value = celda(bruto) if bruto is not None else None
@@ -319,23 +361,9 @@ def planilla_xlsx(
                     c.alignment = Alignment(horizontal="left", wrap_text=True)
         ultima = primera_dato + len(filas) - 1
 
-        # Fila de totales con SUM en columnas monetarias/numéricas sumables.
+        # Fila de totales con SUM solo en columnas aditivas (no precios unitarios).
         if totales and filas:
-            cols_sum = [
-                i for i, h in enumerate(encabezado)
-                if monedas[i] or any(
-                    k in (h or "").lower()
-                    for k in ("valor", "venta", "costo", "margen", "total", "monto",
-                              "unidades netas", "unidades brutas", "cantidad de ventas")
-                )
-            ]
-            # Evitar sumar columnas de ID/posición/rotación.
-            cols_sum = [
-                i for i in cols_sum
-                if not any(k in (encabezado[i] or "").lower()
-                           for k in ("posición", "posicion", "código", "codigo", "id",
-                                     "rotación", "rotacion", "mínimo", "minimo", "n°", "nº"))
-            ]
+            cols_sum = [i for i, h in enumerate(encabezado) if _es_sumable(h)]
             if cols_sum:
                 fila_tot = ultima + 1
                 ws.cell(fila_tot, 1, "TOTAL").font = font_total

@@ -7,6 +7,7 @@ RUT, sucursal/localidad, título, período, glosa, tablas con wrapping y pie
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -47,9 +48,10 @@ GRIS = colors.HexColor("#5a4a3a")
 _DIR = Path(__file__).resolve().parent
 _FUENTES = _DIR / "recursos" / "fuentes"
 _LOGO_CANDIDATOS = (
+    _DIR / "recursos" / "insignia-96.png",
     _DIR.parent.parent / "frontend" / "public" / "insignia-96.png",
-    Path("/agent/repos/fadwa-platform/frontend/public/insignia-96.png"),
 )
+_RUT_OK = re.compile(r"^\d{7,8}-[\dkK]$")
 
 _FUENTES_REGISTRADAS = False
 _FUENTE = "Helvetica"
@@ -65,6 +67,28 @@ class IdentidadDocumento:
     sucursal_nombre: str
     localidad: str
     usuario_emisor: str | None = None
+
+
+def normalizar_razon_social(razon: str | None) -> str:
+    """Omite relleno «Empresa pendiente…»; fallback a Cafetería Fadwa."""
+    r = (razon or "").strip()
+    if not r or r.lower().startswith("empresa pendiente"):
+        return "Cafetería Fadwa"
+    return r
+
+
+def normalizar_rut(rut: str | None) -> str:
+    """Devuelve RUT solo si es chileno válido; omite pendiente-/sintetico-."""
+    r = (rut or "").strip()
+    if not r:
+        return ""
+    low = r.lower()
+    if low.startswith("pendiente-") or low.startswith("sintetico-") or low.startswith("sintético-"):
+        return ""
+    limpio = r.replace(".", "").replace(" ", "")
+    if not _RUT_OK.match(limpio):
+        return ""
+    return r
 
 
 def cargar_identidad(conexion, empresa_id: str, sucursal_id: str | None = None, *,
@@ -86,8 +110,8 @@ def cargar_identidad(conexion, empresa_id: str, sucursal_id: str | None = None, 
         if suc:
             nombre_suc, localidad = suc[0], suc[1] or ""
     return IdentidadDocumento(
-        razon_social=razon,
-        rut=rut,
+        razon_social=normalizar_razon_social(razon),
+        rut=normalizar_rut(rut),
         sucursal_nombre=nombre_suc or (sucursal_id or ""),
         localidad=localidad,
         usuario_emisor=usuario,
@@ -177,8 +201,19 @@ def _a_numero(valor: Any) -> int | float | None:
         return None
 
 
+def _parece_conteo(encabezado: str) -> bool:
+    """Cantidades/porcentajes: numéricos, pero nunca formato moneda."""
+    h = (encabezado or "").lower()
+    if "%" in h or "porcentaje" in h or "participación" in h or "participacion" in h:
+        return True
+    return any(k in h for k in ("cantidad", "unidades", "conteo", "visitas", "permanencia",
+                                "rotación", "rotacion", "posición", "posicion"))
+
+
 def _parece_moneda(encabezado: str) -> bool:
     h = (encabezado or "").lower()
+    if _parece_conteo(h):
+        return False
     claves = ("clp", "valor", "precio", "monto", "venta", "costo", "margen", "fondo",
               "efectivo", "ingreso", "egreso", "retiro", "ticket", "arqueo", "diferencia",
               "débito", "debito", "fiado", "total $", "($)")
@@ -187,10 +222,9 @@ def _parece_moneda(encabezado: str) -> bool:
 
 def _parece_numero(encabezado: str) -> bool:
     h = (encabezado or "").lower()
-    if _parece_moneda(h):
+    if _parece_moneda(h) or _parece_conteo(h):
         return True
-    claves = ("cantidad", "unidades", "saldo", "mínimo", "minimo", "rotación", "rotacion",
-              "permanencia", "visitas", "posición", "posicion", "n°", "nº")
+    claves = ("saldo", "mínimo", "minimo", "n°", "nº", "no apto", "contenido", "bodega", "cocina", "total")
     return any(k in h for k in claves)
 
 
@@ -213,63 +247,154 @@ def _celda_parrafo(valor: Any, estilo: ParagraphStyle, *, moneda: bool = False,
     return Paragraph(_esc(valor), estilo)
 
 
-def _estilos() -> dict[str, ParagraphStyle]:
+def _estilos(*, tabla_pt: float = 7.5) -> dict[str, ParagraphStyle]:
     _registrar_fuentes()
     base = getSampleStyleSheet()
+    lead = tabla_pt + 1.0
     return {
         "marca": ParagraphStyle(
             "FadwaMarca", parent=base["Normal"], fontName=_FUENTE_BOLD,
-            fontSize=14, textColor=CAFE, leading=17,
+            fontSize=14, textColor=CAFE, leading=17, splitLongWords=0,
         ),
         "subtitulo": ParagraphStyle(
             "FadwaSub", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=9, textColor=TEAL, leading=12,
+            fontSize=9, textColor=TEAL, leading=12, splitLongWords=0,
         ),
         "meta": ParagraphStyle(
             "FadwaMeta", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=8, textColor=GRIS, leading=11,
+            fontSize=8, textColor=GRIS, leading=11, splitLongWords=0,
         ),
         "titulo": ParagraphStyle(
             "FadwaTitulo", parent=base["Normal"], fontName=_FUENTE_BOLD,
             fontSize=13, textColor=CAFE, leading=16, spaceBefore=2, spaceAfter=4,
+            splitLongWords=0,
         ),
         "glosa_etiq": ParagraphStyle(
             "FadwaGlosaE", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=7, textColor=GRIS, leading=9, alignment=TA_CENTER,
+            fontSize=7, textColor=GRIS, leading=9, alignment=TA_CENTER, splitLongWords=0,
         ),
         "glosa_val": ParagraphStyle(
             "FadwaGlosaV", parent=base["Normal"], fontName=_FUENTE_BOLD,
-            fontSize=10, textColor=CAFE, leading=12, alignment=TA_CENTER,
+            fontSize=10, textColor=CAFE, leading=12, alignment=TA_CENTER, splitLongWords=0,
         ),
         "th": ParagraphStyle(
             "FadwaTH", parent=base["Normal"], fontName=_FUENTE_BOLD,
-            fontSize=7.5, textColor=CREMA, leading=9, alignment=TA_LEFT,
+            fontSize=tabla_pt, textColor=CREMA, leading=lead, alignment=TA_LEFT,
+            splitLongWords=0,
         ),
         "td": ParagraphStyle(
             "FadwaTD", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=7.5, textColor=CAFE, leading=9, alignment=TA_LEFT,
+            fontSize=tabla_pt, textColor=CAFE, leading=lead, alignment=TA_LEFT,
+            splitLongWords=0,
         ),
         "td_num": ParagraphStyle(
             "FadwaTDN", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=7.5, textColor=CAFE, leading=9, alignment=TA_RIGHT,
+            fontSize=tabla_pt, textColor=CAFE, leading=lead, alignment=TA_RIGHT,
+            splitLongWords=0,
         ),
         "firma": ParagraphStyle(
             "FadwaFirma", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=9, textColor=CAFE, leading=12, alignment=TA_CENTER,
+            fontSize=9, textColor=CAFE, leading=12, alignment=TA_CENTER, splitLongWords=0,
         ),
         "cuerpo": ParagraphStyle(
             "FadwaCuerpo", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=9, textColor=CAFE, leading=12,
+            fontSize=9, textColor=CAFE, leading=12, splitLongWords=0,
         ),
         "cuerpo_der": ParagraphStyle(
             "FadwaCuerpoDer", parent=base["Normal"], fontName=_FUENTE,
-            fontSize=9, textColor=CAFE, leading=12, alignment=TA_RIGHT,
+            fontSize=9, textColor=CAFE, leading=12, alignment=TA_RIGHT, splitLongWords=0,
         ),
         "cuerpo_bold": ParagraphStyle(
             "FadwaCuerpoB", parent=base["Normal"], fontName=_FUENTE_BOLD,
-            fontSize=9, textColor=CAFE, leading=12,
+            fontSize=9, textColor=CAFE, leading=12, splitLongWords=0,
         ),
     }
+
+
+def _ancho_texto(texto: str, fuente: str, size: float) -> float:
+    return pdfmetrics.stringWidth(texto or "", fuente, size)
+
+
+def _anchos_columnas(
+    encabezado: list[str],
+    filas: list[list],
+    monedas: list[bool],
+    numeros: list[bool],
+    ancho_util: float,
+    *,
+    font_size: float,
+) -> list[float]:
+    """Anchos por stringWidth: montos/fechas/cantidades no se recortan; texto largo wrapea por palabras."""
+    _registrar_fuentes()
+    n = len(encabezado)
+    pad = 6.0
+    mins: list[float] = []
+    for i, h in enumerate(encabezado):
+        # Ancho mínimo = palabra más larga del encabezado (sin cortar a mitad).
+        palabras = [p for p in (h or "").split() if p] or [h or "·"]
+        need = max(_ancho_texto(p, _FUENTE_BOLD, font_size) for p in palabras) + pad
+        if monedas[i]:
+            need = max(need, _ancho_texto("$999.999", _FUENTE, font_size) + pad)
+        elif numeros[i]:
+            need = max(need, _ancho_texto("999.999,99", _FUENTE, font_size) + pad)
+        if "fecha" in (h or "").lower():
+            need = max(need, _ancho_texto("24-12-2026", _FUENTE, font_size) + pad)
+        if "hora" in (h or "").lower():
+            need = max(need, _ancho_texto("23:59", _FUENTE, font_size) + pad)
+        # Muestra de datos (sin forzar columnas de texto largo al máximo medido).
+        if monedas[i] or numeros[i] or "fecha" in (h or "").lower() or "hora" in (h or "").lower():
+            for fila in filas[:60]:
+                if i >= len(fila) or fila[i] in (None, ""):
+                    continue
+                if monedas[i]:
+                    s = formato_pesos(fila[i])
+                else:
+                    num = _a_numero(fila[i])
+                    if num is not None and isinstance(num, float):
+                        s = f"{num:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+                    elif num is not None:
+                        s = f"{num:,}".replace(",", ".")
+                    else:
+                        s = str(fila[i])
+                need = max(need, _ancho_texto(s, _FUENTE, font_size) + pad)
+        else:
+            # Texto largo: mínimo del encabezado; techo relativo para dejar sitio a montos.
+            need = max(need, 28)
+        mins.append(need)
+
+    total = sum(mins)
+    if total <= ancho_util + 0.5:
+        extra = ancho_util - total
+        flex = [i for i in range(n) if not monedas[i] and not numeros[i]]
+        if flex and extra > 0:
+            for i in flex:
+                mins[i] += extra / len(flex)
+        elif extra > 0:
+            for i in range(n):
+                mins[i] += extra / n
+        return mins
+
+    # Encoge solo columnas de texto; preserva mínimos de montos/números/fechas.
+    fijo_idx = [i for i in range(n) if monedas[i] or numeros[i]
+                or "fecha" in (encabezado[i] or "").lower()
+                or "hora" in (encabezado[i] or "").lower()]
+    flex_idx = [i for i in range(n) if i not in fijo_idx]
+    fijo = sum(mins[i] for i in fijo_idx)
+    resto = max(ancho_util - fijo, len(flex_idx) * 22.0)
+    if flex_idx:
+        # Pesos relativos por mínimo actual
+        peso = sum(mins[i] for i in flex_idx) or 1
+        for i in flex_idx:
+            mins[i] = max(22.0, resto * (mins[i] / peso))
+    # Si aún no cabe (muchas columnas fijas), escala proporcional todo con piso suave.
+    total = sum(mins)
+    if total > ancho_util:
+        factor = ancho_util / total
+        mins = [max(18.0, w * factor) for w in mins]
+        # Re-normaliza a ancho_util exacto
+        s = sum(mins) or 1
+        mins = [w * (ancho_util / s) for w in mins]
+    return mins
 
 
 def _encabezado_flowables(
@@ -290,10 +415,14 @@ def _encabezado_flowables(
         Paragraph("Documento interno · No tributario", estilos["subtitulo"]),
     ]
     if identidad:
-        marca.append(Paragraph(
-            f"<b>{_esc(identidad.razon_social)}</b> · RUT {_esc(identidad.rut)}",
-            estilos["meta"],
-        ))
+        razon = identidad.razon_social or "Cafetería Fadwa"
+        if identidad.rut:
+            marca.append(Paragraph(
+                f"<b>{_esc(razon)}</b> · RUT {_esc(identidad.rut)}",
+                estilos["meta"],
+            ))
+        else:
+            marca.append(Paragraph(f"<b>{_esc(razon)}</b>", estilos["meta"]))
         suc = identidad.sucursal_nombre
         if identidad.localidad:
             suc = f"{suc} · {identidad.localidad}" if suc else identidad.localidad
@@ -428,31 +557,28 @@ def documento_tabla_pdf(
 ) -> Response:
     """PDF corporativo tabular. Sin tope de filas; orientación automática si no se indica."""
     _registrar_fuentes()
-    estilos = _estilos()
     n_cols = max(1, len(encabezado))
-    if orientacion == "landscape" or (orientacion is None and n_cols >= 7):
+    # >= 8 columnas → A4 horizontal (Kardex 9, Inventario 15, Movimientos 16).
+    usar_horizontal = orientacion == "landscape" or (orientacion is None and n_cols >= 8)
+    if usar_horizontal:
         pagesize = landscape(A4)
+        margen = 10 * mm
     else:
         pagesize = A4
+        margen = 12 * mm
 
-    margen = 12 * mm
+    # Tipografía compacta en tablas muy anchas.
+    tabla_pt = 6.5 if n_cols >= 12 else (7.0 if n_cols >= 8 else 7.5)
+    estilos = _estilos(tabla_pt=tabla_pt)
     ancho_util = pagesize[0] - 2 * margen
     msg_vacio = mensaje_vacio or "Sin registros en el período consultado"
 
     monedas = [_parece_moneda(h) for h in encabezado]
     numeros = [_parece_numero(h) or monedas[i] for i, h in enumerate(encabezado)]
-
-    # Anchos relativos: columnas numéricas más estrechas.
-    pesos_col = []
-    for i, h in enumerate(encabezado):
-        if monedas[i] or numeros[i]:
-            pesos_col.append(1.1)
-        elif len(h) > 18:
-            pesos_col.append(2.2)
-        else:
-            pesos_col.append(1.6)
-    total_p = sum(pesos_col) or 1
-    col_widths = [ancho_util * (p / total_p) for p in pesos_col]
+    col_widths = _anchos_columnas(
+        encabezado, filas, monedas, numeros, ancho_util, font_size=tabla_pt,
+    )
+    pad_h = 3 if n_cols >= 12 else 3.5
 
     story_cuerpo: list = []
     if not filas:
@@ -468,8 +594,8 @@ def documento_tabla_pdf(
                 ("FONTNAME", (0, 0), (-1, 0), _FUENTE_BOLD),
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 3),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                ("LEFTPADDING", (0, 0), (-1, -1), pad_h),
+                ("RIGHTPADDING", (0, 0), (-1, -1), pad_h),
             ]))
             story_cuerpo.append(head_only)
             story_cuerpo.append(Spacer(1, 2 * mm))
@@ -495,12 +621,12 @@ def documento_tabla_pdf(
             ("BACKGROUND", (0, 0), (-1, 0), CAFE),
             ("TEXTCOLOR", (0, 0), (-1, 0), CREMA),
             ("FONTNAME", (0, 0), (-1, 0), _FUENTE_BOLD),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("FONTSIZE", (0, 0), (-1, -1), tabla_pt),
             ("ALIGN", (0, 0), (-1, 0), "LEFT"),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.25, DORADO),
-            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), pad_h),
+            ("RIGHTPADDING", (0, 0), (-1, -1), pad_h),
             ("TOPPADDING", (0, 0), (-1, -1), 2.5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ]

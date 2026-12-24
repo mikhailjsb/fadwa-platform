@@ -164,11 +164,12 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .alerta { color: var(--danger); font-weight: 600; }
 .bloque { display: grid; gap: 1rem; margin-bottom: 1rem; }
 .solo-imprimir { display: none; }
-.membrete-fadwa .membrete-cabecera {
+/* Membrete de documentos A4 (bodega/temperaturas); no choca con .membrete-fadwa de tickets 80mm. */
+.membrete-fadwa-doc .membrete-cabecera {
   display: flex; gap: .75rem; align-items: center; margin-bottom: .6rem;
   color: #362114; border-bottom: 2px solid #b69143; padding-bottom: .5rem;
 }
-.membrete-fadwa h2 { color: #362114; margin: .4rem 0; }
+.membrete-fadwa-doc h2 { color: #362114; margin: .4rem 0; }
 .firma-responsable { margin-top: 1.5rem; color: #362114; }
 .cartel-mesa-qr {
   text-align: center; color: #362114; max-width: 140mm; margin: 0 auto;
@@ -179,8 +180,8 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .cartel-mesa-qr .cartel-qr { margin: .6rem auto; image-rendering: pixelated; }
 .cartel-mesa-qr .cartel-pin { font-size: 1.5rem; letter-spacing: .18em; margin: .6rem 0; }
 .cartel-mesa-qr .cartel-bienvenida { color: #5a4a3a; max-width: 28rem; margin: .6rem auto 0; }
+@page doc-a4 { size: A4; margin: 12mm; }
 @media print {
-  @page { margin: 12mm; }
   body { background: #fff; }
   .barra, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
   .solo-imprimir { display: block; }

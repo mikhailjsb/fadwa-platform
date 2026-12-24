@@ -235,9 +235,15 @@ export default function Carta() {
                   <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
                   <div className="fila">
                     <button onClick={() => {
+                      const cleanup = () => {
+                        document.body.classList.remove('imprime-qr-mesa')
+                        window.removeEventListener('afterprint', cleanup)
+                      }
                       document.body.classList.add('imprime-qr-mesa')
+                      window.addEventListener('afterprint', cleanup, { once: true })
                       window.print()
-                      setTimeout(() => document.body.classList.remove('imprime-qr-mesa'), 500)
+                      // Fallback si el navegador no dispara afterprint.
+                      setTimeout(cleanup, 5000)
                     }}>Imprimir</button>
                     <button onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
                   </div>
