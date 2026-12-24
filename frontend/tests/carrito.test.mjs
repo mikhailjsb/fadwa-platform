@@ -96,3 +96,24 @@ test('un producto sin tamaños se maneja como siempre, y «desde» es el menor p
   assert.equal(claveLinea('a'), 'a')
 })
 
+
+test('los extras forman parte de la línea: precio, nombre, clave y cuerpo enviado', () => {
+  const avena = { modificador_id: 'avena', nombre: 'Leche de avena', precio_extra_clp: 500 }
+  const shot = { modificador_id: 'shot', nombre: 'Shot extra', precio_extra_clp: 800 }
+  const grande = latte.variantes[1]
+  let c = agregar([], latte, grande)
+  c = agregar(c, latte, grande, [shot, avena])
+  c = agregar(c, latte, grande, [avena, shot])   // mismo pedido en otro orden: misma línea
+  assert.equal(c.length, 2, 'con y sin extras son líneas distintas')
+  assert.equal(c[1].cantidad, 2)
+  assert.equal(c[1].precio_clp, grande.precio_clp + 1300)
+  assert.equal(c[1].nombre, `${latte.nombre} · ${grande.nombre} + Leche de avena + Shot extra`)
+  assert.deepEqual(aItems(c), [
+    { producto_id: 'p-latte', variante_id: 'grande', cantidad: 1 },
+    { producto_id: 'p-latte', variante_id: 'grande', modificadores: ['avena', 'shot'], cantidad: 2 },
+  ])
+  assert.equal(cantidadEnCarritoVariante(c, 'p-latte', 'grande', [avena, shot]), 2)
+  assert.equal(cantidadEnCarritoVariante(c, 'p-latte', 'grande'), 1)
+  assert.equal(quitar(c, claveLinea('p-latte', 'grande', [shot, avena]))[1].cantidad, 1)
+  assert.equal(claveLinea('p-latte', 'grande'), 'p-latte|grande', 'sin extras la clave no cambia')
+})

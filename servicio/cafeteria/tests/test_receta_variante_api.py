@@ -58,3 +58,19 @@ def test_las_rutas_de_la_receta_por_tamano(clientes):  # noqa: F811
     assert ger.put(ruta, json={"otra": 1}).status_code == 422 and ger.put(ruta, json={"receta": [1]}).status_code == 422
     assert ger.put("/cafeteria/productos/cafe/variantes/no-existe/receta", json={"receta": {"cafe": 5}}).status_code == 404
     assert ger.get(ruta).json()["rev"] == 2, "lo rechazado no cambia la receta"
+
+
+def test_las_rutas_de_extras(clientes):  # noqa: F811
+    ger, caja = clientes["gerente"], clientes["cajera-a"]
+    cuerpo = {"nombre": "Shot extra", "precio_extra_clp": 800, "productos": ["cafe"], "receta": [{"modo": "suma", "insumo_id": "cafe", "cantidad": 9}]}
+    r = ger.put("/cafeteria/modificadores/shot-api", json=cuerpo)
+    assert r.status_code == 200 and r.json()["rev"] == 1, r.text
+    lista = {m["modificador_id"]: m for m in ger.get("/cafeteria/modificadores").json()}
+    assert lista["shot-api"]["precio_extra_clp"] == 800 and lista["shot-api"]["productos"] == ["cafe"]
+    assert caja.put("/cafeteria/modificadores/shot-api", json=cuerpo).status_code == 403
+    assert caja.get("/cafeteria/modificadores").status_code == 403
+    assert ger.put("/cafeteria/modificadores/x", json={"nombre": "x"}).status_code == 422, "falta el precio"
+    assert ger.put("/cafeteria/modificadores/x", json={**cuerpo, "otra": 1}).status_code == 422
+    assert ger.put("/cafeteria/modificadores/x", json={**cuerpo, "receta": [1]}).status_code == 422
+    assert ger.put("/cafeteria/modificadores/x", json={**cuerpo, "activo": "si"}).status_code == 422
+    assert ger.put("/cafeteria/modificadores/x", json={**cuerpo, "precio_extra_clp": -5}).status_code == 409, "regla de negocio"

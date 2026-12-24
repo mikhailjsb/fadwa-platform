@@ -10,7 +10,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
   - **La caja obliga a elegir el tamaño** y cobra el precio de ese tamaño; la cocina y la cuenta leen «Latte · Grande». La carta del POS trae los tamaños de cada producto. En `/caja` un producto con tamaños se despliega para elegir; cada tamaño es su propia línea del pedido.
   - `GET` y `PUT /cafeteria/productos/{id}/variantes/{variante}/receta`, y el importador de inventario acepta `variante` para cargar recetas por tamaño.
   - Probado de punta a punta (13 pruebas): 2 kg de café entran como 2.000 g a $24 por gramo y 12 L de leche como 12.000 ml; vender 1 grande y 2 chicos descuenta exactamente 63 g de café y 550 ml de leche con su costo; la receta queda congelada en la línea; la falta de stock no bloquea la venta y deja 7 g «sin lote»; sin traslado la cocina queda en negativo y la bodega inflada.
-- **Manual de puesta en marcha de la caja** (`docs/runbooks/puesta-en-marcha-caja.md`): unidades, carga inicial, rutina diaria (recepción, traslado a cocina, venta, cierre), controles semanales y los límites que aún tiene (extras, margen por tamaño, sub-recetas).
+- **Extras y modificadores con precio e inventario** (migración `0160`, reversible; **no se aplica en producción sin orden**). Leche de avena, shot extra, para llevar:
+  - Cada extra tiene precio y una receta propia, inmutable y numerada, en modo **suma** (+9 g de café) o **reemplaza** un insumo de la receta en la misma cantidad que lleva ese tamaño (avena: 150 ml en el chico, 250 ml en el grande, sin descontar leche).
+  - La línea congela nombre, precio y revisión de cada extra; el precio de línea es tamaño + extras; la cocina lee «Latte · Grande + Leche de avena + Shot extra». Extra inactivo o no habilitado para el producto se rechaza.
+  - `GET /cafeteria/modificadores` y `PUT /cafeteria/modificadores/{id}` (solo quien publica productos); la carta del POS trae los extras de cada producto y `/caja` los muestra como botones junto al tamaño.
+  - Probado con base real (9 pruebas + API + front): 1 grande con avena y shot y 2 chicos con avena cobran $11.500 y descuentan 72 g de café, 550 ml de avena y 0 ml de leche, con su costo por lote.
+- **Manual de puesta en marcha de la caja** (`docs/runbooks/puesta-en-marcha-caja.md`): unidades, carga inicial, rutina diaria (recepción, traslado a cocina, venta, cierre), controles semanales y los límites que aún tiene (margen por tamaño, sub-recetas, pantalla de extras).
 
 ### Corregido
 - La prueba de reversión de migraciones ahora revierte también la `0158` y la `0159` en el orden inverso real; antes dejaba la `0158` registrada como aplicada sin su efecto.

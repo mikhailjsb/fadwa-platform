@@ -37,6 +37,8 @@ RUTAS_API = (
     ("GET", "/cafeteria/mercado/fuentes/X/vista-previa", 401),
     ("GET", "/cafeteria/productos/X/variantes/Y/receta", 401),
     ("PUT", "/cafeteria/productos/X/variantes/Y/receta", 401),
+    ("GET", "/cafeteria/modificadores", 401),
+    ("PUT", "/cafeteria/modificadores/X", 401),
 )
 
 
