@@ -56,11 +56,28 @@ def exportar_salon_xlsx(
     sesion=Depends(comun.requerir_sesion),
     conexion=Depends(comun.conexion),
 ):
+    from .documentos_pdf import cargar_identidad
+
     with _nucleo(sesion, conexion, InteligenciaSalon) as (intel, actor, empresa):
         encabezado, filas = intel.filas_exportacion(
             actor, empresa, sucursal_id, desde=desde, hasta=hasta, zona=zona, turno=turno,
         )
-    return respuesta_tabla(f"inteligencia_salon_{sucursal_id}", encabezado, filas, "xlsx", titulo="Inteligencia de Salón")
+        try:
+            identidad = cargar_identidad(
+                conexion, empresa, sucursal_id,
+                usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+            )
+        except LookupError:
+            identidad = None
+    periodo = None
+    if desde or hasta:
+        periodo = f"{desde or '…'} a {hasta or '…'}"
+    return respuesta_tabla(
+        f"inteligencia_salon_{sucursal_id}", encabezado, filas, "xlsx",
+        titulo="Inteligencia de Salón", hoja="Inteligencia salón",
+        identidad=identidad, periodo=periodo,
+        mensaje_vacio="Sin visitas de salón en el período consultado",
+    )
 
 
 def _json_seguro(filas: list[dict]) -> list[dict]:

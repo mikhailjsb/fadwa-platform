@@ -105,7 +105,8 @@ def test_ca_12_01_tres_ventas_una_devolucion_un_quiebre_y_precio_historico_inmut
 
     # Exportación CSV con cobertura y auditoría; caja no accede; otra sucursal no ve.
     csv_txt = intel.exportar_csv(ger, EMP, sucursal, desde=hoy, hasta=hoy)
-    assert "# cobertura_costo_pct,100.00" in csv_txt and prod_vendido in csv_txt and "quiebre_stock" in csv_txt
+    assert "# cobertura_costo_pct;100.00" in csv_txt and prod_vendido in csv_txt and "quiebre_stock" in csv_txt
+    assert csv_txt.startswith("\ufeff") and "Ventas netas ($)" in csv_txt
 
     # CSV injection: celdas que empiezan como fórmula se neutralizan con apóstrofo.
     from servicio.cafeteria.inteligencia_interna import _celda
