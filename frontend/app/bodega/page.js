@@ -45,7 +45,10 @@ export default function Bodega() {
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
   const administra = !!ambito && ambito.roles.includes('administracion')
-  const defineRecetas = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const defineRecetas = !!ambito && ambito.roles.includes('gerencia')   // publicar_producto y configurar_estructura son de gerencia
+  // Quién puede registrar cada cosa (igual que el servicio): no se muestra una pestaña que terminaría en «tu rol no permite esta acción».
+  const puedeRecibir = !!ambito && ['administracion', 'bodega'].some((r) => ambito.roles.includes(r))
+  const puedeContar = !!ambito && ['administracion', 'bodega', 'caja'].some((r) => ambito.roles.includes(r))
   const compras = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
   const pide = !!ambito && ['bodega', 'produccion', 'administracion'].some((r) => ambito.roles.includes(r))
   const configura = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
@@ -116,7 +119,10 @@ export default function Bodega() {
 
   const pestanasPlanas = [
     ...(defineRecetas ? [['insumos', 'Insumos'], ['recetas', 'Recetas y extras']] : []),
-    ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'], ['recibir', 'Recibir mercadería'], ['contar', 'Contar'], ['temperaturas', 'Temperaturas'],
+    ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'],
+    ...(puedeRecibir ? [['recibir', 'Recibir mercadería']] : []),
+    ...(puedeContar ? [['contar', 'Contar']] : []),
+    ['temperaturas', 'Temperaturas'],
     ...(descongela ? [['descongelacion', 'Descongelación']] : []),
     ['reportes', 'Reportes'],
     ...(pide || configura ? [['pedir', 'Pedir compra']] : []),
@@ -179,14 +185,14 @@ export default function Bodega() {
         {existencias === null && !errorAmbito && <p className="chico">Cargando…</p>}
         {existencias !== null && pestana === 'existencias' && (
           <div className="bloque">
-            <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
             <Existencias sucursal={sucursal} existencias={existencias} />
+            <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
           </div>
         )}
         {ambito && sucursal && pestana === 'registro' && <BodegaYTraslados sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
         {ambito && sucursal && pestana === 'reportes' && <Reportes sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
-        {existencias !== null && pestana === 'recibir' && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
-        {existencias !== null && pestana === 'contar' && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+        {existencias !== null && pestana === 'recibir' && puedeRecibir && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+        {existencias !== null && pestana === 'contar' && puedeContar && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {pestana === 'temperaturas' && <Temperaturas sucursal={sucursal} ejecutar={ejecutar}
           nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre} />}
         {existencias !== null && pestana === 'insumos' && defineRecetas && <Insumos sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
@@ -240,7 +246,7 @@ function Existencias({ sucursal, existencias }) {
   return (
     <div className="columnas columnas-inv">
       <section className="panel">
-        <h2>Inventario total</h2>
+        <h2>Todo el inventario</h2>
         <p className="chico">Todos los insumos del local: lo de la bodega más lo de la cocina.</p>
         <div className="fila filtros-carta">
           <label className="filtro-buscar">Buscar insumo
@@ -379,7 +385,7 @@ function Recibir({ sucursal, insumos, ejecutar }) {
       <p className="chico">Anota lo que llegó físicamente, una línea por producto. Lo que entra queda en la bodega; la factura se registra aparte y no suma inventario.</p>
       <div className="campos">
         <label>1. ¿Quién lo entregó?
-          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden}>
+          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden} style={{ minWidth: '16rem' }}>
             <option value="">Elegir proveedor…</option>
             {proveedores.map((p) => <option key={p.proveedor_id} value={p.proveedor_id}>{p.razon_social}</option>)}
           </select>

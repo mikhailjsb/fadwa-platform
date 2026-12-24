@@ -74,7 +74,7 @@ export function ListaSemanal({ sucursal, prepara, ejecutar }) {
       {(lista.traslados || []).length > 0 && (
         <>
           <h3>Traer de la bodega (no comprar)</h3>
-          <p className="chico">En la cocina falta, pero hay guardado. Anótalo en «Bodega y traslados» cuando lo lleves.</p>
+          <p className="chico">En la cocina falta, pero hay guardado. Anótalo en «Pasar a cocina» cuando lo lleves.</p>
           <div className="tabla-scroll">
             <table className="tabla">
               <thead><tr><th>Insumo</th><th>En cocina</th><th>En bodega</th><th>Traer</th></tr></thead>

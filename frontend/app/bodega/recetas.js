@@ -27,7 +27,7 @@ export function Recetas({ sucursal, insumos }) {
     <div>
       <h2>Recetas por tamaño y extras</h2>
       <p className="chico">Cada cantidad va en la unidad del insumo (gramos, mililitros, unidades). Lo que definas aquí es lo que la caja descuenta al cobrar.</p>
-      {aviso.texto && <p role={aviso.tipo === 'error' ? 'alert' : 'status'} className={aviso.tipo === 'error' ? 'error' : 'ok'}>{aviso.texto}</p>}
+      {aviso.texto && <div role={aviso.tipo === 'error' ? 'alert' : 'status'} className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}
       <RecetaPorTamano sucursal={sucursal} insumos={insumos} avisar={setAviso} />
       <Extras sucursal={sucursal} insumos={insumos} avisar={setAviso} />
     </div>

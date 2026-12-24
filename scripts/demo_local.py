@@ -87,10 +87,10 @@ def main() -> None:
     TestClient(app).get("/salud")  # aplica migraciones
 
     with psycopg.connect(_url(servidor, BASE), autocommit=True) as c:
-        if not c.execute("SELECT 1 FROM empresas WHERE id = %s", (EMP,)).fetchone():
+        if not c.execute("SELECT 1 FROM sucursales WHERE empresa_id = %s AND id = 'CENTRO'", (EMP,)).fetchone():   # la app ya crea la empresa al migrar: se mira la sucursal
             with c.transaction():  # todo o nada
                 c.execute("INSERT INTO empresas VALUES (%s, '76000009-7', 'Fadwa demo (sintética)') ON CONFLICT DO NOTHING", (EMP,))
-                c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa')", (EMP,))
+                c.execute("INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING", (EMP,))
                 c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
                           "(%s, 'CENTRO', 'CAFETERIA', 'Local Centro', true)", (EMP,))
                 for i in range(1, 9):
