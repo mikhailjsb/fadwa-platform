@@ -270,6 +270,14 @@ class GeoCompetencia(Nucleo):
             presion_total += peso
             idx = self._indice_vs_fadwa(actor, empresa_id, sucursal_id, c["competidor_id"])
             sem = _semaforo(idx - 100) if idx is not None else "sin_dato"
+            if idx is None:
+                estrategia = None
+            elif idx >= 108:
+                estrategia = "Premium / alzas"
+            elif idx <= 92:
+                estrategia = "Promocional / combos"
+            else:
+                estrategia = "Competitivo / estable"
             puntos.append({
                 "competidor_id": c["competidor_id"],
                 "nombre": c["nombre"],
@@ -282,6 +290,8 @@ class GeoCompetencia(Nucleo):
                 "peso_cercania": round(peso, 4),
                 "indice_vs_fadwa": idx,
                 "semaforo": sem,
+                "clasificacion_estrategia": estrategia,
+                "estrategia": estrategia,
                 "alertas_osint_nuevas": osint.get(c["competidor_id"], 0),
                 "sin_coordenadas": c["latitud"] is None or c["longitud"] is None,
             })
