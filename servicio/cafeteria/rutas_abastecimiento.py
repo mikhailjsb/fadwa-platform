@@ -64,9 +64,10 @@ def proveedores(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexio
 
 
 @router.get("/{sucursal_id}/ordenes")
-def ordenes(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+def ordenes(sucursal_id: str, recibidas_dias: int = 0, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+    """Órdenes abiertas; con `recibidas_dias` (máx. 120) suma las ya recibidas completas, que aún se pueden facturar."""
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.ordenes_abiertas(actor, empresa, sucursal_id)
+        return a.ordenes_abiertas(actor, empresa, sucursal_id, recibidas_dias=recibidas_dias)
 
 
 @router.get("/{sucursal_id}/pedidos-por-recibir")
@@ -175,17 +176,25 @@ async def leer_documento_recepcion(
 
     No escribe inventario: solo prellena la pantalla de recepción para validar.
     """
-    contenido = await archivo.read()
+    from .. import importacion_productos as importacion
+
     with _abast(sesion, conexion) as (a, actor, empresa):
         actor.exigir("registrar_recepcion", empresa, sucursal_id)
         # Exige que la sucursal exista en el ámbito (misma regla que existencias).
         a.existencias(actor, empresa, sucursal_id)
         proveedores = lectura.catalogo_proveedores(a.c, empresa)
         insumos = lectura.catalogo_insumos(a.c, empresa)
+        # Permisos y sucursal antes de cargar el archivo en memoria.
+        tope = lectura.MAX_ARCHIVO
+        contenido = await archivo.read(tope + 1)
+        if len(contenido) > tope:
+            raise HTTPException(status_code=413, detail="El archivo es demasiado grande (máximo 15 MB).")
         try:
             return lectura.leer_documento(
                 contenido, archivo.content_type, archivo.filename, proveedores, insumos,
             )
+        except importacion.FacturaInvalida as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
         except lectura.DocumentoIlegible as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except lectura.LecturaVisionFallida as error:

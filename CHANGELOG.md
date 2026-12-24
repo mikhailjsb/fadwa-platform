@@ -5,10 +5,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Corregido
-- **Bodega**: «Insumos» y «Recetas y extras» las veía administración, pero solo gerencia puede guardarlas (daba «Tu rol no permite esta acción» después de llenar el formulario); ahora solo las ve gerencia. «Recibir compra» y «Contar stock» solo aparecen a quien puede registrarlas. «Qué tengo» muestra primero el inventario (la lista de compras bajaba el inventario fuera de la pantalla). «Pasar a cocina» muestra el resumen «Vas a pasar 400.000 g» antes de anotar, porque «400 envases de 1.000 g» y «400 g» se confundían.
+- **Ciclo de compras de punta a punta** (probado con navegador: `scripts/e2e_bodega_ciclo.py`): pedir → orden → aprobar → recibir → facturar → pagar → contar y ajustar → temperatura. Lo que esa prueba encontró y se corrigió:
+  - La factura no podía compararse con su orden: al recibirse completa, la orden dejaba de aparecer para facturar (la factura suele llegar después de la mercadería). `GET /ordenes?recibidas_dias=60` incluye las recibidas completas y «Órdenes y facturas» las ofrece; elegir la orden trae sus líneas a la factura.
+  - El total de la factura figuraba como «opcional», pero sin él la factura quedaba «sin dato» en «Pagar» y no se podía cubrir con un pago. Ahora es obligatorio («con IVA»), con la suma de las líneas sin IVA como pista, y el vencimiento se explica («para saber cuándo pagar»).
+  - La pantalla de otra persona no se enteraba de un ajuste o recepción hecha por alguien más: ahora el inventario se vuelve a leer al cambiar de vista.
+- **Bodega**: «Insumos" y «Recetas y extras» las veía administración, pero solo gerencia puede guardarlas (daba «Tu rol no permite esta acción» después de llenar el formulario); ahora solo las ve gerencia. «Recibir compra» y «Contar stock» solo aparecen a quien puede registrarlas. «Qué tengo» muestra primero el inventario (la lista de compras bajaba el inventario fuera de la pantalla). «Pasar a cocina» muestra el resumen «Vas a pasar 400.000 g» antes de anotar, porque «400 envases de 1.000 g» y «400 g» se confundían.
 - `scripts/demo_local.py` ya carga los datos de demo (la app crea la empresa al migrar y el script creía que ya estaba cargada).
 
 ### Cambiado
+- **Compras más eficiente**: «Pedir» abre con «Pedir compra» (la configuración de mínimos queda plegada); «Órdenes y facturas» sigue el orden del trabajo (órdenes abiertas, nueva orden, factura, reclamos) y deja plegado lo ocasional (proveedores, cómo se le pide, XML del SII, pedidos a contabilidad).
 - **Bodega, más simple de entender** (UX): pestañas con nombres llanos («Qué tengo», «Pasar a cocina», «Recibir compra», «Contar stock») y una línea de ayuda bajo cada una que explica para qué sirve. **Recibir compra** pasa de 12 campos por producto a 5 (producto, cuántos llegaron, cuánto trae cada uno, precio, vencimiento) con una vista previa en vivo («Entran 2.000 g · $24 por g»); rechazos, cuarentena, lote y lugar quedan en «Si algo llegó mal», que se abre solo si tiene datos; la orden o pedido se elige en un solo selector. **Contar** parte en la bodega, muestra la unidad junto a la cantidad y pide contar sin mirar el sistema. **Pasar a cocina** explica por qué hay que anotarlo.
 
 ### Agregado

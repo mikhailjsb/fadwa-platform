@@ -202,3 +202,64 @@ def test_rechaza_archivo_vacio_o_gigante():
         lectura.leer_documento(b"", "image/jpeg", "x.jpg", [], [])
     with pytest.raises(lectura.DocumentoIlegible):
         lectura.leer_documento(b"x" * (lectura.MAX_ARCHIVO + 1), "image/jpeg", "x.jpg", [], [])
+
+
+def test_xml_mal_formado_y_xxe_son_ilegibles():
+    with pytest.raises(lectura.DocumentoIlegible) as exc:
+        lectura.leer_documento(b"<no-es-xml", "application/xml", "roto.xml", [], [])
+    assert "XML" in str(exc.value) or "válido" in str(exc.value).lower() or "factura" in str(exc.value).lower()
+
+    xxe = b"""<?xml version="1.0"?>
+    <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+    <DTE><Documento><Encabezado/></Documento></DTE>"""
+    with pytest.raises(lectura.DocumentoIlegible):
+        lectura.leer_documento(xxe, "application/xml", "xxe.xml", [], [])
+
+
+def test_endpoint_xml_mal_formado_responde_422():
+    """El endpoint mapea FacturaInvalida/DocumentoIlegible a HTTP 422 (nunca 500)."""
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from servicio.cafeteria import rutas_abastecimiento as rutas
+    from servicio.rutas import comun
+
+    app = FastAPI()
+    app.include_router(rutas.router)
+
+    class Actor:
+        def exigir(self, *a, **k):
+            return None
+
+    class Abast:
+        c = MagicMock()
+
+        def existencias(self, *a, **k):
+            return []
+
+    @contextmanager
+    def _abast_falso(sesion, conexion):
+        yield Abast(), Actor(), "EMP"
+
+    def sesion_ok():
+        return MagicMock(usuario_id="u", empresa_id="EMP", nombre="bodega")
+
+    def conexion_ok():
+        return MagicMock()
+
+    app.dependency_overrides[comun.requerir_sesion] = sesion_ok
+    app.dependency_overrides[comun.conexion] = conexion_ok
+
+    with patch.object(rutas, "_abast", _abast_falso), \
+         patch.object(lectura, "catalogo_proveedores", return_value=[]), \
+         patch.object(lectura, "catalogo_insumos", return_value=[]):
+        cliente = TestClient(app)
+        r = cliente.post(
+            "/cafeteria/abastecimiento/SUC/leer-documento",
+            files={"archivo": ("roto.xml", b"<no-es-xml", "application/xml")},
+        )
+    assert r.status_code == 422, r.text
+    assert "detail" in r.json()

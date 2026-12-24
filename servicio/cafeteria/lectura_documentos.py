@@ -267,15 +267,16 @@ def _alertas_de(discrepancias: list[dict]) -> list[str]:
 # ----------------------------------------------------------- lectura XML / foto
 
 def _leer_xml(contenido: bytes) -> dict:
-    raiz = importacion._raiz_xml(contenido)
-    documentos = importacion.documentos_xml(raiz)
-    if not documentos:
-        raise DocumentoIlegible("El archivo no parece una factura o guía electrónica del SII.")
-    if len(documentos) > 1:
-        raise DocumentoIlegible(f"El archivo trae {len(documentos)} documentos. Sube uno por vez.")
     try:
+        raiz = importacion._raiz_xml(contenido)
+        documentos = importacion.documentos_xml(raiz)
+        if not documentos:
+            raise DocumentoIlegible("El archivo no parece una factura o guía electrónica del SII.")
+        if len(documentos) > 1:
+            raise DocumentoIlegible(f"El archivo trae {len(documentos)} documentos. Sube uno por vez.")
         leido = importacion.leer_documento_dte(documentos[0], TIPOS_RECEPCION)
     except importacion.FacturaInvalida as error:
+        # XML inválido, XXE/DOCTYPE o DTE no legible → 422 en el endpoint, nunca 500.
         raise DocumentoIlegible(str(error)) from error
     return {
         "origen": "xml",

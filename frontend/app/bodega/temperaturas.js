@@ -10,13 +10,18 @@ const num = (v) => Number(String(v).replace(',', '.'))
 // Registro sanitario de temperaturas: toda lectura queda guardada con fecha, hora, equipo y
 // responsable; no se edita ni se borra. Un error se corrige con otra lectura enlazada y su
 // motivo. El período se puede imprimir o descargar como planilla para una fiscalización.
-export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
+export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, ejecutar }) {
   const [f, setF] = useState({ tipo: 'refrigerado', equipo: '', temperatura_c: '', minimo_c: '0', maximo_c: '5', temporada: 'verano', alimento: '', accion_correctiva: '' })
   const intento = useRef(crypto.randomUUID())
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [historial, setHistorial] = useState(null)
   const [errorHistorial, setErrorHistorial] = useState('')
   const [corrigiendo, setCorrigiendo] = useState(null)
+  const [membrete, setMembrete] = useState({
+    razon_social: empresa?.razon_social || '',
+    rut: empresa?.rut || '',
+    localidad: localidad || '',
+  })
 
   const fuera = f.temperatura_c !== '' && (num(f.temperatura_c) < num(f.minimo_c) || num(f.temperatura_c) > num(f.maximo_c))
   const valido = f.equipo.trim() && f.temperatura_c !== '' && [f.temperatura_c, f.minimo_c, f.maximo_c].every((v) => Number.isFinite(num(v)))
@@ -33,6 +38,25 @@ export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
   }, [sucursal, consulta, periodo.desde, periodo.hasta])
 
   useEffect(() => { cargar() }, [cargar])
+
+  useEffect(() => {
+    if (empresa?.razon_social && empresa?.rut) {
+      setMembrete({ razon_social: empresa.razon_social, rut: empresa.rut, localidad: localidad || '' })
+      return
+    }
+    let vivo = true
+    api('/cafeteria/yo').then((r) => {
+      if (!vivo || r.estado !== 200) return
+      const emp = r.datos.empresa || {}
+      const suc = (r.datos.sucursales || []).find((s) => s.sucursal_id === sucursal) || {}
+      setMembrete({
+        razon_social: emp.razon_social || '',
+        rut: emp.rut || '',
+        localidad: suc.localidad || localidad || '',
+      })
+    }).catch(() => {})
+    return () => { vivo = false }
+  }, [sucursal, empresa, localidad])
 
   async function registrar() {
     const ok = await ejecutar(`temperatura:${intento.current}`, `${BASE}/${sucursal}/temperaturas`,
@@ -83,9 +107,18 @@ export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
           <button onClick={() => window.print()} disabled={!historial || !historial.length}>Imprimir</button>
           <a className="enlace" href={urlApi(`${BASE}/${sucursal}/temperaturas.csv?${consulta}`)} download>Descargar planilla</a>
         </div>
-        <div className="solo-imprimir">
-          <h2>Registro de temperaturas · {nombreSucursal || sucursal}</h2>
-          <p>Período: {periodo.desde} a {periodo.hasta}. Las lecturas no se modifican; una corrección aparece como un registro nuevo con su motivo.</p>
+        <div className="solo-imprimir membrete-fadwa-doc">
+          <div className="membrete-cabecera">
+            <img src="/insignia-96.png" alt="Cafetería Fadwa" width={56} height={56} />
+            <div>
+              <strong>Cafetería Fadwa · Café Cultura</strong>
+              <div>{membrete.razon_social || 'Cafetería Fadwa'}{membrete.rut ? ` · RUT ${membrete.rut}` : ''}</div>
+              <div>Local: {nombreSucursal || sucursal}{membrete.localidad ? ` · ${membrete.localidad}` : ''}</div>
+            </div>
+          </div>
+          <h2>Registro sanitario de temperaturas</h2>
+          <p>Período: {periodo.desde} a {periodo.hasta}. Lecturas inmutables; una corrección aparece como registro nuevo con su motivo.</p>
+          <p className="chico">Glosa: registro sanitario interno conforme al Reglamento Sanitario de los Alimentos. Documento interno · No tributario.</p>
         </div>
         <p className="chico no-imprimir">Se guardan todas las lecturas, dentro o fuera de rango. Ninguna se puede editar ni borrar: si hubo un error, se corrige con una lectura nueva que explica el motivo y deja visible la original.</p>
         {errorHistorial && <div className="aviso error no-imprimir">{errorHistorial}</div>}
@@ -128,6 +161,10 @@ export function Temperaturas({ sucursal, nombreSucursal, ejecutar }) {
               if (ok) { setCorrigiendo(null); cargar() }
             }} />
         )}
+        <div className="solo-imprimir firma-responsable">
+          <p>Responsable del registro: ________________________________</p>
+          <p>Firma: ______________________ · Fecha: ____ / ____ / ________</p>
+        </div>
       </section>
     </>
   )

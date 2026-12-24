@@ -44,9 +44,13 @@ def entrar(page, usuario: str, con_totp: bool) -> None:
     if con_totp:
         page.wait_for_selector("input[pattern='[0-9]{6}']")
         # El servicio no acepta dos veces el mismo código: si se acaba de usar uno, se espera al siguiente (cada 30 s).
+        recuerdo = Path(os.environ.get("TMPDIR", "/tmp")) / ".fadwa_e2e_ultimo_codigo"   # también entre corridas seguidas
+        if not ULTIMO_CODIGO[0] and recuerdo.exists():
+            ULTIMO_CODIGO[0] = recuerdo.read_text().strip()
         while totp.codigo(TOTP) == ULTIMO_CODIGO[0]:
             page.wait_for_timeout(1000)
         ULTIMO_CODIGO[0] = totp.codigo(TOTP)
+        recuerdo.write_text(ULTIMO_CODIGO[0])
         page.locator("input[pattern='[0-9]{6}']").fill(ULTIMO_CODIGO[0])
         page.get_by_role("button", name="Ingresar").click()
     page.wait_for_url(lambda u: urlsplit(u).path != "/")
@@ -66,8 +70,17 @@ def hay_pestana(page, nombre: str) -> bool:
     return False
 
 
+# Vistas que, para algunos roles, son la única de su grupo: el grupo no muestra subpestañas y basta con abrirlo.
+GRUPO_UNICO = {"Pedir": "Compras", "Temperaturas": "Control sanitario"}
+
+
 def pestana(page, nombre: str) -> None:
     """Abre una vista por su nombre, entrando antes a su grupo si hace falta."""
+    if nombre in GRUPO_UNICO and not page.get_by_role("tab", name=nombre, exact=True).count():
+        page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab", name=GRUPO_UNICO[nombre], exact=True).click()
+        page.wait_for_timeout(250)
+        if not page.get_by_role("tab", name=nombre, exact=True).count():
+            return   # el grupo tiene solo esa vista: ya está abierta
     for grupo in page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab").all():
         if page.get_by_role("tab", name=nombre, exact=True).count():
             break

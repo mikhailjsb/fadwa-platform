@@ -25,6 +25,7 @@ import { ConfigReposicion, Encargos, PedidosRecibidos, Sugerencia } from './repo
 import { Descongelacion } from './descongelacion.js'
 import { Recetas } from './recetas.js'
 import { Insumos } from './insumos.js'
+import { Plegable } from './plegable.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
@@ -100,6 +101,8 @@ export default function Bodega() {
   }, [sucursal])
 
   useEffect(() => { cargar() }, [cargar])
+  // Al cambiar de vista se vuelve a leer el inventario: otra persona (o administración) pudo moverlo mientras esta pantalla estaba abierta.
+  useEffect(() => { if (urlLeida.current) cargar() }, [pestana, cargar])
 
   /** Ejecuta una acción, muestra el resultado y recarga. Devuelve true si el servicio la aceptó. */
   async function ejecutar(intencion, ruta, cuerpo, exito) {
@@ -198,7 +201,9 @@ export default function Bodega() {
         {existencias !== null && pestana === 'recibir' && puedeRecibir && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {existencias !== null && pestana === 'contar' && puedeContar && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {pestana === 'temperaturas' && <Temperaturas sucursal={sucursal} ejecutar={ejecutar}
-          nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre} />}
+          nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre}
+          localidad={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).localidad}
+          empresa={ambito && ambito.empresa} />}
         {existencias !== null && pestana === 'insumos' && defineRecetas && <Insumos sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {existencias !== null && pestana === 'recetas' && defineRecetas && <Recetas sucursal={sucursal} insumos={existencias} />}
         {existencias !== null && pestana === 'descongelacion' && descongela && (
@@ -206,11 +211,15 @@ export default function Bodega() {
         )}
         {existencias !== null && pestana === 'pedir' && (pide || configura) && (
           <div className="bloque">
+            {pide && <Pedir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
             <Sugerencia sucursal={sucursal} autoriza={administra} ejecutar={ejecutar} version={versionReposicion}
               alAutorizar={() => setVersionReposicion((v) => v + 1)} />
             {administra && <Encargos sucursal={sucursal} puedeCambiar={administra} ejecutar={ejecutar} version={versionReposicion} />}
-            {configura && <ConfigReposicion sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} alGuardar={() => setVersionReposicion((v) => v + 1)} />}
-            {pide && <Pedir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+            {configura && (
+              <Plegable titulo="Mínimos y nivel ideal" ayuda="se configura una vez; después la compra sugerida se arma sola" id="minimos">
+                <ConfigReposicion sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} alGuardar={() => setVersionReposicion((v) => v + 1)} />
+              </Plegable>
+            )}
           </div>
         )}
         {existencias !== null && pestana === 'compras' && compras && <Compras sucursal={sucursal} insumos={existencias} roles={ambito.roles} ejecutar={ejecutar} />}

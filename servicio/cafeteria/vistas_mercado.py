@@ -353,4 +353,4 @@ def informe_a_csv(informe: dict) -> str:
     filas += [[p["producto"], p["variante"], p["precio_clp"], p["variacion_pct"], p["fecha"], p["confianza"], p["fuente"]] for p in informe["precios"]]
     filas += [[], ["PROMOCIONES", "tipo", "precio CLP", "vigencia", "fecha"]]
     filas += [[p["producto"], p["tipo"], p["precio_clp"], p["vigencia"], p["fecha"]] for p in informe["promociones_vistas"]]
-    return "\r\n".join(",".join(esc(v) for v in fila) for fila in filas) + "\r\n"
+    return "\ufeff" + "\r\n".join(";".join(esc(v) for v in fila) for fila in filas) + "\r\n"
