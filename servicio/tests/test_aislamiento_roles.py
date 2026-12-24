@@ -36,7 +36,8 @@ RX_ROL = re.compile(
     # prueban las pruebas de servicio/cafeteria.
     # Pagos a proveedores y custodia de efectivo: `_pagos` y `_custodia` envuelven `_nucleo`; cada comando exige
     # `pagar_proveedores` o `custodiar_efectivo` en el dominio (verificado en pagos_proveedores.py y custodia.py).
-    r"|with _nucleo\(|with _abast\(|with _caja\(|with _pagos\(|with _custodia\(")
+    # Cierre de caja estructurado: `_cierre` envuelve `_nucleo`; cada comando exige `cerrar_turno`, `ver_caja` o `configurar_estructura`.
+    r"|with _nucleo\(|with _abast\(|with _caja\(|with _pagos\(|with _custodia\(|with _cierre\(")
 
 # Escriben con sesión sin chequeo de rol a propósito (se justifica cada una).
 SIN_ROL_A_PROPOSITO = {

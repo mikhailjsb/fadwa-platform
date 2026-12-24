@@ -12,6 +12,7 @@ import {
 } from '../../lib/turno.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { PanelCortes } from './corte.js'
+import { DatosCierre } from './cierre.js'
 import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
 
 const BASE = '/cafeteria/caja'
@@ -204,6 +205,7 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
           </section>
         </div>
       )}
+      {(turno || cerrado) && opera && <DatosCierre sucursal={sucursal} turnoId={(cerrado && cerrado.turno_id) || (turno && turno.turno_id)} roles={roles} />}
       {(turno || cerrado) && (
         <PanelCortes
           sucursal={sucursal}

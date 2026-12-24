@@ -4,7 +4,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Cierre de caja estructurado y configurable** (migración `0161`, reversible; **no se aplica en producción sin orden**; especificación `specs/cierre-caja-getnet-fundacion-propinas.md`, issues #309 a #313). Reemplaza la planilla en papel del cierre:
+  - **Cierre por bloques**: efectivo (fondo, ventas, esperado, contado, diferencia, retiro y lo que queda para mañana), tarjeta con el voucher de Getnet (crédito, débito, prepago, total, anulaciones, vueltos), transferencias, ventas de terceros (Fundación) y propinas. La «planilla» (inicio de caja, efectivo, Getnet, transferencia, Fundación, total, depósito, propinas, venta según caja) sale **calculada**.
+  - **Validaciones automáticas**: el voucher debe sumar su propio total, coincidir con lo cobrado con tarjeta en el sistema (monto y cantidad; sugiere si la diferencia es igual a las propinas), apertura contra lo que dejó el turno anterior, propinas sin personas asignadas.
+  - **Todo configurable desde un mantenedor** («Gestión → Finanzas → Cierre de caja y propinas»): los ítems del cierre (nombre, orden, visibilidad, naturaleza —venta propia, de terceros, propina—, función en las validaciones; se pueden crear nuevos) y, por documento (cierre, corte X, corte Z), el papel (térmica 80 mm, 58 mm o A4), las copias, el encabezado, el pie, las secciones y el nombre de cada campo.
+  - **Correcciones sin pisar nada**: cada monto es una partida de solo inserción; corregir exige motivo y deja ambas versiones y la auditoría.
+  - **Evidencia sin censura**: la foto o el PDF del voucher se guardan tal cual llegaron (huella SHA-256, solo inserción) y cada vez que alguien la mira queda anotado.
+  - **Propinas**: se cuentan por turno (tarjeta y efectivo), se anota quiénes trabajaron el turno y se reparten al mes en partes iguales sin perder pesos; informe y CSV.
+  - Se imprime desde `/caja` en el papel configurado. Probado con navegador (`scripts/e2e_cierre.py`).
+  - **Pendiente**: la Fundación como productos propios con su titular (#310), la lectura automática del voucher (#311) y el PDF generado en el servidor.
+
 ### Corregido
+- Los enlaces directos a una pestaña de Gestión que depende del rol (por ejemplo `?pestana=cierre`) caían en otra pestaña porque se reubicaba antes de cargar los roles.
 - **Descongelación no funcionaba en pantalla** (la prueba con navegador lo mostró; `scripts/e2e_bodega_complementos.py`): el front esperaba campos que el servicio no devuelve. Marcar un lote como «congelado» nunca habilitaba «Descongelar»; las porciones descongeladas no aparecían (no se podían marcar usadas o descartadas) y «Sugerir por FEFO» siempre decía «0 porciones». Además el campo mostraba 2 porciones y enviaba 1 si no se tocaba. Ahora el servicio entrega las descongelaciones vigentes por lote (`descongelaciones`, `estado_lote`) y la pantalla usa lo que el servicio sí devuelve y explica la propuesta («ya hay N descongeladas, conviene descongelar M más»).
 - **Ciclo de compras de punta a punta** (probado con navegador: `scripts/e2e_bodega_ciclo.py`): pedir → orden → aprobar → recibir → facturar → pagar → contar y ajustar → temperatura. Lo que esa prueba encontró y se corrigió:
   - La factura no podía compararse con su orden: al recibirse completa, la orden dejaba de aparecer para facturar (la factura suele llegar después de la mercadería). `GET /ordenes?recibidas_dias=60` incluye las recibidas completas y «Órdenes y facturas» las ofrece; elegir la orden trae sus líneas a la factura.

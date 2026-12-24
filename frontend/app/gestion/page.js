@@ -15,6 +15,7 @@ import { PanelOperabilidad } from './operabilidad.js'
 import { PanelTesoreriaExterna } from './tesoreria_externa.js'
 import { PanelPasarelas } from './pasarelas.js'
 import { PanelCredito } from './credito.js'
+import { PanelCierre } from './cierre.js'
 import { PanelContabilidadPersonal } from './contabilidad_personal.js'
 
 function sincronizarUrlGestion(seccion, pestana) {
@@ -81,7 +82,7 @@ export default function Gestion() {
     ...(veFinanciamiento ? [['financiamiento', 'Financiamiento']] : []),
     ['mercado', 'Mercado y eventos'],
     ['competencia', 'Competencia'],
-    ...(puedeTesoreria ? [['pasarelas', 'Pasarelas de pago']] : []),
+    ...(puedeTesoreria ? [['cierre', 'Cierre de caja y propinas'], ['pasarelas', 'Pasarelas de pago']] : []),
     ['tesoreria', 'Getnet y DTE'],
     ['credito', 'Crédito empresas'],
     ['contabilidad', 'Nubox y personal'],
@@ -96,13 +97,14 @@ export default function Gestion() {
 
   // Si la URL pide una pestaña fuera del rol, aterriza en la primera visible de la sección.
   useEffect(() => {
-    if (!urlLeida.current || !claveSeccion) return
+    // Sin el ámbito cargado aún no se sabe qué pestañas ve el rol: reubicar ahora rompía los enlaces directos a pestañas con permiso.
+    if (!urlLeida.current || !ambito || !claveSeccion) return
     const [, lista] = claveSeccion.split(':')
     const delGrupo = (lista || '').split(',').filter(Boolean)
     const visibles = new Set(clavePestanas.split(',').filter(Boolean))
     if (visibles.has(pestana) && delGrupo.includes(pestana)) return
     if (delGrupo[0]) setPestana(delGrupo[0])
-  }, [claveSeccion, pestana, clavePestanas])
+  }, [ambito, claveSeccion, pestana, clavePestanas])
 
   function elegirSeccion(id) {
     const s = secciones.find((x) => x.id === id)
@@ -174,6 +176,7 @@ export default function Gestion() {
 
             {pestana === 'inteligencia' && sucursal && <PanelInteligencia sucursal={sucursal} />}
             {pestana === 'inteligencia_salon' && sucursal && <PanelInteligenciaSalon sucursal={sucursal} />}
+            {pestana === 'cierre' && sucursal && puedeTesoreria && <PanelCierre sucursal={sucursal} puedeEditar={puedeOperar} />}
             {pestana === 'fidelizacion' && <PanelFidelizacion puedeOperar={puedeOperar} ejecutar={ejecutar} />}
             {pestana === 'financiamiento' && veFinanciamiento && (
               <PanelFinanciamiento puedeGestionar={veFinanciamiento} esGerencia={esGerencia} ejecutar={ejecutar} />
