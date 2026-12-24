@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
+import { Plegable } from './plegable.js'
 import { lineasCompraValidas, problemaPedidoProveedor } from '../../lib/bodega.js'
 import { Reclamos } from './reclamos.js'
 import { PedidosContabilidad } from './reposicion.js'
@@ -45,6 +46,7 @@ function Lineas({ lineas, setLineas, insumos, etiquetaPrecio }) {
 export function Compras({ sucursal, insumos, roles, ejecutar }) {
   const [proveedores, setProveedores] = useState([])
   const [ordenes, setOrdenes] = useState([])
+  const [facturables, setFacturables] = useState([])   // abiertas + recibidas completas: la factura llega después de la mercadería
   const [version, setVersion] = useState(0)
   const crea = roles.includes('administracion')
   const factura = roles.includes('administracion') || roles.includes('finanzas')
@@ -52,9 +54,10 @@ export function Compras({ sucursal, insumos, roles, ejecutar }) {
   const cargar = useCallback(async () => {
     if (!sucursal) return
     const leer = (ruta) => api(ruta).then((r) => (r.estado === 200 ? r.datos : [])).catch(() => [])
-    const [p, o] = await Promise.all([leer(`${BASE}/${sucursal}/proveedores`), leer(`${BASE}/${sucursal}/ordenes`)])
+    const [p, o, f] = await Promise.all([leer(`${BASE}/${sucursal}/proveedores`), leer(`${BASE}/${sucursal}/ordenes`), leer(`${BASE}/${sucursal}/ordenes?recibidas_dias=60`)])
     setProveedores(p)
     setOrdenes(o)
+    setFacturables(f)
   }, [sucursal])
 
   useEffect(() => { cargar() }, [cargar])
@@ -68,14 +71,16 @@ export function Compras({ sucursal, insumos, roles, ejecutar }) {
 
   return (
     <div className="bloque">
-      {crea && <NuevoProveedor hacer={hacer} />}
-      {crea && <ComoSePide proveedores={proveedores} hacer={hacer} />}
-      {crea && <NuevaOrden sucursal={sucursal} proveedores={proveedores} insumos={insumos} hacer={hacer} />}
+      {/* Primero lo de todos los días, en el orden del trabajo: ordenar, esperar la mercadería, registrar la factura, reclamar. */}
       <OrdenesAbiertas ordenes={ordenes} insumos={insumos} crea={crea} hacer={hacer} />
-      {factura && <NuevaFactura proveedores={proveedores} ordenes={ordenes} insumos={insumos} hacer={hacer} />}
-      {factura && <FacturaXml hacer={hacer} />}
-      <PedidosContabilidad version={version} />
+      {crea && <NuevaOrden sucursal={sucursal} proveedores={proveedores} insumos={insumos} hacer={hacer} />}
+      {factura && <NuevaFactura proveedores={proveedores} ordenes={facturables} insumos={insumos} hacer={hacer} />}
       <Reclamos roles={roles} ejecutar={ejecutar} version={version} />
+      {/* Lo que se usa de vez en cuando queda plegado. */}
+      {crea && <Plegable titulo="Proveedores" ayuda="agregar uno nuevo" id="proveedores"><NuevoProveedor hacer={hacer} /></Plegable>}
+      {crea && <Plegable titulo="Cómo se le pide a cada proveedor" ayuda="WhatsApp, web o correo" id="como-se-pide"><ComoSePide proveedores={proveedores} hacer={hacer} /></Plegable>}
+      {factura && <Plegable titulo="Cargar factura desde el XML del SII" ayuda="en vez de escribirla" id="xml"><FacturaXml hacer={hacer} /></Plegable>}
+      <Plegable titulo="Pedidos informados a contabilidad" id="contabilidad"><PedidosContabilidad version={version} /></Plegable>
     </div>
   )
 }
@@ -224,9 +229,21 @@ function NuevaFactura({ proveedores, ordenes, insumos, hacer }) {
   const [f, setF] = useState({ proveedor_id: '', tipo_dte: '33', folio: '', fecha_emision: '', fecha_vencimiento: '', orden_id: '', monto_total_clp: '' })
   const [lineas, setLineas] = useState([lineaNueva()])
   const intento = useRef(crypto.randomUUID())
-  const valida = f.proveedor_id && f.folio.trim() && lineasCompraValidas(lineas, { precioObligatorio: true })
+  // El total es lo que se paga: sin él la factura queda «sin dato» en Pagar y no se puede cubrir con un pago.
+  const total = Number(String(f.monto_total_clp).replace(/\./g, '').replace(',', '.'))
+  const sumaNeta = lineas.reduce((s, l) => s + (num(l.cantidad) || 0) * (num(l.precio_unitario_clp) || 0), 0)
+  const valida = f.proveedor_id && f.folio.trim() && Number.isFinite(total) && total > 0 && lineasCompraValidas(lineas, { precioObligatorio: true })
   const del = ordenes.filter((o) => o.proveedor_id === f.proveedor_id)
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  // Elegir la orden trae sus líneas: no hay que volver a escribir lo que ya se pidió (los precios facturados sí se anotan).
+  function elegirOrden(e) {
+    const id = e.target.value
+    setF((x) => ({ ...x, orden_id: id }))
+    const o = ordenes.find((x) => x.orden_id === id)
+    if (o && lineas.every((l) => !l.insumo_id && !l.cantidad)) {
+      setLineas(o.lineas.map((l) => ({ ...lineaNueva(), insumo_id: l.insumo_id, cantidad: String(Number(l.pedido)) })))
+    }
+  }
   return (
     <section className="panel bloque">
       <h2>Registrar factura de proveedor</h2>
@@ -246,14 +263,14 @@ function NuevaFactura({ proveedores, ordenes, insumos, hacer }) {
         </label>
         <label>Folio<input value={f.folio} onChange={set('folio')} /></label>
         <label>Fecha de emisión<input type="date" value={f.fecha_emision} onChange={set('fecha_emision')} /></label>
-        <label>Vence el (opcional)<input type="date" value={f.fecha_vencimiento} onChange={set('fecha_vencimiento')} /></label>
-        <label>Orden de compra (opcional)
-          <select value={f.orden_id} onChange={set('orden_id')}>
+        <label>Vence el (para saber cuándo pagar)<input type="date" value={f.fecha_vencimiento} onChange={set('fecha_vencimiento')} /></label>
+        <label>Orden de compra (opcional: trae sus líneas)
+          <select value={f.orden_id} onChange={elegirOrden}>
             <option value="">Sin orden</option>
-            {del.map((o) => <option key={o.orden_id} value={o.orden_id}>{String(o.creada_en).slice(0, 10)} · {o.estado}</option>)}
+            {del.map((o) => <option key={o.orden_id} value={o.orden_id}>{String(o.creada_en).slice(0, 10)} · {o.estado === 'completa' ? 'recibida completa' : o.estado}</option>)}
           </select>
         </label>
-        <label>Total $ (opcional)<input inputMode="decimal" value={f.monto_total_clp} onChange={set('monto_total_clp')} /></label>
+        <label>Total de la factura $ (con IVA)<input inputMode="decimal" value={f.monto_total_clp} onChange={set('monto_total_clp')} placeholder={sumaNeta > 0 ? `Líneas sin IVA: ${Math.round(sumaNeta)}` : ''} /></label>
       </div>
       <Lineas lineas={lineas} setLineas={setLineas} insumos={insumos} etiquetaPrecio="Precio facturado por paquete $" />
       <div>

@@ -1388,14 +1388,18 @@ class Abastecimiento(Nucleo):
         return lambda insumo: [{"ubicacion_id": u, "nombre": n, "tipo": t, "saldo": saldos.get((insumo, u), cero),
                                 "disponible": saldos.get((insumo, u), cero) - no_apto.get((insumo, u), cero)} for u, n, t in lugares]
 
-    def ordenes_abiertas(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
-        """Órdenes de la sucursal que aún esperan aprobación o mercadería, con lo pendiente por línea."""
+    def ordenes_abiertas(self, actor: Actor, empresa_id: str, sucursal_id: str, *, recibidas_dias: int = 0) -> list[dict]:
+        """Órdenes de la sucursal que aún esperan aprobación o mercadería, con lo pendiente por línea.
+        Con `recibidas_dias` > 0 incluye también las ya recibidas completas de los últimos N días: la factura suele llegar
+        después de la mercadería y tiene que poder compararse con su orden."""
         actor.exigir("ver", empresa_id, sucursal_id)
+        dias = max(0, min(int(recibidas_dias), 120))
         filas = self.c.execute(
             "SELECT o.id, o.estado, o.proveedor_id, p.razon_social, o.creado_en FROM ordenes_compra o "
             "JOIN proveedores p ON p.empresa_id = o.empresa_id AND p.id = o.proveedor_id "
-            "WHERE o.empresa_id = %s AND o.sucursal_id = %s AND o.estado IN ('borrador', 'aprobada', 'parcial') "
-            "ORDER BY o.creado_en", (empresa_id, sucursal_id)).fetchall()
+            "WHERE o.empresa_id = %s AND o.sucursal_id = %s AND (o.estado IN ('borrador', 'aprobada', 'parcial') "
+            "OR (%s > 0 AND o.estado = 'completa' AND o.creado_en >= now() - make_interval(days => %s))) "
+            "ORDER BY o.creado_en", (empresa_id, sucursal_id, dias, dias)).fetchall()
         return [{"orden_id": i, "estado": e, "proveedor_id": pid, "proveedor": pn, "creada_en": c,
                  "lineas": self.pendientes_orden(actor, empresa_id, i)} for i, e, pid, pn, c in filas]
 
