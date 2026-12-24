@@ -226,17 +226,36 @@ export default function Carta() {
               <h2>QR de mesas</h2>
               <p className="chico">Cada mesa tiene un QR firmado y un PIN de 4 dígitos. Emitir uno nuevo anula el anterior. El QR y el PIN se muestran una sola vez: imprímelos al emitir.</p>
               {qr && (
-                <div className="panel" role="status" style={{ borderColor: 'var(--teal)' }}>
+                <div className="panel no-imprimir" role="status" style={{ borderColor: 'var(--teal)' }}>
                   <h3>{qr.nombre}: QR nuevo</h3>
                   {qr.qr_svg
                     ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={200} height={200} />
                     : <p className="chico alerta">Este servidor no tiene configurada la dirección de la web (ORIGEN_LANDING), así que no se puede dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
                   <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
                   <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
-                  <div className="fila no-imprimir">
-                    <button onClick={() => window.print()}>Imprimir</button>
+                  <div className="fila">
+                    <button onClick={() => {
+                      document.body.classList.add('imprime-qr-mesa')
+                      window.print()
+                      setTimeout(() => document.body.classList.remove('imprime-qr-mesa'), 500)
+                    }}>Imprimir</button>
                     <button onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
                   </div>
+                </div>
+              )}
+              {qr && (
+                <div className="cartel-mesa-qr solo-imprimir" aria-hidden="true">
+                  <img src="/insignia-96.png" alt="" width={72} height={72} />
+                  <p className="cartel-marca">Cafetería Fadwa</p>
+                  <p className="cartel-local">
+                    {(ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre) || 'Local'}
+                  </p>
+                  <h2 className="cartel-mesa">{qr.nombre}</h2>
+                  {qr.qr_svg
+                    ? <img className="cartel-qr" src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={220} height={220} />
+                    : <p>Código: {qr.token}</p>}
+                  <p className="cartel-pin">PIN <strong>{qr.pin}</strong></p>
+                  <p className="cartel-bienvenida">Escanea el código, ingresa el PIN y pide desde tu mesa. Bienvenido.</p>
                 </div>
               )}
               {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}

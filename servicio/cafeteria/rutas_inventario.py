@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 
 from ..rutas import comun
 from . import lotes
+from .documentos_pdf import cargar_identidad, formato_pesos
 from .exportaciones import respuesta_tabla
 from .rutas import _nucleo
 from .rutas_abastecimiento import BOM, FIN_LINEA, _celda, _dia, _ve_costos
@@ -164,28 +165,79 @@ def kardex(sucursal_id: str, insumo_id: str, desde: str | None = Query(default=N
         if not _ve_costos(actor, empresa):
             for m in datos["movimientos"]:
                 m.pop("costo_unitario_clp", None)
+        identidad = _identidad(conexion, empresa, sucursal_id, sesion, actor)
     if formato == "json":
         return datos
     costos = bool(datos["movimientos"]) and "costo_unitario_clp" in datos["movimientos"][0]
     encabezado = ["Fecha", "Hora", "Tipo", "Cantidad", "Saldo", "Ubicación", "Referencia", "Motivo", "Usuario"]
     if costos:
         encabezado.append("Costo unitario")
+    usar_num = formato in ("xlsx", "pdf", "excel")
     filas = []
     for m in datos["movimientos"]:
         hora = m["creado_en"].astimezone(lotes.ZONA)
-        fila = [hora.strftime("%d-%m-%Y"), hora.strftime("%H:%M"), m["tipo"], _num(m["cantidad"]), _num(m["saldo"]),
+        cant = m["cantidad"] if usar_num else _num(m["cantidad"])
+        saldo = m["saldo"] if usar_num else _num(m["saldo"])
+        fila = [hora.strftime("%d-%m-%Y"), hora.strftime("%H:%M"), m["tipo"], cant, saldo,
                 m["ubicacion"], m["referencia"], m["motivo"], m["usuario"]]
         if costos:
-            fila.append(_num(m.get("costo_unitario_clp")))
+            costo = m.get("costo_unitario_clp")
+            fila.append(costo if usar_num else _num(costo))
         filas.append(fila)
-    return respuesta_tabla(f"kardex_{insumo_id}_{inicio}_{fin}", encabezado, filas, formato,
-                           titulo=f"Kardex · {datos['nombre']}")
+    periodo = f"{inicio.isoformat()} a {fin.isoformat()}"
+    glosa = [
+        ("Insumo", datos["nombre"]),
+        ("Unidad", datos.get("unidad") or "—"),
+        ("Saldo inicial", str(datos.get("saldo_inicial"))),
+        ("Saldo final", str(datos.get("saldo_final_periodo"))),
+    ]
+    return respuesta_tabla(
+        f"kardex_{insumo_id}_{inicio}_{fin}", encabezado, filas, formato,
+        titulo=f"Kardex · {datos['nombre']}", hoja="Kardex",
+        identidad=identidad, periodo=periodo, glosa=glosa, orientacion="portrait",
+        mensaje_vacio="Sin movimientos registrados en el período consultado",
+        totales=False,
+    )
 
 
 @router.post("/insumos/{insumo_id}/guardado")
 def configurar_guardado(insumo_id: str, datos: Guardado, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         return a.configurar_guardado(actor, empresa, insumo_id, datos.guardado)
+
+
+
+
+def _identidad(conexion, empresa, sucursal_id, sesion, actor):
+    try:
+        return cargar_identidad(
+            conexion, empresa, sucursal_id,
+            usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+        )
+    except LookupError:
+        return None
+
+
+def _glosa_inventario(r: dict) -> list[tuple[str, str]]:
+    productos = r.get("productos") or []
+    bajo = 0
+    no_aptos = 0
+    for p in productos:
+        na = Decimal(p.get("no_apto") or 0)
+        if na > 0:
+            no_aptos += 1
+        minimo = p.get("minimo")
+        if minimo is not None:
+            disp = Decimal(p.get("saldo") or 0) - na
+            if disp <= Decimal(minimo):
+                bajo += 1
+    valor = (r.get("valor") or {}).get("total_clp")
+    return [
+        ("Insumos", str(len(productos))),
+        ("Bajo mínimo", str(bajo)),
+        ("No aptos", str(no_aptos)),
+        ("Valorización", formato_pesos(valor) if valor is not None else "—"),
+    ]
 
 
 # ---------------------------------------------------------------- planillas para Excel (INV §9)
@@ -209,19 +261,20 @@ def _planilla(nombre: str, encabezado: list[str], filas: list[list]) -> Response
                     headers={"Content-Disposition": f'attachment; filename="{nombre}.csv"'})
 
 
-def _filas_inventario(r: dict) -> tuple[list[str], list[list]]:
+def _filas_inventario(r: dict, *, nativo: bool = False) -> tuple[list[str], list[list]]:
     costos = "valor" in r
     nombres = [u["nombre"] for u in r["ubicaciones"]]
     encabezado = ["Código", "Producto", "Unidad", *nombres, "Total", "No apto (vencido o bloqueado)", "Mínimo", "Contenido del envase",
                   "Última recepción", "Próximo vencimiento"]
     if costos:
         encabezado += ["Último precio", *(f"Valor {n}" for n in nombres), "Valor total"]
+    cast = (lambda v: v) if nativo else _num
     filas = []
     for p in r["productos"]:
-        fila = [p["insumo_id"], p["nombre"], p["unidad"], *(_num(u["saldo"]) for u in p["ubicaciones"]), _num(p["saldo"]), _num(p["no_apto"]),
-                _num(p["minimo"]), _num(p["contenido_envase"]), p["ultima_recepcion"], p["proximo_vencimiento"]]
+        fila = [p["insumo_id"], p["nombre"], p["unidad"], *(cast(u["saldo"]) for u in p["ubicaciones"]), cast(p["saldo"]), cast(p["no_apto"]),
+                cast(p["minimo"]), cast(p["contenido_envase"]), p["ultima_recepcion"], p["proximo_vencimiento"]]
         if costos:
-            fila += [_num(p["precio_clp"]), *(_num(u["valor_clp"]) for u in p["ubicaciones"]), _num(p["valor_clp"])]
+            fila += [cast(p["precio_clp"]), *(cast(u["valor_clp"]) for u in p["ubicaciones"]), cast(p["valor_clp"])]
         filas.append(fila)
     return encabezado, filas
 
@@ -238,26 +291,39 @@ def planilla_inventario(sucursal_id: str, sesion=Depends(comun.requerir_sesion),
 def planilla_inventario_xlsx(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> Response:
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         r = _inventario(a, actor, empresa, sucursal_id)
-    encabezado, filas = _filas_inventario(r)
-    return respuesta_tabla(f"inventario_{lotes.hoy()}", encabezado, filas, "xlsx", titulo="Inventario")
+        identidad = _identidad(conexion, empresa, sucursal_id, sesion, actor)
+    encabezado, filas = _filas_inventario(r, nativo=True)
+    return respuesta_tabla(
+        f"inventario_{lotes.hoy()}", encabezado, filas, "xlsx",
+        titulo="Inventario", hoja="Inventario", identidad=identidad,
+        glosa=_glosa_inventario(r), orientacion="landscape",
+        mensaje_vacio="Sin insumos en el inventario de este local",
+    )
 
 
 @router.get("/{sucursal_id}/reportes/inventario.pdf")
 def planilla_inventario_pdf(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> Response:
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         r = _inventario(a, actor, empresa, sucursal_id)
-    encabezado, filas = _filas_inventario(r)
-    return respuesta_tabla(f"inventario_{lotes.hoy()}", encabezado, filas, "pdf", titulo="Inventario")
+        identidad = _identidad(conexion, empresa, sucursal_id, sesion, actor)
+    encabezado, filas = _filas_inventario(r, nativo=True)
+    return respuesta_tabla(
+        f"inventario_{lotes.hoy()}", encabezado, filas, "pdf",
+        titulo="Inventario", hoja="Inventario", identidad=identidad,
+        glosa=_glosa_inventario(r), orientacion="landscape",
+        mensaje_vacio="Sin insumos en el inventario de este local",
+    )
 
 
-def _filas_movimientos(filas: list[dict]) -> tuple[list[str], list[list]]:
+def _filas_movimientos(filas: list[dict], *, nativo: bool = False) -> tuple[list[str], list[list]]:
     costos = bool(filas) and "costo_unitario_clp" in filas[0]
+    cast = (lambda v: v) if nativo else _num
     cuerpo = []
     for m in reversed(filas):  # en orden de ocurrencia
         hora = m["creado_en"].astimezone(lotes.ZONA)
         cuerpo.append([m["id"], hora.strftime("%d-%m-%Y"), hora.strftime("%H:%M"), m["nombre"], m["ubicacion"],
-                       NOMBRE_CAUSA.get(m["causa"], m["causa"]), _num(m["cantidad"]), m["unidad"], _num(m["saldo"]), m["origen"], m["destino"],
-                       m["motivo"], m["usuario"], m["traslado_id"], m["lote_id"], *([_num(m["costo_unitario_clp"])] if costos else [])])
+                       NOMBRE_CAUSA.get(m["causa"], m["causa"]), cast(m["cantidad"]), m["unidad"], cast(m["saldo"]), m["origen"], m["destino"],
+                       m["motivo"], m["usuario"], m["traslado_id"], m["lote_id"], *([cast(m["costo_unitario_clp"])] if costos else [])])
     encabezado = ["N°", "Fecha", "Hora", "Producto", "Ubicación", "Movimiento", "Cantidad", "Unidad",
                   "Saldo en la ubicación", "Origen", "Destino", "Motivo o documento", "Usuario", "Traslado", "Lote",
                   *(["Costo unitario"] if costos else [])]
@@ -282,12 +348,22 @@ def planilla_movimientos_xlsx(sucursal_id: str, desde: str | None = Query(defaul
                               ubicacion: str | None = Query(default=None), insumo: str | None = Query(default=None),
                               tipo: str | None = Query(default=None), sesion=Depends(comun.requerir_sesion),
                               conexion=Depends(comun.conexion)) -> Response:
+    fin = _dia(hasta) if hasta else lotes.hoy()
+    inicio = _dia(desde) if desde else fin - timedelta(days=30)
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         filas = _movimientos(a, actor, empresa, sucursal_id, desde, hasta, ubicacion_id=ubicacion, insumo_id=insumo, tipo=tipo, limite=50001)
+        identidad = _identidad(conexion, empresa, sucursal_id, sesion, actor)
     if len(filas) > 50000:
         raise HTTPException(status_code=422, detail="son demasiados movimientos: elige un período más corto")
-    encabezado, cuerpo = _filas_movimientos(filas)
-    return respuesta_tabla(f"movimientos_{tipo or 'todos'}", encabezado, cuerpo, "xlsx", titulo="Movimientos")
+    encabezado, cuerpo = _filas_movimientos(filas, nativo=True)
+    return respuesta_tabla(
+        f"movimientos_{tipo or 'todos'}", encabezado, cuerpo, "xlsx",
+        titulo="Movimientos", hoja="Movimientos", identidad=identidad,
+        periodo=f"{inicio.isoformat()} a {fin.isoformat()}",
+        glosa=[("Movimientos", str(len(cuerpo))), ("Tipo", tipo or "todos")],
+        orientacion="landscape",
+        mensaje_vacio="Sin movimientos registrados en el período consultado",
+    )
 
 
 @router.get("/{sucursal_id}/reportes/movimientos.pdf")
@@ -295,10 +371,20 @@ def planilla_movimientos_pdf(sucursal_id: str, desde: str | None = Query(default
                              ubicacion: str | None = Query(default=None), insumo: str | None = Query(default=None),
                              tipo: str | None = Query(default=None), sesion=Depends(comun.requerir_sesion),
                              conexion=Depends(comun.conexion)) -> Response:
+    fin = _dia(hasta) if hasta else lotes.hoy()
+    inicio = _dia(desde) if desde else fin - timedelta(days=30)
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         filas = _movimientos(a, actor, empresa, sucursal_id, desde, hasta, ubicacion_id=ubicacion, insumo_id=insumo, tipo=tipo, limite=5001)
-    encabezado, cuerpo = _filas_movimientos(filas)
-    return respuesta_tabla(f"movimientos_{tipo or 'todos'}", encabezado, cuerpo, "pdf", titulo="Movimientos")
+        identidad = _identidad(conexion, empresa, sucursal_id, sesion, actor)
+    encabezado, cuerpo = _filas_movimientos(filas, nativo=True)
+    return respuesta_tabla(
+        f"movimientos_{tipo or 'todos'}", encabezado, cuerpo, "pdf",
+        titulo="Movimientos", hoja="Movimientos", identidad=identidad,
+        periodo=f"{inicio.isoformat()} a {fin.isoformat()}",
+        glosa=[("Movimientos", str(len(cuerpo))), ("Tipo", tipo or "todos")],
+        orientacion="landscape",
+        mensaje_vacio="Sin movimientos registrados en el período consultado",
+    )
 
 
 @router.get("/{sucursal_id}/reportes/diferencias/{anio}/{mes}.csv")

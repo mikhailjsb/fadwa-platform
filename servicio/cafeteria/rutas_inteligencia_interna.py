@@ -84,9 +84,34 @@ def exportar_xlsx(
     sesion=Depends(comun.requerir_sesion),
     conexion=Depends(comun.conexion),
 ) -> Response:
+    from .documentos_pdf import cargar_identidad, formato_pesos
+
     with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
         encabezado, filas = intel.filas_exportacion(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
-    return respuesta_tabla(f"inteligencia_{sucursal_id}", encabezado, filas, "xlsx", titulo="Ventas y márgenes")
+        try:
+            identidad = cargar_identidad(
+                conexion, empresa, sucursal_id,
+                usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+            )
+        except LookupError:
+            identidad = None
+    ventas = sum((f[7] or 0) for f in filas if isinstance(f[7], (int, float)))
+    periodo = None
+    if desde or hasta:
+        periodo = f"{desde or '…'} a {hasta or '…'}"
+        if canal:
+            periodo += f" · canal {canal}"
+    elif canal:
+        periodo = f"Canal: {canal}"
+    return respuesta_tabla(
+        f"inteligencia_{sucursal_id}", encabezado, filas, "xlsx",
+        titulo="Ventas y márgenes", hoja="Ventas y márgenes",
+        identidad=identidad, periodo=periodo,
+        glosa=[("Productos", str(len(filas))), ("Ventas netas", formato_pesos(ventas)),
+               ("Canal", canal or "todos")],
+        orientacion="landscape",
+        mensaje_vacio="Sin ventas en el período consultado",
+    )
 
 
 @router.get("/sucursales/{sucursal_id}/exportar.pdf")
@@ -98,7 +123,32 @@ def exportar_pdf(
     sesion=Depends(comun.requerir_sesion),
     conexion=Depends(comun.conexion),
 ) -> Response:
+    from .documentos_pdf import cargar_identidad, formato_pesos
+
     with _nucleo(sesion, conexion, InteligenciaInterna) as (intel, actor, empresa):
         encabezado, filas = intel.filas_exportacion(actor, empresa, sucursal_id, desde=desde, hasta=hasta, canal=canal)
-    return respuesta_tabla(f"inteligencia_{sucursal_id}", encabezado, filas, "pdf", titulo="Ventas y márgenes")
+        try:
+            identidad = cargar_identidad(
+                conexion, empresa, sucursal_id,
+                usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+            )
+        except LookupError:
+            identidad = None
+    ventas = sum((f[7] or 0) for f in filas if isinstance(f[7], (int, float)))
+    periodo = None
+    if desde or hasta:
+        periodo = f"{desde or '…'} a {hasta or '…'}"
+        if canal:
+            periodo += f" · canal {canal}"
+    elif canal:
+        periodo = f"Canal: {canal}"
+    return respuesta_tabla(
+        f"inteligencia_{sucursal_id}", encabezado, filas, "pdf",
+        titulo="Ventas y márgenes", hoja="Ventas y márgenes",
+        identidad=identidad, periodo=periodo,
+        glosa=[("Productos", str(len(filas))), ("Ventas netas", formato_pesos(ventas)),
+               ("Canal", canal or "todos")],
+        orientacion="landscape",
+        mensaje_vacio="Sin ventas en el período consultado",
+    )
 

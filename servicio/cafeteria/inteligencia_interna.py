@@ -531,16 +531,16 @@ class InteligenciaInterna(Nucleo):
                        "cobertura_costo_pct": rep["metadatos"]["cobertura_costo_pct"]},
             )
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
         w.writerow([_celda("# origen"), _celda(rep["metadatos"]["origen"])])
         w.writerow([_celda("# periodo"), _celda(f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}")])
         w.writerow([_celda("# denominador"), _celda(rep["metadatos"]["denominador"])])
         w.writerow([_celda("# cobertura_costo_pct"), _celda(rep["metadatos"]["cobertura_costo_pct"])])
         w.writerow([_celda("# datos_faltantes"), _celda(";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno")])
         w.writerow([
-            "posicion", "producto_id", "nombre", "estacion", "unidades_brutas", "unidades_devueltas",
-            "unidades_netas", "ventas_netas_clp", "costo_historico_clp", "margen_contribucion_ref_clp",
-            "rotacion_diaria", "disponibilidad",
+            "Posición", "Código", "Producto", "Estación", "Unidades brutas", "Unidades devueltas",
+            "Unidades netas", "Ventas netas ($)", "Costo histórico ($)", "Margen contribución ($)",
+            "Rotación diaria", "Disponibilidad",
         ])
         for r in rep["ranking"]:
             w.writerow([
@@ -551,7 +551,7 @@ class InteligenciaInterna(Nucleo):
                 "" if r["margen_contribucion_ref_clp"] is None else _celda(r["margen_contribucion_ref_clp"]),
                 _celda(r["rotacion_diaria"]), _celda(r["disponibilidad"]),
             ])
-        return buf.getvalue()
+        return "\ufeff" + buf.getvalue()
 
     def filas_exportacion(
         self,
@@ -567,9 +567,9 @@ class InteligenciaInterna(Nucleo):
         actor.exigir("exportar_inteligencia_interna", empresa_id, sucursal_id)
         rep = self.reporte_comercial(actor, empresa_id, sucursal_id, desde=desde, hasta=hasta, canal=canal)
         encabezado = [
-            "posicion", "producto_id", "nombre", "estacion", "unidades_brutas", "unidades_devueltas",
-            "unidades_netas", "ventas_netas_clp", "costo_historico_clp", "margen_contribucion_ref_clp",
-            "rotacion_diaria", "disponibilidad",
+            "Posición", "Código", "Producto", "Estación", "Unidades brutas", "Unidades devueltas",
+            "Unidades netas", "Ventas netas ($)", "Costo histórico ($)", "Margen contribución ($)",
+            "Rotación diaria", "Disponibilidad",
         ]
         filas = []
         for r in rep["ranking"]:

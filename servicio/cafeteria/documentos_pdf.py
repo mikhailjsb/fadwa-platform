@@ -1,0 +1,650 @@
+"""Motor corporativo de PDFs de Cafetería Fadwa (ReportLab + UTF-8).
+
+Identidad visual oficial en todos los documentos exportables: sello, razón social,
+RUT, sucursal/localidad, título, período, glosa, tablas con wrapping y pie
+«Página X de Y». Fuentes TrueType embebidas (DejaVu) para tildes y ñ.
+"""
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Sequence
+from zoneinfo import ZoneInfo
+
+from fastapi.responses import Response
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas as pdf_canvas
+from reportlab.platypus import (
+    Image,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+ZONA = ZoneInfo("America/Santiago")
+
+# Paleta oficial Fadwa
+CAFE = colors.HexColor("#362114")
+DORADO = colors.HexColor("#b69143")
+TEAL = colors.HexColor("#307f80")
+CREMA = colors.HexColor("#f8f4eb")
+CREMA_FILA = colors.HexColor("#f8f4eb")
+BLANCO = colors.white
+GRIS = colors.HexColor("#5a4a3a")
+
+_DIR = Path(__file__).resolve().parent
+_FUENTES = _DIR / "recursos" / "fuentes"
+_LOGO_CANDIDATOS = (
+    _DIR.parent.parent / "frontend" / "public" / "insignia-96.png",
+    Path("/agent/repos/fadwa-platform/frontend/public/insignia-96.png"),
+)
+
+_FUENTES_REGISTRADAS = False
+_FUENTE = "Helvetica"
+_FUENTE_BOLD = "Helvetica-Bold"
+
+
+@dataclass(frozen=True)
+class IdentidadDocumento:
+    """Datos de empresa/sucursal leídos de PostgreSQL; nunca inventados."""
+
+    razon_social: str
+    rut: str
+    sucursal_nombre: str
+    localidad: str
+    usuario_emisor: str | None = None
+
+
+def cargar_identidad(conexion, empresa_id: str, sucursal_id: str | None = None, *,
+                     usuario: str | None = None) -> IdentidadDocumento:
+    """Lee razón social, RUT y sucursal/localidad desde `empresas` y `sucursales`."""
+    emp = conexion.execute(
+        "SELECT razon_social, rut FROM empresas WHERE id = %s", (empresa_id,)
+    ).fetchone()
+    if not emp:
+        raise LookupError(f"empresa no encontrada: {empresa_id}")
+    razon, rut = emp[0], emp[1]
+    nombre_suc, localidad = "", ""
+    if sucursal_id:
+        suc = conexion.execute(
+            "SELECT nombre, COALESCE(localidad, '') FROM sucursales "
+            "WHERE empresa_id = %s AND id = %s",
+            (empresa_id, sucursal_id),
+        ).fetchone()
+        if suc:
+            nombre_suc, localidad = suc[0], suc[1] or ""
+    return IdentidadDocumento(
+        razon_social=razon,
+        rut=rut,
+        sucursal_nombre=nombre_suc or (sucursal_id or ""),
+        localidad=localidad,
+        usuario_emisor=usuario,
+    )
+
+
+def _registrar_fuentes() -> None:
+    global _FUENTES_REGISTRADAS, _FUENTE, _FUENTE_BOLD
+    if _FUENTES_REGISTRADAS:
+        return
+    candidatos = [
+        (_FUENTES / "DejaVuSans.ttf", _FUENTES / "DejaVuSans-Bold.ttf"),
+        (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+        (Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+         Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")),
+    ]
+    for regular, bold in candidatos:
+        if regular.is_file() and bold.is_file():
+            pdfmetrics.registerFont(TTFont("FadwaSans", str(regular)))
+            pdfmetrics.registerFont(TTFont("FadwaSans-Bold", str(bold)))
+            _FUENTE = "FadwaSans"
+            _FUENTE_BOLD = "FadwaSans-Bold"
+            _FUENTES_REGISTRADAS = True
+            return
+    # Fallback Helvetica (sin UTF-8 completo): solo si no hay TTF en el entorno.
+    _FUENTES_REGISTRADAS = True
+
+
+def _logo_path() -> Path | None:
+    for p in _LOGO_CANDIDATOS:
+        if p.is_file():
+            return p
+    return None
+
+
+def _ahora_clt() -> str:
+    return datetime.now(ZONA).strftime("%d/%m/%Y %H:%M CLT")
+
+
+def _esc(texto: Any) -> str:
+    t = "" if texto is None else str(texto)
+    return (
+        t.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def formato_pesos(valor: Any) -> str:
+    """Pesos chilenos: $24.980. Acepta int/float/Decimal o texto numérico."""
+    if valor is None or valor == "":
+        return "—"
+    try:
+        if isinstance(valor, str):
+            v = valor.strip().replace("$", "").replace(".", "").replace(",", ".")
+            n = int(Decimal(v).to_integral_value())
+        else:
+            n = int(Decimal(str(valor)).to_integral_value())
+    except (InvalidOperation, ValueError, TypeError):
+        return str(valor)
+    return f"${n:,}".replace(",", ".")
+
+
+def _a_numero(valor: Any) -> int | float | None:
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, Decimal):
+        return int(valor) if valor == valor.to_integral_value() else float(valor)
+    if isinstance(valor, int):
+        return valor
+    if isinstance(valor, float):
+        return int(valor) if valor.is_integer() else valor
+    t = str(valor).strip().replace("$", "").replace(" ", "")
+    if not t:
+        return None
+    try:
+        if "," in t and "." in t:
+            t = t.replace(".", "").replace(",", ".")
+        elif "," in t:
+            t = t.replace(",", ".")
+        d = Decimal(t)
+        return int(d) if d == d.to_integral_value() else float(d)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _parece_moneda(encabezado: str) -> bool:
+    h = (encabezado or "").lower()
+    claves = ("clp", "valor", "precio", "monto", "venta", "costo", "margen", "fondo",
+              "efectivo", "ingreso", "egreso", "retiro", "ticket", "arqueo", "diferencia",
+              "débito", "debito", "fiado", "total $", "($)")
+    return any(k in h for k in claves)
+
+
+def _parece_numero(encabezado: str) -> bool:
+    h = (encabezado or "").lower()
+    if _parece_moneda(h):
+        return True
+    claves = ("cantidad", "unidades", "saldo", "mínimo", "minimo", "rotación", "rotacion",
+              "permanencia", "visitas", "posición", "posicion", "n°", "nº")
+    return any(k in h for k in claves)
+
+
+def _celda_parrafo(valor: Any, estilo: ParagraphStyle, *, moneda: bool = False,
+                   numerico: bool = False) -> Paragraph | str:
+    if valor is None or valor == "":
+        return Paragraph("—", estilo)
+    if moneda:
+        num = _a_numero(valor)
+        texto = formato_pesos(num if num is not None else valor)
+        return Paragraph(_esc(texto), estilo)
+    if numerico:
+        num = _a_numero(valor)
+        if num is not None:
+            if isinstance(num, float):
+                texto = f"{num:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+            else:
+                texto = f"{num:,}".replace(",", ".")
+            return Paragraph(_esc(texto), estilo)
+    return Paragraph(_esc(valor), estilo)
+
+
+def _estilos() -> dict[str, ParagraphStyle]:
+    _registrar_fuentes()
+    base = getSampleStyleSheet()
+    return {
+        "marca": ParagraphStyle(
+            "FadwaMarca", parent=base["Normal"], fontName=_FUENTE_BOLD,
+            fontSize=14, textColor=CAFE, leading=17,
+        ),
+        "subtitulo": ParagraphStyle(
+            "FadwaSub", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=9, textColor=TEAL, leading=12,
+        ),
+        "meta": ParagraphStyle(
+            "FadwaMeta", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=8, textColor=GRIS, leading=11,
+        ),
+        "titulo": ParagraphStyle(
+            "FadwaTitulo", parent=base["Normal"], fontName=_FUENTE_BOLD,
+            fontSize=13, textColor=CAFE, leading=16, spaceBefore=2, spaceAfter=4,
+        ),
+        "glosa_etiq": ParagraphStyle(
+            "FadwaGlosaE", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=7, textColor=GRIS, leading=9, alignment=TA_CENTER,
+        ),
+        "glosa_val": ParagraphStyle(
+            "FadwaGlosaV", parent=base["Normal"], fontName=_FUENTE_BOLD,
+            fontSize=10, textColor=CAFE, leading=12, alignment=TA_CENTER,
+        ),
+        "th": ParagraphStyle(
+            "FadwaTH", parent=base["Normal"], fontName=_FUENTE_BOLD,
+            fontSize=7.5, textColor=CREMA, leading=9, alignment=TA_LEFT,
+        ),
+        "td": ParagraphStyle(
+            "FadwaTD", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=7.5, textColor=CAFE, leading=9, alignment=TA_LEFT,
+        ),
+        "td_num": ParagraphStyle(
+            "FadwaTDN", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=7.5, textColor=CAFE, leading=9, alignment=TA_RIGHT,
+        ),
+        "firma": ParagraphStyle(
+            "FadwaFirma", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=9, textColor=CAFE, leading=12, alignment=TA_CENTER,
+        ),
+        "cuerpo": ParagraphStyle(
+            "FadwaCuerpo", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=9, textColor=CAFE, leading=12,
+        ),
+        "cuerpo_der": ParagraphStyle(
+            "FadwaCuerpoDer", parent=base["Normal"], fontName=_FUENTE,
+            fontSize=9, textColor=CAFE, leading=12, alignment=TA_RIGHT,
+        ),
+        "cuerpo_bold": ParagraphStyle(
+            "FadwaCuerpoB", parent=base["Normal"], fontName=_FUENTE_BOLD,
+            fontSize=9, textColor=CAFE, leading=12,
+        ),
+    }
+
+
+def _encabezado_flowables(
+    estilos: dict[str, ParagraphStyle],
+    identidad: IdentidadDocumento | None,
+    titulo: str,
+    *,
+    periodo: str | None = None,
+    ancho: float,
+) -> list:
+    logo = _logo_path()
+    izq = []
+    if logo:
+        img = Image(str(logo), width=14 * mm, height=14 * mm, kind="proportional")
+        izq.append(img)
+    marca = [
+        Paragraph("Cafetería Fadwa · Café Cultura", estilos["marca"]),
+        Paragraph("Documento interno · No tributario", estilos["subtitulo"]),
+    ]
+    if identidad:
+        marca.append(Paragraph(
+            f"<b>{_esc(identidad.razon_social)}</b> · RUT {_esc(identidad.rut)}",
+            estilos["meta"],
+        ))
+        suc = identidad.sucursal_nombre
+        if identidad.localidad:
+            suc = f"{suc} · {identidad.localidad}" if suc else identidad.localidad
+        if suc:
+            marca.append(Paragraph(f"Sucursal / Local: {_esc(suc)}", estilos["meta"]))
+    marca.append(Paragraph(f"Emisión: {_esc(_ahora_clt())}", estilos["meta"]))
+    if periodo:
+        marca.append(Paragraph(f"Período / filtros: {_esc(periodo)}", estilos["meta"]))
+
+    cab = Table(
+        [[izq[0] if izq else "", marca]],
+        colWidths=[18 * mm, max(40 * mm, ancho - 22 * mm)],
+    )
+    cab.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("LINEBELOW", (0, 0), (-1, -1), 1.2, DORADO),
+    ]))
+    return [cab, Spacer(1, 3 * mm), Paragraph(_esc(titulo), estilos["titulo"])]
+
+
+def _glosa_flowables(
+    estilos: dict[str, ParagraphStyle],
+    glosa: Sequence[tuple[str, str]] | None,
+    ancho: float,
+) -> list:
+    if not glosa:
+        return []
+    n = len(glosa)
+    col_w = ancho / n
+    fila_e = [Paragraph(_esc(e), estilos["glosa_etiq"]) for e, _ in glosa]
+    fila_v = [Paragraph(_esc(v), estilos["glosa_val"]) for _, v in glosa]
+    t = Table([fila_e, fila_v], colWidths=[col_w] * n)
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CREMA),
+        ("BOX", (0, 0), (-1, -1), 0.6, DORADO),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, DORADO),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    return [Spacer(1, 2 * mm), t, Spacer(1, 3 * mm)]
+
+
+class _CanvasNumerado(pdf_canvas.Canvas):
+    """Una sola pasada: guarda el estado de cada página y al final escribe «Página X de Y»."""
+
+    def __init__(self, *args, identidad: IdentidadDocumento | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._identidad = identidad
+        self._estados: list[dict] = []
+
+    def showPage(self):
+        self._estados.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        total = len(self._estados)
+        for estado in self._estados:
+            self.__dict__.update(estado)
+            self._dibujar_pie(total)
+            pdf_canvas.Canvas.showPage(self)
+        pdf_canvas.Canvas.save(self)
+
+    def _dibujar_pie(self, total: int):
+        _registrar_fuentes()
+        page = self._pageNumber
+        y = 10 * mm
+        ancho = self._pagesize[0]
+        self.setStrokeColor(DORADO)
+        self.setLineWidth(0.6)
+        margen = 12 * mm
+        self.line(margen, y + 6 * mm, ancho - margen, y + 6 * mm)
+        self.setFont(_FUENTE, 7)
+        self.setFillColor(GRIS)
+        emisor = ""
+        if self._identidad and self._identidad.usuario_emisor:
+            emisor = f" · Emitido por {self._identidad.usuario_emisor}"
+        izq = f"Documento interno · Cafetería Fadwa · No tributario{emisor}"
+        der = f"Página {page} de {total}"
+        self.drawString(margen, y, izq[:90])
+        self.drawRightString(ancho - margen, y, der)
+
+
+def _respuesta_pdf(nombre: str, contenido: bytes) -> Response:
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _caja_vacio(estilos: dict[str, ParagraphStyle], mensaje: str, ancho: float) -> Table:
+    """Caja estilizada cuando no hay filas (nunca tabla en blanco ni línea punteada)."""
+    vacio = ParagraphStyle(
+        "FadwaVacio", parent=estilos["cuerpo"], fontName=_FUENTE_BOLD,
+        fontSize=10, textColor=TEAL, leading=14, alignment=TA_CENTER,
+    )
+    t = Table([[Paragraph(_esc(mensaje), vacio)]], colWidths=[ancho])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CREMA),
+        ("BOX", (0, 0), (-1, -1), 1.2, DORADO),
+        ("TOPPADDING", (0, 0), (-1, -1), 14),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 14),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    return t
+
+
+def documento_tabla_pdf(
+    nombre: str,
+    titulo: str,
+    encabezado: list[str],
+    filas: list[list],
+    *,
+    identidad: IdentidadDocumento | None = None,
+    periodo: str | None = None,
+    glosa: Sequence[tuple[str, str]] | None = None,
+    orientacion: str | None = None,
+    mensaje_vacio: str | None = None,
+) -> Response:
+    """PDF corporativo tabular. Sin tope de filas; orientación automática si no se indica."""
+    _registrar_fuentes()
+    estilos = _estilos()
+    n_cols = max(1, len(encabezado))
+    if orientacion == "landscape" or (orientacion is None and n_cols >= 7):
+        pagesize = landscape(A4)
+    else:
+        pagesize = A4
+
+    margen = 12 * mm
+    ancho_util = pagesize[0] - 2 * margen
+    msg_vacio = mensaje_vacio or "Sin registros en el período consultado"
+
+    monedas = [_parece_moneda(h) for h in encabezado]
+    numeros = [_parece_numero(h) or monedas[i] for i, h in enumerate(encabezado)]
+
+    # Anchos relativos: columnas numéricas más estrechas.
+    pesos_col = []
+    for i, h in enumerate(encabezado):
+        if monedas[i] or numeros[i]:
+            pesos_col.append(1.1)
+        elif len(h) > 18:
+            pesos_col.append(2.2)
+        else:
+            pesos_col.append(1.6)
+    total_p = sum(pesos_col) or 1
+    col_widths = [ancho_util * (p / total_p) for p in pesos_col]
+
+    story_cuerpo: list = []
+    if not filas:
+        # Cabecera de columnas + caja de vacío (no tabla hueca).
+        if encabezado:
+            head_only = Table(
+                [[Paragraph(_esc(h), estilos["th"]) for h in encabezado]],
+                colWidths=col_widths,
+            )
+            head_only.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), CAFE),
+                ("TEXTCOLOR", (0, 0), (-1, 0), CREMA),
+                ("FONTNAME", (0, 0), (-1, 0), _FUENTE_BOLD),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            story_cuerpo.append(head_only)
+            story_cuerpo.append(Spacer(1, 2 * mm))
+        story_cuerpo.append(_caja_vacio(estilos, msg_vacio, ancho_util))
+    else:
+        head = [Paragraph(_esc(h), estilos["th"]) for h in encabezado]
+        data = [head]
+        for fila in filas:
+            fila = list(fila) + [None] * (n_cols - len(fila))
+            row = []
+            for i in range(n_cols):
+                est = estilos["td_num"] if (monedas[i] or numeros[i]) else estilos["td"]
+                row.append(_celda_parrafo(
+                    fila[i] if i < len(fila) else None,
+                    est,
+                    moneda=monedas[i],
+                    numerico=numeros[i] and not monedas[i],
+                ))
+            data.append(row)
+
+        tabla = Table(data, colWidths=col_widths, repeatRows=1)
+        estilo_tabla = [
+            ("BACKGROUND", (0, 0), (-1, 0), CAFE),
+            ("TEXTCOLOR", (0, 0), (-1, 0), CREMA),
+            ("FONTNAME", (0, 0), (-1, 0), _FUENTE_BOLD),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("ALIGN", (0, 0), (-1, 0), "LEFT"),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("GRID", (0, 0), (-1, -1), 0.25, DORADO),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ]
+        for i, es_num in enumerate(numeros):
+            if es_num:
+                estilo_tabla.append(("ALIGN", (i, 1), (i, -1), "RIGHT"))
+        for r in range(1, len(data)):
+            if r % 2 == 0:
+                estilo_tabla.append(("BACKGROUND", (0, r), (-1, r), CREMA_FILA))
+        tabla.setStyle(TableStyle(estilo_tabla))
+        story_cuerpo.append(tabla)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=pagesize,
+        leftMargin=margen,
+        rightMargin=margen,
+        topMargin=12 * mm,
+        bottomMargin=18 * mm,
+        title=titulo,
+        author="Cafetería Fadwa",
+    )
+    story = []
+    story.extend(_encabezado_flowables(estilos, identidad, titulo, periodo=periodo, ancho=ancho_util))
+    story.extend(_glosa_flowables(estilos, glosa, ancho_util))
+    story.extend(story_cuerpo)
+
+    def _canvas(*args, **kwargs):
+        return _CanvasNumerado(*args, identidad=identidad, **kwargs)
+
+    doc.build(story, canvasmaker=_canvas)
+    return _respuesta_pdf(nombre, buf.getvalue())
+
+
+def documento_corte_pdf(
+    nombre: str,
+    datos: dict,
+    *,
+    identidad: IdentidadDocumento | None = None,
+) -> Response:
+    """Corte X/Z formal: montos en pesos, horarios, débito, firmas. No tabla Campo|Valor."""
+    _registrar_fuentes()
+    estilos = _estilos()
+    pagesize = A4
+    margen = 16 * mm
+    ancho = pagesize[0] - 2 * margen
+    medio = datos.get("por_medio_clp") or {}
+    etiqueta = datos.get("etiqueta") or "Corte de caja"
+
+    def _hora(v) -> str:
+        if not v:
+            return "—"
+        if isinstance(v, datetime):
+            return v.astimezone(ZONA).strftime("%d/%m/%Y %H:%M")
+        try:
+            return datetime.fromisoformat(str(v).replace("Z", "+00:00")).astimezone(ZONA).strftime("%d/%m/%Y %H:%M")
+        except ValueError:
+            return str(v)
+
+    glosa = [
+        ("Ventas", str(datos.get("cantidad_ventas") or 0)),
+        ("Total ventas", formato_pesos(datos.get("total_ventas_clp"))),
+        ("Ticket prom.", formato_pesos(datos.get("ticket_promedio_clp"))),
+        ("Arqueo", formato_pesos(datos.get("diferencia_arqueo_clp")) if datos.get("diferencia_arqueo_clp") is not None else "Pendiente"),
+    ]
+
+    lineas = [
+        ("Caja", datos.get("caja") or "—"),
+        ("Fecha de negocio", str(datos.get("fecha_negocio") or "—")),
+        ("Estado del turno", datos.get("estado_turno") or "—"),
+        ("Abierto por", datos.get("abierto_por") or "—"),
+        ("Apertura", _hora(datos.get("abierto_en"))),
+        ("Cierre", _hora(datos.get("cerrado_en")) if datos.get("cerrado_en") else "—"),
+        ("Fondo inicial", formato_pesos(datos.get("fondo_inicial_clp"))),
+        ("Efectivo", formato_pesos(medio.get("efectivo"))),
+        ("Débito", formato_pesos(medio.get("debito"))),
+        ("Tarjeta (crédito)", formato_pesos(medio.get("credito_tarjeta"))),
+        ("Transferencia", formato_pesos(medio.get("transferencia"))),
+        ("Fiado", formato_pesos(medio.get("fiado"))),
+        ("Ingresos", formato_pesos(datos.get("ingresos_clp"))),
+        ("Egresos", formato_pesos(datos.get("egresos_clp"))),
+        ("Retiros", formato_pesos(datos.get("retiros_clp"))),
+        ("Cantidad de ventas", str(datos.get("cantidad_ventas") or 0)),
+        ("Total ventas", formato_pesos(datos.get("total_ventas_clp"))),
+        ("Ticket promedio", formato_pesos(datos.get("ticket_promedio_clp"))),
+        ("Anulaciones / devoluciones", formato_pesos(datos.get("anulaciones_devoluciones_clp"))),
+        ("Efectivo esperado", formato_pesos(datos.get("efectivo_esperado_clp"))),
+        ("Efectivo contado", formato_pesos(datos.get("efectivo_contado_clp"))),
+        ("Diferencia de arqueo", formato_pesos(datos.get("diferencia_arqueo_clp"))),
+    ]
+
+    cuerpo = []
+    for etiq, val in lineas:
+        cuerpo.append([
+            Paragraph(_esc(etiq), estilos["cuerpo_bold"]),
+            Paragraph(_esc(val), estilos["cuerpo_der"]),
+        ])
+    tabla = Table(cuerpo, colWidths=[ancho * 0.55, ancho * 0.45])
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), BLANCO),
+        ("ROWBACKGROUNDS", (0, 0), (-1, -1), [BLANCO, CREMA_FILA]),
+        ("LINEBELOW", (0, 0), (-1, -2), 0.3, DORADO),
+        ("LINEBELOW", (0, -1), (-1, -1), 1.0, CAFE),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+
+    firmas = Table(
+        [[
+            Paragraph("_________________________<br/>Cajero / Cajera", estilos["firma"]),
+            Paragraph("_________________________<br/>Supervisor / Gerencia", estilos["firma"]),
+        ]],
+        colWidths=[ancho * 0.5, ancho * 0.5],
+    )
+    firmas.setStyle(TableStyle([
+        ("TOPPADDING", (0, 0), (-1, -1), 18),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+    ]))
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=pagesize,
+        leftMargin=margen, rightMargin=margen,
+        topMargin=14 * mm, bottomMargin=18 * mm,
+        title=etiqueta, author="Cafetería Fadwa",
+    )
+    story = []
+    story.extend(_encabezado_flowables(estilos, identidad, etiqueta, ancho=ancho))
+    story.extend(_glosa_flowables(estilos, glosa, ancho))
+    story.append(tabla)
+    story.append(Spacer(1, 8 * mm))
+    story.append(KeepTogether([firmas]))
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph(
+        "Documento interno de cuadratura de caja. No constituye boleta, factura ni documento tributario.",
+        estilos["meta"],
+    ))
+
+    def _canvas(*args, **kwargs):
+        return _CanvasNumerado(*args, identidad=identidad, **kwargs)
+
+    doc.build(story, canvasmaker=_canvas)
+    return _respuesta_pdf(nombre, buf.getvalue())

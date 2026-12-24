@@ -194,7 +194,9 @@ export default function Bodega() {
         {existencias !== null && pestana === 'recibir' && puedeRecibir && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {existencias !== null && pestana === 'contar' && puedeContar && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {pestana === 'temperaturas' && <Temperaturas sucursal={sucursal} ejecutar={ejecutar}
-          nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre} />}
+          nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre}
+          localidad={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).localidad}
+          empresa={ambito && ambito.empresa} />}
         {existencias !== null && pestana === 'insumos' && defineRecetas && <Insumos sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {existencias !== null && pestana === 'recetas' && defineRecetas && <Recetas sucursal={sucursal} insumos={existencias} />}
         {existencias !== null && pestana === 'descongelacion' && descongela && (

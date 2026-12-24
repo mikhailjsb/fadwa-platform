@@ -164,7 +164,23 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .alerta { color: var(--danger); font-weight: 600; }
 .bloque { display: grid; gap: 1rem; margin-bottom: 1rem; }
 .solo-imprimir { display: none; }
+.membrete-fadwa .membrete-cabecera {
+  display: flex; gap: .75rem; align-items: center; margin-bottom: .6rem;
+  color: #362114; border-bottom: 2px solid #b69143; padding-bottom: .5rem;
+}
+.membrete-fadwa h2 { color: #362114; margin: .4rem 0; }
+.firma-responsable { margin-top: 1.5rem; color: #362114; }
+.cartel-mesa-qr {
+  text-align: center; color: #362114; max-width: 140mm; margin: 0 auto;
+}
+.cartel-mesa-qr .cartel-marca { font-size: 1.4rem; font-weight: 700; margin: .4rem 0 0; }
+.cartel-mesa-qr .cartel-local { color: #307f80; margin: .2rem 0 .8rem; }
+.cartel-mesa-qr .cartel-mesa { font-size: 2rem; margin: .4rem 0; }
+.cartel-mesa-qr .cartel-qr { margin: .6rem auto; image-rendering: pixelated; }
+.cartel-mesa-qr .cartel-pin { font-size: 1.5rem; letter-spacing: .18em; margin: .6rem 0; }
+.cartel-mesa-qr .cartel-bienvenida { color: #5a4a3a; max-width: 28rem; margin: .6rem auto 0; }
 @media print {
+  @page { margin: 12mm; }
   body { background: #fff; }
   .barra, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
   .solo-imprimir { display: block; }
@@ -172,6 +188,11 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   .panel { border: none; padding: 0; }
   .tabla { font-size: 11pt; }
   .tabla th, .tabla td { border: 1px solid #999; }
+}
+@media print {
+  body.imprime-qr-mesa * { visibility: hidden; }
+  body.imprime-qr-mesa .cartel-mesa-qr, body.imprime-qr-mesa .cartel-mesa-qr * { visibility: visible; }
+  body.imprime-qr-mesa .cartel-mesa-qr { position: absolute; left: 0; top: 0; width: 100%; }
 }
 
 /* Comprobante interno: al imprimir solo se ve el recibo, en ancho de ticket (80 mm). */

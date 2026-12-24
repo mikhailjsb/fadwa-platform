@@ -285,11 +285,12 @@ def yo(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) 
             "SELECT id, rut, razon_social FROM empresas WHERE id = %s", (empresa,),
         ).fetchone()
         sucursales = conexion.execute(
-            "SELECT id, nombre, localidad FROM sucursales WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre",
+            "SELECT id, nombre, COALESCE(localidad, '') FROM sucursales "
+            "WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre",
             (empresa,),
         ).fetchall()
         visibles = [
-            {"sucursal_id": s, "nombre": nom, "localidad": loc}
+            {"sucursal_id": s, "nombre": nom, "localidad": loc or ""}
             for s, nom, loc in sucursales
             if any(m.empresa_id == empresa and m.sucursal_id in (None, s) for m in actor.membresias)
         ]
