@@ -147,13 +147,16 @@ function Extras({ sucursal, insumos, avisar }) {
             <input placeholder="Identificador (opcional, ej. avena)" value={e.id} onChange={(ev) => setE({ ...e, id: ev.target.value })} aria-label="Identificador del extra" />
             <input inputMode="numeric" placeholder="Precio extra $" value={e.precio} onChange={(ev) => setE({ ...e, precio: ev.target.value })} aria-label="Precio extra" style={{ maxWidth: '8rem' }} />
           </div>
-          <label className="chico"><input type="checkbox" checked={e.activo} onChange={(ev) => setE({ ...e, activo: ev.target.checked })} /> Se ofrece en la caja</label>
+          <label className="casilla chico"><input type="checkbox" checked={e.activo} onChange={(ev) => setE({ ...e, activo: ev.target.checked })} /> Se ofrece en la caja</label>
           <fieldset><legend className="chico">Se puede pedir en</legend>
-            {carta.map((p) => (
-              <label key={p.producto_id} className="chico" style={{ marginRight: '.8rem' }}>
-                <input type="checkbox" checked={e.productos.includes(p.producto_id)} onChange={(ev) => setE({ ...e, productos: ev.target.checked ? [...e.productos, p.producto_id] : e.productos.filter((x) => x !== p.producto_id) })} /> {p.nombre}
-              </label>
-            ))}
+            <div className="lista-casillas">
+              {carta.map((p) => (
+                <label key={p.producto_id} className="casilla chico">
+                  <input type="checkbox" checked={e.productos.includes(p.producto_id)} onChange={(ev) => setE({ ...e, productos: ev.target.checked ? [...e.productos, p.producto_id] : e.productos.filter((x) => x !== p.producto_id) })} />
+                  <span>{p.nombre}</span>
+                </label>
+              ))}
+            </div>
           </fieldset>
           <p className="chico">Qué descuenta (déjalo vacío si solo cobra). «Suma» agrega una cantidad fija; «reemplaza» cambia un insumo de la receta por otro en la misma cantidad que lleva cada tamaño (1 = igual).</p>
           {e.filas.map((f, i) => (

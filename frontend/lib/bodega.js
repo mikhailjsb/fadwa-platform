@@ -25,6 +25,39 @@ export function filtrarExistencias(lista, { texto = '', unidad = '' } = {}) {
   })
 }
 
+/** Cuántos insumos entran a bodega vs directo a cocina (`guardado`). */
+export function contadoresGuardado(productos) {
+  const lista = productos || []
+  let bodega = 0
+  let cocina = 0
+  for (const p of lista) {
+    if (p.guardado) bodega += 1
+    else cocina += 1
+  }
+  return { total: lista.length, bodega, cocina }
+}
+
+/**
+ * Filtra el catálogo de destino de recepción.
+ * `destino`: 'todos' | 'bodega' | 'cocina'. Busca por nombre o código de insumo.
+ */
+export function filtrarPorDestino(productos, { texto = '', destino = 'todos' } = {}) {
+  const base = filtrarExistencias(productos, { texto })
+  if (destino === 'bodega') return base.filter((p) => !!p.guardado)
+  if (destino === 'cocina') return base.filter((p) => !p.guardado)
+  return base
+}
+
+/** Resumen en vivo para la cabecera: «142 en bodega · 16 directo a cocina». */
+export function resumenGuardado({ bodega = 0, cocina = 0 } = {}) {
+  return `${bodega} en bodega · ${cocina} directo a cocina`
+}
+
+/** Nuevo valor de `guardado` al pulsar el interruptor (bodega ↔ cocina). */
+export function siguienteGuardado(actual) {
+  return !actual
+}
+
 function numero(v) {
   if (v === '' || v === null || v === undefined) return 0
   const n = Number(String(v).replace(',', '.'))
