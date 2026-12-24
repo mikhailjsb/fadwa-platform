@@ -75,20 +75,165 @@ CANAL_A_FUENTE = {
     "csv": "csv",
 }
 
-# Panel curado: 9 competidores directos verificados de Chillán (siembra explícita desde UI).
-PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
+# Panel curado Chillán: ubicaciones verificadas + panel histórico.
+# Coordenadas WGS84 respecto a Cafetería Fadwa (Arturo Prat 430 Loc 14).
+PANEL_CHILLAN: tuple[dict[str, str | float | None], ...] = (
+    {
+        "clave": "starbucks-el-roble",
+        "nombre": "Starbucks",
+        "direccion": "El Roble 770, Chillán",
+        "latitud": -36.609555,
+        "longitud": -72.100633,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "café de cadena",
+    },
+    {
+        "clave": "cafe-eiffel",
+        "nombre": "Café Eiffel",
+        "direccion": "Chillán",
+        "latitud": -36.607993,
+        "longitud": -72.095992,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "sureno-cafe",
+        "nombre": "Sureño Café",
+        "direccion": "Chillán",
+        "latitud": -36.608243,
+        "longitud": -72.100589,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "bocado-cafe",
+        "nombre": "Bocado Cafe",
+        "direccion": "Libertad 805, Chillán",
+        "latitud": -36.606886,
+        "longitud": -72.099036,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "work-cafe-santander",
+        "nombre": "Work Café Santander",
+        "direccion": "Arauco 600, Chillán",
+        "latitud": -36.607631,
+        "longitud": -72.103087,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "café bancario",
+    },
+    {
+        "clave": "napoleon-cafe",
+        "nombre": "Napoleón Café",
+        "direccion": "Vega de Saldías 1025, Chillán",
+        "latitud": -36.605301,
+        "longitud": -72.094754,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "felice-cafe",
+        "nombre": "Felice Café",
+        "direccion": "5 de Abril 342, Chillán",
+        "latitud": -36.604822,
+        "longitud": -72.100245,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "soho-black",
+        "nombre": "Soho Black",
+        "direccion": "Av. Libertad 455, Chillán",
+        "latitud": -36.605668,
+        "longitud": -72.104107,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "cafe-alma-ata",
+        "nombre": "Café Alma Ata",
+        "direccion": "Arauco 161, Chillán",
+        "latitud": -36.602294,
+        "longitud": -72.100721,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "caberu",
+        "nombre": "Caberu",
+        "direccion": "Arauco 120, Chillán",
+        "latitud": None,
+        "longitud": None,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "cafe-margarita",
+        "nombre": "Café Margarita",
+        "direccion": "5 de Abril esq. Bulnes, Chillán",
+        "latitud": None,
+        "longitud": None,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería",
+    },
+    {
+        "clave": "tentazioni-chichizola",
+        "nombre": "Tentazioni Chichizola",
+        "direccion": "Constitución 550 Loc 20, Chillán",
+        "latitud": None,
+        "longitud": None,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "cafetería / pastelería",
+    },
+    {
+        "clave": "emporio-castillo",
+        "nombre": "Emporio Castillo",
+        "direccion": "Gamero 899, Chillán",
+        "latitud": None,
+        "longitud": None,
+        "cuenta_instagram": None,
+        "url_publica": None,
+        "rubro": "emporio / café",
+    },
     {
         "clave": "nativo-roasters",
         "nombre": "Nativo Roasters",
-        "direccion": "Av. Vicente Méndez #15",
+        "direccion": "Av. Vicente Méndez 15, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": "@nativoroaster",
         "url_publica": None,
         "rubro": "café de especialidad, pan y pastelería propia",
     },
     {
+        "clave": "new-york-cafe",
+        "nombre": "New York Café",
+        "direccion": "Padre Alberto Hurtado 988, Chillán",
+        "latitud": None,
+        "longitud": None,
+        "cuenta_instagram": "@newyorkcafecl",
+        "url_publica": "https://newyorkcafe.cl",
+        "rubro": "café de especialidad",
+    },
+    {
         "clave": "la-raza-coffee",
         "nombre": "La Raza Coffee",
-        "direccion": "Bulnes 998",
+        "direccion": "Bulnes 998, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": "@laraza_coffee",
         "url_publica": "https://larazacoffee.cl/pages/nuestras-cafeterias",
         "rubro": "tostaduría, café de especialidad, pastelería y brunch",
@@ -96,7 +241,9 @@ PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
     {
         "clave": "farol-cafeteria",
         "nombre": "Farol Cafetería",
-        "direccion": "Vega de Saldías 568",
+        "direccion": "Vega de Saldías 568, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": None,
         "url_publica": None,
         "rubro": "café de especialidad y pastelería de autor",
@@ -104,23 +251,19 @@ PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
     {
         "clave": "detras-de-la-taza",
         "nombre": "Detrás de la Taza",
-        "direccion": "Av. Paul Harris 1118",
+        "direccion": "Av. Paul Harris 1118, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": "@detrasdelataza",
         "url_publica": "https://linktr.ee/detrasdelataza",
         "rubro": "café, tostaduría y formación",
     },
     {
-        "clave": "new-york-cafe",
-        "nombre": "New York Café",
-        "direccion": "Av. Padre Hurtado 988 Local 4",
-        "cuenta_instagram": "@newyorkcafecl",
-        "url_publica": "https://newyorkcafe.cl",
-        "rubro": "café de especialidad",
-    },
-    {
         "clave": "turquesa-cafe",
         "nombre": "Turquesa Café",
-        "direccion": "Arauco 1031",
+        "direccion": "Arauco 1031, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": "@turquesa_cafe",
         "url_publica": "https://turquesacafe.cl",
         "rubro": "desayunos, waffles, panqueques y cafés",
@@ -128,7 +271,9 @@ PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
     {
         "clave": "cafe-revel",
         "nombre": "Café Revel",
-        "direccion": "Itata 525",
+        "direccion": "Itata 525, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": "@caferevel",
         "url_publica": None,
         "rubro": "cafetería, tortas y dulces",
@@ -136,7 +281,9 @@ PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
     {
         "clave": "brunchi-market",
         "nombre": "Brunchi Market",
-        "direccion": "Av. Argentina 631",
+        "direccion": "Av. Argentina 631, Chillán",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": None,
         "url_publica": None,
         "rubro": "brunch",
@@ -145,6 +292,8 @@ PANEL_CHILLAN: tuple[dict[str, str | None], ...] = (
         "clave": "bocaccio",
         "nombre": "Bocaccio",
         "direccion": "VIVO Outlet Chillán, Av. Vicente Méndez",
+        "latitud": None,
+        "longitud": None,
         "cuenta_instagram": None,
         "url_publica": "https://bocaccio.cl",
         "rubro": "heladería artesanal, cafetería y brunch",
@@ -268,6 +417,24 @@ class CicloComercial(Nucleo):
                 ).fetchone()
                 if ya:
                     existentes += 1
+                    # Enriquece coords/dirección si la semilla verificada trae datos nuevos.
+                    lat_e, lon_e = sem.get("latitud"), sem.get("longitud")
+                    if lat_e is not None and lon_e is not None:
+                        self.c.execute(
+                            "UPDATE mi_competidor_perfil SET "
+                            "direccion = COALESCE(direccion, %s), "
+                            "latitud = COALESCE(latitud, %s), longitud = COALESCE(longitud, %s), "
+                            "actualizado_en = clock_timestamp() "
+                            "WHERE empresa_id = %s AND competidor_id = %s",
+                            (sem["direccion"] or None, lat_e, lon_e, empresa_id, ya[0]),
+                        )
+                        self.c.execute(
+                            "UPDATE mi_panel_chillan_semillas SET "
+                            "latitud = COALESCE(latitud, %s), longitud = COALESCE(longitud, %s), "
+                            "direccion = CASE WHEN direccion = '' OR direccion IS NULL THEN %s ELSE direccion END "
+                            "WHERE empresa_id = %s AND clave = %s",
+                            (lat_e, lon_e, sem["direccion"] or "", empresa_id, clave),
+                        )
                     detalle.append({"clave": clave, "competidor_id": ya[0], "estado": "ya_existia"})
                     continue
                 # Reusar competidor homónimo en la misma zona si ya estaba.
@@ -286,24 +453,31 @@ class CicloComercial(Nucleo):
                         clave=f"panel-chillan-{clave}",
                     )
                     cid = r["competidor_id"]
+                lat = sem.get("latitud")
+                lon = sem.get("longitud")
                 self.c.execute(
                     "INSERT INTO mi_panel_chillan_semillas "
-                    "(empresa_id, clave, competidor_id, nombre, direccion, cuenta_instagram, url_publica, rubro) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                    "(empresa_id, clave, competidor_id, nombre, direccion, cuenta_instagram, url_publica, rubro, "
+                    "latitud, longitud) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (empresa_id, clave) DO NOTHING",
                     (
                         empresa_id, clave, cid, sem["nombre"], sem["direccion"] or "",
                         sem.get("cuenta_instagram"), sem.get("url_publica"), sem["rubro"] or "cafeteria",
+                        lat, lon,
                     ),
                 )
                 self.c.execute(
-                    "INSERT INTO mi_competidor_perfil (empresa_id, competidor_id, direccion, fuente_perfil, actualizado_en) "
-                    "VALUES (%s, %s, %s, 'panel_chillan', clock_timestamp()) "
+                    "INSERT INTO mi_competidor_perfil "
+                    "(empresa_id, competidor_id, direccion, latitud, longitud, fuente_perfil, actualizado_en) "
+                    "VALUES (%s, %s, %s, %s, %s, 'panel_chillan', clock_timestamp()) "
                     "ON CONFLICT (empresa_id, competidor_id) DO UPDATE SET "
                     "direccion = COALESCE(mi_competidor_perfil.direccion, EXCLUDED.direccion), "
+                    "latitud = COALESCE(EXCLUDED.latitud, mi_competidor_perfil.latitud), "
+                    "longitud = COALESCE(EXCLUDED.longitud, mi_competidor_perfil.longitud), "
                     "fuente_perfil = COALESCE(mi_competidor_perfil.fuente_perfil, EXCLUDED.fuente_perfil), "
                     "actualizado_en = clock_timestamp()",
-                    (empresa_id, cid, sem["direccion"] or None),
+                    (empresa_id, cid, sem["direccion"] or None, lat, lon),
                 )
                 # Fuente manual de captura (pendiente) si tiene URL pública y no hay fuente aún.
                 url = (sem.get("url_publica") or "").strip()
@@ -388,29 +562,40 @@ class CicloComercial(Nucleo):
 
     def panel_chillan_estado(self, actor: Actor, empresa_id: str) -> dict:
         actor.exigir("ver_inteligencia_mercado", empresa_id, None)
+        from .geo_competencia import FADWA_CHILLAN, haversine_m, minutos_caminata
         filas = self.c.execute(
             "SELECT s.clave, s.competidor_id, s.nombre, s.direccion, s.cuenta_instagram, s.url_publica, s.rubro, "
             "c.activo, "
             "(SELECT count(*) FROM mi_precios_observados p WHERE p.empresa_id = s.empresa_id "
             " AND p.competidor_id = s.competidor_id) AS precios, "
             "(SELECT max(p.observado_en) FROM mi_precios_observados p WHERE p.empresa_id = s.empresa_id "
-            " AND p.competidor_id = s.competidor_id) AS ultimo_precio "
+            " AND p.competidor_id = s.competidor_id) AS ultimo_precio, "
+            "COALESCE(p.latitud, s.latitud), COALESCE(p.longitud, s.longitud) "
             "FROM mi_panel_chillan_semillas s "
             "JOIN mi_competidores c ON c.empresa_id = s.empresa_id AND c.id = s.competidor_id "
+            "LEFT JOIN mi_competidor_perfil p ON p.empresa_id = s.empresa_id AND p.competidor_id = s.competidor_id "
             "WHERE s.empresa_id = %s AND s.activo "
             "ORDER BY s.nombre",
             (empresa_id,),
         ).fetchall()
-        competidores = [
-            {
+        competidores = []
+        for r in filas:
+            lat = float(r[10]) if r[10] is not None else None
+            lon = float(r[11]) if r[11] is not None else None
+            dist = (
+                int(round(haversine_m(FADWA_CHILLAN["latitud"], FADWA_CHILLAN["longitud"], lat, lon)))
+                if lat is not None and lon is not None else None
+            )
+            competidores.append({
                 "clave": r[0], "competidor_id": r[1], "nombre": r[2], "direccion": r[3],
                 "cuenta_instagram": r[4], "url_publica": r[5], "rubro": r[6], "activo": bool(r[7]),
                 "precios_capturados": int(r[8] or 0),
                 "ultimo_precio_en": _iso(r[9]),
                 "con_precios": int(r[8] or 0) > 0,
-            }
-            for r in filas
-        ]
+                "latitud": lat, "longitud": lon,
+                "distancia_m": dist,
+                "minutos_caminata": minutos_caminata(dist),
+            })
         con = sum(1 for c in competidores if c["con_precios"])
         return {
             "total": len(competidores),

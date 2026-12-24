@@ -1,49 +1,180 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import {
-  ETIQUETA_METODO, ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
+  ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
   resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
-  ETIQUETA_NOTA, ETIQUETA_SOLIDEZ, textoConclusion, textoCobertura, textoPosicion,
-  textoAlertaPrecio, textoParidad, textoPosicionRadar, textoTramo, textoHashtag,
+  textoParidad, textoTramo, textoHashtag,
   textoDisparadaPor, textoEstadoCorrida, textoEstadoFuente, textoEstadoEmpareje,
-  textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
+  textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
   textoTipoDecision, textoEstadoDecision, textoImpactoDecision, textoCoberturaPanel,
   resumenSiembraPanel, resumenCaptura, evidenciaDecisionLineas,
+  resolverSubCompetencia, textoSemaforo, filtrarFilasMatriz, placeholderCapturaProductos,
+  textoAplicarSugerencia, textoProyeccionCategoria, textoDistanciaCompetidor,
+  textoIndicePrecio, textoImpactoMatriz, textoOsintTipo, textoOsintSev, textoSentimiento,
+  textoEstadoAlertaOsint, textoTemporada, claseSemaforo, textoClasificacionEstrategia,
+  textoBrechaSugerida, textoImpactoSugerido, textoVariacion, ETIQUETA_OSINT_TIPO,
+  ETIQUETA_OSINT_SEV, FILTROS_ALCANCE_OSINT, queryAlcanceOsint, filtrarAlertasOsint,
+  resumenPulsoAudiencia, textoTemaAudiencia, textoAlcanceOsint, textoCobertura,
+  chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
 } from '../../lib/competencia.js'
+import {
+  BarraDistribucionSemaforo, HistogramaBrechas, BarrasIndiceCategoria, BurbujasImpacto,
+  RadarGeoespacial, BarrasOsintCompetidor,
+} from './competencia_graficos.js'
+
+const MapaCompetenciaLeaflet = dynamic(
+  () => import('./mapa_competencia.js').then((m) => m.MapaCompetenciaLeaflet),
+  { ssr: false, loading: () => <p className="chico">Cargando mapa…</p> },
+)
 
 const BASE = '/cafeteria/mercado'
 const SUBS = [
-  { id: 'decisiones', label: 'Decisiones' },
-  { id: 'resumen', label: 'Resumen' },
-  { id: 'paridad', label: 'Paridad' },
-  { id: 'oportunidades', label: 'Oportunidades' },
-  { id: 'promociones', label: 'Promociones' },
-  { id: 'surtido', label: 'Surtido' },
-  { id: 'fuentes', label: 'Fuentes' },
-  { id: 'emparejar', label: 'Emparejar' },
+  { id: 'resumen', label: 'Resumen y predicción' },
+  { id: 'matriz', label: 'Matriz de precios' },
+  { id: 'mapa', label: 'Mapa por radio' },
+  { id: 'osint', label: 'Alertas OSINT' },
+  { id: 'fuentes', label: 'Fuentes y captura' },
 ]
+const RADIOS_M = [300, 600, 1000, 2000]
 
-// Competencia / Radar comercial: solo informativo; ninguna vista cambia precios ni la carta.
+function BadgeSemaforo({ valor }) {
+  const clase = valor === 'rojo' || valor === 'amarillo' || valor === 'verde' ? valor : ''
+  return <span className={`ci-badge ${clase}`}>{textoSemaforo(valor)}</span>
+}
+
+function BadgeOsint({ sev }) {
+  const clase = sev === 'alta' ? 'rojo' : sev === 'oportunidad' ? 'verde' : 'amarillo'
+  return <span className={`ci-badge ${clase}`}>{textoOsintSev(sev)}</span>
+}
+
+function BadgeTendencia({ indice }) {
+  const t = etiquetaTendenciaIndice(indice)
+  if (!t) return null
+  return <span className={`ci-trend ${t.clase}`}>{t.texto}</span>
+}
+
+function BarraPenetracionSurtido({ pct }) {
+  if (pct == null || Number.isNaN(Number(pct))) return null
+  const n = Math.max(0, Math.min(100, Number(pct)))
+  return (
+    <div className="ci-penetracion" data-testid="barra-penetracion">
+      <div
+        className="ci-penetracion-track"
+        role="progressbar"
+        aria-valuenow={n}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={textoPenetracionSurtido(pct)}
+      >
+        <div className="ci-penetracion-fill" style={{ width: `${n}%` }} />
+      </div>
+      <p className="chico ci-penetracion-texto">{textoPenetracionSurtido(pct)}</p>
+    </div>
+  )
+}
+
+function ChipsCompetidoresSurtido({ lista }) {
+  const chips = chipsCompetidoresSurtido(lista)
+  if (!chips.length) return null
+  return (
+    <div className="ci-chips-competidores" data-testid="chips-competidores">
+      {chips.map((c) => (
+        <span
+          key={c.id}
+          className="ci-chip-competidor"
+          title={c.distancia_m != null ? `${Number(c.distancia_m).toLocaleString('es-CL')} m` : undefined}
+        >
+          {c.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function FilaHuecoSurtido({ hueco, puedeGestionar, ocupado, onGuardarIdea }) {
+  const comps = hueco.competidores || []
+  return (
+    <li className="ci-hueco-item">
+      <div className="ci-hueco-cuerpo">
+        <strong>{hueco.producto}</strong>
+        <span className="chico"> · {hueco.categoria}</span>
+        {hueco.etiqueta_oportunidad && (
+          <div className="ci-hueco-etiqueta"><span className="ci-badge amarillo">{hueco.etiqueta_oportunidad}</span></div>
+        )}
+        <ChipsCompetidoresSurtido lista={comps} />
+        <BarraPenetracionSurtido pct={hueco.penetracion_pct ?? hueco.penetracion_barrio} />
+        {hueco.mediana_mercado_clp != null && (
+          <p className="chico">Mediana observada: {pesos(hueco.mediana_mercado_clp)}</p>
+        )}
+      </div>
+      {puedeGestionar && onGuardarIdea && hueco.catalogo_id && (
+        <button
+          type="button"
+          className="primario"
+          disabled={ocupado}
+          onClick={() => onGuardarIdea({
+            catalogo_id: hueco.catalogo_id,
+            producto: hueco.producto,
+            categoria: hueco.categoria,
+            motivo: hueco.etiqueta_oportunidad || `Hueco de surtido con ${(hueco.competidores || []).length} competidores`,
+            precio_objetivo: { mediana_clp: hueco.mediana_mercado_clp },
+          })}
+        >
+          Guardar idea
+        </button>
+      )}
+    </li>
+  )
+}
+
+// Inteligencia comercial: recomendaciones no cambian precios solas.
+// Aplicar una sugerencia es una acción explícita y auditada.
 export function PanelCompetencia({ sucursal, puedeGestionar }) {
-  const [sub, setSub] = useState('decisiones')
+  const [sub, setSub] = useState(() => resolverSubCompetencia('resumen'))
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState(false)
-  const [resumen, setResumen] = useState(null)
-  const [paridad, setParidad] = useState(null)
-  const [oportunidades, setOportunidades] = useState(null)
-  const [promociones, setPromociones] = useState(null)
-  const [surtido, setSurtido] = useState(null)
+  const [resultado, setResultado] = useState('')
+  const [matriz, setMatriz] = useState(null)
+  const [prediccion, setPrediccion] = useState(null)
+  const [geo, setGeo] = useState(null)
+  const [osint, setOsint] = useState(null)
+  const [temporada, setTemporada] = useState(null)
   const [fuentes, setFuentes] = useState(null)
   const [catalogo, setCatalogo] = useState({ competidores: [], fuentes: [] })
   const [emparejamientos, setEmparejamientos] = useState(null)
   const [vigilancia, setVigilancia] = useState(null)
+  const [decisiones, setDecisiones] = useState(null)
+  const [panelChillan, setPanelChillan] = useState(null)
+  const [resumen, setResumen] = useState(null)
+  const [radioM, setRadioM] = useState(1000)
+  const [fichaId, setFichaId] = useState(null)
+  const [ficha, setFicha] = useState(null)
+  const [filtroCat, setFiltroCat] = useState('')
+  const [filtroSem, setFiltroSem] = useState('')
+  const [filtroBusqueda, setFiltroBusqueda] = useState('')
+  const [filtroTramo, setFiltroTramo] = useState(null)
+  const [filtroComp, setFiltroComp] = useState('')
+  const [sugerencia, setSugerencia] = useState(null)
+  const [precioAplicar, setPrecioAplicar] = useState('')
+  const [motivoAplicar, setMotivoAplicar] = useState('Sugerencia del radar comercial (paridad de mercado)')
+  const [filtroAlcanceOsint, setFiltroAlcanceOsint] = useState('todo')
+  const [osintFiltro, setOsintFiltro] = useState({ competidor_id: '', tipo: '', severidad: '', estado: '' })
+  const [senalNueva, setSenalNueva] = useState({
+    alcance: 'competencia', competidor_id: '', texto: '', tipo: '', canal: 'manual', titulo: '', enlace: '',
+  })
+  const [posicion, setPosicion] = useState(null)
+  const [descubiertos, setDescubiertos] = useState(null)
+  const [altaLibre, setAltaLibre] = useState({
+    nombre: '', zona: 'Chillán', categoria: 'cafeteria', direccion: '',
+    latitud: '', longitud: '', url_publica: '', cuenta_profesional: '', fuente_url: '',
+  })
   const [zona, setZona] = useState('Chillán')
   const [categoria, setCategoria] = useState('cafeteria')
-  const [resultado, setResultado] = useState('')
   const [motivoAprobar, setMotivoAprobar] = useState('Sitios comerciales públicos revisados')
   const [csvFuente, setCsvFuente] = useState('')
   const [csvTexto, setCsvTexto] = useState('')
@@ -51,14 +182,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     competidor_id: '', url: '', metodo: 'web_publica', responsable: 'Administración',
     licencia: 'Sitio comercial público', vigencia_hasta: '',
   })
-  const [elegido, setElegido] = useState('')
-  const [historial, setHistorial] = useState(null)
-  const [actividad, setActividad] = useState(null)
-  const [contacto, setContacto] = useState(null)
+  const [previas, setPrevias] = useState({})
   const [resVigilancia, setResVigilancia] = useState('')
-  const [posicion, setPosicion] = useState(null)
-  const [decisiones, setDecisiones] = useState(null)
-  const [panelChillan, setPanelChillan] = useState(null)
   const [capturaModo, setCapturaModo] = useState('texto')
   const [capturaCompetidor, setCapturaCompetidor] = useState('')
   const [capturaTexto, setCapturaTexto] = useState('')
@@ -66,40 +191,72 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [capturaPrevia, setCapturaPrevia] = useState(null)
   const [capturaArchivo, setCapturaArchivo] = useState(null)
   const [audiencia, setAudiencia] = useState(null)
+  const [elegido, setElegido] = useState('')
+  const [historial, setHistorial] = useState(null)
+  const [actividad, setActividad] = useState(null)
+  const [contacto, setContacto] = useState(null)
+  const [surtido, setSurtido] = useState(null)
+  const [mapaLeafletCaido, setMapaLeafletCaido] = useState(false)
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
+    const radioQ = radioM ? `&radio_m=${encodeURIComponent(radioM)}` : ''
+    const osintQ = new URLSearchParams()
+    const alcanceQ = queryAlcanceOsint(filtroAlcanceOsint)
+    if (alcanceQ) osintQ.set('alcance', alcanceQ)
+    if (osintFiltro.competidor_id) osintQ.set('competidor_id', osintFiltro.competidor_id)
+    if (osintFiltro.tipo) osintQ.set('tipo', osintFiltro.tipo)
+    if (osintFiltro.severidad) osintQ.set('severidad', osintFiltro.severidad)
+    if (osintFiltro.estado) osintQ.set('estado', osintFiltro.estado)
+    const osintSuf = osintQ.toString() ? `?${osintQ}` : ''
     const peticiones = [
-      api(`${BASE}/radar/resumen?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/paridad?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/oportunidades?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/promociones`).catch(() => null),
-      api(`${BASE}/radar/surtido?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/matriz?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/prediccion?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/geo?sucursal_id=${s}${radioQ}`).catch(() => null),
+      api(`${BASE}/osint/alertas${osintSuf}`).catch(() => null),
+      api(`${BASE}/radar/temporada?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/fuentes/estado`).catch(() => null),
       api(`${BASE}/fuentes`).catch(() => null),
-      api(`${BASE}/radar/emparejamientos`).catch(() => null),
       api(`${BASE}/vigilancia/estado`).catch(() => null),
-      api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/decisiones?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/radar/panel-chillan`).catch(() => null),
+      api(`${BASE}/radar/emparejamientos`).catch(() => null),
+      api(`${BASE}/radar/decisiones?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/resumen?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/surtido?sucursal_id=${s}`).catch(() => null),
     ]
-    const [r, p, o, pr, su, f, k, e, v, pm, dec, panel] = await Promise.all(peticiones)
-    if (r && r.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
-    if (r && r.estado === 200) setResumen(r.datos)
-    if (p && p.estado === 200) setParidad(p.datos)
-    if (o && o.estado === 200) setOportunidades(o.datos)
-    if (pr && pr.estado === 200) setPromociones(pr.datos)
-    if (su && su.estado === 200) setSurtido(su.datos)
+    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r, sur] = await Promise.all(peticiones)
+    if (m && m.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
+    if (m && m.estado === 200) setMatriz(m.datos)
+    if (pred && pred.estado === 200) setPrediccion(pred.datos)
+    if (g && g.estado === 200) setGeo(g.datos)
+    if (os && os.estado === 200) setOsint(os.datos)
+    if (temp && temp.estado === 200) setTemporada(temp.datos)
     if (f && f.estado === 200) setFuentes(f.datos)
     if (k && k.estado === 200) setCatalogo(k.datos)
-    if (e && e.estado === 200) setEmparejamientos(e.datos)
     if (v && v.estado === 200) setVigilancia(v.datos)
-    if (pm && pm.estado === 200) setPosicion(pm.datos)
-    if (dec && dec.estado === 200) setDecisiones(dec.datos)
     if (panel && panel.estado === 200) setPanelChillan(panel.datos)
-  }, [sucursal])
+    if (e && e.estado === 200) setEmparejamientos(e.datos)
+    if (dec && dec.estado === 200) setDecisiones(dec.datos)
+    if (pm && pm.estado === 200) setPosicion(pm.datos)
+    if (r && r.estado === 200) setResumen(r.datos)
+    if (sur && sur.estado === 200) setSurtido(sur.datos)
+  }, [sucursal, radioM, osintFiltro, filtroAlcanceOsint])
 
   useEffect(() => { cargar() }, [cargar])
+
+  const abrirFicha = useCallback(async (id) => {
+    if (!id) {
+      setFichaId(null)
+      setFicha(null)
+      return
+    }
+    setFichaId(id)
+    setFicha(null)
+    const r = await api(`${BASE}/radar/competidores/${encodeURIComponent(id)}/analisis?sucursal_id=${encodeURIComponent(sucursal)}`).catch(() => null)
+    if (r && r.estado === 200) setFicha(r.datos)
+    else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
+  }, [sucursal])
 
   async function descubrir(ev) {
     ev.preventDefault()
@@ -117,7 +274,169 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     }
   }
 
-  const [previas, setPrevias] = useState({})
+  async function descubrirRadio() {
+    setOcupado(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/osint/descubrir-radio`, {
+        metodo: 'POST',
+        cuerpo: { sucursal_id: sucursal, radio_m: radioM },
+      })
+      if (r.estado === 200) {
+        setDescubiertos(r.datos)
+        setResultado(r.datos.error
+          ? r.datos.error
+          : `OpenStreetMap: ${r.datos.encontrados} negocios en ${r.datos.radio_m} m (${(r.datos.nuevos || []).length} nuevos).`)
+      } else setResultado(mensajeError(r.estado, r.datos))
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function agregarDescubierto(n) {
+    setOcupado(true)
+    try {
+      const r = await api(`${BASE}/osint/descubrir-radio/agregar`, {
+        metodo: 'POST',
+        cuerpo: {
+          nombre: n.nombre, latitud: n.latitud, longitud: n.longitud,
+          direccion: n.direccion || null, osm_id: n.osm_id || null,
+          sitio_web: n.sitio_web || null, zona: 'Chillán',
+        },
+      })
+      setResultado(r.estado === 200 ? `${n.nombre} quedó en el panel.` : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setDescubiertos((d) => d ? { ...d, nuevos: (d.nuevos || []).filter((x) => x.osm_id !== n.osm_id && x.nombre !== n.nombre) } : d)
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function altaCompetidor(ev) {
+    ev.preventDefault()
+    if (!altaLibre.nombre.trim()) return
+    setOcupado(true)
+    try {
+      const cuerpo = {
+        nombre: altaLibre.nombre.trim(),
+        zona: altaLibre.zona.trim() || 'Chillán',
+        categoria: altaLibre.categoria.trim() || 'cafeteria',
+        direccion: altaLibre.direccion.trim() || null,
+        latitud: altaLibre.latitud === '' ? null : Number(altaLibre.latitud),
+        longitud: altaLibre.longitud === '' ? null : Number(altaLibre.longitud),
+        url_publica: altaLibre.url_publica.trim() || null,
+        cuenta_profesional: altaLibre.cuenta_profesional.trim() || null,
+        fuente_url: altaLibre.fuente_url.trim() || null,
+        fuente_metodo: altaLibre.fuente_url.trim() ? 'web_publica' : 'manual',
+      }
+      const r = await api(`${BASE}/radar/competidores/alta`, { metodo: 'POST', cuerpo })
+      setResultado(r.estado === 200 ? `${cuerpo.nombre} quedó registrado.` : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setAltaLibre((x) => ({ ...x, nombre: '', direccion: '', latitud: '', longitud: '', url_publica: '', cuenta_profesional: '', fuente_url: '' }))
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function guardarIdea(item) {
+    setOcupado(true)
+    try {
+      const r = await api(`${BASE}/radar/lanzamientos/guardar?sucursal_id=${encodeURIComponent(sucursal)}`, {
+        metodo: 'POST',
+        cuerpo: {
+          catalogo_id: item.catalogo_id,
+          producto: item.producto,
+          categoria: item.categoria || '',
+          precio_objetivo_clp: item.precio_objetivo?.mediana_clp || null,
+          motivo: item.motivo || '',
+        },
+      })
+      setResultado(r.estado === 200
+        ? (r.datos.creada ? `Idea guardada: ${r.datos.titulo}` : `La idea ya estaba registrada: ${r.datos.titulo}`)
+        : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  function abrirSugerencia(fila) {
+    if (!fila?.precio_sugerido_clp) return
+    setSugerencia(fila)
+    setPrecioAplicar(String(fila.precio_sugerido_clp))
+    setMotivoAplicar('Sugerencia del radar comercial (paridad de mercado)')
+  }
+
+  async function confirmarSugerencia(ev) {
+    ev.preventDefault()
+    if (!sugerencia) return
+    const precio = Number(precioAplicar)
+    if (!Number.isInteger(precio) || precio <= 0) {
+      setResultado('El precio debe ser un entero en pesos mayor que cero.')
+      return
+    }
+    setOcupado(true)
+    try {
+      const r = await api(`${BASE}/radar/aplicar-sugerencia?sucursal_id=${encodeURIComponent(sucursal)}`, {
+        metodo: 'POST',
+        cuerpo: { producto_id: sugerencia.producto_id, precio_sugerido_clp: precio, motivo: motivoAplicar.trim() },
+        clave: `radar-aplicar-${sugerencia.producto_id}-${precio}`,
+      })
+      setResultado(r.estado === 200
+        ? `${r.datos.producto}: ${pesos(r.datos.precio_anterior_clp)} → ${pesos(r.datos.precio_nuevo_clp)}. ${r.datos.nota || ''}`
+        : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setSugerencia(null)
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function registrarSenal(ev) {
+    ev.preventDefault()
+    const alcance = senalNueva.alcance === 'audiencia_fadwa' ? 'audiencia_fadwa' : 'competencia'
+    if (senalNueva.texto.trim().length < 3) return
+    if (alcance === 'competencia' && !senalNueva.competidor_id) return
+    setOcupado(true)
+    try {
+      const cuerpo = {
+        alcance,
+        competidor_id: alcance === 'audiencia_fadwa' ? null : senalNueva.competidor_id,
+        texto: senalNueva.texto.trim(),
+        canal: senalNueva.canal,
+        titulo: senalNueva.titulo.trim(),
+        enlace: senalNueva.enlace.trim() || null,
+      }
+      if (senalNueva.tipo) cuerpo.tipo = senalNueva.tipo
+      const r = await api(`${BASE}/osint/senales`, { metodo: 'POST', cuerpo })
+      setResultado(r.estado === 200 ? 'Señal registrada y clasificada.' : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        setSenalNueva((x) => ({ ...x, texto: '', titulo: '', enlace: '' }))
+        await cargar()
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function marcarAlerta(id, estado) {
+    setOcupado(true)
+    try {
+      const r = await api(`${BASE}/osint/alertas/${encodeURIComponent(id)}/estado`, {
+        metodo: 'POST', cuerpo: { estado },
+      })
+      if (r.estado !== 200) setAviso(mensajeError(r.estado, r.datos))
+      else await cargar()
+    } finally {
+      setOcupado(false)
+    }
+  }
 
   async function verPrevia(id) {
     setPrevias((p) => ({ ...p, [id]: { cargando: true } }))
@@ -156,7 +475,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     setResVigilancia('')
     try {
       const r = await api(`${BASE}/vigilancia/ejecutar`, {
-        metodo: 'POST', cuerpo: { descubrir: false, zona: zona.trim() || null },  // el descubrimiento tiene su propio formulario y tarda minutos
+        metodo: 'POST', cuerpo: { descubrir: false, zona: zona.trim() || null },
       })
       setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
       if (r.estado === 200) await cargar()
@@ -231,10 +550,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     try {
       const r = await api(`${BASE}/radar/panel-chillan/sembrar`, { metodo: 'POST', cuerpo: {} })
       setResultado(r.estado === 200 ? resumenSiembraPanel(r.datos) : mensajeError(r.estado, r.datos))
-      if (r.estado === 200) {
-        setSub('fuentes')
-        await cargar()
-      }
+      if (r.estado === 200) await cargar()
     } finally {
       setOcupado(false)
     }
@@ -397,22 +713,36 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     else setAviso(r ? mensajeError(r.estado, r.datos) : 'No hay conexión con el sistema.')
   }
 
-  const kpis = resumen?.kpis
+  const kpis = matriz?.kpis
   const porAprobar = fuentesPorAprobar(catalogo.fuentes || [])
+  const nombresCarta = (matriz?.filas || []).map((f) => f.producto).filter(Boolean)
+  const placeholderCaptura = placeholderCapturaProductos(nombresCarta)
+  const filasFiltradas = useMemo(() => filtrarFilasMatriz(matriz?.filas || [], {
+    categoria: filtroCat, semaforo: filtroSem, busqueda: filtroBusqueda,
+    tramo: filtroTramo, competidorId: filtroComp,
+  }), [matriz, filtroCat, filtroSem, filtroBusqueda, filtroTramo, filtroComp])
+  const competidoresMatriz = matriz?.competidores || []
+  const radios = geo?.radios_disponibles_m || RADIOS_M
+  const precioNum = Number(precioAplicar)
+  const alertasOsint = useMemo(
+    () => filtrarAlertasOsint(osint?.alertas || [], filtroAlcanceOsint),
+    [osint, filtroAlcanceOsint],
+  )
+  const pulso = osint?.pulso_audiencia
 
   return (
     <div className="competencia" data-testid="panel-competencia">
       {aviso && <div className="aviso error" role="alert">{aviso}</div>}
-      <p className="chico">Radar comercial: solo informativo. Las recomendaciones no cambian tus precios ni la carta.</p>
+      <p className="chico">Inteligencia comercial: las recomendaciones no cambian precios solas. Aplicar una sugerencia pide confirmación y queda auditado.</p>
 
-      <nav className="fila" style={{ gap: '.35rem', flexWrap: 'wrap', marginBottom: '.75rem' }} aria-label="Secciones de competencia">
+      <nav className="ci-tabs" aria-label="Secciones de competencia">
         {SUBS.map((s) => (
           <button
             key={s.id}
             type="button"
             className={sub === s.id ? 'primario' : ''}
             data-testid={`sub-${s.id}`}
-            onClick={() => setSub(s.id)}
+            onClick={() => setSub(resolverSubCompetencia(s.id))}
           >
             {s.label}
           </button>
@@ -421,272 +751,501 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
       {resultado && <p role="status" className="chico">{resultado}</p>}
 
-      {sub === 'decisiones' && (
-        <section className="panel" data-testid="radar-decisiones">
-          <h3>Decisiones comerciales</h3>
-          <p className="chico">Propuestas listas para aprobar, ejecutar y medir. No cambian precios solas.</p>
-          {decisiones?.kpis && (
-            <ul className="lista" data-testid="kpis-ciclo">
-              <li><span>Margen neto estimado / mes (sin IVA)</span><strong>{decisiones.kpis.impacto_estimado_mensual_clp ? pesos(decisiones.kpis.impacto_estimado_mensual_clp) : '—'}</strong></li>
-              <li><span>RevPASH en horas valle</span><strong>{decisiones.kpis.revpash_horas_valle_clp != null ? pesos(decisiones.kpis.revpash_horas_valle_clp) : '—'}</strong></li>
-              <li><span>Socios recuperables</span><strong>{decisiones.kpis.socios_recuperables_count ?? 0}</strong></li>
-              <li><span>Panel Chillán cubierto</span><strong>{textoCoberturaPanel(decisiones.kpis.cobertura_panel_chillan)}</strong></li>
-            </ul>
-          )}
-          {puedeGestionar && (
-            <div className="fila" style={{ flexWrap: 'wrap', marginBottom: '.75rem' }}>
-              <button type="button" className="primario" disabled={ocupado} onClick={actualizarDecisiones} data-testid="actualizar-decisiones">
-                {ocupado ? 'Actualizando…' : 'Actualizar decisiones'}
-              </button>
-              {decisiones?.sin_precios_competidores && (
-                <button type="button" disabled={ocupado} onClick={sembrarPanel} data-testid="cta-panel-chillan">
-                  Cargar panel de Chillán y capturar primera carta
-                </button>
-              )}
-            </div>
-          )}
-          {(!decisiones || decisiones.decisiones.length === 0) && (
-            <p className="chico">Aún no hay decisiones. Carga el panel de Chillán, captura una carta y pulsa «Actualizar decisiones».</p>
-          )}
-          {(decisiones?.decisiones || []).map((d) => (
-            <article key={d.decision_id} className="panel" data-testid={`decision-${d.decision_id}`} style={{ marginBottom: '.75rem' }}>
-              <div className="fila" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <h4 style={{ margin: 0 }}>{d.titulo}</h4>
-                <span className="fila" style={{ gap: '.35rem' }}>
-                  <span className="insignia pendiente">{textoTipoDecision(d.tipo)}</span>
-                  <span className={`insignia ${d.estado === 'medida' || d.estado === 'aprobada' || d.estado === 'en_ejecucion' ? 'ok' : 'pendiente'}`}>{textoEstadoDecision(d.estado)}</span>
-                </span>
-              </div>
-              <p className="chico">{d.resumen}</p>
-              <p><strong>Acción:</strong> {d.accion_sugerida}</p>
-              <p><strong>Margen estimado:</strong> {textoImpactoDecision(d)}</p>
-              {evidenciaDecisionLineas(d).length > 0 && (
-                <ul className="lista">{evidenciaDecisionLineas(d).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
-              )}
-              {d.resultado_real && (
-                <p className="chico" data-testid="resultado-real">
-                  Resultado: {d.resultado_real.socios_que_volvieron_30d != null
-                    ? `${d.resultado_real.socios_que_volvieron_30d} socios volvieron en 30 días`
-                    : d.resultado_real.delta_venta_franja_clp != null
-                      ? `Variación de venta en franja ${pesos(d.resultado_real.delta_venta_franja_clp)}`
-                      : d.resultado_real.unidades_post != null
-                        ? `${d.resultado_real.unidades_post} unidades posteriores`
-                        : 'medido'}
-                </p>
-              )}
-              {puedeGestionar && (
-                <div className="fila" style={{ flexWrap: 'wrap' }}>
-                  {d.estado === 'propuesta' && (
-                    <>
-                      <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'aprobada')} data-testid={`aprobar-${d.decision_id}`}>Aprobar</button>
-                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
-                    </>
-                  )}
-                  {d.estado === 'aprobada' && (
-                    <>
-                      <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'en_ejecucion')} data-testid={`ejecutar-${d.decision_id}`}>Pasar a ejecución</button>
-                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
-                    </>
-                  )}
-                  {d.estado === 'en_ejecucion' && (
-                    <>
-                      <button type="button" className="primario" disabled={ocupado} onClick={() => medirDecision(d.decision_id)} data-testid={`medir-${d.decision_id}`}>Medir resultado</button>
-                      <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
-                    </>
-                  )}
-                  {d.tipo === 'reactivacion_club' && (
-                    <>
-                      <button type="button" disabled={ocupado} onClick={() => verSocios(d.decision_id)} data-testid={`audiencia-${d.decision_id}`}>Ver socios</button>
-                      <a className="boton" href={urlApi(`${BASE}/radar/decisiones/${encodeURIComponent(d.decision_id)}/audiencia?formato=csv`)} data-testid={`csv-${d.decision_id}`}>Exportar CSV</a>
-                    </>
-                  )}
-                </div>
-              )}
-            </article>
-          ))}
-          {audiencia && (
-            <div className="panel" data-testid="audiencia-club">
-              <h4>Socios elegibles ({audiencia.total})</h4>
-              <p className="chico">Se respetó la exclusión de campañas. Listos para contactar o exportar.</p>
-              <div className="tabla-scroll"><table className="tabla">
-                <thead><tr><th>Nombre</th><th>Nivel</th><th>Días sin visita</th><th>Puntos</th><th>Canal</th></tr></thead>
-                <tbody>{(audiencia.socios || []).map((s) => (
-                  <tr key={s.socio_id}>
-                    <td>{s.nombre}</td><td>{s.nivel}</td><td>{s.dias_sin_visita ?? '—'}</td>
-                    <td>{s.saldo_puntos}</td>
-                    <td>{s.canal_habilitado === 'whatsapp' ? 'WhatsApp' : s.canal_habilitado === 'correo' ? 'Correo' : 'Otro'}</td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {posicion && (
-        <section className="panel" data-testid="posicion-mercado">
-          <h3>Dónde está Fadwa frente al mercado</h3>
-          <p><strong>{textoConclusion(posicion.filas)}</strong></p>
-          <p className="chico" data-testid="cobertura">{textoCobertura(posicion.cobertura)}</p>
-          {posicion.hallazgos.length > 0 && <ul className="lista" data-testid="hallazgos">{posicion.hallazgos.map((h, i) => <li key={i}><span>{h.texto}</span><span className={`insignia ${h.tipo === 'sobre' ? 'pendiente' : 'ok'}`}>{h.tipo === 'sobre' ? 'más caro' : 'más barato'}</span></li>)}</ul>}
-          {posicion.filas.length === 0 ? <p className="chico">Todavía no hay precios de la competencia. Aprueba las fuentes de la sección «Vigilancia automática».</p> : (
-            <div className="tabla-scroll"><table className="tabla">
-              <thead><tr><th>Producto</th><th>Competidores</th><th>Mínimo</th><th>Mediana</th><th>Máximo</th><th>Fadwa</th><th>Posición</th></tr></thead>
-              <tbody>{posicion.filas.slice(0, 40).map((f, i) => (
-                <tr key={i}>
-                  <td><strong>{f.producto}</strong>{f.variante ? <span className="chico"> · {f.variante}</span> : <span className="chico"> · sin tamaño (referencial)</span>}
-                    <details><summary className="chico">ver precios</summary><ul className="lista">{f.detalle.map((d, j) => <li key={j}><span className="chico">{d.competidor}: {pesos(d.precio_clp)} · {d.fecha}{d.fuente ? <> · <a href={d.fuente} target="_blank" rel="noopener noreferrer">fuente</a></> : null}</span></li>)}</ul></details></td>
-                  <td>{f.competidores} <span className={`insignia ${f.solidez === 'solida' ? 'ok' : 'pendiente'}`}>{ETIQUETA_SOLIDEZ[f.solidez]}</span></td>
-                  <td>{pesos(f.minimo_clp)}</td><td>{pesos(f.mediana_clp)}</td><td>{pesos(f.maximo_clp)}</td>
-                  <td>{f.fadwa_precio_clp ? pesos(f.fadwa_precio_clp) : '—'}</td>
-                  <td className="chico">{f.comparable ? textoPosicion(f) : 'No comparable: falta el tamaño'}</td>
-                </tr>))}</tbody>
-            </table></div>
-          )}
-          {posicion.excluidos_por_atipicos > 0 && <p className="chico">{posicion.excluidos_por_atipicos} precios se dejaron fuera por no ser de una taza o una porción (tortas enteras, bolsas de café).</p>}
-          {posicion.fuentes.length > 0 && (
-            <>
-              <h4>Certificación de las fuentes</h4>
-              <div className="tabla-scroll"><table className="tabla" data-testid="certificacion">
-                <thead><tr><th>Negocio</th><th>Nota</th><th>Precios</th><th>Comparables</th><th>Última lectura</th></tr></thead>
-                <tbody>{posicion.fuentes.map((f) => (
-                  <tr key={f.fuente_id}><td>{f.competidor}<br /><span className="chico">{f.url}</span>{f.ultimo_aviso && <><br /><span className="chico" data-testid="aviso-fuente">Último aviso: {f.ultimo_aviso}</span></>}</td>
-                    <td><span className={`insignia ${f.nota === 'A' || f.nota === 'B' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NOTA[f.nota] || f.nota}</span></td>
-                    <td>{f.precios}</td><td>{f.comparables}</td><td className="chico">{f.ultima_lectura_horas == null ? '—' : `hace ${f.ultima_lectura_horas} h`}</td></tr>))}</tbody>
-              </table></div>
-              <p className="chico">A: 20 o más precios, 5 o más comparables y leída en las últimas 48 h. B: 8 o más precios. C: menos. Solo se afirma una posición con 3 o más competidores.</p>
-            </>
-          )}
-          <p className="chico">{posicion.nota}</p>
-        </section>
-      )}
-
       {sub === 'resumen' && (
         <section className="panel" data-testid="radar-resumen">
-          <h3>Resumen ejecutivo</h3>
-          {kpis && (
+          <h3>Resumen y predicción</h3>
+          <div className="ci-valor-hoy" data-testid="valor-accionable">
+            <h4>Valor accionable hoy</h4>
+            <p className="chico">
+              Temporada {temporada?.etiqueta_actual || prediccion?.etiqueta_temporada || textoTemporada(matriz?.valor_accionable?.temporada_actual)}.
+              {' '}{matriz?.valor_accionable?.nota_estacional}
+            </p>
+            {(matriz?.valor_accionable?.top_perdidas || []).length === 0 && (
+              <p className="chico">Aún no hay productos bajo mercado con impacto medible en ventas de 30 días.</p>
+            )}
             <ul className="lista">
-              <li><span>Índice de paridad global</span><strong>{kpis.indice_paridad != null ? kpis.indice_paridad : '—'}</strong></li>
-              <li><span>Productos con paridad</span><strong>{kpis.productos_con_paridad} de {kpis.productos_carta}</strong></li>
-              <li><span>Oportunidades</span><strong>{kpis.oportunidades}</strong></li>
-              <li><span>Fuentes</span><strong>{kpis.fuentes_aprobadas} aprobadas · {kpis.fuentes_pendientes} pendientes</strong></li>
+              {(matriz?.valor_accionable?.top_perdidas || []).map((p) => (
+                <li key={p.producto_id}>
+                  <span>
+                    <strong>{p.producto}</strong>
+                    <br /><span className="chico">{p.categoria} · brecha {textoParidad(p.brecha_pct)} · {textoImpactoMatriz(p)}</span>
+                  </span>
+                  {p.ahora_en_temporada && <span className="ci-badge amarillo">Temporada alta</span>}
+                </li>
+              ))}
             </ul>
+            {matriz?.valor_accionable?.nota_sin_ventas && <p className="chico">{matriz.valor_accionable.nota_sin_ventas}</p>}
+            {(temporada?.valor_accionable_estacional || []).length > 0 && (
+              <p className="chico">Prioridad estacional: {(temporada.valor_accionable_estacional || []).slice(0, 3).map((x) => x.producto).join(', ')}.</p>
+            )}
+          </div>
+
+          {!kpis && posicion?.cobertura && (
+            <p className="chico" data-testid="posicion-respaldo">{textoCobertura(posicion.cobertura)}</p>
           )}
+
+          {kpis && (
+            <div className="ci-kpis" data-testid="kpis-matriz">
+              <div className="ci-kpi">
+                <span>Índice de precio Fadwa</span>
+                <strong>{textoIndicePrecio(kpis.indice_precio_fadwa)}</strong>
+                <BadgeTendencia indice={kpis.indice_precio_fadwa} />
+              </div>
+              <div className="ci-kpi">
+                <span>Pérdida potencial / mes</span>
+                <strong>{kpis.perdida_potencial_mensual_clp != null ? pesos(kpis.perdida_potencial_mensual_clp) : 'Sin ventas POS'}</strong>
+                {kpis.perdida_potencial_mensual_clp > 0 && <span className="ci-trend rojo">Atención</span>}
+              </div>
+              <div className="ci-kpi">
+                <span>Oportunidad de captura / mes</span>
+                <strong>{kpis.oportunidad_captura_mensual_clp != null ? pesos(kpis.oportunidad_captura_mensual_clp) : 'Sin ventas POS'}</strong>
+                {kpis.oportunidad_captura_mensual_clp > 0 && <span className="ci-trend verde">Capturable</span>}
+              </div>
+              <div className="ci-kpi">
+                <span>Productos con cruce</span>
+                <strong>{kpis.productos_con_cruce} de {kpis.productos_carta}</strong>
+              </div>
+            </div>
+          )}
+
+          {kpis?.distribucion_semaforo && <BarraDistribucionSemaforo dist={kpis.distribucion_semaforo} />}
+          <div className="ci-leyenda-semaforo">
+            <span><i style={{ background: '#b9382c' }} /> Rojo · bajo mercado</span>
+            <span><i style={{ background: '#c48a1c' }} /> Amarillo · en línea</span>
+            <span><i style={{ background: '#2b7a5b' }} /> Verde · favorable</span>
+          </div>
+
+          <div className="ci-graficos-grid">
+            <HistogramaBrechas
+              tramos={matriz?.graficos?.histograma_brechas || []}
+              activo={filtroTramo}
+              onSeleccionar={(t) => { setFiltroTramo(t); if (t) setSub('matriz') }}
+            />
+            <BarrasIndiceCategoria filas={matriz?.graficos?.indice_por_categoria || kpis?.indice_por_categoria || []} />
+            <BurbujasImpacto puntos={matriz?.graficos?.burbujas_impacto || []} />
+          </div>
+
           {vigilancia && (
             <ul className="lista">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
           )}
           {resumen?.alertas?.length > 0 && (
             <>
-              <h4>Alertas recientes</h4>
+              <h4>Alertas recientes de precio</h4>
               <ul className="lista">{resumen.alertas.map((a) => (
-                <li key={a.alerta_id}><span>{a.titulo}<br /><span className="chico">{a.detalle}</span></span>
-                  <span className="insignia pendiente">{textoSeveridad(a.severidad)}</span></li>
+                <li key={a.alerta_id}><span>{a.titulo}<br /><span className="chico">{a.detalle}</span></span></li>
               ))}</ul>
             </>
           )}
+
+          <h4>Predicción a 30 días</h4>
+          <p className="chico">{prediccion?.nota || 'Proyección con ventas reales. Sin histórico no se inventan unidades.'}</p>
+          {(!prediccion || (prediccion.proyeccion_30d || []).length === 0) && (
+            <p className="chico">Aún no hay proyección por categoría.</p>
+          )}
+          {prediccion?.proyeccion_30d?.length > 0 && (
+            <div className="tabla-scroll"><table className="tabla" data-testid="tabla-prediccion">
+              <thead><tr><th>Categoría</th><th>7 días</th><th>30 días</th><th>Prioridad</th><th>Proyección 30 días</th></tr></thead>
+              <tbody>{prediccion.proyeccion_30d.map((p) => (
+                <tr key={p.categoria}>
+                  <td><strong>{p.categoria}</strong></td>
+                  <td>{p.unidades_7d}</td>
+                  <td>{p.unidades_30d}</td>
+                  <td className="chico">{p.prioridad_estacional}</td>
+                  <td className="chico">{textoProyeccionCategoria(p)}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+
+          <h4>Lanzamientos sugeridos</h4>
+          {(prediccion?.lanzamientos_sugeridos || []).length === 0 && (
+            <p className="chico">No hay huecos de surtido con al menos dos competidores.</p>
+          )}
+          <ul className="lista ci-lanzamientos" data-testid="lanzamientos">
+            {(prediccion?.lanzamientos_sugeridos || []).map((l) => (
+              <li key={l.catalogo_id || l.producto} className="ci-hueco-item">
+                <div className="ci-hueco-cuerpo">
+                  <strong>{l.producto}</strong>
+                  <span className="chico"> · {l.categoria}</span>
+                  {l.etiqueta_oportunidad && (
+                    <div className="ci-hueco-etiqueta">
+                      <span className="ci-badge amarillo">{l.etiqueta_oportunidad}</span>
+                    </div>
+                  )}
+                  <p className="chico">{l.motivo}</p>
+                  <ChipsCompetidoresSurtido lista={l.competidores} />
+                  <BarraPenetracionSurtido pct={l.penetracion_pct} />
+                  {l.precio_objetivo?.mediana_clp != null && (
+                    <p className="chico">Precio objetivo (mediana): {pesos(l.precio_objetivo.mediana_clp)}</p>
+                  )}
+                </div>
+                {puedeGestionar && (
+                  <button type="button" className="primario" disabled={ocupado} onClick={() => guardarIdea(l)} data-testid={`guardar-idea-${l.catalogo_id}`}>
+                    Guardar idea
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
-      {sub === 'paridad' && (
-        <section className="panel" data-testid="radar-paridad">
-          <h3>Paridad de precios</h3>
-          <p className="chico">Precio Fadwa vs mediana de competencia, ponderado por unidades vendidas en caja.</p>
-          {paridad && paridad.filas.length === 0 && <p className="chico">Aún no hay datos de paridad. Aprueba señales o carga una carta.</p>}
-          {paridad && paridad.filas.length > 0 && (
-            <div className="tabla-scroll"><table className="tabla">
-              <thead><tr><th>Producto</th><th>Fadwa</th><th>Mediana mercado</th><th>vs mercado</th><th>Unidades</th><th>Muestra</th></tr></thead>
-              <tbody>{paridad.filas.map((f) => (
-                <tr key={f.producto_id}>
+      {sub === 'matriz' && (
+        <section className="panel" data-testid="radar-matriz">
+          <h3>Matriz de precios</h3>
+          <p className="chico">{matriz?.nota || 'Carta real de Fadwa frente a cada competidor con precio observado.'}</p>
+          <div className="ci-filtros">
+            <label>Buscar producto<input value={filtroBusqueda} onChange={(e) => setFiltroBusqueda(e.target.value)} /></label>
+            <label>Categoría
+              <select value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}>
+                <option value="">Todas</option>
+                {(matriz?.filtros?.categorias || []).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label>Semáforo
+              <select value={filtroSem} onChange={(e) => setFiltroSem(e.target.value)}>
+                <option value="">Todos</option>
+                <option value="rojo">Rojo · bajo mercado</option>
+                <option value="amarillo">Amarillo · en línea</option>
+                <option value="verde">Verde · favorable</option>
+                <option value="sin_dato">Sin cruce</option>
+              </select>
+            </label>
+            <label>Competidor
+              <select value={filtroComp} onChange={(e) => setFiltroComp(e.target.value)}>
+                <option value="">Todos</option>
+                {(matriz?.competidores_disponibles || competidoresMatriz).map((c) => (
+                  <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>
+                ))}
+              </select>
+            </label>
+            {filtroTramo && (
+              <button type="button" onClick={() => setFiltroTramo(null)}>Quitar filtro de brecha</button>
+            )}
+          </div>
+          {filasFiltradas.length === 0 && <p className="chico">No hay filas con estos filtros. Captura cartas o confirma emparejamientos.</p>}
+          {filasFiltradas.length > 0 && (
+            <div className="ci-matriz-scroll"><table className="tabla">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Fadwa</th>
+                  {competidoresMatriz.map((c) => (
+                    <th key={c.competidor_id}>
+                      <button type="button" className="ci-link-comp" onClick={() => abrirFicha(c.competidor_id)}>{c.nombre}</button>
+                    </th>
+                  ))}
+                  <th>Mediana</th>
+                  <th>Brecha</th>
+                  <th>Semáforo</th>
+                  <th>Impacto</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>{filasFiltradas.map((f) => (
+                <tr key={f.producto_id} className={claseSemaforo(f.semaforo)}>
                   <td><strong>{f.producto}</strong><div className="chico">{f.categoria}</div></td>
                   <td>{pesos(f.precio_fadwa_clp)}</td>
+                  {competidoresMatriz.map((c) => {
+                    const col = (f.competidores || []).find((x) => x.competidor_id === c.competidor_id)
+                    return (
+                      <td key={c.competidor_id} className={col?.semaforo ? `ci-celda-${col.semaforo}` : ''}>
+                        {col?.precio_clp != null ? pesos(col.precio_clp) : '—'}
+                      </td>
+                    )
+                  })}
                   <td>{f.mediana_mercado_clp != null ? pesos(f.mediana_mercado_clp) : '—'}</td>
-                  <td>{textoParidad(f.diferencia_vs_mercado_pct)}</td>
-                  <td>{f.unidades_vendidas}</td>
-                  <td className="chico">{f.muestra}{f.confianza_media != null ? ` · ${Math.round(f.confianza_media * 100)} %` : ''}</td>
+                  <td>{textoParidad(f.brecha_pct)}</td>
+                  <td><BadgeSemaforo valor={f.semaforo} /></td>
+                  <td className="chico">{textoImpactoMatriz(f)}</td>
+                  <td>
+                    {puedeGestionar && f.precio_sugerido_clp != null && (
+                      <button type="button" className="primario" disabled={ocupado} onClick={() => abrirSugerencia(f)} data-testid={`aplicar-${f.producto_id}`}>
+                        Aplicar sugerencia
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}</tbody>
             </table></div>
           )}
+
+          <div className="ci-huecos-surtido panel" data-testid="huecos-surtido-matriz">
+            <h4>Huecos de surtido</h4>
+            <p className="chico">{surtido?.nota || 'Productos que venden competidores y Fadwa aún no tiene en carta.'}</p>
+            {surtido?.etiqueta_temporada && (
+              <p className="chico">Temporada actual: <strong>{surtido.etiqueta_temporada}</strong></p>
+            )}
+            {(surtido?.filas || []).length === 0 && (
+              <p className="chico">No hay huecos con precios observados en competencia.</p>
+            )}
+            <ul className="lista ci-huecos-lista">
+              {(surtido?.filas || []).slice(0, 12).map((h) => (
+                <FilaHuecoSurtido
+                  key={h.catalogo_id || h.producto}
+                  hueco={h}
+                  puedeGestionar={puedeGestionar}
+                  ocupado={ocupado}
+                  onGuardarIdea={guardarIdea}
+                />
+              ))}
+            </ul>
+          </div>
         </section>
       )}
 
-      {sub === 'oportunidades' && (
-        <section className="panel" data-testid="radar-oportunidades">
-          <h3>Oportunidades</h3>
-          <p className="chico">Cruce con costo de receta y ventas reales. Solo recomendación: no aplica cambios.</p>
-          {oportunidades && oportunidades.filas.length === 0 && <p className="chico">Sin oportunidades con costo y muestra de mercado suficientes.</p>}
-          {oportunidades && oportunidades.filas.length > 0 && (
-            <div className="tabla-scroll"><table className="tabla">
-              <thead><tr><th>Producto</th><th>Precio</th><th>Costo</th><th>Margen</th><th>Mercado</th><th>Posición</th><th>Rango sugerido</th></tr></thead>
-              <tbody>{oportunidades.filas.map((f) => (
-                <tr key={f.producto_id}>
-                  <td><strong>{f.producto}</strong><div className="chico">{f.recomendacion}</div></td>
-                  <td>{pesos(f.precio_actual_clp)}</td>
-                  <td>{pesos(f.costo_receta_clp)}</td>
-                  <td>{f.margen_actual_pct != null ? `${f.margen_actual_pct} %` : '—'}</td>
-                  <td>{pesos(f.mediana_mercado_clp)} <span className="chico">(n={f.muestra})</span></td>
-                  <td>{textoPosicionRadar(f.posicion_mercado)}</td>
-                  <td className="chico">{pesos(f.rango_sugerido_clp.desde)} – {pesos(f.rango_sugerido_clp.hasta)}</td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+      {sub === 'mapa' && (
+        <section className="panel" data-testid="radar-mapa">
+          <h3>Mapa por radio</h3>
+          <p className="chico">{geo?.nota || 'Radar geoespacial centrado en Cafetería Fadwa. Sin coordenadas no se inventa ubicación.'}</p>
+          <div className="ci-filtros">
+            <label>Radio
+              <select value={radioM} onChange={(e) => setRadioM(Number(e.target.value))} data-testid="selector-radio">
+                {radios.map((r) => <option key={r} value={r}>{r >= 1000 ? `${r / 1000} km` : `${r} m`}</option>)}
+              </select>
+            </label>
+            {puedeGestionar && (
+              <button type="button" className="primario" disabled={ocupado} onClick={descubrirRadio} data-testid="descubrir-osm">
+                {ocupado ? 'Buscando…' : 'Descubrir en OpenStreetMap'}
+              </button>
+            )}
+          </div>
+          {geo && (
+            <p className="chico">Presión competitiva ponderada: {String(geo.presion_competitiva).replace('.', ',')} · {(geo.competidores || []).length} negocios en el radio.</p>
           )}
-        </section>
-      )}
+          {!mapaLeafletCaido && (
+            <MapaCompetenciaLeaflet
+              ancla={geo?.ancla}
+              competidores={geo?.competidores || []}
+              radioMax={radioM}
+              seleccionado={fichaId}
+              onSeleccionar={(id) => abrirFicha(id)}
+              onTilesFallo={() => setMapaLeafletCaido(true)}
+            />
+          )}
+          <details className="ci-radar-respaldo" open={mapaLeafletCaido}>
+            <summary>Radar SVG {mapaLeafletCaido ? '(respaldo activo)' : '(opcional)'}</summary>
+            <RadarGeoespacial
+              ancla={geo?.ancla}
+              competidores={geo?.competidores || []}
+              radioMax={radioM}
+              seleccionado={fichaId}
+              onSeleccionar={(id) => abrirFicha(id)}
+            />
+          </details>
+          <div className="tabla-scroll"><table className="tabla">
+            <thead><tr><th>Competidor</th><th>Distancia</th><th>Semáforo</th><th>Alertas nuevas</th></tr></thead>
+            <tbody>{(geo?.competidores || []).map((c) => (
+              <tr key={c.competidor_id}>
+                <td>
+                  <button type="button" className="ci-link-comp" onClick={() => abrirFicha(c.competidor_id)}>{c.nombre}</button>
+                  {c.direccion ? <div className="chico">{c.direccion}</div> : null}
+                </td>
+                <td className="chico">{textoDistanciaCompetidor(c)}</td>
+                <td><BadgeSemaforo valor={c.semaforo} /></td>
+                <td>{c.alertas_osint_nuevas || 0}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+          {(geo?.sin_coordenadas || []).length > 0 && (
+            <p className="chico">{geo.sin_coordenadas.length} competidores sin coordenadas: no aparecen en el radar.</p>
+          )}
 
-      {sub === 'promociones' && (
-        <section className="panel" data-testid="radar-promociones">
-          <h3>Promociones y cambios</h3>
-          {promociones && promociones.cambios_precio?.length === 0 && promociones.promociones?.length === 0 && (
-            <p className="chico">Sin cambios de precio ni promociones nuevas detectadas.</p>
-          )}
-          {promociones?.cambios_precio?.length > 0 && (
-            <>
-              <h4>Cambios de precio</h4>
-              <ul className="lista">{promociones.cambios_precio.map((a, i) => (
-                <li key={i}><span>{textoAlertaPrecio({ ...a, tipo: 'cambio_precio', valor_anterior_clp: a.precio_anterior_clp, valor_nuevo_clp: a.precio_nuevo_clp })}
-                  <br /><span className="chico">{a.fecha}{a.enlace ? <> · <a href={a.enlace} target="_blank" rel="noopener noreferrer">ver fuente</a></> : null}</span></span></li>
+          {descubiertos && (
+            <div className="panel" data-testid="descubiertos-osm" style={{ marginTop: '.75rem' }}>
+              <h4>Hallazgos de OpenStreetMap</h4>
+              <p className="chico">{descubiertos.nota}</p>
+              {(descubiertos.nuevos || []).length === 0 && <p className="chico">No hay negocios nuevos en este radio.</p>}
+              <ul className="lista">{(descubiertos.nuevos || []).map((n) => (
+                <li key={n.osm_id || n.nombre}>
+                  <span>{n.nombre}<br /><span className="chico">{n.direccion || 'Sin dirección'} · {textoDistanciaCompetidor(n)}</span></span>
+                  {puedeGestionar && (
+                    <button type="button" className="primario" disabled={ocupado} onClick={() => agregarDescubierto(n)}>Agregar</button>
+                  )}
+                </li>
               ))}</ul>
-            </>
+            </div>
           )}
-          {promociones?.promociones?.length > 0 && (
-            <>
-              <h4>Promociones y combos</h4>
-              <ul className="lista">{promociones.promociones.map((p) => (
-                <li key={p.precio_id}><span>{p.competidor}: {p.producto} a {pesos(p.precio_clp)}
-                  <br /><span className="chico">{p.fecha}{p.enlace ? <> · <a href={p.enlace} target="_blank" rel="noopener noreferrer">fuente</a></> : null}</span></span>
-                  <span className="insignia ok">{textoTipoPrecio(p.tipo_precio)}</span></li>
-              ))}</ul>
-            </>
+
+          {puedeGestionar && (
+            <form className="campos" onSubmit={altaCompetidor} data-testid="alta-competidor" style={{ marginTop: '1rem' }}>
+              <h4 style={{ gridColumn: '1 / -1' }}>Sumar competidor</h4>
+              <label>Nombre<input required value={altaLibre.nombre} onChange={(e) => setAltaLibre((x) => ({ ...x, nombre: e.target.value }))} maxLength={120} /></label>
+              <label>Zona<input value={altaLibre.zona} onChange={(e) => setAltaLibre((x) => ({ ...x, zona: e.target.value }))} /></label>
+              <label>Dirección<input value={altaLibre.direccion} onChange={(e) => setAltaLibre((x) => ({ ...x, direccion: e.target.value }))} /></label>
+              <label>Latitud<input value={altaLibre.latitud} onChange={(e) => setAltaLibre((x) => ({ ...x, latitud: e.target.value }))} inputMode="decimal" /></label>
+              <label>Longitud<input value={altaLibre.longitud} onChange={(e) => setAltaLibre((x) => ({ ...x, longitud: e.target.value }))} inputMode="decimal" /></label>
+              <label>Sitio web<input value={altaLibre.url_publica} onChange={(e) => setAltaLibre((x) => ({ ...x, url_publica: e.target.value }))} placeholder="https://…" /></label>
+              <label>Cuenta profesional<input value={altaLibre.cuenta_profesional} onChange={(e) => setAltaLibre((x) => ({ ...x, cuenta_profesional: e.target.value }))} /></label>
+              <label>Fuente pública<input value={altaLibre.fuente_url} onChange={(e) => setAltaLibre((x) => ({ ...x, fuente_url: e.target.value }))} placeholder="https://…" /></label>
+              <button className="primario" disabled={ocupado} type="submit">Sumar competidor</button>
+            </form>
           )}
         </section>
       )}
 
-      {sub === 'surtido' && (
-        <section className="panel" data-testid="radar-surtido">
-          <h3>Huecos de surtido</h3>
-          <p className="chico">Productos canónicos vistos en competidores y ausentes en la carta de Fadwa.</p>
-          {surtido && surtido.filas.length === 0 && <p className="chico">No hay huecos detectados con los datos actuales.</p>}
-          {surtido && surtido.filas.length > 0 && (
-            <div className="tabla-scroll"><table className="tabla">
-              <thead><tr><th>Producto</th><th>Categoría</th><th>Competidores</th><th>Mediana</th><th>Muestra</th></tr></thead>
-              <tbody>{surtido.filas.map((f) => (
-                <tr key={f.catalogo_id}>
-                  <td><strong>{f.producto}</strong></td>
-                  <td>{f.categoria}</td>
-                  <td>{f.competidores_con_producto}</td>
-                  <td>{f.mediana_mercado_clp != null ? pesos(f.mediana_mercado_clp) : '—'}</td>
-                  <td>{f.muestra}</td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+      {sub === 'osint' && (
+        <section className="panel" data-testid="radar-osint">
+          <h3>Alertas OSINT</h3>
+          <p className="chico">{osint?.nota || 'Señales públicas de la competencia y de nuestra audiencia. No cambian precios ni la carta.'}</p>
+
+          <div className="ci-filtro-alcance" data-testid="filtro-alcance-osint" role="group" aria-label="Filtrar alertas por alcance">
+            {FILTROS_ALCANCE_OSINT.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={filtroAlcanceOsint === f.id ? 'primario' : ''}
+                onClick={() => setFiltroAlcanceOsint(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="ci-pulso-audiencia panel" data-testid="pulso-audiencia">
+            <h4>Pulso de nuestra audiencia</h4>
+            {(pulso?.total_senales || 0) > 0 ? (
+              <>
+                <div className="ci-pulso-sentimiento" aria-label="Sentimiento agregado">
+                  <span className="ci-pulso-pos">+{pulso.sentimiento?.positivo || 0}</span>
+                  <span className="ci-pulso-neu">≈{pulso.sentimiento?.neutro || 0}</span>
+                  <span className="ci-pulso-neg">−{pulso.sentimiento?.negativo || 0}</span>
+                </div>
+                <p className="chico">{resumenPulsoAudiencia(pulso)}</p>
+                {(pulso.temas_frecuentes || []).length > 0 && (
+                  <ul className="ci-pulso-temas">
+                    {pulso.temas_frecuentes.slice(0, 6).map((t) => (
+                      <li key={t.tema}>
+                        <strong>{t.etiqueta || textoTemaAudiencia(t.tema)}</strong>
+                        <span className="chico"> · {t.conteo}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <p className="chico">{resumenPulsoAudiencia(pulso)}</p>
+            )}
+          </div>
+
+          {osint?.contadores && (
+            <div className="ci-kpis" data-testid="osint-contadores">
+              <div className="ci-kpi"><span>Alertas altas nuevas</span><strong>{osint.contadores.alta_nuevas}</strong></div>
+              <div className="ci-kpi"><span>Seguimiento</span><strong>{osint.contadores.seguimiento_nuevas}</strong></div>
+              <div className="ci-kpi"><span>Oportunidades</span><strong>{osint.contadores.oportunidad_nuevas}</strong></div>
+              <div className="ci-kpi"><span>Nuevas / período</span><strong>{osint.contadores.nuevas} / {osint.contadores.total_periodo}</strong></div>
+            </div>
+          )}
+          <BarrasOsintCompetidor barras={osint?.graficos?.barras_por_competidor || []} />
+          <div className="ci-filtros">
+            <label>Competidor
+              <select value={osintFiltro.competidor_id} onChange={(e) => setOsintFiltro((x) => ({ ...x, competidor_id: e.target.value }))}>
+                <option value="">Todos</option>
+                {(catalogo.competidores || []).map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
+              </select>
+            </label>
+            <label>Tipo
+              <select value={osintFiltro.tipo} onChange={(e) => setOsintFiltro((x) => ({ ...x, tipo: e.target.value }))}>
+                <option value="">Todos</option>
+                {Object.entries(ETIQUETA_OSINT_TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label>Severidad
+              <select value={osintFiltro.severidad} onChange={(e) => setOsintFiltro((x) => ({ ...x, severidad: e.target.value }))}>
+                <option value="">Todas</option>
+                {Object.entries(ETIQUETA_OSINT_SEV).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label>Estado
+              <select value={osintFiltro.estado} onChange={(e) => setOsintFiltro((x) => ({ ...x, estado: e.target.value }))}>
+                <option value="">Todos</option>
+                <option value="nueva">Nueva</option>
+                <option value="revisada">Revisada</option>
+                <option value="descartada">Descartada</option>
+              </select>
+            </label>
+          </div>
+          {alertasOsint.length === 0 && <p className="chico">Aún no hay alertas OSINT con estos filtros ({textoAlcanceOsint(filtroAlcanceOsint)}).</p>}
+          <ul className="lista ci-osint-lista">
+            {alertasOsint.map((a) => {
+              const esAudiencia = (a.alcance || (a.competidor_id ? 'competencia' : 'audiencia_fadwa')) === 'audiencia_fadwa'
+              return (
+              <li key={a.alerta_id}>
+                <span>
+                  {esAudiencia || !a.competidor_id ? (
+                    <strong>{a.titulo}</strong>
+                  ) : (
+                    <button type="button" className="ci-link-comp" onClick={() => abrirFicha(a.competidor_id)}>{a.titulo}</button>
+                  )}
+                  <br /><span className="chico">{esAudiencia ? 'Audiencia Fadwa' : a.competidor} · {textoOsintTipo(a.tipo)} · {textoSentimiento(a.sentimiento)} · {textoEstadoAlertaOsint(a.estado)}</span>
+                  <br /><span className="chico">{a.detalle}</span>
+                </span>
+                <span className="fila" style={{ flexWrap: 'wrap', gap: '.35rem' }}>
+                  <BadgeOsint sev={a.severidad} />
+                  {puedeGestionar && a.estado === 'nueva' && (
+                    <>
+                      <button type="button" disabled={ocupado} onClick={() => marcarAlerta(a.alerta_id, 'revisada')}>Marcar revisada</button>
+                      <button type="button" disabled={ocupado} onClick={() => marcarAlerta(a.alerta_id, 'descartada')}>Descartar</button>
+                    </>
+                  )}
+                </span>
+              </li>
+            )})}
+          </ul>
+
+          {puedeGestionar && (
+            <form className="campos" onSubmit={registrarSenal} data-testid="form-senal-osint">
+              <h4 style={{ gridColumn: '1 / -1' }}>Captura rápida de señal</h4>
+              <label>Alcance
+                <select value={senalNueva.alcance} onChange={(e) => setSenalNueva((x) => ({
+                  ...x,
+                  alcance: e.target.value,
+                  competidor_id: e.target.value === 'audiencia_fadwa' ? '' : x.competidor_id,
+                }))}
+                >
+                  <option value="competencia">Competencia (elegir negocio)</option>
+                  <option value="audiencia_fadwa">Audiencia Fadwa (sin competidor)</option>
+                </select>
+              </label>
+              {senalNueva.alcance !== 'audiencia_fadwa' && (
+                <label>Competidor
+                  <select required value={senalNueva.competidor_id} onChange={(e) => setSenalNueva((x) => ({ ...x, competidor_id: e.target.value }))}>
+                    <option value="">Elegir…</option>
+                    {(catalogo.competidores || []).map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
+                  </select>
+                </label>
+              )}
+              <label>Tipo
+                <select value={senalNueva.tipo} onChange={(e) => setSenalNueva((x) => ({ ...x, tipo: e.target.value }))}>
+                  <option value="">Detectar solo</option>
+                  {Object.entries(ETIQUETA_OSINT_TIPO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              <label>Canal
+                <select value={senalNueva.canal} onChange={(e) => setSenalNueva((x) => ({ ...x, canal: e.target.value }))}>
+                  <option value="manual">Manual</option>
+                  <option value="web_publica">Web pública</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="google_maps">Google Maps</option>
+                  <option value="x">X (Twitter)</option>
+                  <option value="observacion">Observación</option>
+                </select>
+              </label>
+              <label>Título<input value={senalNueva.titulo} onChange={(e) => setSenalNueva((x) => ({ ...x, titulo: e.target.value }))} maxLength={150} /></label>
+              <label>Enlace<input value={senalNueva.enlace} onChange={(e) => setSenalNueva((x) => ({ ...x, enlace: e.target.value }))} placeholder="https://…" /></label>
+              <label style={{ gridColumn: '1 / -1' }}>Texto
+                <textarea required minLength={3} value={senalNueva.texto} onChange={(e) => setSenalNueva((x) => ({ ...x, texto: e.target.value }))} rows={4} style={{ width: '100%', fontFamily: 'inherit' }} />
+              </label>
+              <button className="primario" disabled={ocupado} type="submit">Guardar señal</button>
+            </form>
           )}
         </section>
       )}
 
       {sub === 'fuentes' && (
         <section className="panel" data-testid="radar-fuentes">
-          <h3>Fuentes y vigilancia</h3>
+          <h3>Fuentes y captura</h3>
           {puedeGestionar && (
             <div className="panel" data-testid="vigilancia" style={{ marginBottom: '.75rem' }}>
               <h4>Vigilancia automática de la competencia</h4>
@@ -767,8 +1326,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                     <table className="tabla">
                       <thead><tr><th>Cafetería</th><th>Dirección</th><th>Precios</th><th>Última captura</th></tr></thead>
                       <tbody>{panelChillan.competidores.map((c) => (
-                        <tr key={c.clave}>
-                          <td><strong>{c.nombre}</strong>{c.cuenta_instagram ? <><br /><span className="chico">{c.cuenta_instagram}</span></> : null}</td>
+                        <tr key={c.clave || c.competidor_id}>
+                          <td>
+                            <button type="button" className="ci-link-comp" onClick={() => c.competidor_id && abrirFicha(c.competidor_id)}>{c.nombre}</button>
+                            {c.cuenta_instagram ? <><br /><span className="chico">{c.cuenta_instagram}</span></> : null}
+                          </td>
                           <td className="chico">{c.direccion}</td>
                           <td>{c.precios_capturados}</td>
                           <td className="chico">{c.ultimo_precio_en ? new Date(c.ultimo_precio_en).toLocaleString('es-CL') : 'Sin precios aún'}</td>
@@ -809,7 +1371,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                   <form className="campos" onSubmit={capturaPorTexto}>
                     <label>Texto de carta o promoción
                       <textarea value={capturaTexto} onChange={(e) => setCapturaTexto(e.target.value)} rows={5}
-                        placeholder={'Latte grande $3.500\nCapuccino $3.200\nCombo desayuno $7.900'}
+                        placeholder={placeholderCaptura}
                         style={{ width: '100%', fontFamily: 'inherit' }} />
                     </label>
                     <button className="primario" disabled={ocupado || !capturaCompetidor || !capturaTexto.trim()} type="submit">Guardar precios del texto</button>
@@ -860,7 +1422,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                           ))}
                         </select>
                       </label>
-                      <label>CSV<textarea value={csvTexto} onChange={(e) => setCsvTexto(e.target.value)} rows={5} placeholder={'producto,precio,tamaño\nLatte,3500,grande'} style={{ width: '100%', fontFamily: 'inherit' }} /></label>
+                      <label>CSV<textarea value={csvTexto} onChange={(e) => setCsvTexto(e.target.value)} rows={5} placeholder={'producto,precio,tamaño\nProducto de la carta,3500,grande'} style={{ width: '100%', fontFamily: 'inherit' }} /></label>
                       <button className="primario" disabled={ocupado || !csvFuente || !csvTexto.trim()} type="submit">Cargar carta</button>
                     </form>
                   </>
@@ -880,6 +1442,31 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </>
           )}
 
+          <h4>Emparejar carta Fadwa y mercado</h4>
+          <p className="chico">Sugerencias automáticas por similitud; la confirmación es humana y deja trazabilidad.</p>
+          {emparejamientos && emparejamientos.emparejamientos.length === 0 && <p className="chico">Sin emparejamientos. Se generan al abrir esta vista si hay catálogo y carta.</p>}
+          {emparejamientos && emparejamientos.emparejamientos.length > 0 && (
+            <div className="tabla-scroll"><table className="tabla">
+              <thead><tr><th>Canónico</th><th>Producto Fadwa</th><th>Estado</th><th>Confianza</th><th /></tr></thead>
+              <tbody>{emparejamientos.emparejamientos.map((e) => (
+                <tr key={e.emparejamiento_id}>
+                  <td><strong>{e.catalogo}</strong><div className="chico">{e.categoria}</div></td>
+                  <td>{e.producto}{e.variante ? ` · ${e.variante}` : ''}</td>
+                  <td><span className={`insignia ${e.estado === 'confirmado' ? 'ok' : 'pendiente'}`}>{textoEstadoEmpareje(e.estado)}</span></td>
+                  <td className="chico">{Math.round(e.confianza * 100)} % · {e.origen}</td>
+                  <td className="fila">
+                    {puedeGestionar && e.estado === 'sugerido' && (
+                      <>
+                        <button type="button" className="primario" disabled={ocupado} onClick={() => confirmarEmp(e.emparejamiento_id, true)}>Confirmar</button>
+                        <button type="button" disabled={ocupado} onClick={() => confirmarEmp(e.emparejamiento_id, false)}>Rechazar</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+
           <h4>Historial de precios por competidor</h4>
           <div className="fila">
             <select aria-label="Competidor historial" value={elegido} onChange={(e) => verHistorial(e.target.value)}>
@@ -887,6 +1474,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               {catalogo.competidores.map((c) => <option key={c.competidor_id} value={c.competidor_id}>{c.nombre}</option>)}
             </select>
             {elegido && <a className="boton" href={urlApi(`${BASE}/competidores/${encodeURIComponent(elegido)}/informe?formato=csv`)} data-testid="exportar-informe">Descargar para planilla</a>}
+            {elegido && <button type="button" onClick={() => abrirFicha(elegido)}>Ver ficha</button>}
           </div>
           {historial && (
             <div className="tabla-scroll"><table className="tabla">
@@ -922,36 +1510,183 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               <p className="chico">{actividad.nota}</p>
             </div>
           )}
+
+          <details className="ci-decisiones-compact" data-testid="radar-decisiones">
+            <summary>Decisiones comerciales</summary>
+            <p className="chico">Propuestas listas para aprobar, ejecutar y medir. No cambian precios solas.</p>
+            {decisiones?.kpis && (
+              <ul className="lista" data-testid="kpis-ciclo">
+                <li><span>Margen neto estimado / mes (sin IVA)</span><strong>{decisiones.kpis.impacto_estimado_mensual_clp ? pesos(decisiones.kpis.impacto_estimado_mensual_clp) : '—'}</strong></li>
+                <li><span>RevPASH en horas valle</span><strong>{decisiones.kpis.revpash_horas_valle_clp != null ? pesos(decisiones.kpis.revpash_horas_valle_clp) : '—'}</strong></li>
+                <li><span>Socios recuperables</span><strong>{decisiones.kpis.socios_recuperables_count ?? 0}</strong></li>
+                <li><span>Panel Chillán cubierto</span><strong>{textoCoberturaPanel(decisiones.kpis.cobertura_panel_chillan)}</strong></li>
+              </ul>
+            )}
+            {puedeGestionar && (
+              <div className="fila" style={{ flexWrap: 'wrap', marginBottom: '.75rem' }}>
+                <button type="button" className="primario" disabled={ocupado} onClick={actualizarDecisiones} data-testid="actualizar-decisiones">
+                  {ocupado ? 'Actualizando…' : 'Actualizar decisiones'}
+                </button>
+              </div>
+            )}
+            {(!decisiones || decisiones.decisiones.length === 0) && (
+              <p className="chico">Aún no hay decisiones. Carga el panel de Chillán, captura una carta y pulsa «Actualizar decisiones».</p>
+            )}
+            {(decisiones?.decisiones || []).map((d) => (
+              <article key={d.decision_id} className="panel" data-testid={`decision-${d.decision_id}`} style={{ marginBottom: '.75rem' }}>
+                <div className="fila" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <h4 style={{ margin: 0 }}>{d.titulo}</h4>
+                  <span className="fila" style={{ gap: '.35rem' }}>
+                    <span className="insignia pendiente">{textoTipoDecision(d.tipo)}</span>
+                    <span className={`insignia ${d.estado === 'medida' || d.estado === 'aprobada' || d.estado === 'en_ejecucion' ? 'ok' : 'pendiente'}`}>{textoEstadoDecision(d.estado)}</span>
+                  </span>
+                </div>
+                <p className="chico">{d.resumen}</p>
+                <p><strong>Acción:</strong> {d.accion_sugerida}</p>
+                <p><strong>Margen estimado:</strong> {textoImpactoDecision(d)}</p>
+                {evidenciaDecisionLineas(d).length > 0 && (
+                  <ul className="lista">{evidenciaDecisionLineas(d).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
+                )}
+                {d.resultado_real && (
+                  <p className="chico" data-testid="resultado-real">
+                    Resultado: {d.resultado_real.socios_que_volvieron_30d != null
+                      ? `${d.resultado_real.socios_que_volvieron_30d} socios volvieron en 30 días`
+                      : d.resultado_real.delta_venta_franja_clp != null
+                        ? `Variación de venta en franja ${pesos(d.resultado_real.delta_venta_franja_clp)}`
+                        : d.resultado_real.unidades_post != null
+                          ? `${d.resultado_real.unidades_post} unidades posteriores`
+                          : 'medido'}
+                  </p>
+                )}
+                {puedeGestionar && (
+                  <div className="fila" style={{ flexWrap: 'wrap' }}>
+                    {d.estado === 'propuesta' && (
+                      <>
+                        <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'aprobada')} data-testid={`aprobar-${d.decision_id}`}>Aprobar</button>
+                        <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                      </>
+                    )}
+                    {d.estado === 'aprobada' && (
+                      <>
+                        <button type="button" className="primario" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'en_ejecucion')} data-testid={`ejecutar-${d.decision_id}`}>Pasar a ejecución</button>
+                        <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                      </>
+                    )}
+                    {d.estado === 'en_ejecucion' && (
+                      <>
+                        <button type="button" className="primario" disabled={ocupado} onClick={() => medirDecision(d.decision_id)} data-testid={`medir-${d.decision_id}`}>Medir resultado</button>
+                        <button type="button" className="peligro" disabled={ocupado} onClick={() => cambiarEstadoDecision(d.decision_id, 'descartada', 'Descartada desde el panel')}>Descartar</button>
+                      </>
+                    )}
+                    {d.tipo === 'reactivacion_club' && (
+                      <>
+                        <button type="button" disabled={ocupado} onClick={() => verSocios(d.decision_id)} data-testid={`audiencia-${d.decision_id}`}>Ver socios</button>
+                        <a className="boton" href={urlApi(`${BASE}/radar/decisiones/${encodeURIComponent(d.decision_id)}/audiencia?formato=csv`)} data-testid={`csv-${d.decision_id}`}>Exportar CSV</a>
+                      </>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+            {audiencia && (
+              <div className="panel" data-testid="audiencia-club">
+                <h4>Socios elegibles ({audiencia.total})</h4>
+                <p className="chico">Se respetó la exclusión de campañas. Listos para contactar o exportar.</p>
+                <div className="tabla-scroll"><table className="tabla">
+                  <thead><tr><th>Nombre</th><th>Nivel</th><th>Días sin visita</th><th>Puntos</th><th>Canal</th></tr></thead>
+                  <tbody>{(audiencia.socios || []).map((s) => (
+                    <tr key={s.socio_id}>
+                      <td>{s.nombre}</td><td>{s.nivel}</td><td>{s.dias_sin_visita ?? '—'}</td>
+                      <td>{s.saldo_puntos}</td>
+                      <td>{s.canal_habilitado === 'whatsapp' ? 'WhatsApp' : s.canal_habilitado === 'correo' ? 'Correo' : 'Otro'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+              </div>
+            )}
+          </details>
         </section>
       )}
 
-      {sub === 'emparejar' && (
-        <section className="panel" data-testid="radar-emparejar">
-          <h3>Emparejar carta Fadwa ↔ mercado</h3>
-          <p className="chico">Sugerencias automáticas por similitud; la confirmación es humana y deja trazabilidad.</p>
-          {emparejamientos && emparejamientos.emparejamientos.length === 0 && <p className="chico">Sin emparejamientos. Se generan al abrir esta vista si hay catálogo y carta.</p>}
-          {emparejamientos && emparejamientos.emparejamientos.length > 0 && (
-            <div className="tabla-scroll"><table className="tabla">
-              <thead><tr><th>Canónico</th><th>Producto Fadwa</th><th>Estado</th><th>Confianza</th><th /></tr></thead>
-              <tbody>{emparejamientos.emparejamientos.map((e) => (
-                <tr key={e.emparejamiento_id}>
-                  <td><strong>{e.catalogo}</strong><div className="chico">{e.categoria}</div></td>
-                  <td>{e.producto}{e.variante ? ` · ${e.variante}` : ''}</td>
-                  <td><span className={`insignia ${e.estado === 'confirmado' ? 'ok' : 'pendiente'}`}>{textoEstadoEmpareje(e.estado)}</span></td>
-                  <td className="chico">{Math.round(e.confianza * 100)} % · {e.origen}</td>
-                  <td className="fila">
-                    {puedeGestionar && e.estado === 'sugerido' && (
-                      <>
-                        <button type="button" className="primario" disabled={ocupado} onClick={() => confirmarEmp(e.emparejamiento_id, true)}>Confirmar</button>
-                        <button type="button" disabled={ocupado} onClick={() => confirmarEmp(e.emparejamiento_id, false)}>Rechazar</button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </section>
+      {sugerencia && (
+        <div className="ci-modal-fondo" role="dialog" aria-modal="true" aria-labelledby="titulo-aplicar" data-testid="modal-aplicar">
+          <form className="ci-modal" onSubmit={confirmarSugerencia} data-testid="aplicar-sugerencia">
+            <h3 id="titulo-aplicar">Aplicar sugerencia</h3>
+            <p>{textoAplicarSugerencia(sugerencia, Number.isInteger(precioNum) ? precioNum : sugerencia.precio_sugerido_clp)}</p>
+            <p className="chico">{textoBrechaSugerida(Number.isInteger(precioNum) ? precioNum : sugerencia.precio_sugerido_clp, sugerencia.mediana_mercado_clp)}</p>
+            <p className="chico">{textoImpactoSugerido(Number.isInteger(precioNum) ? precioNum : sugerencia.precio_sugerido_clp, sugerencia.mediana_mercado_clp, sugerencia.unidades_vendidas_30d)}</p>
+            <label>Precio a aplicar (CLP)
+              <input type="number" min="1" step="1" required value={precioAplicar} onChange={(e) => setPrecioAplicar(e.target.value)} />
+            </label>
+            <label>Motivo
+              <input value={motivoAplicar} onChange={(e) => setMotivoAplicar(e.target.value)} maxLength={300} />
+            </label>
+            <p className="chico">Esta acción cambia el precio en la carta operativa de la sucursal.</p>
+            <div className="fila" style={{ flexWrap: 'wrap' }}>
+              <button type="submit" className="primario" disabled={ocupado}>Confirmar y aplicar</button>
+              <button type="button" disabled={ocupado} onClick={() => setSugerencia(null)}>Cancelar</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {fichaId && (
+        <div className="ci-ficha-fondo" data-testid="ficha-competidor">
+          <aside className="ci-ficha" role="dialog" aria-modal="true" aria-labelledby="titulo-ficha">
+            <div className="fila" style={{ justifyContent: 'space-between' }}>
+              <h3 id="titulo-ficha">Ficha · {ficha?.competidor?.nombre || 'Competidor'}</h3>
+              <button type="button" onClick={() => abrirFicha(null)} data-testid="cerrar-ficha">Cerrar</button>
+            </div>
+            {!ficha && <p className="chico">Cargando análisis…</p>}
+            {ficha && (
+              <>
+                <p className="chico">{ficha.competidor?.direccion || 'Sin dirección'} · {textoDistanciaCompetidor(ficha.competidor)}</p>
+                {ficha.competidor?.url_publica && <p className="chico"><a href={ficha.competidor.url_publica} target="_blank" rel="noopener noreferrer">Sitio público</a></p>}
+                <h4>Estrategia de precios</h4>
+                <p><strong>{textoClasificacionEstrategia(ficha.estrategia_precios?.clasificacion)}</strong></p>
+                <p className="chico">Índice vs Fadwa: {ficha.estrategia_precios?.indice_vs_fadwa != null ? String(ficha.estrategia_precios.indice_vs_fadwa).replace('.', ',') : '—'} · {ficha.estrategia_precios?.productos_comparados || 0} productos comparados</p>
+                <p className="chico">Promos 45 días: {ficha.estrategia_precios?.promos_45d ?? 0} · precios regulares: {ficha.estrategia_precios?.precios_regulares_45d ?? 0}</p>
+                {(ficha.estrategia_precios?.comparaciones || []).slice(0, 8).map((c) => (
+                  <p key={c.producto_id} className="chico">{c.producto}: Fadwa {pesos(c.precio_fadwa_clp)} · ellos {pesos(c.precio_competidor_clp)} · {textoParidad(c.brecha_pct)}</p>
+                ))}
+                <h4>Movimientos de precio</h4>
+                <p className="chico">Variación promedio: {textoVariacion(ficha.movimientos_precio?.variacion_promedio_pct)}</p>
+                {(ficha.movimientos_precio?.subidas || []).length === 0 && (ficha.movimientos_precio?.bajadas || []).length === 0 && (
+                  <p className="chico">Sin alzas ni bajas reales en 90 días.</p>
+                )}
+                <ul className="lista">
+                  {(ficha.movimientos_precio?.subidas || []).map((c, i) => (
+                    <li key={`s${i}`}><span className="chico">{c.producto}: {pesos(c.precio_anterior_clp)} → {pesos(c.precio_nuevo_clp)} ({textoVariacion(c.variacion_pct)})</span></li>
+                  ))}
+                  {(ficha.movimientos_precio?.bajadas || []).map((c, i) => (
+                    <li key={`b${i}`}><span className="chico">{c.producto}: {pesos(c.precio_anterior_clp)} → {pesos(c.precio_nuevo_clp)} ({textoVariacion(c.variacion_pct)})</span></li>
+                  ))}
+                </ul>
+                <p className="chico">{ficha.movimientos_precio?.nota}</p>
+                <h4>Qué aprender</h4>
+                {(ficha.aprender?.categorias_fuertes || []).length > 0 && (
+                  <p className="chico">Categorías fuertes: {ficha.aprender.categorias_fuertes.map((c) => `${c.categoria} (${c.productos})`).join(', ')}</p>
+                )}
+                {(ficha.aprender?.productos_que_fadwa_no_tiene || []).length > 0 && (
+                  <>
+                    <p className="chico">Productos que Fadwa no tiene:</p>
+                    <ul className="lista">{ficha.aprender.productos_que_fadwa_no_tiene.slice(0, 8).map((p, i) => (
+                      <li key={i}><span className="chico">{p.producto} · {p.categoria} · {pesos(p.precio_clp)}</span></li>
+                    ))}</ul>
+                  </>
+                )}
+                <p className="chico">OSINT 60 días: {ficha.aprender?.frecuencia_osint?.posts || 0} posts, {ficha.aprender?.frecuencia_osint?.comentarios || 0} comentarios, {ficha.aprender?.frecuencia_osint?.promos || 0} promos.</p>
+                {(ficha.aprender?.temas_positivos || []).length > 0 && (
+                  <p className="chico">Temas positivos: {ficha.aprender.temas_positivos.map((t) => t.tema).join(', ')}</p>
+                )}
+                {(ficha.aprender?.temas_negativos_oportunidad || []).length > 0 && (
+                  <p className="chico">Quejas útiles: {ficha.aprender.temas_negativos_oportunidad.map((t) => t.tema).join(', ')}</p>
+                )}
+                <p className="chico">{ficha.nota}</p>
+              </>
+            )}
+          </aside>
+        </div>
       )}
     </div>
   )

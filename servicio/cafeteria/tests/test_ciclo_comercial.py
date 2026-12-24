@@ -35,13 +35,14 @@ def test_migracion_0157_crea_tablas_ciclo(c, sucursal):  # noqa: F811
 def test_siembra_panel_chillan_idempotente(c, sucursal):  # noqa: F811
     cc = CicloComercial(c)
     admin = actor(c, "u-admin")
+    n_panel = len(PANEL_CHILLAN)
     r1 = cc.sembrar_panel_chillan(admin, EMP)
-    assert r1["creados"] == 9
+    assert r1["creados"] == n_panel
     assert r1["ya_existian"] == 0
-    assert r1["total_panel"] == len(PANEL_CHILLAN)
+    assert r1["total_panel"] == n_panel
     r2 = cc.sembrar_panel_chillan(admin, EMP)
     assert r2["creados"] == 0
-    assert r2["ya_existian"] == 9
+    assert r2["ya_existian"] == n_panel
     nombres = {
         r[0] for r in c.execute(
             "SELECT nombre FROM mi_panel_chillan_semillas WHERE empresa_id = %s", (EMP,)
@@ -49,7 +50,7 @@ def test_siembra_panel_chillan_idempotente(c, sucursal):  # noqa: F811
     }
     assert "Nativo Roasters" in nombres and "Bocaccio" in nombres
     estado = cc.panel_chillan_estado(admin, EMP)
-    assert estado["total"] == 9 and estado["sembrado"] is True
+    assert estado["total"] == n_panel and estado["sembrado"] is True
 
 
 def test_captura_texto_guarda_precios_y_historial(c, sucursal):  # noqa: F811

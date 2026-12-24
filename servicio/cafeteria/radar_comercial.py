@@ -18,6 +18,19 @@ from zoneinfo import ZoneInfo
 from .. import iva
 from ..core.permisos import Actor, NoEncontrado
 from . import extractor_cafeteria, lotes
+from .ciencia_datos_mercado import (
+    ETIQUETA_TEMPORADA,
+    TEMPORADAS,
+    confianza_estadistica,
+    detectar_cambios_precio,
+    escalon_precio,
+    estadisticas_robustas,
+    factor_estacional_categoria,
+    prioridad_estacional_categoria,
+    proyectar_demanda_30d,
+    resumen_temporada,
+    temporada_de,
+)
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import Nucleo, TransicionInvalida, _id
 from .vistas_mercado import _clave, _pct
@@ -27,10 +40,52 @@ _log = logging.getLogger(__name__)
 DIAS_VENTAS = 30
 DIAS_PROMO = 14
 MUESTRA_MINIMA = 1
+# Semáforo: brecha = (precio_fadwa − mediana) / mediana × 100.
+# Negativo = Fadwa más barata (deja margen en la mesa).
+UMBRAL_ROJO_PCT = -5.0
+UMBRAL_VERDE_PCT = 5.0
+UMBRAL_SOBREPRECIO_EXTREMO_PCT = 25.0
+TRAMOS_HISTOGRAMA = (
+    ("lt_m15", "< −15 %", None, -15.0),
+    ("m15_m5", "−15 % a −5 %", -15.0, -5.0),
+    ("m5_p5", "−5 % a +5 %", -5.0, 5.0),
+    ("p5_p15", "+5 % a +15 %", 5.0, 15.0),
+    ("gt_p15", "> +15 %", 15.0, None),
+)
 
 
 def _plano(texto: str) -> str:
     return _clave(texto)
+
+
+def _semaforo(brecha_pct: float | None) -> str:
+    """rojo = bajo mercado; amarillo = paridad; verde = favorable; sin_dato si no hay cruce."""
+    if brecha_pct is None:
+        return "sin_dato"
+    if brecha_pct <= UMBRAL_ROJO_PCT:
+        return "rojo"
+    if brecha_pct >= UMBRAL_VERDE_PCT:
+        return "verde"
+    return "amarillo"
+
+
+def _semaforo_vs_competidor(precio_fadwa: int | None, precio_comp: int | None) -> str | None:
+    """Cómo se ve Fadwa frente a un competidor puntual (misma lógica de umbrales)."""
+    if precio_fadwa is None or precio_comp is None or precio_comp <= 0:
+        return None
+    brecha = round((precio_fadwa - precio_comp) * 100 / precio_comp, 1)
+    return _semaforo(brecha)
+
+
+def _tramo_histograma(brecha_pct: float) -> str:
+    for clave, _etiqueta, lo, hi in TRAMOS_HISTOGRAMA:
+        if lo is None and brecha_pct < hi:
+            return clave
+        if hi is None and brecha_pct >= lo:
+            return clave
+        if lo is not None and hi is not None and lo <= brecha_pct < hi:
+            return clave
+    return "m5_p5"
 
 
 def _coincide_clave(clave_p: str, clave_c: str) -> bool:
@@ -52,22 +107,83 @@ def _entero(valor: Decimal | float | int | None) -> int | None:
 
 
 def _mediana(valores: list[int]) -> int | None:
-    if not valores:
-        return None
-    return int(round(statistics.median(valores)))
+    """Mediana robusta (IQR): excluye outliers extremos cuando hay muestra suficiente."""
+    est = estadisticas_robustas(valores)
+    return est["mediana"]
+
+
+def _resumen_mercado(valores: list[int]) -> dict:
+    """Estadísticos de mercado con IQR, outliers y confianza."""
+    est = estadisticas_robustas(valores)
+    est["confianza"] = confianza_estadistica(
+        n_comparables=est["n_filtrado"], iqr=est["iqr"], mediana=est["mediana"],
+    )
+    return est
 
 
 class RadarComercial(Nucleo):
     """Motor del radar: catálogo, emparejamientos, KPIs y series temporales."""
 
     # ------------------------------------------------------------------ catálogo / semilla
-    def asegurar_catalogo_base(self, empresa_id: str) -> int:
-        """Siembra el catálogo canónico del extractor si la empresa aún no tiene ítems."""
-        n = self.c.execute(
-            "SELECT count(*) FROM mi_catalogo_canonico WHERE empresa_id = %s", (empresa_id,)
-        ).fetchone()[0]
-        if n:
-            return int(n)
+    def _productos_reales_carta(self, empresa_id: str) -> list[tuple[str, str, str]]:
+        """Productos activos de la carta real (id, nombre, categoría comercial)."""
+        return self.c.execute(
+            "SELECT p.id, p.nombre, COALESCE(NULLIF(cat.title, ''), 'Sin categoría') "
+            "FROM productos_venta p "
+            "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id "
+            " AND cat.id = p.categoria_comercial_id "
+            "WHERE p.empresa_id = %s AND COALESCE(p.activo, true) "
+            "AND EXISTS ("
+            "  SELECT 1 FROM producto_versiones v "
+            "  WHERE v.empresa_id = p.empresa_id AND v.producto_id = p.id"
+            ") "
+            "ORDER BY COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0), p.nombre",
+            (empresa_id,),
+        ).fetchall()
+
+    def _sincronizar_catalogo_desde_carta(self, empresa_id: str) -> int:
+        """Idempotente: cada producto real de Fadwa entra al catálogo canónico y a sinónimos."""
+        creados = 0
+        for _pid, nombre, categoria in self._productos_reales_carta(empresa_id):
+            existe = self.c.execute(
+                "SELECT id FROM mi_catalogo_canonico WHERE empresa_id = %s AND lower(nombre) = lower(%s)",
+                (empresa_id, nombre),
+            ).fetchone()
+            if existe:
+                cid = existe[0]
+                self.c.execute(
+                    "UPDATE mi_catalogo_canonico SET categoria = %s, activo = true "
+                    "WHERE empresa_id = %s AND id = %s AND (categoria IS DISTINCT FROM %s OR NOT activo)",
+                    (categoria[:80], empresa_id, cid, categoria[:80]),
+                )
+            else:
+                cid = _id("CAT")
+                self.c.execute(
+                    "INSERT INTO mi_catalogo_canonico (empresa_id, id, nombre, categoria) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (empresa_id, cid, nombre[:120], categoria[:80]),
+                )
+                creados += 1
+            sinonimos = {nombre, *_sinonimos_de(nombre)}
+            # También alias canónicos del extractor si el nombre real encaja (p. ej. Capuccino).
+            plano = _plano(nombre)
+            for canon, _cat, patron in extractor_cafeteria._CATALOGO_RE:
+                if patron.search(plano):
+                    sinonimos.add(canon)
+                    sinonimos.update(_sinonimos_de(canon))
+            for sin in sinonimos:
+                if not (sin or "").strip():
+                    continue
+                self.c.execute(
+                    "INSERT INTO mi_sinonimos (empresa_id, id, catalogo_id, texto) "
+                    "SELECT %s, %s, %s, %s WHERE NOT EXISTS ("
+                    "  SELECT 1 FROM mi_sinonimos WHERE empresa_id = %s AND lower(texto) = lower(%s))",
+                    (empresa_id, _id("SIN"), cid, sin[:120], empresa_id, sin[:120]),
+                )
+        return creados
+
+    def _sembrar_catalogo_extractor(self, empresa_id: str) -> int:
+        """Solo si aún no hay productos reales: semilla genérica del extractor (sin inventar precios)."""
         creados = 0
         for nombre, categoria, _patron in extractor_cafeteria.CATALOGO:
             existe = self.c.execute(
@@ -91,6 +207,58 @@ class RadarComercial(Nucleo):
                     (empresa_id, _id("SIN"), cid, sin, empresa_id, sin),
                 )
         return creados
+
+    def asegurar_catalogo_base(self, empresa_id: str) -> int:
+        """Sincroniza el catálogo canónico con la carta real de Fadwa cuando existe.
+
+        Si la empresa ya tiene productos cargados (`productos_venta` + versiones), esos son la
+        base de comparación: no se usan listas demo genéricas. Solo si aún no hay carta real
+        se siembra el catálogo del extractor como ayuda de emparejamiento.
+        """
+        reales = self._productos_reales_carta(empresa_id)
+        if reales:
+            creados = self._sincronizar_catalogo_desde_carta(empresa_id)
+            self._sugerir_emparejamientos(empresa_id)
+            self._auto_confirmar_emparejamientos_exactos(empresa_id)
+            return creados
+        n = self.c.execute(
+            "SELECT count(*) FROM mi_catalogo_canonico WHERE empresa_id = %s", (empresa_id,)
+        ).fetchone()[0]
+        if n:
+            return int(n)
+        return self._sembrar_catalogo_extractor(empresa_id)
+
+    def _auto_confirmar_emparejamientos_exactos(self, empresa_id: str) -> int:
+        """Confirma emparejamientos automáticos 1:1 por nombre normalizado (idempotente)."""
+        filas = self.c.execute(
+            "SELECT e.id, c.nombre, p.nombre FROM mi_emparejamientos e "
+            "JOIN mi_catalogo_canonico c ON c.empresa_id = e.empresa_id AND c.id = e.catalogo_id "
+            "JOIN productos_venta p ON p.empresa_id = e.empresa_id AND p.id = e.producto_id "
+            "WHERE e.empresa_id = %s AND e.estado = 'sugerido' AND e.origen = 'automatico' "
+            "AND e.variante_id IS NULL",
+            (empresa_id,),
+        ).fetchall()
+        confirmados = 0
+        for eid, cat_nom, prod_nom in filas:
+            if _plano(cat_nom) != _plano(prod_nom):
+                continue
+            # Evitar dos confirmados del mismo producto.
+            ya = self.c.execute(
+                "SELECT 1 FROM mi_emparejamientos WHERE empresa_id = %s AND producto_id = ("
+                "  SELECT producto_id FROM mi_emparejamientos WHERE empresa_id = %s AND id = %s"
+                ") AND estado = 'confirmado' AND variante_id IS NULL",
+                (empresa_id, empresa_id, eid),
+            ).fetchone()
+            if ya:
+                continue
+            self.c.execute(
+                "UPDATE mi_emparejamientos SET estado = 'confirmado', confirmado_por = %s, "
+                "motivo = %s, actualizado_en = clock_timestamp() "
+                "WHERE empresa_id = %s AND id = %s AND estado = 'sugerido'",
+                ("sistema:auto-emparejar", "coincidencia exacta con carta real", empresa_id, eid),
+            )
+            confirmados += 1
+        return confirmados
 
     def _resolver_catalogo(self, empresa_id: str, nombre: str) -> str | None:
         """Resuelve nombre/sinónimo → catalogo_id (o None)."""
@@ -181,6 +349,7 @@ class RadarComercial(Nucleo):
         desde = datetime.now(ZONA) - timedelta(days=dias)
         filas = self.c.execute(
             "SELECT p.id, p.nombre, cs.version, v.precio_clp, "
+            "COALESCE(NULLIF(cat.title, ''), 'Sin categoría') AS categoria, "
             "COALESCE((SELECT sum(l.cantidad) FROM lineas_cuenta l "
             " JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
             " WHERE l.empresa_id = p.empresa_id AND l.producto_id = p.id "
@@ -190,12 +359,14 @@ class RadarComercial(Nucleo):
             "JOIN productos_venta p ON p.empresa_id = cs.empresa_id AND p.id = cs.producto_id "
             "JOIN producto_versiones v ON v.empresa_id = cs.empresa_id AND v.producto_id = cs.producto_id "
             " AND v.version = cs.version "
+            "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id "
+            " AND cat.id = p.categoria_comercial_id "
             "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible",
             (sucursal_id, desde, empresa_id, sucursal_id),
         ).fetchall()
         salida = []
         tasa_iva = iva.tasa(self.c)
-        for pid, nombre, version, precio, unidades in filas:
+        for pid, nombre, version, precio, categoria, unidades in filas:
             costo = self._costo_producto(empresa_id, pid, version)
             vars_ = []
             for vid, vnombre, vprecio in self.c.execute(
@@ -231,6 +402,7 @@ class RadarComercial(Nucleo):
             margen_pct = round(margen * 100 / neto, 1) if costo is not None and neto else None
             salida.append({
                 "producto_id": pid, "nombre": nombre, "version": version,
+                "categoria": categoria or "Sin categoría",
                 "precio_clp": precio, "precio_neto_clp": neto, "costo_receta_clp": costo,
                 "margen_clp": margen, "margen_pct": margen_pct,
                 "unidades_vendidas": int(unidades), "variantes": vars_, "tiene_tamanos": bool(vars_),
@@ -272,14 +444,52 @@ class RadarComercial(Nucleo):
         ).fetchall()
         por: dict[str, list[dict]] = {}
         for r in filas:
-            clave = r[2] or f"nom:{_plano(r[3])}"
-            por.setdefault(clave, []).append({
+            fila = {
                 "precio_id": r[0], "competidor_id": r[1], "catalogo_id": r[2],
                 "producto_nombre": r[3], "variante_tamano": r[4], "precio_clp": r[5],
                 "confianza": float(r[6]), "enlace": r[7],
                 "observado_en": r[8].isoformat() if r[8] else None, "categoria": r[9],
-            })
+            }
+            # Indexar por catálogo y también por nombre: el cruce no se pierde si el
+            # precio quedó en un catálogo genérico y la carta usa otro nombre real.
+            if r[2]:
+                por.setdefault(r[2], []).append(fila)
+            por.setdefault(f"nom:{_plano(r[3])}", []).append(fila)
         return por
+
+    def _precios_para_cruce(
+        self, empresa_id: str, mercado: dict[str, list[dict]], cats: dict[str, dict],
+        *, catalogo_id: str | None, clave_producto: str,
+    ) -> list[dict]:
+        """Precios de mercado afines al producto (catálogo, sinónimo o nombre observado)."""
+        ids: list[str] = []
+        if catalogo_id:
+            ids.append(catalogo_id)
+        clave = _plano(clave_producto)
+        for cid, info in cats.items():
+            nom = _plano(info["nombre"])
+            if nom == clave or _coincide_clave(clave, nom):
+                if cid not in ids:
+                    ids.append(cid)
+        for cid, texto in self.c.execute(
+            "SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s",
+            (empresa_id,),
+        ).fetchall():
+            t = _plano(texto)
+            if t and (t == clave or _coincide_clave(clave, t)):
+                if cid not in ids:
+                    ids.append(cid)
+        vistos: set[str] = set()
+        out: list[dict] = []
+        for k in [*ids, f"nom:{clave}"]:
+            for fila in mercado.get(k, []):
+                pid = str(fila.get("precio_id") or "")
+                if pid and pid in vistos:
+                    continue
+                if pid:
+                    vistos.add(pid)
+                out.append(fila)
+        return out
 
     # ------------------------------------------------------------------ endpoints analíticos
     def resumen(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
@@ -367,24 +577,37 @@ class RadarComercial(Nucleo):
                     if _plano(info["nombre"]) == p["clave"]:
                         cid = c_id
                         break
-            precios = mercado.get(cid or f"nom:{p['clave']}", [])
+            precios = self._precios_para_cruce(
+                empresa_id, mercado, cats, catalogo_id=cid, clave_producto=p["clave"],
+            )
             valores = [x["precio_clp"] for x in precios]
-            mediana = _mediana(valores)
-            diff = _pct(p["precio_clp"], mediana) if mediana else None  # + = Fadwa más cara que la mediana
-            # _pct(nuevo, anterior) = (nuevo-anterior)/anterior; aquí queremos Fadwa vs mercado
+            est = _resumen_mercado(valores)
+            mediana = est["mediana"]
+            diff = None
             if mediana:
                 diff = round((p["precio_clp"] - mediana) * 100 / mediana, 1)
-            cat_nombre = cats.get(cid, {}).get("categoria") if cid else None
+            cat_nombre = p.get("categoria") or (cats.get(cid, {}).get("categoria") if cid else None)
             filas.append({
                 "producto_id": p["producto_id"], "producto": p["nombre"],
                 "categoria": cat_nombre or "Sin categoría",
                 "catalogo_id": cid, "precio_fadwa_clp": p["precio_clp"],
-                "mediana_mercado_clp": mediana, "muestra": len(valores),
+                "mediana_mercado_clp": mediana, "muestra": est["n_filtrado"],
+                "muestra_bruta": est["n"],
+                "q1_mercado_clp": est["q1"], "q3_mercado_clp": est["q3"],
+                "iqr_mercado_clp": est["iqr"],
+                "outliers_excluidos": est["outliers"],
+                "confianza_estadistica": est["confianza"],
                 "diferencia_vs_mercado_pct": diff,
                 "unidades_vendidas": p["unidades_vendidas"],
                 "competidores": [
-                    {"competidor_id": x["competidor_id"], "precio_clp": x["precio_clp"],
-                     "variante": x["variante_tamano"], "confianza": x["confianza"]}
+                    {
+                        "competidor_id": x["competidor_id"], "precio_clp": x["precio_clp"],
+                        "variante": x["variante_tamano"], "confianza": x["confianza"],
+                        "outlier": bool(
+                            est["fence_lo"] is not None and est["fence_hi"] is not None
+                            and (x["precio_clp"] < est["fence_lo"] or x["precio_clp"] > est["fence_hi"])
+                        ),
+                    }
                     for x in precios
                 ],
                 "confianza_media": round(sum(x["confianza"] for x in precios) / len(precios), 3) if precios else None,
@@ -394,6 +617,248 @@ class RadarComercial(Nucleo):
             "filas": filas, "dias_ventas": DIAS_VENTAS,
             "modifica_precios": False,
             "nota": "Paridad ponderada por unidades vendidas en el POS. Positivo = Fadwa más cara que la mediana.",
+        }
+
+    def matriz(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, *,
+        competidor_ids: list[str] | None = None,
+    ) -> dict:
+        """Matriz multi-competidor + ciencia de datos (semáforo, KPIs, histogramas, impacto)."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self.asegurar_catalogo_base(empresa_id)
+        paridad = self.paridad(actor, empresa_id, sucursal_id)
+        carta = {p["producto_id"]: p for p in self._carta_y_ventas(empresa_id, sucursal_id)}
+        comps_db = self.c.execute(
+            "SELECT c.id, c.nombre FROM mi_competidores c "
+            "WHERE c.empresa_id = %s AND COALESCE(c.activo, true) "
+            "AND EXISTS ("
+            "  SELECT 1 FROM mi_precios_observados p "
+            "  WHERE p.empresa_id = c.empresa_id AND p.competidor_id = c.id"
+            ") ORDER BY c.nombre",
+            (empresa_id,),
+        ).fetchall()
+        todos = [{"competidor_id": r[0], "nombre": r[1]} for r in comps_db]
+        elegidos = todos
+        if competidor_ids:
+            queridos = {x for x in competidor_ids if x}
+            elegidos = [c for c in todos if c["competidor_id"] in queridos] or todos
+        nombres = {c["competidor_id"]: c["nombre"] for c in elegidos}
+
+        temp_actual = temporada_de()
+        filas = []
+        for f in paridad["filas"]:
+            propio = carta.get(f["producto_id"]) or {}
+            precios_por = {x["competidor_id"]: x for x in f.get("competidores") or []}
+            cols = []
+            for c in elegidos:
+                obs = precios_por.get(c["competidor_id"])
+                precio_c = obs["precio_clp"] if obs else None
+                cols.append({
+                    "competidor_id": c["competidor_id"],
+                    "competidor": c["nombre"],
+                    "precio_clp": precio_c,
+                    "semaforo": _semaforo_vs_competidor(f["precio_fadwa_clp"], precio_c),
+                })
+            brecha = f.get("diferencia_vs_mercado_pct")
+            sem = _semaforo(brecha)
+            unidades = int(f.get("unidades_vendidas") or 0)
+            mediana = f.get("mediana_mercado_clp")
+            impacto = None
+            impacto_base = "sin_ventas"
+            if mediana is not None and unidades > 0 and f.get("precio_fadwa_clp") is not None:
+                # Delta unitario × unidades 30d → proyección mensual (×30/30 = mismo mes de muestra).
+                impacto = int(round((mediana - f["precio_fadwa_clp"]) * unidades))
+                impacto_base = "pos_real"
+            elif mediana is not None and unidades == 0:
+                impacto_base = "sin_ventas"
+            valores_comp = [x["precio_clp"] for x in cols if x["precio_clp"] is not None]
+            filas.append({
+                "producto_id": f["producto_id"],
+                "producto": f["producto"],
+                "categoria": f["categoria"],
+                "catalogo_id": f.get("catalogo_id"),
+                "precio_fadwa_clp": f["precio_fadwa_clp"],
+                "competidores": cols,
+                "mediana_mercado_clp": mediana,
+                "q1_mercado_clp": f.get("q1_mercado_clp"),
+                "q3_mercado_clp": f.get("q3_mercado_clp"),
+                "iqr_mercado_clp": f.get("iqr_mercado_clp"),
+                "outliers_excluidos": f.get("outliers_excluidos") or [],
+                "confianza_estadistica": f.get("confianza_estadistica") or "Baja",
+                "minimo_mercado_clp": min(valores_comp) if valores_comp else None,
+                "maximo_mercado_clp": max(valores_comp) if valores_comp else None,
+                "brecha_pct": brecha,
+                "semaforo": sem,
+                "sobreprecio_extremo": bool(brecha is not None and brecha >= UMBRAL_SOBREPRECIO_EXTREMO_PCT),
+                "unidades_vendidas_30d": unidades,
+                "impacto_mensual_clp": impacto,
+                "impacto_base": impacto_base,
+                "muestra": f.get("muestra") or 0,
+                "margen_pct": propio.get("margen_pct"),
+                "costo_receta_clp": propio.get("costo_receta_clp"),
+                "prioridad_estacional": prioridad_estacional_categoria(
+                    f.get("categoria") or "", temp_actual,
+                ),
+                "precio_sugerido_clp": (
+                    escalon_precio(int(f["precio_fadwa_clp"]), int(mediana))
+                    if mediana is not None and f.get("precio_fadwa_clp")
+                    and (brecha is not None and brecha <= -5)
+                    else None
+                ),
+            })
+
+        con_brecha = [x for x in filas if x["brecha_pct"] is not None]
+        # Índice global: 100 = paridad; <100 Fadwa más barata.
+        indice = None
+        if con_brecha:
+            pesos = [max(1, x["unidades_vendidas_30d"] or 0) for x in con_brecha]
+            if sum(pesos) == 0:
+                pesos = [1] * len(con_brecha)
+            indice = round(
+                sum((100 + x["brecha_pct"]) * w for x, w in zip(con_brecha, pesos)) / sum(pesos), 1,
+            )
+        por_cat: dict[str, list] = {}
+        for x in con_brecha:
+            por_cat.setdefault(x["categoria"], []).append(x)
+        indice_por_categoria = []
+        for cat, items in sorted(por_cat.items(), key=lambda kv: kv[0].casefold()):
+            pesos = [max(1, i["unidades_vendidas_30d"] or 0) for i in items]
+            if sum(pesos) == 0:
+                pesos = [1] * len(items)
+            idx = round(sum((100 + i["brecha_pct"]) * w for i, w in zip(items, pesos)) / sum(pesos), 1)
+            indice_por_categoria.append({
+                "categoria": cat,
+                "indice": idx,
+                "brecha_pct": round(idx - 100, 1),
+                "semaforo": _semaforo(idx - 100),
+                "productos": len(items),
+            })
+
+        dist = {"rojo": 0, "amarillo": 0, "verde": 0, "sin_dato": 0}
+        for x in filas:
+            dist[x["semaforo"]] = dist.get(x["semaforo"], 0) + 1
+
+        hist = []
+        for clave, etiqueta, lo, hi in TRAMOS_HISTOGRAMA:
+            n = sum(1 for x in con_brecha if _tramo_histograma(x["brecha_pct"]) == clave)
+            color = "rojo" if clave in ("lt_m15", "m15_m5") else (
+                "amarillo" if clave == "m5_p5" else "verde"
+            )
+            hist.append({
+                "tramo": clave, "etiqueta": etiqueta, "cantidad": n, "color": color,
+                "desde_pct": lo, "hasta_pct": hi,
+            })
+
+        perdidas = [
+            x for x in filas
+            if x["impacto_mensual_clp"] is not None and x["impacto_mensual_clp"] > 0
+            and x["semaforo"] == "rojo"
+        ]
+        perdidas.sort(key=lambda x: -x["impacto_mensual_clp"])
+        top_perdidas = [
+            {
+                "producto_id": x["producto_id"], "producto": x["producto"],
+                "categoria": x["categoria"], "brecha_pct": x["brecha_pct"],
+                "precio_fadwa_clp": x["precio_fadwa_clp"],
+                "mediana_mercado_clp": x["mediana_mercado_clp"],
+                "unidades_vendidas_30d": x["unidades_vendidas_30d"],
+                "impacto_mensual_clp": x["impacto_mensual_clp"],
+                "confianza_estadistica": x.get("confianza_estadistica"),
+                "prioridad_estacional": x.get("prioridad_estacional"),
+                "ahora_en_temporada": x.get("prioridad_estacional") == "alta",
+            }
+            for x in perdidas[:3]
+        ]
+        perdida_total = sum(x["impacto_mensual_clp"] for x in perdidas) if perdidas else None
+        if not any(x["impacto_base"] == "pos_real" for x in filas):
+            perdida_total = None
+
+        oportunidad = [
+            x for x in filas
+            if x["impacto_mensual_clp"] is not None and x["impacto_mensual_clp"] < 0
+        ]
+        oportunidad_total = (
+            abs(sum(x["impacto_mensual_clp"] for x in oportunidad)) if oportunidad else None
+        )
+        if not any(x["impacto_base"] == "pos_real" for x in filas):
+            oportunidad_total = None
+
+        brechas = [x["brecha_pct"] for x in con_brecha]
+        dispersion = None
+        if brechas:
+            dispersion = {
+                "minimo_pct": min(brechas),
+                "mediana_pct": round(statistics.median(brechas), 1),
+                "maximo_pct": max(brechas),
+                "desviacion_pct": round(statistics.pstdev(brechas), 1) if len(brechas) > 1 else 0.0,
+                "rango_pct": round(max(brechas) - min(brechas), 1),
+            }
+
+        burbujas = []
+        for x in filas:
+            if x["brecha_pct"] is None:
+                continue
+            burbujas.append({
+                "producto_id": x["producto_id"],
+                "producto": x["producto"],
+                "categoria": x["categoria"],
+                "brecha_pct": x["brecha_pct"],
+                "unidades_vendidas_30d": x["unidades_vendidas_30d"],
+                "impacto_mensual_clp": x["impacto_mensual_clp"],
+                "impacto_base": x["impacto_base"],
+                "semaforo": x["semaforo"],
+                "sin_ventas": x["impacto_base"] == "sin_ventas",
+            })
+
+        categorias = sorted({x["categoria"] for x in filas}, key=lambda s: s.casefold())
+        return {
+            "competidores": elegidos,
+            "competidores_disponibles": todos,
+            "nombres_competidores": nombres,
+            "filas": filas,
+            "kpis": {
+                "indice_precio_fadwa": indice,
+                "indice_por_categoria": indice_por_categoria,
+                "perdida_potencial_mensual_clp": perdida_total,
+                "oportunidad_captura_mensual_clp": oportunidad_total,
+                "distribucion_semaforo": dist,
+                "dispersion": dispersion,
+                "productos_carta": len(filas),
+                "productos_con_cruce": len(con_brecha),
+                "dias_ventas": DIAS_VENTAS,
+            },
+            "valor_accionable": {
+                "top_perdidas": top_perdidas,
+                "temporada_actual": temporada_de(),
+                "etiqueta_temporada": ETIQUETA_TEMPORADA[temporada_de()],
+                "nota_sin_ventas": (
+                    "Hay productos bajo mercado sin ventas POS en 30 días: "
+                    "no se inventa impacto en CLP/mes."
+                    if any(x["semaforo"] == "rojo" and x["impacto_base"] == "sin_ventas" for x in filas)
+                    else None
+                ),
+                "nota_estacional": (
+                    "Prioriza ajustes en categorías de temporada alta ahora; "
+                    "el resto puede esperar a la próxima estación."
+                ),
+            },
+            "graficos": {
+                "histograma_brechas": hist,
+                "indice_por_categoria": indice_por_categoria,
+                "burbujas_impacto": burbujas,
+            },
+            "filtros": {"categorias": categorias},
+            "leyenda_semaforo": {
+                "rojo": "Bajo mercado / pérdida de margen (brecha ≤ −5 %)",
+                "amarillo": "En línea / paridad (−5 % < brecha < +5 %)",
+                "verde": "Posición favorable / margen protegido (brecha ≥ +5 %)",
+                "sobreprecio_extremo": f"Sobreprecio extremo (≥ +{int(UMBRAL_SOBREPRECIO_EXTREMO_PCT)} %): riesgo de demanda",
+            },
+            "modifica_precios": False,
+            "nota": (
+                "Matriz sobre la carta real de Fadwa. Sin precio de competidor = «—». "
+                "Impacto CLP/mes solo con ventas POS reales de 30 días."
+            ),
         }
 
     def oportunidades(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
@@ -453,33 +918,33 @@ class RadarComercial(Nucleo):
             "AND p.observado_en >= %s ORDER BY p.observado_en DESC LIMIT 200",
             (empresa_id, desde),
         ).fetchall()
-        # cambios de precio relevantes (≥10 %)
-        cambios = []
-        series = self.c.execute(
-            "SELECT competidor_id, producto_nombre, variante_tamano, array_agg(precio_clp ORDER BY observado_en DESC), "
-            "array_agg(observado_en ORDER BY observado_en DESC), array_agg(enlace ORDER BY observado_en DESC) "
-            "FROM mi_precios_observados WHERE empresa_id = %s AND tipo_precio = 'regular' "
-            "AND observado_en >= %s GROUP BY competidor_id, producto_nombre, variante_tamano",
+        # Cambios reales: mismo competidor+producto+variante+tipo_precio entre recolecciones/días distintos.
+        # Nunca compara dos ítems del mismo scrape (mismo recoleccion_id) ni del mismo día.
+        obs = self.c.execute(
+            "SELECT id, competidor_id, producto_nombre, variante_tamano, tipo_precio, precio_clp, "
+            "recoleccion_id, observado_en, enlace "
+            "FROM mi_precios_observados WHERE empresa_id = %s AND observado_en >= %s "
+            "ORDER BY observado_en DESC LIMIT 5000",
             (empresa_id, desde),
         ).fetchall()
+        observaciones = [
+            {
+                "precio_id": r[0], "competidor_id": r[1], "producto_nombre": r[2],
+                "variante_tamano": r[3], "tipo_precio": r[4], "precio_clp": r[5],
+                "recoleccion_id": r[6], "observado_en": r[7], "enlace": r[8],
+            }
+            for r in obs
+        ]
         nombres = {
             r[0]: r[1] for r in self.c.execute(
                 "SELECT id, nombre FROM mi_competidores WHERE empresa_id = %s", (empresa_id,)
             ).fetchall()
         }
-        for cid, prod, var, precios, fechas, enlaces in series:
-            if len(precios) < 2:
-                continue
-            nuevo, previo = int(precios[0]), int(precios[1])
-            v = _pct(nuevo, previo)
-            if abs(v) >= 10:
-                cambios.append({
-                    "tipo": "cambio_precio", "competidor_id": cid, "competidor": nombres.get(cid, cid),
-                    "producto": prod, "variante": var, "precio_anterior_clp": previo,
-                    "precio_nuevo_clp": nuevo, "variacion_pct": v,
-                    "fecha": fechas[0].date().isoformat() if fechas else None,
-                    "enlace": enlaces[0] if enlaces else None,
-                })
+        cambios = detectar_cambios_precio(observaciones)
+        for c in cambios:
+            c["competidor"] = nombres.get(c["competidor_id"], c["competidor_id"])
+        # Solo mostrar cambios de precio regular en esta vista (promos van aparte).
+        cambios = [c for c in cambios if (c.get("tipo_precio") or "regular") == "regular"]
         promos = [
             {
                 "tipo": "promocion", "precio_id": r[0], "competidor_id": r[1], "competidor": r[2],
@@ -493,7 +958,107 @@ class RadarComercial(Nucleo):
         return {
             "cambios_precio": cambios, "promociones": promos, "dias": dias,
             "modifica_precios": False,
+            "nota": (
+                "Los cambios de precio comparan el mismo producto, variante y tipo "
+                "entre recolecciones y días distintos. No se mezclan combos con individuales "
+                "ni dos líneas del mismo scrape."
+            ),
         }
+
+    def temporada_comercial(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, *,
+        temporada: str | None = None,
+    ) -> dict:
+        """Estacionalidad Hemisferio Sur + cruce con categorías y ventas reales."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        actual = temporada_de()
+        elegida = temporada if temporada in TEMPORADAS else actual
+        carta = self._carta_y_ventas(empresa_id, sucursal_id)
+        cats = sorted({p.get("categoria") or "Sin categoría" for p in carta}, key=str.casefold)
+        # Ventas reales por mes (últimos 24 meses) — sin inventar.
+        desde = datetime.now(ZONA) - timedelta(days=800)
+        filas = self.c.execute(
+            "SELECT EXTRACT(MONTH FROM COALESCE(cu.liquidada_en, l.creado_en))::int AS mes, "
+            "COALESCE(sum(l.cantidad), 0) "
+            "FROM lineas_cuenta l "
+            "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
+            "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
+            "AND cu.modalidad <> 'credito' "
+            "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
+            "GROUP BY 1",
+            (empresa_id, sucursal_id, desde),
+        ).fetchall()
+        ventas_mes = {int(m): int(u) for m, u in filas}
+        # Serie mensual cruda (para gráfico) solo con meses que tienen dato.
+        serie_anual = [
+            {"mes": m, "etiqueta": datetime(2000, m, 1).strftime("%b"), "unidades": ventas_mes[m]}
+            for m in range(1, 13) if m in ventas_mes
+        ]
+        resumen = resumen_temporada(
+            temporada=elegida, ventas_por_mes=ventas_mes, categorias_carta=cats,
+        )
+        # Priorizar top pérdidas / oportunidades de la matriz según temporada.
+        matriz = self.matriz(actor, empresa_id, sucursal_id)
+        accionables = []
+        for f in matriz.get("valor_accionable", {}).get("top_perdidas") or []:
+            pri = prioridad_estacional_categoria(f.get("categoria") or "", elegida)
+            accionables.append({**f, "prioridad_estacional": pri, "ahora": pri == "alta"})
+        for f in matriz.get("filas") or []:
+            if f.get("semaforo") != "rojo":
+                continue
+            if any(a.get("producto_id") == f["producto_id"] for a in accionables):
+                continue
+            pri = prioridad_estacional_categoria(f.get("categoria") or "", elegida)
+            if pri == "alta" and f.get("impacto_mensual_clp"):
+                accionables.append({
+                    "producto_id": f["producto_id"], "producto": f["producto"],
+                    "categoria": f["categoria"], "brecha_pct": f["brecha_pct"],
+                    "impacto_mensual_clp": f["impacto_mensual_clp"],
+                    "prioridad_estacional": pri, "ahora": True,
+                })
+        accionables.sort(key=lambda x: (0 if x.get("ahora") else 1, -(x.get("impacto_mensual_clp") or 0)))
+        return {
+            "temporada_actual": actual,
+            "temporada_seleccionada": elegida,
+            "etiqueta_actual": ETIQUETA_TEMPORADA[actual],
+            "etiqueta_seleccionada": ETIQUETA_TEMPORADA[elegida],
+            "temporadas": [
+                {"id": k, "etiqueta": ETIQUETA_TEMPORADA[k], "meses": list(v)}
+                for k, v in TEMPORADAS.items()
+            ],
+            "resumen": resumen,
+            "serie_anual": serie_anual,
+            "valor_accionable_estacional": accionables[:5],
+            "modifica_precios": False,
+            "nota": (
+                "Temporadas del Hemisferio Sur (Chillán). "
+                "Las ventas por mes solo aparecen si existen liquidaciones reales en caja."
+            ),
+        }
+
+    def _geo_competidores_por_id(self, empresa_id: str, sucursal_id: str) -> dict[str, dict]:
+        """Mapa competidor_id → {nombre, distancia_m, minutos_caminata, lat/lon} desde la sucursal."""
+        from .geo_competencia import GeoCompetencia, haversine_m, minutos_caminata
+        geo = GeoCompetencia(self.c)
+        try:
+            ancla = geo.ancla_sucursal(empresa_id, sucursal_id)
+        except Exception:  # noqa: BLE001
+            return {}
+        out: dict[str, dict] = {}
+        for c in geo._competidores_con_geo(empresa_id):
+            dist = None
+            if c["latitud"] is not None and c["longitud"] is not None:
+                dist = haversine_m(ancla["latitud"], ancla["longitud"], c["latitud"], c["longitud"])
+            out[c["competidor_id"]] = {
+                "competidor_id": c["competidor_id"],
+                "nombre": c["nombre"],
+                "direccion": c.get("direccion"),
+                "latitud": c["latitud"],
+                "longitud": c["longitud"],
+                "distancia_m": int(round(dist)) if dist is not None else None,
+                "minutos_caminata": minutos_caminata(dist),
+            }
+        return out
 
     def surtido(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
         actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
@@ -504,6 +1069,16 @@ class RadarComercial(Nucleo):
         for meta in emp.values():
             claves_carta.add(_plano(meta["producto_nombre"]))
         mercado = self._ultimos_precios_mercado(empresa_id)
+        geo_por_id = self._geo_competidores_por_id(empresa_id, sucursal_id)
+        nombres_comp = {
+            r[0]: r[1]
+            for r in self.c.execute(
+                "SELECT id, nombre FROM mi_competidores WHERE empresa_id = %s AND COALESCE(activo, true)",
+                (empresa_id,),
+            ).fetchall()
+        }
+        total_activos = max(1, len(nombres_comp))
+        temp = temporada_de()
         cats = {
             r[0]: {"nombre": r[1], "categoria": r[2]}
             for r in self.c.execute(
@@ -518,15 +1093,60 @@ class RadarComercial(Nucleo):
                 continue
             if _plano(info["nombre"]) in claves_carta or cid in emp:
                 continue
+            # Un precio por competidor (el más reciente ya viene en _ultimos_precios_mercado).
+            por_comp: dict[str, dict] = {}
+            for p in precios:
+                pid = p["competidor_id"]
+                if pid not in por_comp or (p.get("observado_en") or "") > (por_comp[pid].get("observado_en") or ""):
+                    por_comp[pid] = p
+            lista_comp = []
+            for pid, p in por_comp.items():
+                g = geo_por_id.get(pid) or {}
+                lista_comp.append({
+                    "competidor_id": pid,
+                    "nombre": g.get("nombre") or nombres_comp.get(pid) or "Competidor",
+                    "precio_clp": p["precio_clp"],
+                    "distancia_m": g.get("distancia_m"),
+                    "minutos_caminata": g.get("minutos_caminata"),
+                    "direccion": g.get("direccion"),
+                })
+            lista_comp.sort(key=lambda x: (
+                x["distancia_m"] is None, x["distancia_m"] or 10**9, x["nombre"].casefold(),
+            ))
+            n_comp = len(lista_comp)
+            penetracion = round(n_comp * 100 / total_activos, 1)
+            cat = info["categoria"] or "Sin categoría"
+            pri = prioridad_estacional_categoria(cat, temp)
+            etiqueta = {
+                "alta": f"Oportunidad de temporada ({ETIQUETA_TEMPORADA[temp]})",
+                "media": f"Relevante en {ETIQUETA_TEMPORADA[temp]}",
+                "baja": "Hueco estable (baja urgencia estacional)",
+            }.get(pri, "Hueco de surtido")
             ausentes.append({
-                "catalogo_id": cid, "producto": info["nombre"], "categoria": info["categoria"],
-                "competidores_con_producto": len({p["competidor_id"] for p in precios}),
-                "mediana_mercado_clp": _mediana([p["precio_clp"] for p in precios]),
+                "catalogo_id": cid, "producto": info["nombre"], "categoria": cat,
+                "competidores_con_producto": n_comp,
+                "competidores": lista_comp,
+                "penetracion_pct": penetracion,
+                "penetracion_barrio": penetracion,
+                "prioridad_estacional": pri,
+                "etiqueta_oportunidad": etiqueta,
+                "temporada": temp,
+                "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
+                "mediana_mercado_clp": _mediana([c["precio_clp"] for c in lista_comp]),
                 "muestra": len(precios),
             })
         ausentes.sort(key=lambda a: (-a["competidores_con_producto"], a["producto"].casefold()))
-        return {"filas": ausentes, "modifica_precios": False,
-                "nota": "Productos canónicos vistos en competidores y ausentes en la carta de Fadwa."}
+        return {
+            "filas": ausentes,
+            "total_competidores_activos": total_activos,
+            "temporada_actual": temp,
+            "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
+            "modifica_precios": False,
+            "nota": (
+                "Huecos: productos que venden competidores y Fadwa aún no tiene. "
+                "Cada fila lista quién lo ofrece y a qué precio, ordenados por cercanía."
+            ),
+        }
 
     def historial_competidor(
         self, actor: Actor, empresa_id: str, competidor_id: str, *, producto: str | None = None, limite: int = 200,
@@ -653,18 +1273,590 @@ class RadarComercial(Nucleo):
         actor.exigir("aprobar_fuente_mercado", empresa_id, None)
         nuevo = "confirmado" if aprobar else "rechazado"
         with self.c.transaction():
+            actual = self.c.execute(
+                "SELECT id, catalogo_id, producto_id, variante_id, estado FROM mi_emparejamientos "
+                "WHERE empresa_id = %s AND id = %s",
+                (empresa_id, emparejamiento_id),
+            ).fetchone()
+            if actual is None:
+                raise NoEncontrado("emparejamiento no encontrado")
+            if aprobar:
+                ya = self.c.execute(
+                    "SELECT id, catalogo_id, producto_id FROM mi_emparejamientos "
+                    "WHERE empresa_id = %s AND producto_id = %s "
+                    "AND COALESCE(variante_id, '') = COALESCE(%s, '') AND estado = 'confirmado'",
+                    (empresa_id, actual[2], actual[3]),
+                ).fetchone()
+                if ya:
+                    # Idempotente: si el producto ya está confirmado (p. ej. auto-empareje), no choca el índice único.
+                    return {
+                        "emparejamiento_id": ya[0], "estado": "confirmado",
+                        "catalogo_id": ya[1], "producto_id": ya[2],
+                        "confirmado_por": actor.usuario_id,
+                    }
             fila = self.c.execute(
                 "UPDATE mi_emparejamientos SET estado = %s, confirmado_por = %s, motivo = %s, "
                 "actualizado_en = clock_timestamp() "
                 "WHERE empresa_id = %s AND id = %s RETURNING id, catalogo_id, producto_id",
                 (nuevo, actor.usuario_id, (motivo or "")[:300], empresa_id, emparejamiento_id),
             ).fetchone()
-            if fila is None:
-                raise NoEncontrado("emparejamiento no encontrado")
         return {
             "emparejamiento_id": fila[0], "estado": nuevo,
             "catalogo_id": fila[1], "producto_id": fila[2],
             "confirmado_por": actor.usuario_id,
+        }
+
+    # ------------------------------------------------------------------ aplicar sugerencia + predicción
+    def aplicar_sugerencia_precio(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, *,
+        producto_id: str, precio_sugerido_clp: int, motivo: str = "",
+        clave: str | None = None,
+    ) -> dict:
+        """Aplica de verdad un precio sugerido vía ``cambiar_precio`` (auditoría + nueva versión)."""
+        actor.exigir("publicar_producto", empresa_id, sucursal_id)
+        if not isinstance(precio_sugerido_clp, int) or isinstance(precio_sugerido_clp, bool) or precio_sugerido_clp <= 0:
+            raise TransicionInvalida("el precio sugerido debe ser un entero en pesos mayor que cero")
+        carta = {p["producto_id"]: p for p in self._carta_y_ventas(empresa_id, sucursal_id)}
+        propio = carta.get(producto_id)
+        if propio is None:
+            raise NoEncontrado("producto no está en la carta de esta sucursal")
+        if propio.get("tiene_tamanos"):
+            raise TransicionInvalida(
+                "este producto se vende por tamaño: el precio se ajusta en cada variante, no en el producto base"
+            )
+        actual = int(propio["precio_clp"])
+        if precio_sugerido_clp == actual:
+            raise TransicionInvalida("el precio sugerido es igual al precio actual")
+        motivo_n = (motivo or "Sugerencia del radar comercial (paridad de mercado)").strip()[:300]
+        res = self.cambiar_precio(
+            actor, empresa_id, sucursal_id, producto_id, precio_sugerido_clp,
+            motivo_n, clave=clave or f"radar-aplicar-{producto_id}-{precio_sugerido_clp}",
+        )
+        # Registra/actualiza decisión del ciclo (trazabilidad) sin inventar impacto.
+        try:
+            from .ciclo_comercial import CicloComercial
+            cc = CicloComercial(self.c)
+            mediana = None
+            par = self.paridad(actor, empresa_id, sucursal_id)
+            fila = next((f for f in par["filas"] if f["producto_id"] == producto_id), None)
+            if fila:
+                mediana = fila.get("mediana_mercado_clp")
+            brecha = None
+            if mediana:
+                brecha = round((precio_sugerido_clp - mediana) * 100 / mediana, 1)
+            impacto = None
+            unidades = int(propio.get("unidades_vendidas") or 0)
+            if mediana is not None and unidades > 0:
+                impacto = int(round((mediana - precio_sugerido_clp) * unidades))
+            did, _creada = cc._upsert_decision(
+                empresa_id, sucursal_id=sucursal_id, tipo="ajuste_precio",
+                dedup_clave=f"ajuste_precio:{sucursal_id}:{producto_id}",
+                titulo=f"Precio aplicado: {propio['nombre']}",
+                resumen=(
+                    f"Se aplicó el precio sugerido del radar: {actual} → {precio_sugerido_clp} CLP "
+                    f"({motivo_n})."
+                ),
+                accion=f"Precio de {propio['nombre']} quedó en {precio_sugerido_clp} CLP.",
+                prioridad=1,
+                producto_id=producto_id, competidor_id=None,
+                impacto=impacto,
+                base_calculo="pos_real" if impacto is not None else "estimado_sin_pos",
+                evidencia={
+                    "competencia": {"mediana_mercado_clp": mediana, "brecha_pct_resultado": brecha},
+                    "costo_margen": {
+                        "precio_anterior_clp": actual, "precio_aplicado_clp": precio_sugerido_clp,
+                    },
+                    "salon": {}, "club": {}, "origen": "aplicar_sugerencia_radar",
+                },
+            )
+            self.c.execute(
+                "UPDATE mi_decisiones_comerciales SET estado = 'en_ejecucion', "
+                "actualizada_en = clock_timestamp() "
+                "WHERE empresa_id = %s AND id = %s AND estado IN ('propuesta', 'aprobada')",
+                (empresa_id, did),
+            )
+        except Exception:  # noqa: BLE001 — la aplicación del precio ya ocurrió
+            _log.warning("no se pudo registrar la decisión tras aplicar sugerencia", exc_info=True)
+        return {
+            "producto_id": producto_id,
+            "producto": propio["nombre"],
+            "precio_anterior_clp": actual,
+            "precio_nuevo_clp": precio_sugerido_clp,
+            "version": res.get("version"),
+            "cambio": res.get("cambio", True),
+            "motivo": motivo_n,
+            "modifica_precios": True,
+            "nota": "Precio aplicado en la carta operativa de la sucursal. Publica la carta si quieres que el público lo vea.",
+        }
+
+    def prediccion(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
+        """Proyección 30 días por categoría + ranking de lanzamientos de temporada."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self.asegurar_catalogo_base(empresa_id)
+        temp = temporada_de()
+        carta = self._carta_y_ventas(empresa_id, sucursal_id)
+        # Ventas por categoría en ventanas 7 / 30 / 90.
+        def _ventas_cat(dias: int) -> dict[str, dict]:
+            desde = datetime.now(ZONA) - timedelta(days=dias)
+            filas = self.c.execute(
+                "SELECT COALESCE(NULLIF(cat.title, ''), 'Sin categoría') AS categoria, "
+                "COALESCE(sum(l.cantidad), 0) AS u, "
+                "COALESCE(sum(l.cantidad * l.precio_unitario_clp), 0) AS ingreso "
+                "FROM lineas_cuenta l "
+                "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
+                "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+                "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id "
+                " AND cat.id = p.categoria_comercial_id "
+                "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
+                "AND cu.modalidad <> 'credito' "
+                "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
+                "GROUP BY 1",
+                (empresa_id, sucursal_id, desde),
+            ).fetchall()
+            return {r[0]: {"unidades": int(r[1]), "ingreso_clp": int(r[2])} for r in filas}
+
+        v7, v30, v90 = _ventas_cat(7), _ventas_cat(30), _ventas_cat(90)
+        cats = sorted({
+            *(p.get("categoria") or "Sin categoría" for p in carta),
+            *v7, *v30, *v90,
+        }, key=str.casefold)
+        proyecciones = []
+        for cat in cats:
+            u7 = (v7.get(cat) or {}).get("unidades", 0)
+            u30 = (v30.get(cat) or {}).get("unidades", 0)
+            u90 = (v90.get(cat) or {}).get("unidades", 0)
+            ing30 = (v30.get(cat) or {}).get("ingreso_clp", 0)
+            factor = factor_estacional_categoria(cat, temp)
+            proy = proyectar_demanda_30d(
+                unidades_7d=u7, unidades_30d=u30, unidades_90d=u90, factor_estacional=factor,
+            )
+            precio_medio = int(round(ing30 / u30)) if u30 > 0 else None
+            ingreso = None
+            ingreso_baja = ingreso_alta = None
+            if proy["unidades_proyectadas"] is not None and precio_medio:
+                ingreso = proy["unidades_proyectadas"] * precio_medio
+                ingreso_baja = proy["unidades_baja"] * precio_medio
+                ingreso_alta = proy["unidades_alta"] * precio_medio
+            proyecciones.append({
+                "categoria": cat,
+                "unidades_7d": u7, "unidades_30d": u30, "unidades_90d": u90,
+                "factor_estacional": factor,
+                "prioridad_estacional": prioridad_estacional_categoria(cat, temp),
+                **proy,
+                "precio_medio_30d_clp": precio_medio,
+                "ingreso_proyectado_clp": ingreso,
+                "ingreso_baja_clp": ingreso_baja,
+                "ingreso_alta_clp": ingreso_alta,
+            })
+        proyecciones.sort(key=lambda x: (
+            {"alta": 0, "media": 1, "baja": 2}.get(x["prioridad_estacional"], 9),
+            -(x["unidades_proyectadas"] or -1),
+            x["categoria"].casefold(),
+        ))
+
+        # Lanzamientos: productos de mercado en ≥2 competidores ausentes en carta Fadwa.
+        surtido = self.surtido(actor, empresa_id, sucursal_id)
+        # Competidores cercanos (< 2 km) si hay geo.
+        cercanos: set[str] = set()
+        try:
+            from .geo_competencia import GeoCompetencia
+            geo = GeoCompetencia(self.c)
+            radar_g = geo.radar_geo(actor, empresa_id, sucursal_id, radio_m=2000)
+            cercanos = {
+                c["competidor_id"] for c in radar_g.get("competidores") or []
+                if c.get("distancia_m") is not None
+            }
+        except Exception:  # noqa: BLE001
+            cercanos = set()
+        # Menciones OSINT ya enriquecidas (productos_mencionados).
+        menciones: dict[str, int] = {}
+        try:
+            for prods, in self.c.execute(
+                "SELECT productos_mencionados FROM mi_osint_senales "
+                "WHERE empresa_id = %s AND capturado_en >= %s",
+                (empresa_id, datetime.now(ZONA) - timedelta(days=45)),
+            ).fetchall():
+                for p in (prods or []):
+                    menciones[str(p).casefold()] = menciones.get(str(p).casefold(), 0) + 1
+        except Exception:  # noqa: BLE001 — migración OSINT puede faltar en entornos viejos
+            pass
+
+        mercado = self._ultimos_precios_mercado(empresa_id)
+        lanzamientos = []
+        for hueco in surtido.get("filas") or []:
+            n_comp = int(hueco.get("competidores_con_producto") or 0)
+            if n_comp < 2:
+                continue
+            cat = hueco.get("categoria") or "Sin categoría"
+            pri = prioridad_estacional_categoria(cat, temp)
+            precios = []
+            for p in mercado.get(hueco.get("catalogo_id") or "", []):
+                if cercanos and p["competidor_id"] not in cercanos:
+                    continue
+                precios.append(p["precio_clp"])
+            if not precios:
+                precios = [p["precio_clp"] for p in mercado.get(hueco.get("catalogo_id") or "", [])]
+            est = _resumen_mercado(precios)
+            ment = menciones.get((hueco.get("producto") or "").casefold(), 0)
+            comps_detalle = list(hueco.get("competidores") or [])
+            if cercanos:
+                cercanos_detalle = [c for c in comps_detalle if c.get("competidor_id") in cercanos]
+                if cercanos_detalle:
+                    comps_detalle = cercanos_detalle
+            nombres_chip = ", ".join(
+                f"{c['nombre']} ${int(c['precio_clp']):,}".replace(",", ".")
+                for c in comps_detalle[:6]
+            )
+            lanzamientos.append({
+                "catalogo_id": hueco.get("catalogo_id"),
+                "producto": hueco.get("producto"),
+                "categoria": cat,
+                "competidores_con_producto": n_comp,
+                "competidores": comps_detalle,
+                "penetracion_pct": hueco.get("penetracion_pct"),
+                "etiqueta_oportunidad": hueco.get("etiqueta_oportunidad"),
+                "competidores_cercanos_con_dato": len(precios),
+                "precio_objetivo": {
+                    "q1_clp": est["q1"], "mediana_clp": est["mediana"], "q3_clp": est["q3"],
+                },
+                "confianza_estadistica": est["confianza"],
+                "prioridad_estacional": pri,
+                "menciones_osint": ment,
+                "motivo": (
+                    (f"Lo ofrecen: {nombres_chip}" if nombres_chip else f"Lo ofrecen {n_comp} competidores")
+                    + (f" (dato de {len(precios)} cercanos)" if precios else "")
+                    + f"; afinidad {pri} en {ETIQUETA_TEMPORADA[temp]}"
+                    + (f"; {ment} menciones OSINT recientes" if ment else "")
+                    + "."
+                ),
+                "ahora": pri == "alta",
+            })
+        lanzamientos.sort(key=lambda x: (
+            0 if x["ahora"] else 1,
+            -x["competidores_con_producto"],
+            -x["menciones_osint"],
+            x["producto"].casefold(),
+        ))
+        return {
+            "temporada_actual": temp,
+            "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
+            "proyeccion_30d": proyecciones,
+            "lanzamientos_sugeridos": lanzamientos[:20],
+            "modifica_precios": False,
+            "nota": (
+                "Proyección informativa con ventas reales y factor estacional de Chillán. "
+                "Sin histórico suficiente no se inventan unidades ni ingresos."
+            ),
+        }
+
+    def analisis_competidor(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, competidor_id: str,
+    ) -> dict:
+        """Ficha estratégica: precios, alzas/bajas reales y aprendizajes OSINT."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self.asegurar_catalogo_base(empresa_id)
+        comp = self.c.execute(
+            "SELECT c.id, c.nombre, c.categoria, c.zona, c.url_publica, c.cuenta_profesional, "
+            "p.direccion, p.latitud, p.longitud "
+            "FROM mi_competidores c "
+            "LEFT JOIN mi_competidor_perfil p ON p.empresa_id = c.empresa_id AND p.competidor_id = c.id "
+            "WHERE c.empresa_id = %s AND c.id = %s",
+            (empresa_id, competidor_id),
+        ).fetchone()
+        if comp is None:
+            raise NoEncontrado("competidor no encontrado")
+        # Distancia desde Fadwa si hay coords.
+        distancia_m = minutos = None
+        try:
+            from .geo_competencia import FADWA_CHILLAN, GeoCompetencia, haversine_m, minutos_caminata
+            geo = GeoCompetencia(self.c)
+            ancla = geo.ancla_sucursal(empresa_id, sucursal_id)
+            if comp[7] is not None and comp[8] is not None:
+                distancia_m = int(round(haversine_m(
+                    ancla["latitud"], ancla["longitud"], float(comp[7]), float(comp[8]),
+                )))
+                minutos = minutos_caminata(distancia_m)
+        except Exception:  # noqa: BLE001
+            if comp[7] is not None and comp[8] is not None:
+                from .geo_competencia import FADWA_CHILLAN, haversine_m, minutos_caminata
+                distancia_m = int(round(haversine_m(
+                    FADWA_CHILLAN["latitud"], FADWA_CHILLAN["longitud"], float(comp[7]), float(comp[8]),
+                )))
+                minutos = minutos_caminata(distancia_m)
+
+        par = self.paridad(actor, empresa_id, sucursal_id)
+        comparaciones = []
+        for f in par["filas"]:
+            obs = next((c for c in (f.get("competidores") or []) if c["competidor_id"] == competidor_id), None)
+            if not obs or not f.get("precio_fadwa_clp") or not obs.get("precio_clp"):
+                continue
+            pf, pc = int(f["precio_fadwa_clp"]), int(obs["precio_clp"])
+            brecha = round((pf - pc) * 100 / pc, 1) if pc else None
+            comparaciones.append({
+                "producto_id": f["producto_id"], "producto": f["producto"],
+                "categoria": f["categoria"],
+                "precio_fadwa_clp": pf, "precio_competidor_clp": pc,
+                "brecha_pct": brecha, "semaforo": _semaforo(brecha),
+                "variante": obs.get("variante"),
+            })
+        dist_sem = {"rojo": 0, "amarillo": 0, "verde": 0}
+        for c in comparaciones:
+            dist_sem[c["semaforo"]] = dist_sem.get(c["semaforo"], 0) + 1
+        indice = None
+        if comparaciones:
+            indice = round(
+                sum(100 + (c["brecha_pct"] or 0) for c in comparaciones) / len(comparaciones), 1,
+            )
+
+        # Estrategia: premium / promocional / competitivo
+        n_promos = self.c.execute(
+            "SELECT count(*) FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s "
+            "AND tipo_precio IN ('promocional', 'combo') "
+            "AND observado_en >= %s",
+            (empresa_id, competidor_id, datetime.now(ZONA) - timedelta(days=45)),
+        ).fetchone()[0]
+        n_regulares = self.c.execute(
+            "SELECT count(*) FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s "
+            "AND tipo_precio = 'regular' AND observado_en >= %s",
+            (empresa_id, competidor_id, datetime.now(ZONA) - timedelta(days=45)),
+        ).fetchone()[0]
+        if n_promos >= max(3, int(n_regulares) * 0.25):
+            estrategia = "Promocional / combos"
+        elif indice is not None and indice < 95:
+            # Fadwa más barata → este competidor está más caro = premium relativo
+            estrategia = "Premium / alzas"
+        elif indice is not None and indice > 105:
+            estrategia = "Competitivo / estable"
+        else:
+            estrategia = "Competitivo / estable"
+
+        # Alzas y bajas reales (misma lógica anti-falsos)
+        obs = self.c.execute(
+            "SELECT id, competidor_id, producto_nombre, variante_tamano, tipo_precio, precio_clp, "
+            "recoleccion_id, observado_en, enlace "
+            "FROM mi_precios_observados WHERE empresa_id = %s AND competidor_id = %s "
+            "AND observado_en >= %s ORDER BY observado_en DESC LIMIT 3000",
+            (empresa_id, competidor_id, datetime.now(ZONA) - timedelta(days=90)),
+        ).fetchall()
+        observaciones = [
+            {
+                "precio_id": r[0], "competidor_id": r[1], "producto_nombre": r[2],
+                "variante_tamano": r[3], "tipo_precio": r[4], "precio_clp": r[5],
+                "recoleccion_id": r[6], "observado_en": r[7], "enlace": r[8],
+            }
+            for r in obs
+        ]
+        cambios = [c for c in detectar_cambios_precio(observaciones) if (c.get("tipo_precio") or "regular") == "regular"]
+        subidas = [c for c in cambios if (c.get("variacion_pct") or 0) > 0]
+        bajadas = [c for c in cambios if (c.get("variacion_pct") or 0) < 0]
+        var_prom = None
+        if cambios:
+            var_prom = round(sum(c["variacion_pct"] for c in cambios) / len(cambios), 1)
+
+        # Surtido que tiene y Fadwa no (sobre este competidor)
+        mercado = self._ultimos_precios_mercado(empresa_id)
+        carta_claves = {_plano(p["nombre"]) for p in self._carta_y_ventas(empresa_id, sucursal_id)}
+        fortalezas_surtido = []
+        por_cat: dict[str, int] = {}
+        for clave, precios in mercado.items():
+            del_comp = [p for p in precios if p["competidor_id"] == competidor_id]
+            if not del_comp:
+                continue
+            nom = del_comp[0]["producto_nombre"]
+            cat = del_comp[0].get("categoria") or "Sin categoría"
+            por_cat[cat] = por_cat.get(cat, 0) + 1
+            if _plano(nom) not in carta_claves:
+                fortalezas_surtido.append({
+                    "producto": nom, "categoria": cat,
+                    "precio_clp": del_comp[0]["precio_clp"],
+                })
+        fortalezas_surtido.sort(key=lambda x: (x["categoria"].casefold(), x["producto"].casefold()))
+        cats_destacadas = sorted(por_cat.items(), key=lambda kv: (-kv[1], kv[0].casefold()))[:5]
+
+        # OSINT: temas positivos / negativos
+        temas_pos: dict[str, int] = {}
+        temas_neg: dict[str, int] = {}
+        n_posts = n_comentarios = n_promos_osint = 0
+        try:
+            filas_os = self.c.execute(
+                "SELECT tipo, sentimiento, texto, hashtags FROM mi_osint_senales "
+                "WHERE empresa_id = %s AND competidor_id = %s AND capturado_en >= %s",
+                (empresa_id, competidor_id, datetime.now(ZONA) - timedelta(days=60)),
+            ).fetchall()
+            for tipo, sent, texto, tags in filas_os:
+                if tipo == "post":
+                    n_posts += 1
+                elif tipo in ("comentario", "resena"):
+                    n_comentarios += 1
+                elif tipo == "promocion":
+                    n_promos_osint += 1
+                for t in (tags or []):
+                    clave = str(t).lstrip("#").casefold()
+                    if not clave:
+                        continue
+                    if sent == "positivo":
+                        temas_pos[clave] = temas_pos.get(clave, 0) + 1
+                    elif sent == "negativo":
+                        temas_neg[clave] = temas_neg.get(clave, 0) + 1
+                # Palabras clave simples del texto
+                plano = (texto or "").casefold()
+                for w in ("rápido", "rapido", "amable", "rico", "delicioso", "calidad", "ambiente"):
+                    if w in plano and sent == "positivo":
+                        temas_pos[w] = temas_pos.get(w, 0) + 1
+                for w in ("espera", "caro", "lento", "frío", "frio", "malo", "demora"):
+                    if w in plano and sent == "negativo":
+                        temas_neg[w] = temas_neg.get(w, 0) + 1
+        except Exception:  # noqa: BLE001
+            pass
+
+        def top_temas(d: dict[str, int], n: int = 5) -> list[dict]:
+            return [
+                {"tema": k, "conteo": v}
+                for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+            ]
+
+        return {
+            "competidor": {
+                "competidor_id": comp[0], "nombre": comp[1], "categoria": comp[2],
+                "zona": comp[3], "url_publica": comp[4], "cuenta_profesional": comp[5],
+                "direccion": comp[6],
+                "latitud": float(comp[7]) if comp[7] is not None else None,
+                "longitud": float(comp[8]) if comp[8] is not None else None,
+                "distancia_m": distancia_m, "minutos_caminata": minutos,
+            },
+            "estrategia_precios": {
+                "indice_vs_fadwa": indice,
+                "productos_comparados": len(comparaciones),
+                "distribucion_semaforo": dist_sem,
+                "clasificacion": estrategia,
+                "promos_45d": int(n_promos),
+                "precios_regulares_45d": int(n_regulares),
+                "comparaciones": comparaciones[:40],
+            },
+            "movimientos_precio": {
+                "variacion_promedio_pct": var_prom,
+                "subidas": [
+                    {
+                        "producto": c["producto"], "variante": c.get("variante"),
+                        "precio_anterior_clp": c["precio_anterior_clp"],
+                        "precio_nuevo_clp": c["precio_nuevo_clp"],
+                        "variacion_pct": c["variacion_pct"], "fecha": c.get("fecha"),
+                    }
+                    for c in subidas[:15]
+                ],
+                "bajadas": [
+                    {
+                        "producto": c["producto"], "variante": c.get("variante"),
+                        "precio_anterior_clp": c["precio_anterior_clp"],
+                        "precio_nuevo_clp": c["precio_nuevo_clp"],
+                        "variacion_pct": c["variacion_pct"], "fecha": c.get("fecha"),
+                    }
+                    for c in bajadas[:15]
+                ],
+                "nota": (
+                    "Solo cambios entre recolecciones y días distintos del mismo "
+                    "producto, variante y tipo de precio."
+                ),
+            },
+            "aprender": {
+                "categorias_fuertes": [
+                    {"categoria": c, "productos": n} for c, n in cats_destacadas
+                ],
+                "productos_que_fadwa_no_tiene": fortalezas_surtido[:20],
+                "frecuencia_osint": {
+                    "posts": n_posts, "comentarios": n_comentarios, "promos": n_promos_osint,
+                },
+                "temas_positivos": top_temas(temas_pos),
+                "temas_negativos_oportunidad": top_temas(temas_neg),
+            },
+            "modifica_precios": False,
+            "nota": "Ficha informativa: no cambia precios ni la carta de Fadwa.",
+        }
+
+    def alta_competidor_libre(
+        self, actor: Actor, empresa_id: str, *,
+        nombre: str, zona: str = "Chillán", categoria: str = "cafeteria",
+        direccion: str | None = None, latitud: float | None = None,
+        longitud: float | None = None, url_publica: str | None = None,
+        cuenta_profesional: str | None = None, fuente_url: str | None = None,
+        fuente_metodo: str = "manual",
+    ) -> dict:
+        """Alta libre de competidor + perfil geo opcional + fuente OSINT opcional."""
+        actor.exigir("gestionar_fuentes_mercado", empresa_id, None)
+        mi = InteligenciaMercado(self.c)
+        r = mi.registrar_competidor(
+            actor, empresa_id, nombre.strip()[:120], categoria.strip()[:80], zona.strip()[:80],
+            url_publica=url_publica, cuenta_profesional=cuenta_profesional,
+            clave=f"alta-libre-{_plano(nombre)}-{_id('ALT')[-6:]}",
+        )
+        cid = r["competidor_id"]
+        if direccion or latitud is not None or longitud is not None:
+            self.c.execute(
+                "INSERT INTO mi_competidor_perfil "
+                "(empresa_id, competidor_id, direccion, latitud, longitud, fuente_perfil, actualizado_en) "
+                "VALUES (%s, %s, %s, %s, %s, 'alta_manual', clock_timestamp()) "
+                "ON CONFLICT (empresa_id, competidor_id) DO UPDATE SET "
+                "direccion = COALESCE(EXCLUDED.direccion, mi_competidor_perfil.direccion), "
+                "latitud = COALESCE(EXCLUDED.latitud, mi_competidor_perfil.latitud), "
+                "longitud = COALESCE(EXCLUDED.longitud, mi_competidor_perfil.longitud), "
+                "actualizado_en = clock_timestamp()",
+                (
+                    empresa_id, cid, (direccion or "")[:200] or None,
+                    latitud, longitud,
+                ),
+            )
+        fuente_id = None
+        if fuente_url and str(fuente_url).startswith(("https://", "http://")):
+            from datetime import date as _date
+            f = mi.registrar_fuente(
+                actor, empresa_id, cid, fuente_url, fuente_metodo if fuente_metodo in (
+                    "api_oficial", "manual", "osintgram_experimental", "web_publica",
+                ) else "manual",
+                "Alta libre", "Fuente registrada al dar de alta el competidor",
+                uso_comercial=True, vigencia_hasta=_date.today() + timedelta(days=365),
+                cuota_diaria_items=400, clave=f"alta-f-{cid}",
+            )
+            fuente_id = f.get("fuente_id")
+        return {
+            "competidor_id": cid, "nombre": nombre, "direccion": direccion,
+            "latitud": latitud, "longitud": longitud, "fuente_id": fuente_id,
+            "modifica_precios": False,
+        }
+
+    def guardar_idea_lanzamiento(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, *,
+        catalogo_id: str, producto: str, categoria: str = "",
+        precio_objetivo_clp: int | None = None, motivo: str = "",
+    ) -> dict:
+        """Guarda/aprueba una idea de lanzamiento en el ciclo comercial."""
+        actor.exigir("gestionar_fuentes_mercado", empresa_id, None)
+        from .ciclo_comercial import CicloComercial
+        cc = CicloComercial(self.c)
+        titulo = f"Lanzar {producto} esta temporada"
+        resumen = motivo or (
+            f"Oportunidad de surtido: {producto} ({categoria or 'sin categoría'}) "
+            f"visto en competencia y alineado a la temporada."
+        )
+        accion = (
+            f"Evaluar receta y precio objetivo"
+            + (f" cerca de {precio_objetivo_clp} CLP" if precio_objetivo_clp else "")
+            + f" para {producto}."
+        )
+        did, creada = cc._upsert_decision(
+            empresa_id, sucursal_id=sucursal_id, tipo="ingenieria_menu",
+            dedup_clave=f"lanzamiento:{sucursal_id}:{catalogo_id or producto}",
+            titulo=titulo, resumen=resumen, accion=accion, prioridad=2,
+            producto_id=None, competidor_id=None, impacto=None,
+            base_calculo="estimado_sin_pos",
+            evidencia={
+                "competencia": {"catalogo_id": catalogo_id, "precio_objetivo_clp": precio_objetivo_clp},
+                "costo_margen": {}, "salon": {}, "club": {},
+                "origen": "prediccion_lanzamiento", "categoria": categoria,
+            },
+        )
+        return {
+            "decision_id": did, "creada": creada, "titulo": titulo,
+            "modifica_precios": False,
         }
 
     # ------------------------------------------------------------------ CSV carta competidora
