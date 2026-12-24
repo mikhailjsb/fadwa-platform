@@ -63,7 +63,8 @@ FUENTES_RSS = (
     {
         "id": "la_discusion",
         "etiqueta": "La Discusión (RSS)",
-        "alcance": "audiencia_fadwa",
+        # Alcance se decide por ítem (Fadwa / rubro / descarte); jamás por defecto.
+        "alcance": "mixto",
         "canal": "rss",
         "url": "https://www.ladiscusion.cl/feed/",
     },
@@ -220,17 +221,55 @@ def parsear_opengraph(html: str, url: str) -> dict[str, str] | None:
     }
 
 
-def _relevante_local(texto: str) -> bool:
-    """Para feeds generales (La Discusión): Fadwa, o café/gastronomía en Chillán.
+_FADWA = re.compile(r"\bfadwa\b|cafeteriafadwa", re.I)
+_RUBRO_CAFE = re.compile(
+    r"cafeter[ií]as?|caf[eé]s?\b|coffee|tostadur[ií]a|pasteler[ií]a|"
+    r"reposter[ií]a|helader[ií]a|brunch|barista|espresso|gastronom",
+    re.I,
+)
 
-    «Chillán» solo no basta: evita noticias locales irrelevantes (tránsito, salud, etc.).
+
+def menciona_fadwa(texto: str) -> bool:
+    """True solo si aparece Fadwa de forma explícita (no noticias genéricas de Chillán)."""
+    return bool(_FADWA.search(texto or ""))
+
+
+def menciona_rubro_cafe(texto: str) -> bool:
+    """True si el texto habla del rubro cafetería/gastronomía relevante."""
+    return bool(_RUBRO_CAFE.search(texto or ""))
+
+
+def _relevante_local(texto: str) -> bool:
+    """Ítem retenible de un feed general: mención Fadwa o rubro café/gastronomía.
+
+    Policial, hospital, juzgado, deportes o política sin esos anclajes → False.
     """
-    t = (texto or "").casefold()
-    if "fadwa" in t:
-        return True
-    cafe = ("cafeter", "café", "cafe ", "espresso", "barista", "gastronom", "restauran", "helader")
-    local = ("chillán", "chillan", "ñuble", "nuble")
-    return any(k in t for k in cafe) and any(k in t for k in local)
+    return menciona_fadwa(texto) or menciona_rubro_cafe(texto)
+
+
+def clasificar_alcance_item(
+    titulo: str,
+    texto: str,
+    enlace: str | None = None,
+    *,
+    competidor_id: str | None = None,
+    competidor_mencionado: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Devuelve (alcance, competidor_id) o (None, None) si el ítem debe descartarse.
+
+    - audiencia_fadwa: solo con mención explícita de Fadwa / cafeteriafadwa.
+    - competencia: competidor real o rubro cafetería/gastronomía.
+    - Nunca etiquetar noticia policial/hospital/juzgado genérica como audiencia Fadwa.
+    """
+    blob = f"{titulo or ''} {texto or ''} {enlace or ''}"
+    if menciona_fadwa(blob):
+        return "audiencia_fadwa", None
+    cid = competidor_id or competidor_mencionado
+    if cid:
+        return "competencia", cid
+    if menciona_rubro_cafe(blob):
+        return "competencia", None
+    return None, None
 
 
 def _competidor_por_nombre(ac: ActividadCompetencia, empresa_id: str, nombre: str | None) -> str | None:
@@ -294,9 +333,14 @@ def recolectar_fuente(
     items: list[dict[str, Any]] = []
     if canal == "rss":
         raw_items = parsear_rss(cuerpo)
+        # Feeds generales (p. ej. La Discusión) y búsqueda de mercado: filtrar basura.
+        filtrar = fuente.get("alcance") in ("mixto", "competencia") or fuente["id"] == "la_discusion"
         for it in raw_items:
-            blob = f"{it.get('titulo') or ''} {it.get('texto') or ''}"
-            if fuente["id"] == "la_discusion" and not _relevante_local(blob):
+            blob = f"{it.get('titulo') or ''} {it.get('texto') or ''} {it.get('enlace') or ''}"
+            if filtrar and not _relevante_local(blob):
+                continue
+            if fuente.get("alcance") == "audiencia_fadwa" and not menciona_fadwa(blob):
+                # Google News «Fadwa»: sin mención explícita no entra como audiencia.
                 continue
             items.append(it)
     else:
@@ -380,7 +424,6 @@ def escanear_osint_publico(
             })
             continue
         fuentes_ok.append(res.get("etiqueta") or res["fuente_id"])
-        alcance = fmeta.get("alcance") or "audiencia_fadwa"
         canal = fmeta.get("canal") or "rss"
         cid_fijo = fmeta.get("competidor_id")
         for it in res.get("items") or []:
@@ -389,13 +432,18 @@ def escanear_osint_publico(
                 continue
             titulo = (it.get("titulo") or "")[:150]
             enlace = it.get("enlace")
-            cid = cid_fijo
-            alcance_item = alcance
-            if alcance == "competencia" and not cid:
-                cid = _competidores_menciones(ac, empresa_id, f"{titulo} {texto}")
-                if not cid:
-                    # Mención genérica de mercado sin competidor concreto → audiencia local / mercado
-                    alcance_item = "audiencia_fadwa"
+            mencionado = None
+            if not cid_fijo:
+                mencionado = _competidores_menciones(
+                    ac, empresa_id, f"{titulo} {texto} {enlace or ''}",
+                )
+            alcance_item, cid = clasificar_alcance_item(
+                titulo, texto, enlace,
+                competidor_id=cid_fijo,
+                competidor_mencionado=mencionado,
+            )
+            if alcance_item is None:
+                continue
             if alcance_item == "audiencia_fadwa":
                 cid = None
             # Deduplicar por enlace o hash de título+texto corto
