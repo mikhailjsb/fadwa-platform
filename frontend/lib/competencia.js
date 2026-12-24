@@ -283,3 +283,286 @@ export function evidenciaDecisionLineas(d) {
   return l
 }
 
+// —— Ciencia de datos / semáforo / OSINT ————————————————————————————————
+
+export const ETIQUETA_SEMAFORO = {
+  rojo: 'Rojo · bajo mercado',
+  amarillo: 'Amarillo · en línea',
+  verde: 'Verde · favorable',
+  sin_dato: 'Sin cruce',
+}
+
+export const ETIQUETA_OSINT_TIPO = {
+  post: 'Post',
+  comentario: 'Comentario',
+  resena: 'Reseña',
+  promocion: 'Promoción',
+  cambio_precio: 'Cambio de precio',
+  lanzamiento_carta: 'Lanzamiento de carta',
+  horario_evento: 'Horario / evento',
+}
+
+export const ETIQUETA_OSINT_SEV = {
+  alta: 'Alerta alta',
+  seguimiento: 'Seguimiento',
+  oportunidad: 'Oportunidad',
+}
+
+export const ETIQUETA_SENTIMIENTO = {
+  positivo: 'Positivo',
+  neutro: 'Neutro',
+  negativo: 'Negativo',
+}
+
+/** Deep-links antiguos → sub-pestaña vigente (5 pestañas). */
+export const ALIAS_SUB_COMPETENCIA = {
+  resumen: 'resumen',
+  paridad: 'matriz',
+  oportunidades: 'matriz',
+  promociones: 'osint',
+  surtido: 'fuentes',
+  emparejar: 'fuentes',
+  decisiones: 'fuentes',
+  fuentes: 'fuentes',
+  matriz: 'matriz',
+  mapa: 'mapa',
+  geo: 'mapa',
+  osint: 'osint',
+}
+
+export function resolverSubCompetencia(id) {
+  return ALIAS_SUB_COMPETENCIA[id] || 'resumen'
+}
+
+export function textoSemaforo(s) {
+  return ETIQUETA_SEMAFORO[s] || s || '—'
+}
+
+export function textoOsintTipo(t) {
+  return ETIQUETA_OSINT_TIPO[t] || t || '—'
+}
+
+export function textoOsintSev(s) {
+  return ETIQUETA_OSINT_SEV[s] || s || '—'
+}
+
+export function textoSentimiento(s) {
+  return ETIQUETA_SENTIMIENTO[s] || s || '—'
+}
+
+export function textoIndicePrecio(indice) {
+  if (indice == null || Number.isNaN(Number(indice))) return '—'
+  const n = Number(indice)
+  const delta = n - 100
+  const abs = Math.abs(delta).toLocaleString('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  if (delta === 0) return `${String(n).replace('.', ',')} · alineado al mercado`
+  return `${String(n).replace('.', ',')} · ${abs} % ${delta < 0 ? 'bajo' : 'sobre'} el mercado`
+}
+
+export function textoImpactoMatriz(fila) {
+  if (!fila) return '—'
+  if (fila.impacto_base === 'sin_ventas' || fila.impacto_mensual_clp == null) {
+    return 'Sin ventas POS en 30 días'
+  }
+  const n = fila.impacto_mensual_clp
+  if (n > 0) return `${pesos(n)} / mes dejados en la mesa`
+  if (n < 0) return `${pesos(Math.abs(n))} / mes de ventaja vs mediana`
+  return `${pesos(0)} / mes`
+}
+
+export function filtrarFilasMatriz(filas = [], { categoria, semaforo, busqueda, tramo, competidorId } = {}) {
+  const q = (busqueda || '').trim().toLowerCase()
+  return filas.filter((f) => {
+    if (categoria && f.categoria !== categoria) return false
+    if (semaforo && f.semaforo !== semaforo) return false
+    if (q && !(f.producto || '').toLowerCase().includes(q)) return false
+    if (competidorId) {
+      const col = (f.competidores || []).find((c) => c.competidor_id === competidorId)
+      if (!col || col.precio_clp == null) return false
+    }
+    if (tramo && f.brecha_pct != null) {
+      const b = f.brecha_pct
+      if (tramo === 'lt_m15' && !(b < -15)) return false
+      if (tramo === 'm15_m5' && !(b >= -15 && b < -5)) return false
+      if (tramo === 'm5_p5' && !(b >= -5 && b < 5)) return false
+      if (tramo === 'p5_p15' && !(b >= 5 && b < 15)) return false
+      if (tramo === 'gt_p15' && !(b >= 15)) return false
+    }
+    return true
+  })
+}
+
+/** Placeholder de captura: nombres reales de la carta si hay; si no, mensaje neutro. */
+export function placeholderCapturaProductos(nombres = []) {
+  const reales = (nombres || []).filter(Boolean).slice(0, 3)
+  if (reales.length >= 2) {
+    return reales.map((n, i) => `${n} $ ${(2800 + i * 500).toLocaleString('es-CL')}`).join('\n')
+  }
+  if (reales.length === 1) return `${reales[0]} $ 3.500`
+  return 'Nombre del producto de la carta $ 3.500\nOtro producto real $ 2.800'
+}
+
+export const ETIQUETA_TEMPORADA = {
+  verano: 'Verano',
+  otono: 'Otoño',
+  invierno: 'Invierno',
+  primavera: 'Primavera',
+}
+
+export function textoTemporada(id) {
+  return ETIQUETA_TEMPORADA[id] || id || '—'
+}
+
+export function claseSemaforo(s) {
+  if (s === 'rojo' || s === 'amarillo' || s === 'verde') return `semaforo-${s}`
+  return 'semaforo-sin-dato'
+}
+
+/** Brecha % de un precio propuesto frente a la mediana. Null si falta dato. */
+export function brechaSugeridaPct(precioClp, medianaClp) {
+  if (precioClp == null || medianaClp == null || Number(medianaClp) <= 0) return null
+  return Math.round(((Number(precioClp) - Number(medianaClp)) * 1000) / Number(medianaClp)) / 10
+}
+
+export function textoBrechaSugerida(precioClp, medianaClp) {
+  const b = brechaSugeridaPct(precioClp, medianaClp)
+  if (b == null) return 'Sin mediana de mercado para calcular la brecha'
+  return `Brecha resultante: ${textoParidad(b)} vs mediana`
+}
+
+/** Impacto mensual estimado si se aplica el precio, o aviso honesto sin ventas POS. */
+export function textoImpactoSugerido(precioClp, medianaClp, unidades30d) {
+  if (unidades30d == null || Number(unidades30d) <= 0 || medianaClp == null || precioClp == null) {
+    return 'Sin ventas POS en 30 días'
+  }
+  const impacto = Math.round((Number(medianaClp) - Number(precioClp)) * Number(unidades30d))
+  if (impacto > 0) return `${pesos(impacto)} / mes dejados en la mesa`
+  if (impacto < 0) return `${pesos(Math.abs(impacto))} / mes de ventaja vs mediana`
+  return `${pesos(0)} / mes`
+}
+
+export function textoAplicarSugerencia(fila, precioClp) {
+  if (!fila) return ''
+  const actual = fila.precio_fadwa_clp
+  const nuevo = precioClp ?? fila.precio_sugerido_clp
+  return `${fila.producto}: ${pesos(actual)} → ${pesos(nuevo)}`
+}
+
+export function textoProyeccionCategoria(p) {
+  if (!p) return '—'
+  if (p.unidades_proyectadas == null) {
+    return p.nota || 'Sin ventas históricas suficientes: no se inventa una proyección.'
+  }
+  const u = `${p.unidades_proyectadas} u. (${p.unidades_baja}–${p.unidades_alta})`
+  if (p.ingreso_proyectado_clp == null) return u
+  return `${u} · ${pesos(p.ingreso_proyectado_clp)} (${pesos(p.ingreso_baja_clp)}–${pesos(p.ingreso_alta_clp)})`
+}
+
+export function textoEstadoAlertaOsint(estado) {
+  if (estado === 'nueva') return 'Nueva'
+  if (estado === 'revisada') return 'Revisada'
+  if (estado === 'descartada') return 'Descartada'
+  return estado || '—'
+}
+
+export function textoDistanciaCompetidor(c) {
+  if (!c) return '—'
+  if (c.distancia_m == null) return 'Sin coordenadas'
+  const min = c.minutos_caminata != null ? ` · ~${c.minutos_caminata} min a pie` : ''
+  return `${Number(c.distancia_m).toLocaleString('es-CL')} m${min}`
+}
+
+export function textoClasificacionEstrategia(clasificacion) {
+  return clasificacion || 'Sin clasificación aún'
+}
+
+export const FILTROS_ALCANCE_OSINT = [
+  { id: 'todo', label: 'Todo' },
+  { id: 'audiencia_fadwa', label: 'Audiencia Fadwa' },
+  { id: 'competencia', label: 'Competencia' },
+]
+
+export function textoAlcanceOsint(alcance) {
+  if (alcance === 'audiencia_fadwa') return 'Audiencia Fadwa'
+  if (alcance === 'competencia') return 'Competencia'
+  return 'Todo'
+}
+
+export function queryAlcanceOsint(filtro) {
+  if (filtro === 'audiencia_fadwa' || filtro === 'competencia') return filtro
+  return null
+}
+
+export function filtrarAlertasOsint(alertas = [], filtroAlcance) {
+  if (!filtroAlcance || filtroAlcance === 'todo') return alertas
+  return alertas.filter((a) => (a.alcance || (a.competidor_id ? 'competencia' : 'audiencia_fadwa')) === filtroAlcance)
+}
+
+export function textoTemaAudiencia(tema) {
+  return ({
+    atencion: 'Atención',
+    cafe: 'Café',
+    espera: 'Espera',
+    productos: 'Productos',
+    ambiente: 'Ambiente',
+    precio: 'Precio',
+  })[tema] || tema || '—'
+}
+
+/** Chips «Competidor $precio» ordenados por cercanía (orden del API). */
+export function chipsCompetidoresSurtido(lista = []) {
+  return (lista || [])
+    .filter((c) => c && c.nombre)
+    .map((c) => {
+      const etiqueta = c.precio_clp != null
+        ? `${c.nombre} ${pesos(c.precio_clp)}`
+        : String(c.nombre)
+      return {
+        id: c.competidor_id || c.nombre,
+        competidor_id: c.competidor_id,
+        etiqueta,
+        label: etiqueta,
+        nombre: c.nombre,
+        precio_clp: c.precio_clp,
+        distancia_m: c.distancia_m,
+      }
+    })
+}
+
+/** Texto de penetración en el barrio para huecos de surtido. */
+export function textoPenetracionSurtido(pct) {
+  if (pct === null || pct === undefined || Number.isNaN(Number(pct))) {
+    return 'Penetración en el barrio: sin dato'
+  }
+  const n = Number(pct)
+  return `Penetración en el barrio: ${n.toLocaleString('es-CL', { minimumFractionDigits: 0, maximumFractionDigits: 1 })} % de competidores activos`
+}
+
+/** Badge de tendencia derivado del índice Fadwa (100 = paridad). */
+export function etiquetaTendenciaIndice(indice) {
+  if (indice == null || Number.isNaN(Number(indice))) return null
+  const n = Number(indice)
+  if (n < 98) return { clase: 'verde', texto: 'Bajo mercado' }
+  if (n > 102) return { clase: 'rojo', texto: 'Sobre mercado' }
+  return { clase: 'neutro', texto: 'En línea' }
+}
+
+/** Resumen corto del pulso de audiencia para UI. */
+export function resumenPulsoAudiencia(pulso) {
+  if (!pulso) return 'Sin señales de audiencia Fadwa aún'
+  const s = pulso.sentimiento || {}
+  const total = pulso.total_senales || 0
+  if (!total) return 'Sin señales de audiencia Fadwa aún'
+  const temas = (pulso.temas_frecuentes || []).slice(0, 3).map((t) => t.etiqueta || textoTemaAudiencia(t.tema))
+  const base = `${total} señales · +${s.positivo || 0} / ≈${s.neutro || 0} / −${s.negativo || 0}`
+  return temas.length ? `${base} · temas: ${temas.join(', ')}` : base
+}
+
+export function textoHuecoSurtido(fila) {
+  if (!fila) return ''
+  const chips = chipsCompetidoresSurtido(fila.competidores)
+  if (chips.length) return chips.map((c) => c.etiqueta).join(' · ')
+  const n = fila.competidores_con_producto
+  return n ? `Lo ofrecen ${n} competidores (sin detalle de precio aún)` : 'Sin competidores con precio'
+}
+
