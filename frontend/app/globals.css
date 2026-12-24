@@ -531,3 +531,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .mis-puntos-wa { padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: #fbf6ea; }
 .mis-puntos-cartola h2 { font-size: 1.05rem; margin: 0 0 .5rem; color: var(--teal); }
 .mis-puntos-pie { text-align: center; color: var(--muted); margin-top: .5rem; }
+
+/* Secciones plegables de bodega: lo de uso ocasional */
+.plegable > summary { cursor: pointer; padding: .2rem 0; list-style-position: inside; }
+.plegable > summary:hover { color: var(--teal); }
+.plegable[open] > summary { margin-bottom: .6rem; }
