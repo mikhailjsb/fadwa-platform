@@ -105,9 +105,16 @@ def test_emparejamientos_sugeridos_y_confirmacion(c, sucursal):  # noqa: F811
     admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
     _carta_fadwa(c, sucursal, nombre="Capuccino")
     lista = radar.listar_emparejamientos(admin, EMP)
-    sugeridos = [e for e in lista["emparejamientos"] if e["estado"] == "sugerido" and e["catalogo"] == "Capuccino"]
-    assert sugeridos, "debe sugerir Capuccino ↔ Capuccino de la carta"
-    conf = radar.confirmar_emparejamiento(ger, EMP, sugeridos[0]["emparejamiento_id"], aprobar=True, motivo="match exacto")
+    pares = [
+        e for e in lista["emparejamientos"]
+        if e["catalogo"] == "Capuccino" and e["estado"] in ("sugerido", "confirmado")
+    ]
+    assert pares, "debe emparejar Capuccino ↔ Capuccino de la carta"
+    # Coincidencia exacta puede auto-confirmarse; si sigue sugerido, se confirma a mano.
+    if pares[0]["estado"] == "sugerido":
+        conf = radar.confirmar_emparejamiento(ger, EMP, pares[0]["emparejamiento_id"], aprobar=True, motivo="match exacto")
+    else:
+        conf = radar.confirmar_emparejamiento(ger, EMP, pares[0]["emparejamiento_id"], aprobar=True, motivo="idempotente")
     assert conf["estado"] == "confirmado"
 
 
@@ -202,8 +209,13 @@ def test_colector_ida_y_vuelta_de_precio_actualiza_paridad(c, sucursal):  # noqa
     ).fetchall()]
     assert precios == [3500, 3900, 3500]
     emp = radar.listar_emparejamientos(admin, EMP)
-    match = [e for e in emp["emparejamientos"] if e["producto_id"] == pid and e["catalogo"] == "Mocaccino"]
-    assert match, "debe sugerir Mocaccino"
+    match = [
+        e for e in emp["emparejamientos"]
+        if e["producto_id"] == pid and e["estado"] in ("sugerido", "confirmado")
+        and e["catalogo"] in ("Mocaccino", "Mocaccino radar")
+    ]
+    assert match, "debe emparejar Mocaccino con la carta"
+    # Confirmar de nuevo no debe chocar con el auto-emparejamiento ya confirmado.
     radar.confirmar_emparejamiento(ger, EMP, match[0]["emparejamiento_id"], aprobar=True)
     par = radar.paridad(admin, EMP, sucursal)
     fila = next(f for f in par["filas"] if f["producto_id"] == pid)

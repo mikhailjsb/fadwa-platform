@@ -71,7 +71,12 @@ def test_matriz_hashtags_e_interaccion(c, sucursal):  # noqa: F811
 
     i = r["interaccion"]
     assert i["ranking"][0]["interaccion"] == 33 and i["publicaciones_con_dato"] == 24
-    assert i["total"] == sum(10 + n for n in range(24)) and i["temas_comentarios"] is None and "RF-085" in i["nota_temas"]
+    assert i["total"] == sum(10 + n for n in range(24)) and i["temas_comentarios"] is None
+    assert i["nota_temas"] == (
+        "No se guardan perfiles personales de quienes comentan: solo el total de interacción pública, "
+        "que es un indicador y no ventas."
+    )
+    assert "RF-" not in i["nota_temas"]
     assert r["modifica_precios"] is False
 
 

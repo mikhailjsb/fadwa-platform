@@ -14,6 +14,7 @@ from ..rutas import comun
 from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
 from .actividad_competencia import ActividadCompetencia
 from .ciclo_comercial import CicloComercial
+from .geo_competencia import GeoCompetencia
 from .inteligencia_mercado import InteligenciaMercado
 from .radar_comercial import RadarComercial
 from .rutas import _nucleo
@@ -349,7 +350,7 @@ def alertas_de_precios(umbral_pct: float = Query(default=10.0, ge=1, le=100), di
 @router.get("/competidores/{competidor_id}/actividad")
 def actividad_del_competidor(competidor_id: str, desde: date | None = Query(default=None), hasta: date | None = Query(default=None),
                              sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    """Frecuencia de publicación, hashtags e interacción agregada de un competidor (IN-01 a IN-03). Solo lectura."""
+    """Frecuencia de publicación, hashtags e interacción agregada de un competidor. Solo lectura."""
     with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
         return ac.actividad(actor, empresa, competidor_id, desde=desde, hasta=hasta)
 
@@ -362,6 +363,124 @@ def informe_del_competidor(competidor_id: str, formato: str = Query(default="jso
     if formato == "csv":
         return PlainTextResponse(informe_a_csv(informe), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="informe-{competidor_id}.csv"', "Cache-Control": "no-store"})
     return informe
+
+
+# ------------------------------------------------------------------ Centro de Alertas OSINT
+class SenalOsintNueva(_Estricto):
+    competidor_id: str | None = Field(default=None, max_length=80)
+    alcance: str = Field(default="competencia", pattern="^(audiencia_fadwa|competencia)$")
+    texto: str = Field(min_length=3, max_length=8000)
+    tipo: str | None = Field(default=None, pattern="^(post|comentario|promocion|cambio_precio|lanzamiento_carta|horario_evento|resena)$")
+    canal: str = Field(
+        default="manual",
+        pattern="^(manual|web_publica|rss|instagram|facebook|x|google_maps|archivo|observacion)$",
+    )
+    titulo: str = Field(default="", max_length=150)
+    enlace: str | None = Field(default=None, max_length=300)
+    publicado_en: datetime | None = None
+
+
+class AlertaOsintEstado(_Estricto):
+    estado: str = Field(pattern="^(nueva|revisada|descartada)$")
+
+
+@router.get("/osint/alertas")
+def osint_alertas(
+    competidor_id: str | None = Query(default=None, max_length=80),
+    tipo: str | None = Query(default=None, pattern="^(post|comentario|promocion|cambio_precio|lanzamiento_carta|horario_evento|resena)$"),
+    severidad: str | None = Query(default=None, pattern="^(alta|seguimiento|oportunidad)$"),
+    estado: str | None = Query(default=None, pattern="^(nueva|revisada|descartada)$"),
+    alcance: str | None = Query(default=None, pattern="^(audiencia_fadwa|competencia)$"),
+    dias: int = Query(default=30, ge=1, le=180),
+    limite: int = Query(default=100, ge=1, le=500),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.listar_alertas_osint(
+            actor, empresa, competidor_id=competidor_id, tipo=tipo,
+            severidad=severidad, estado=estado, alcance=alcance, dias=dias, limite=limite,
+        )
+
+
+@router.post("/osint/senales")
+def osint_registrar_senal(
+    datos: SenalOsintNueva,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.registrar_senal_osint(
+            actor, empresa, competidor_id=datos.competidor_id, texto=datos.texto,
+            tipo=datos.tipo, canal=datos.canal, titulo=datos.titulo,
+            enlace=datos.enlace, publicado_en=datos.publicado_en, alcance=datos.alcance,
+        )
+
+
+@router.post("/osint/alertas/{alerta_id}/estado")
+def osint_marcar_alerta(
+    alerta_id: str, datos: AlertaOsintEstado,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.marcar_alerta_osint(actor, empresa, alerta_id, estado=datos.estado)
+
+
+@router.post("/osint/ingerir-observaciones")
+def osint_ingerir_observaciones(
+    limite: int = Query(default=50, ge=1, le=200),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Enriquece observaciones ya recolectadas sin disparar scraping nuevo."""
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        return ac.ingerir_desde_observaciones(actor, empresa, limite=limite)
+
+
+class DescubrirRadio(_Estricto):
+    sucursal_id: str = Field(min_length=1, max_length=80)
+    radio_m: StrictInt = Field(default=1000, ge=50, le=5000)
+
+
+class AgregarDescubierto(_Estricto):
+    nombre: str = Field(min_length=1, max_length=120)
+    latitud: float = Field(ge=-90, le=90)
+    longitud: float = Field(ge=-180, le=180)
+    direccion: str | None = Field(default=None, max_length=200)
+    osm_id: str | None = Field(default=None, max_length=80)
+    sitio_web: str | None = Field(default=None, max_length=300)
+    zona: str = Field(default="Chillán", min_length=1, max_length=80)
+
+
+@router.get("/radar/geo")
+def radar_geo(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    radio_m: int | None = Query(default=None, ge=50, le=5000),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Radar geoespacial centrado en Cafetería Fadwa con anillos y presión por cercanía."""
+    with _nucleo(sesion, conexion, GeoCompetencia) as (g, actor, empresa):
+        return g.radar_geo(actor, empresa, sucursal_id, radio_m=radio_m)
+
+
+@router.post("/osint/descubrir-radio")
+def osint_descubrir_radio(
+    datos: DescubrirRadio,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Descubre cafés/panaderías en un radio (Overpass/OSM) sin guardar hasta que se agreguen."""
+    with _nucleo(sesion, conexion, GeoCompetencia) as (g, actor, empresa):
+        return g.descubrir_radio(actor, empresa, datos.sucursal_id, radio_m=datos.radio_m)
+
+
+@router.post("/osint/descubrir-radio/agregar")
+def osint_agregar_descubierto(
+    datos: AgregarDescubierto,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, GeoCompetencia) as (g, actor, empresa):
+        return g.agregar_descubierto(
+            actor, empresa, nombre=datos.nombre, latitud=datos.latitud,
+            longitud=datos.longitud, direccion=datos.direccion, osm_id=datos.osm_id,
+            sitio_web=datos.sitio_web, zona=datos.zona,
+        )
 
 
 # ------------------------------------------------------------------ Radar Comercial (Fase 1)
@@ -377,6 +496,90 @@ def radar_paridad(sucursal_id: str = Query(min_length=1, max_length=80),
                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
         return r.paridad(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/matriz")
+def radar_matriz(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    competidor_ids: str | None = Query(
+        default=None,
+        max_length=2000,
+        description="IDs de competidores separados por coma; vacío = todos con precios",
+    ),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Matriz multi-competidor con semáforo, KPIs e impacto CLP/mes sobre la carta real."""
+    ids = [x.strip() for x in (competidor_ids or "").split(",") if x.strip()] or None
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.matriz(actor, empresa, sucursal_id, competidor_ids=ids)
+
+
+@router.get("/radar/temporada")
+def radar_temporada(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    temporada: str | None = Query(default=None, pattern="^(verano|otono|invierno|primavera)$"),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Estacionalidad Hemisferio Sur (Chillán) cruzada con carta y ventas reales."""
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.temporada_comercial(actor, empresa, sucursal_id, temporada=temporada)
+
+
+@router.get("/radar/prediccion")
+def radar_prediccion(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Proyección a 30 días por categoría y ranking de lanzamientos de temporada."""
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.prediccion(actor, empresa, sucursal_id)
+
+
+class AplicarSugerencia(_Estricto):
+    producto_id: str = Field(min_length=1, max_length=80)
+    precio_sugerido_clp: StrictInt = Field(gt=0, le=10_000_000)
+    motivo: str = Field(default="", max_length=300)
+
+
+@router.post("/radar/aplicar-sugerencia")
+def radar_aplicar_sugerencia(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    datos: AplicarSugerencia = ...,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    """Aplica de verdad el precio sugerido en la carta operativa (con auditoría)."""
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.aplicar_sugerencia_precio(
+            actor, empresa, sucursal_id,
+            producto_id=datos.producto_id,
+            precio_sugerido_clp=datos.precio_sugerido_clp,
+            motivo=datos.motivo,
+            clave=idempotency_key,
+        )
+
+
+class IdeaLanzamiento(_Estricto):
+    catalogo_id: str = Field(min_length=1, max_length=80)
+    producto: str = Field(min_length=1, max_length=120)
+    categoria: str = Field(default="", max_length=80)
+    precio_objetivo_clp: StrictInt | None = Field(default=None, gt=0, le=10_000_000)
+    motivo: str = Field(default="", max_length=500)
+
+
+@router.post("/radar/lanzamientos/guardar")
+def radar_guardar_lanzamiento(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    datos: IdeaLanzamiento = ...,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.guardar_idea_lanzamiento(
+            actor, empresa, sucursal_id,
+            catalogo_id=datos.catalogo_id, producto=datos.producto,
+            categoria=datos.categoria, precio_objetivo_clp=datos.precio_objetivo_clp,
+            motivo=datos.motivo,
+        )
 
 
 @router.get("/radar/oportunidades")
@@ -420,6 +623,45 @@ def radar_historial(competidor_id: str, producto: str | None = Query(default=Non
                     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
         return r.historial_competidor(actor, empresa, competidor_id, producto=producto, limite=limite)
+
+
+@router.get("/radar/competidores/{competidor_id}/analisis")
+def radar_analisis_competidor(
+    competidor_id: str,
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Ficha estratégica: precios, movimientos reales y aprendizajes OSINT."""
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.analisis_competidor(actor, empresa, sucursal_id, competidor_id)
+
+
+class AltaCompetidorLibre(_Estricto):
+    nombre: str = Field(min_length=1, max_length=120)
+    zona: str = Field(default="Chillán", min_length=1, max_length=80)
+    categoria: str = Field(default="cafeteria", min_length=1, max_length=80)
+    direccion: str | None = Field(default=None, max_length=200)
+    latitud: float | None = Field(default=None, ge=-90, le=90)
+    longitud: float | None = Field(default=None, ge=-180, le=180)
+    url_publica: str | None = Field(default=None, max_length=300)
+    cuenta_profesional: str | None = Field(default=None, max_length=120)
+    fuente_url: str | None = Field(default=None, max_length=300)
+    fuente_metodo: str = Field(default="manual", pattern="^(api_oficial|manual|osintgram_experimental|web_publica)$")
+
+
+@router.post("/radar/competidores/alta")
+def radar_alta_competidor(
+    datos: AltaCompetidorLibre,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Alta libre de competidor con dirección/coords y fuente OSINT opcional."""
+    with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
+        return r.alta_competidor_libre(
+            actor, empresa, nombre=datos.nombre, zona=datos.zona, categoria=datos.categoria,
+            direccion=datos.direccion, latitud=datos.latitud, longitud=datos.longitud,
+            url_publica=datos.url_publica, cuenta_profesional=datos.cuenta_profesional,
+            fuente_url=datos.fuente_url, fuente_metodo=datos.fuente_metodo,
+        )
 
 
 @router.post("/radar/fuentes/{fuente_id}/carta-csv")
