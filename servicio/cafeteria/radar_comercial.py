@@ -361,7 +361,9 @@ class RadarComercial(Nucleo):
             " AND v.version = cs.version "
             "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id "
             " AND cat.id = p.categoria_comercial_id "
-            "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible",
+            "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible "
+            # Lo que se vende por cuenta de un tercero (la Fundación) no es de Fadwa: no entra en precios, márgenes ni decisiones.
+            "AND NOT EXISTS (SELECT 1 FROM titulares_venta t WHERE t.empresa_id = p.empresa_id AND t.id = p.titular_id AND t.tipo = 'tercero')",
             (sucursal_id, desde, empresa_id, sucursal_id),
         ).fetchall()
         salida = []
@@ -984,6 +986,7 @@ class RadarComercial(Nucleo):
             "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
             "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
             "AND cu.modalidad <> 'credito' "
+            + "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') " +
             "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
             "GROUP BY 1",
             (empresa_id, sucursal_id, desde),
@@ -1409,6 +1412,7 @@ class RadarComercial(Nucleo):
                 " AND cat.id = p.categoria_comercial_id "
                 "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
                 "AND cu.modalidad <> 'credito' "
+                + "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') " +
                 "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
                 "GROUP BY 1",
                 (empresa_id, sucursal_id, desde),

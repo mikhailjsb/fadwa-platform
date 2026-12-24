@@ -1297,6 +1297,7 @@ class CicloComercial(Nucleo):
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
             "AND cu.socio_fidelizacion_id = ANY(%s) "
+            "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') "
             "GROUP BY l.producto_id, p.nombre ORDER BY n DESC LIMIT 3",
             (empresa_id, sucursal_id, socio_ids),
         ).fetchall()

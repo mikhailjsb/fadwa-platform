@@ -91,6 +91,9 @@ def test_las_ventas_de_terceros_salen_de_los_reportes_de_fadwa(n, c, sucursal): 
     rep = InteligenciaInterna(c).reporte_comercial(actor(c, "u-admin"), EMP, sucursal)
     nombres = str(rep)
     assert "Café" in nombres and "Sándwich" not in nombres, "el sándwich de la Fundación no aparece en ventas, márgenes ni catálogo de Fadwa"
+    from servicio.cafeteria.radar_comercial import RadarComercial
+    nombres_radar = [p["nombre"] for p in RadarComercial(c)._carta_y_ventas(EMP, sucursal)]
+    assert "Café" in nombres_radar and "Sándwich" not in nombres_radar, "tampoco entra al Radar: no se le proponen precios a lo que no es de Fadwa"
     assert [p for p in rep["ranking"] if p["nombre"] == "Café"][0]["unidades_netas"] == 2 and rep["totales"]["ventas_netas_clp"] == 8000
 
 
