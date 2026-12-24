@@ -43,10 +43,19 @@ La venta **nunca se bloquea** (decisión D-04): se cobra igual y el descuento qu
 - Conteo físico de los insumos de mayor valor (café, leche, pastelería) contra el saldo del sistema; las diferencias se ajustan con autorización.
 - Mermas registradas contra lo que se tiró.
 
+## Extras (leche de avena, shot extra, para llevar)
+Un extra tiene un **precio extra** y, si corresponde, una **receta propia** con dos modos:
+- **suma**: agrega un insumo en cantidad absoluta (shot extra: +9 g de café).
+- **reemplaza**: cambia un insumo de la receta por otro **en la misma cantidad que lleva ese tamaño** (proporción 1 = igual; 0,5 = la mitad). Así «leche de avena»
+  descuenta 150 ml en el chico y 250 ml en el grande, y no descuenta leche.
+Se definen por producto (a qué productos se ofrecen) con `PUT /cafeteria/modificadores/{id}`. En `/caja` aparecen como botones en el producto; el precio de la
+línea es tamaño + extras, y la cocina lee «Latte · Grande + Leche de avena». Lo pedido queda **congelado** en la línea: si después cambia el precio o la receta del
+extra, las ventas ya hechas no cambian. Un extra desactivado o no habilitado para el producto se rechaza.
+
 ## 5. Lo que todavía NO cubre
 Son límites reales, no detalles:
-1. **Extras y modificadores** (leche de avena, shot extra, sin azúcar): solo existen como texto libre en la observación. **No cambian el precio ni descuentan
-   inventario.** Es lo más importante que falta antes de vender con variaciones.
+1. **Extras con receta propia**: ya cobran y descuentan (ver sección de extras). Lo que falta es una pantalla para definirlos: hoy se cargan por la API
+   (`PUT /cafeteria/modificadores/{id}`). Un «sin azúcar» sin receta solo se escribe en la observación.
 2. **Margen y costo por tamaño** en el Radar y en la ingeniería de menú: usan el precio y la receta base del producto. Con tamaños, esos márgenes son
    aproximados hasta que se calculen por variante.
 3. **Sub-recetas** (por ejemplo el café ya preparado o una masa): hoy cada receta lleva sus insumos directos.

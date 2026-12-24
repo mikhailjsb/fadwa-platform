@@ -3,8 +3,10 @@
 // solo se muestra una suma de referencia con los precios de la carta.
 
 /** Clave de una línea del carrito: un mismo producto en dos tamaños son dos líneas (cada una con su precio y su receta). */
-export function claveLinea(productoId, varianteId = null) {
-  return varianteId ? `${productoId}|${varianteId}` : productoId
+export function claveLinea(productoId, varianteId = null, extras = []) {
+  const ids = [...new Set((extras || []).map((e) => (typeof e === 'string' ? e : e.modificador_id)))].sort()
+  const base = varianteId ? `${productoId}|${varianteId}` : productoId
+  return ids.length ? `${base}|+${ids.join('+')}` : base
 }
 
 function claveDe(x) {
@@ -12,14 +14,17 @@ function claveDe(x) {
 }
 
 /** Agrega una unidad. Con `variante` ({variante_id, nombre, precio_clp}) la línea es la de ese tamaño, a su precio. */
-export function agregar(carrito, producto, variante = null) {
-  const clave = claveLinea(producto.producto_id, variante ? variante.variante_id : null)
+export function agregar(carrito, producto, variante = null, extras = []) {
+  // Los extras (leche de avena, shot extra…) forman parte de la línea: el mismo café con y sin avena son dos líneas, cada una a su precio.
+  const elegidos = [...new Map((extras || []).map((e) => [e.modificador_id, e])).values()].sort((a, b) => (a.modificador_id < b.modificador_id ? -1 : 1))
+  const clave = claveLinea(producto.producto_id, variante ? variante.variante_id : null, elegidos)
   const i = carrito.findIndex((x) => claveDe(x) === clave)
   if (i < 0) {
     return [...carrito, {
       clave, producto_id: producto.producto_id, variante_id: variante ? variante.variante_id : null,
-      nombre: variante ? `${producto.nombre} · ${variante.nombre}` : producto.nombre,
-      precio_clp: variante ? variante.precio_clp : producto.precio_clp, cantidad: 1,
+      modificadores: elegidos.map((e) => e.modificador_id),
+      nombre: [variante ? `${producto.nombre} · ${variante.nombre}` : producto.nombre, ...elegidos.map((e) => e.nombre)].join(' + '),
+      precio_clp: (variante ? variante.precio_clp : producto.precio_clp) + elegidos.reduce((s, e) => s + e.precio_extra_clp, 0), cantidad: 1,
     }]
   }
   return carrito.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
@@ -43,9 +48,12 @@ export function totalReferencia(carrito) {
 
 /** Cuerpo de POST /cafeteria/cuentas/{id}/lineas. Las líneas con tamaño llevan `variante_id`. */
 export function aItems(carrito) {
-  return carrito.map((x) => (x.variante_id
-    ? { producto_id: x.producto_id, variante_id: x.variante_id, cantidad: x.cantidad }
-    : { producto_id: x.producto_id, cantidad: x.cantidad }))
+  return carrito.map((x) => ({
+    producto_id: x.producto_id,
+    ...(x.variante_id ? { variante_id: x.variante_id } : {}),
+    ...(x.modificadores && x.modificadores.length ? { modificadores: x.modificadores } : {}),
+    cantidad: x.cantidad,
+  }))
 }
 
 /** Unidades de un producto en el carrito, sumando todos sus tamaños (0 si no está). */
@@ -54,8 +62,8 @@ export function cantidadEnCarrito(carrito, productoId) {
 }
 
 /** Unidades de un tamaño concreto de un producto. */
-export function cantidadEnCarritoVariante(carrito, productoId, varianteId) {
-  const linea = carrito.find((x) => claveDe(x) === claveLinea(productoId, varianteId))
+export function cantidadEnCarritoVariante(carrito, productoId, varianteId, extras = []) {
+  const linea = carrito.find((x) => claveDe(x) === claveLinea(productoId, varianteId, extras))
   return linea ? linea.cantidad : 0
 }
 

@@ -426,7 +426,7 @@ export default function Caja() {
           {vista ? (
             <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado} sucursal={sucursal}
               cuentaId={cuentaId} onRefrescar={() => cargarCuenta(cuentaId)} onAviso={setAviso}
-              onSumar={(p, v) => setCarrito((c) => agregar(c, p, v))} onSumarLinea={(clave) => setCarrito((c) => sumarLinea(c, clave))} onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
+              onSumar={(p, v, ex) => setCarrito((c) => agregar(c, p, v, ex))} onSumarLinea={(clave) => setCarrito((c) => sumarLinea(c, clave))} onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
               onAgregar={agregarALaCuenta} onEnviar={enviarACocina} onCancelar={cancelar} onCobrar={cobrar} />
           ) : (
             <section className="panel"><p className="chico">Elige una mesa o una cuenta para trabajar.</p></section>
@@ -509,8 +509,23 @@ function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
 
 function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
   const [abierto, setAbierto] = useState(false)
+  const [elegidos, setElegidos] = useState([])   // extras marcados para la próxima unidad que se agregue
   const n = cantidadEnCarrito(carrito, producto.producto_id)
   const variantes = producto.variantes || []
+  const extras = producto.modificadores || []
+  const marcados = extras.filter((e) => elegidos.includes(e.modificador_id))
+  const alternar = (id) => setElegidos((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]))
+  const selectorExtras = extras.length > 0 && (
+    <div className="fila" role="group" aria-label={`Extras de ${producto.nombre}`} style={{ flexWrap: 'wrap', gap: '.3rem' }} data-testid={`extras-${producto.producto_id}`}>
+      {extras.map((e) => (
+        <button key={e.modificador_id} type="button" className="btn-cant" aria-pressed={elegidos.includes(e.modificador_id)}
+          style={elegidos.includes(e.modificador_id) ? { fontWeight: 700, outline: '2px solid currentColor' } : undefined}
+          onClick={() => alternar(e.modificador_id)} data-testid={`extra-${producto.producto_id}-${e.modificador_id}`}>
+          {e.nombre}{e.precio_extra_clp > 0 ? ` +${pesos(e.precio_extra_clp)}` : ''}
+        </button>
+      ))}
+    </div>
+  )
   if (variantes.length > 0) {
     // Un producto con tamaños (chico, grande…) no se agrega a ciegas: el tamaño decide el precio y lo que se descuenta del inventario.
     return (
@@ -524,20 +539,21 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
         {(abierto || n > 0) && (
           <div className="tamanos" role="group" aria-label={`Tamaños de ${producto.nombre}`} data-testid={`tamanos-${producto.producto_id}`}>
             {variantes.map((v) => {
-              const nv = cantidadEnCarritoVariante(carrito, producto.producto_id, v.variante_id)
+              const nv = cantidadEnCarritoVariante(carrito, producto.producto_id, v.variante_id, marcados)
               return (
                 <div key={v.variante_id} className="fila" style={{ justifyContent: 'space-between' }}>
-                  <button type="button" className="btn-cant" onClick={() => onSumar(producto, v)} aria-label={`Agregar ${producto.nombre} ${v.nombre}`}
+                  <button type="button" className="btn-cant" onClick={() => onSumar(producto, v, marcados)} aria-label={`Agregar ${producto.nombre} ${v.nombre}`}
                     data-testid={`tamano-${producto.producto_id}-${v.variante_id}`}>
-                    {v.nombre} · {pesos(v.precio_clp)}{nv > 0 ? ` (${nv})` : ''}
+                    {v.nombre} · {pesos(v.precio_clp + marcados.reduce((s, e) => s + e.precio_extra_clp, 0))}{nv > 0 ? ` (${nv})` : ''}
                   </button>
                   {nv > 0 && (
-                    <button type="button" className="btn-cant" onClick={() => onRestar(claveLinea(producto.producto_id, v.variante_id))}
+                    <button type="button" className="btn-cant" onClick={() => onRestar(claveLinea(producto.producto_id, v.variante_id, marcados))}
                       aria-label={`Quitar ${producto.nombre} ${v.nombre}`}>−</button>
                   )}
                 </div>
               )
             })}
+            {selectorExtras}
           </div>
         )}
       </div>
@@ -545,16 +561,17 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
   }
   return (
     <div className={`producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${producto.producto_id}`}>
-      <button type="button" className="producto-sumar" onClick={() => onSumar(producto)} aria-label={`Agregar ${producto.nombre}`}>
+      <button type="button" className="producto-sumar" onClick={() => onSumar(producto, null, marcados)} aria-label={`Agregar ${producto.nombre}`}>
         <strong>{producto.nombre}</strong>
-        <span className="chico">{pesos(producto.precio_clp)}</span>
+        <span className="chico">{pesos(producto.precio_clp + marcados.reduce((s, e) => s + e.precio_extra_clp, 0))}</span>
         {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
       </button>
+      {selectorExtras}
       {n > 0 && (
         <div className="cantidad-producto">
-          <button type="button" className="btn-cant" onClick={() => onRestar(producto.producto_id)} aria-label={`Restar ${producto.nombre}`}>−</button>
+          <button type="button" className="btn-cant" onClick={() => onRestar(claveLinea(producto.producto_id, null, marcados))} aria-label={`Restar ${producto.nombre}`}>−</button>
           <span className="chico" aria-hidden="true">{n}</span>
-          <button type="button" className="btn-cant" onClick={() => onSumar(producto)} aria-label={`Sumar ${producto.nombre}`}>+</button>
+          <button type="button" className="btn-cant" onClick={() => onSumar(producto, null, marcados)} aria-label={`Sumar ${producto.nombre}`}>+</button>
         </div>
       )}
     </div>
