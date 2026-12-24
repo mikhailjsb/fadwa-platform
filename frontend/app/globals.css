@@ -207,13 +207,23 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .cartel-mesa-qr {
   text-align: center; color: #362114; max-width: 140mm; margin: 0 auto;
 }
-.cartel-mesa-qr .cartel-marca { font-size: 1.4rem; font-weight: 700; margin: .4rem 0 0; }
+.cartel-mesa-qr .cartel-marca {
+  font-family: var(--serif), Georgia, serif; font-size: 1.55rem; font-weight: 600; margin: .4rem 0 0;
+}
+.cartel-mesa-qr .cartel-submarca {
+  margin: .15rem 0; font-size: .72rem; letter-spacing: .14em; color: #b69143; font-weight: 600;
+}
+.cartel-mesa-qr .cartel-razon { margin: .35rem 0 0; font-size: .85rem; color: #362114; }
 .cartel-mesa-qr .cartel-local { color: #307f80; margin: .2rem 0 .8rem; }
-.cartel-mesa-qr .cartel-mesa { font-size: 2rem; margin: .4rem 0; }
+.cartel-mesa-qr .cartel-mesa {
+  font-family: var(--serif), Georgia, serif; font-size: 2rem; margin: .4rem 0;
+}
 .cartel-mesa-qr .cartel-qr { margin: .6rem auto; image-rendering: pixelated; }
 .cartel-mesa-qr .cartel-pin { font-size: 1.5rem; letter-spacing: .18em; margin: .6rem 0; }
 .cartel-mesa-qr .cartel-bienvenida { color: #5a4a3a; max-width: 28rem; margin: .6rem auto 0; }
+.cartel-mesa-qr .cartel-emision { color: #5a4a3a; margin-top: .8rem; }
 @page doc-a4 { size: A4; margin: 12mm; }
+@page ticket-80 { size: 80mm auto; margin: 0; }
 @media print {
   body { background: #fff; }
   .barra, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
@@ -224,9 +234,16 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   .tabla th, .tabla td { border: 1px solid #999; }
 }
 @media print {
+  body.imprime-doc-a4 .membrete-fadwa-doc,
+  body.imprime-doc-a4 .imprimible {
+    page: doc-a4;
+  }
   body.imprime-qr-mesa * { visibility: hidden; }
   body.imprime-qr-mesa .cartel-mesa-qr, body.imprime-qr-mesa .cartel-mesa-qr * { visibility: visible; }
-  body.imprime-qr-mesa .cartel-mesa-qr { position: absolute; left: 0; top: 0; width: 100%; }
+  body.imprime-qr-mesa .cartel-mesa-qr {
+    position: absolute; left: 0; top: 0; width: 100%;
+    page: doc-a4;
+  }
 }
 
 /* Comprobante interno: al imprimir solo se ve el recibo, en ancho de ticket (80 mm). */
