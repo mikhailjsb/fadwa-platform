@@ -73,6 +73,24 @@ def gestionar_qr_mesa(mesa_id: str, request: Request, datos: dict = Body(...),
     return r
 
 
+@router.get("/productos/{producto_id}/variantes/{variante_id}/receta")
+def receta_de_variante(producto_id: str, variante_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Receta vigente de un tamaño (en la unidad base de cada insumo); sin receta propia, `rev` es null y se usa la del producto."""
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.receta_de_variante(actor, empresa, producto_id, variante_id)
+
+
+@router.put("/productos/{producto_id}/variantes/{variante_id}/receta")
+def definir_receta_de_variante(producto_id: str, variante_id: str, datos: dict = Body(...),
+                               sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Define la receta COMPLETA de un tamaño: lo que se descuenta del inventario al venderlo. Cuerpo: {"receta": {insumo_id: cantidad}}."""
+    receta = datos.get("receta")
+    if not isinstance(receta, dict) or set(datos) - {"receta"}:
+        raise HTTPException(status_code=422, detail='el cuerpo debe ser {"receta": {insumo_id: cantidad}}')
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.definir_receta_variante(actor, empresa, producto_id, variante_id, receta)
+
+
 @router.post("/sucursales/{sucursal_id}/productos/{producto_id}/precio")
 def cambiar_precio(sucursal_id: str, producto_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:

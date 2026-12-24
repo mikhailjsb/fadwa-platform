@@ -32,6 +32,7 @@ class LineaIn(BaseModel):
 class RecetaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     producto: str = Field(min_length=1, max_length=160)
+    variante: str | None = Field(default=None, max_length=80)   # nombre del tamaño («Grande»): la receta es la de ese tamaño y no la base
     lineas: list[LineaIn] = Field(min_length=1, max_length=60)
 
 
@@ -97,6 +98,17 @@ def importar_inventario(n, actor, conexion, empresa_id: str, sucursal_id: str, d
                 continue
             for l in r.lineas:
                 receta[ids[_clave(l.insumo)]] = receta.get(ids[_clave(l.insumo)], Decimal(0)) + l.cantidad
+            if r.variante:
+                # Receta de un tamaño: no crea versión del producto, define la receta propia de esa variante.
+                vid = conexion.execute(
+                    "SELECT id FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND activo AND lower(name) = lower(%s)",
+                    (empresa_id, pid, r.variante.strip())).fetchone()
+                if vid is None:
+                    informe["recetas"]["rechazadas"].append({"producto": r.producto, "motivo": f"el producto no tiene un tamaño llamado «{r.variante}»"})
+                    continue
+                res = n.definir_receta_variante(actor, empresa_id, pid, vid[0], receta)
+                informe["recetas"]["sin_cambio" if res["sin_cambio"] else "creadas"] += 1
+                continue
             vig = conexion.execute("SELECT version FROM carta_sucursal WHERE empresa_id = %s AND sucursal_id = %s AND producto_id = %s", (empresa_id, sucursal_id, pid)).fetchone()
             if vig is None:
                 informe["recetas"]["rechazadas"].append({"producto": r.producto, "motivo": "no está vigente en este local"})

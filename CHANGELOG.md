@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Caja real conectada con el inventario por tamaño** (migración `0159`, reversible; **no se aplica en producción sin orden**). Antes el POS ignoraba el tamaño: un latte grande se cobraba al precio base y descontaba la misma receta que uno chico.
+  - **Recetas por tamaño** (`receta_variante_lineas`, inmutable y numerada): lo que se descuenta del inventario al vender cada tamaño, en la unidad base del insumo (g, ml, u, porción). Cada línea usa la receta vigente cuando se creó, por el mostrador o por la web; un tamaño sin receta propia usa la receta base.
+  - **La caja obliga a elegir el tamaño** y cobra el precio de ese tamaño; la cocina y la cuenta leen «Latte · Grande». La carta del POS trae los tamaños de cada producto. En `/caja` un producto con tamaños se despliega para elegir; cada tamaño es su propia línea del pedido.
+  - `GET` y `PUT /cafeteria/productos/{id}/variantes/{variante}/receta`, y el importador de inventario acepta `variante` para cargar recetas por tamaño.
+  - Probado de punta a punta (13 pruebas): 2 kg de café entran como 2.000 g a $24 por gramo y 12 L de leche como 12.000 ml; vender 1 grande y 2 chicos descuenta exactamente 63 g de café y 550 ml de leche con su costo; la receta queda congelada en la línea; la falta de stock no bloquea la venta y deja 7 g «sin lote»; sin traslado la cocina queda en negativo y la bodega inflada.
+- **Manual de puesta en marcha de la caja** (`docs/runbooks/puesta-en-marcha-caja.md`): unidades, carga inicial, rutina diaria (recepción, traslado a cocina, venta, cierre), controles semanales y los límites que aún tiene (extras, margen por tamaño, sub-recetas).
+
+### Corregido
+- La prueba de reversión de migraciones ahora revierte también la `0158` y la `0159` en el orden inverso real; antes dejaba la `0158` registrada como aplicada sin su efecto.
+
 ## [0.14.0] - 2026-12-23
 
 Ciclo comercial cerrado (decisiones accionables, panel de Chillán y captura rápida; migración `0157`), impacto en margen neto sin IVA y con sensibilidad, e ingeniería de menú (migración `0158`). Las migraciones `0157` y `0158` no se aplican en producción sin orden.

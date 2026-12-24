@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { agregar, aItems, cantidadCarritoEnCategoria, cantidadEnCarrito, categoriasCarta, filtrarCarta, quitar, totalReferencia } from '../../lib/carrito.js'
+import { agregar, aItems, cantidadCarritoEnCategoria, cantidadEnCarrito, cantidadEnCarritoVariante, categoriasCarta, claveLinea, filtrarCarta, precioDesde, quitar, sumarLinea, totalReferencia } from '../../lib/carrito.js'
 import { nombreEstado, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
@@ -426,7 +426,7 @@ export default function Caja() {
           {vista ? (
             <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado} sucursal={sucursal}
               cuentaId={cuentaId} onRefrescar={() => cargarCuenta(cuentaId)} onAviso={setAviso}
-              onSumar={(p) => setCarrito((c) => agregar(c, p))} onRestar={(id) => setCarrito((c) => quitar(c, id))}
+              onSumar={(p, v) => setCarrito((c) => agregar(c, p, v))} onSumarLinea={(clave) => setCarrito((c) => sumarLinea(c, clave))} onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
               onAgregar={agregarALaCuenta} onEnviar={enviarACocina} onCancelar={cancelar} onCobrar={cobrar} />
           ) : (
             <section className="panel"><p className="chico">Elige una mesa o una cuenta para trabajar.</p></section>
@@ -508,7 +508,41 @@ function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
 }
 
 function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
+  const [abierto, setAbierto] = useState(false)
   const n = cantidadEnCarrito(carrito, producto.producto_id)
+  const variantes = producto.variantes || []
+  if (variantes.length > 0) {
+    // Un producto con tamaños (chico, grande…) no se agrega a ciegas: el tamaño decide el precio y lo que se descuenta del inventario.
+    return (
+      <div className={`producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${producto.producto_id}`}>
+        <button type="button" className="producto-sumar" onClick={() => setAbierto((x) => !x)} aria-expanded={abierto}
+          aria-label={`Elegir el tamaño de ${producto.nombre}`}>
+          <strong>{producto.nombre}</strong>
+          <span className="chico">desde {pesos(precioDesde(producto))}</span>
+          {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
+        </button>
+        {(abierto || n > 0) && (
+          <div className="tamanos" role="group" aria-label={`Tamaños de ${producto.nombre}`} data-testid={`tamanos-${producto.producto_id}`}>
+            {variantes.map((v) => {
+              const nv = cantidadEnCarritoVariante(carrito, producto.producto_id, v.variante_id)
+              return (
+                <div key={v.variante_id} className="fila" style={{ justifyContent: 'space-between' }}>
+                  <button type="button" className="btn-cant" onClick={() => onSumar(producto, v)} aria-label={`Agregar ${producto.nombre} ${v.nombre}`}
+                    data-testid={`tamano-${producto.producto_id}-${v.variante_id}`}>
+                    {v.nombre} · {pesos(v.precio_clp)}{nv > 0 ? ` (${nv})` : ''}
+                  </button>
+                  {nv > 0 && (
+                    <button type="button" className="btn-cant" onClick={() => onRestar(claveLinea(producto.producto_id, v.variante_id))}
+                      aria-label={`Quitar ${producto.nombre} ${v.nombre}`}>−</button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
   return (
     <div className={`producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${producto.producto_id}`}>
       <button type="button" className="producto-sumar" onClick={() => onSumar(producto)} aria-label={`Agregar ${producto.nombre}`}>
@@ -527,7 +561,7 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
   )
 }
 
-function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal, cuentaId, onRefrescar, onAviso }) {
+function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onSumarLinea, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal, cuentaId, onRefrescar, onAviso }) {
   const [busqueda, setBusqueda] = useState('')
   const [abiertaCat, setAbiertaCat] = useState('')
   const [favoritos, setFavoritos] = useState([])
@@ -631,11 +665,11 @@ function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar
               <>
                 <ul className="lista">
                   {carrito.map((x) => (
-                    <li key={x.producto_id}>
+                    <li key={x.clave || x.producto_id}>
                       <span>{x.cantidad} × {x.nombre}</span>
                       <span className="fila">
-                        <button type="button" className="btn-cant" onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>
-                        <button type="button" className="btn-cant" onClick={() => onSumar(x)} aria-label={`Sumar ${x.nombre}`}>+</button>
+                        <button type="button" className="btn-cant" onClick={() => onRestar(x.clave || x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>
+                        <button type="button" className="btn-cant" onClick={() => onSumarLinea(x.clave || x.producto_id)} aria-label={`Sumar ${x.nombre}`}>+</button>
                         {pesos(x.precio_clp * x.cantidad)}
                       </span>
                     </li>
