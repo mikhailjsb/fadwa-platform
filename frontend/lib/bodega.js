@@ -314,3 +314,25 @@ export function problemaPedidoProveedor({ canal, sitio, whatsapp }) {
   }
   return null
 }
+
+/** Lo que entra de verdad a la bodega por una línea de recepción, en la unidad base del insumo: «2.000 g», con el costo por unidad base. null si faltan datos. */
+export function resumenEntrada(l, unidad) {
+  const recibida = numero(l.recibida)
+  const factor = l.factor === '' || l.factor === undefined ? 1 : numero(l.factor)
+  if (!(recibida > 0) || !(factor > 0)) return null
+  const rechazada = numero(l.rechazada || 0) || 0
+  const cuarentena = numero(l.cuarentena || 0) || 0
+  const buenas = Math.max(recibida - rechazada - cuarentena, 0)
+  const costo = l.costo_unitario_clp === '' || l.costo_unitario_clp === undefined ? null : numero(l.costo_unitario_clp)
+  return {
+    entra: cantidad(buenas * factor, unidad),
+    costoPorUnidad: costo !== null && Number.isFinite(costo) && costo >= 0
+      ? `$${(costo / factor).toLocaleString('es-CL', { maximumFractionDigits: 2 })} por ${etiquetaUnidad(unidad) || 'unidad'}` : null,
+    apartadas: rechazada + cuarentena > 0,
+  }
+}
+
+/** ¿La línea tiene algo en «Más detalles»? Para avisar con la sección cerrada. */
+export function tieneDetalles(l) {
+  return ['rechazada', 'cuarentena', 'motivo', 'lote_proveedor', 'ubicacion_id'].some((k) => String(l[k] || '').trim() !== '')
+}

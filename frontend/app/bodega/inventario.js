@@ -66,7 +66,7 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
       )}
       <section className="panel">
         <h2>Lo que hay en la bodega</h2>
-        <p className="chico">Lo comprado entra aquí al registrar «Recibir mercadería». Sale solo cuando alguien lo lleva a la cocina o se da de baja.</p>
+        <p className="chico">Lo comprado entra aquí al registrar «Recibir compra». Sale solo cuando alguien lo pasa a la cocina o se da de baja.</p>
         <label className="filtro-buscar">Buscar insumo
           <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off" data-testid="buscar-bodega" />
         </label>
@@ -155,13 +155,13 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
 
   return (
     <section className="panel">
-      <h2>Llevar de la bodega a la cocina</h2>
-      <p className="chico">Anota aquí lo que sacas de la bodega. Queda con tu nombre y la hora. No cambia el inventario total.</p>
+      <h2>Pasar de la bodega a la cocina</h2>
+      <p className="chico">Queda con tu nombre y la hora. Hazlo cada vez que saques algo de la bodega: si no, la cocina aparece en negativo y la bodega con más de lo que hay.</p>
       <div className="campos">
-        <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} />
-        <label>Cuánto<input inputMode="decimal" value={cuanto} onChange={(e) => setCuanto(e.target.value)} /></label>
+        <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} etiqueta="1. ¿Qué sacas?" />
+        <label>2. ¿Cuánto?<input inputMode="decimal" value={cuanto} onChange={(e) => setCuanto(e.target.value)} /></label>
         {elegido && contenido !== 1 && (
-          <label>Medida
+          <label>En qué medida
             <select value={medida} onChange={(e) => setMedida(e.target.value)}>
               <option value="envases">Envases de {cantidad(contenido, elegido.unidad)}</option>
               <option value="unidad">{cantidad(1, elegido.unidad).replace(/^1 /, '')} sueltos</option>
@@ -182,9 +182,9 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
             </label>
           </>
         )}
-        <label>{sobra ? 'Motivo de la corrección' : 'Nota (opcional)'}<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
+        <label>{sobra ? 'Motivo de la corrección' : 'Nota (opcional, ej. para el turno de la tarde)'}<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
         <button className="primario" disabled={ocupado || !elegido || n === null || origen === destino || (sobra && !(corrige && excepcional && nota.trim().length >= 10))}
-          onClick={trasladar}>Anotar</button>
+          onClick={trasladar}>Pasar a cocina</button>
       </div>
       {enOrigen && <p className="chico">En {nombreDe(origen).toLowerCase()} hay {cantidad(enOrigen.disponible, elegido.unidad)} disponibles.</p>}
       {sobra && !corrige && <p className="alerta chico">No hay tanto en {nombreDe(origen).toLowerCase()}. Si de verdad lo sacaste, avisa a administración para que cuente la bodega.</p>}

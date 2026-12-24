@@ -18,7 +18,7 @@ test('bodega se organiza en como máximo 5 grupos operativos', () => {
 
 test('grupos de bodega filtran pestañas del rol sin perder ids', () => {
   const admin = [
-    'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion', 'recetas',
+    'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion', 'recetas', 'insumos',
     'reportes', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
   ]
   const grupos = gruposBodegaVisibles(admin)
@@ -69,4 +69,11 @@ test('leerParamsGestion y bodega interpretan query de pilares', () => {
     grupo: 'compras',
     pestana: 'pagar',
   })
+})
+
+test('cada vista de bodega tiene su línea de ayuda y los nombres son llanos', async () => {
+  const { AYUDA_BODEGA } = await import('../lib/navegacion.js')
+  for (const g of GRUPOS_BODEGA) for (const [id] of g.pestanas) assert.ok(AYUDA_BODEGA[id] && AYUDA_BODEGA[id].length > 20, `falta ayuda para ${id}`)
+  const nombres = GRUPOS_BODEGA.flatMap((g) => g.pestanas.map(([, n]) => n))
+  assert.ok(nombres.includes('Recibir compra') && nombres.includes('Pasar a cocina') && nombres.includes('Qué tengo'))
 })
