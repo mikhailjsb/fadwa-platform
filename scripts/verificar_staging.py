@@ -40,6 +40,8 @@ RUTAS_API = (
     ("GET", "/cafeteria/modificadores", 401),
     ("GET", "/cafeteria/cierre/turnos/X", 401),
     ("GET", "/cafeteria/cierre/S/titulares", 401),
+    ("POST", "/cafeteria/cierre/turnos/X/leer-voucher", 401),
+    ("GET", "/cafeteria/cierre/lectura-voucher", 401),
     ("PUT", "/cafeteria/cierre/titulares/fundacion", 401),
     ("PUT", "/cafeteria/cierre/productos/X/titular", 401),
     ("GET", "/cafeteria/cierre/S/terceros", 401),
