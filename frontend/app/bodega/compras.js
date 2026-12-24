@@ -73,6 +73,7 @@ export function Compras({ sucursal, insumos, roles, ejecutar }) {
     <div className="bloque">
       {/* Primero lo de todos los días, en el orden del trabajo: ordenar, esperar la mercadería, registrar la factura, reclamar. */}
       <OrdenesAbiertas ordenes={ordenes} insumos={insumos} crea={crea} hacer={hacer} sucursal={sucursal} />
+      <OrdenesRecibidas ordenes={facturables} insumos={insumos} sucursal={sucursal} abiertasIds={new Set(ordenes.map((o) => o.orden_id))} />
       {crea && <NuevaOrden sucursal={sucursal} proveedores={proveedores} insumos={insumos} hacer={hacer} />}
       {factura && <NuevaFactura proveedores={proveedores} ordenes={facturables} insumos={insumos} hacer={hacer} />}
       <Reclamos roles={roles} ejecutar={ejecutar} version={version} />
@@ -226,6 +227,38 @@ function OrdenesAbiertas({ ordenes, insumos, crea, hacer, sucursal }) {
           </tbody>
         </table></div>
       )}
+    </section>
+  )
+}
+
+/** Órdenes ya recibidas/cerradas (últimos 60 días) con descarga PDF. */
+function OrdenesRecibidas({ ordenes, insumos, sucursal, abiertasIds }) {
+  const nombre = (id) => (insumos.find((x) => x.insumo_id === id) || {}).nombre || id
+  const cerradas = (ordenes || []).filter((o) => !abiertasIds?.has(o.orden_id))
+  if (!sucursal || cerradas.length === 0) return null
+  return (
+    <section className="panel bloque" data-testid="ordenes-recibidas-pdf">
+      <h2>Órdenes recibidas / cerradas</h2>
+      <p className="chico">Últimos 60 días. Puedes volver a descargar la orden de compra.</p>
+      <div className="tabla-scroll"><table className="tabla">
+        <thead><tr><th>Proveedor</th><th>Estado</th><th>Detalle</th><th /></tr></thead>
+        <tbody>
+          {cerradas.map((o) => (
+            <tr key={o.orden_id}>
+              <td>{o.proveedor}<div className="chico">{String(o.creada_en || '').slice(0, 10)}</div></td>
+              <td>{o.estado}</td>
+              <td>{(o.lineas || []).map((l) => (
+                <div key={l.linea}>{nombre(l.insumo_id)}: {Number(l.pedido)} / {Number(l.recibido)}</div>
+              ))}</td>
+              <td>
+                <a className="boton" href={urlApi(`${BASE}/${sucursal}/ordenes/${o.orden_id}/pdf`)} download data-testid={`pdf-oc-${o.orden_id}`}>
+                  Descargar OC (PDF)
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
     </section>
   )
 }

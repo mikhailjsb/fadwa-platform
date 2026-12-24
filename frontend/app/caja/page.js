@@ -637,7 +637,7 @@ export default function Caja() {
   cambiarPestanaRef.current = cambiarPestana
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
   const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
-  const puedeRevertirPago = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
+  const puedeRevertirPago = !!ambito && ['administracion', 'finanzas'].some((r) => ambito.roles.includes(r))
   const sinMesa = [
     ...abiertas.filter((a) => !a.mesa_id && !pedidosWeb.some((p) => p.cuenta_id === a.cuenta_id)),
     ...enCola.pendientes.filter((i) => i.tipo === 'abrir' && !i.cuerpo.mesa_id)

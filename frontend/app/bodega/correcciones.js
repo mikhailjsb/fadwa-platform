@@ -7,6 +7,7 @@ import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 const BASE = '/cafeteria/correcciones'
+const BASE_ABAST = '/cafeteria/abastecimiento'
 const hoyChile = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
 const FECHA = new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago' })
 
@@ -28,13 +29,15 @@ export function Correcciones({ sucursal, roles, ejecutar }) {
   const cargar = useCallback(async () => {
     if (!sucursal) return
     try {
-      const [h, d] = await Promise.all([api(`${BASE}/${sucursal}/historial${filtro}`), corrige ? api(`${BASE}/${sucursal}`) : null])
+      // Listado de recepciones recientes (PDF) para quien ve Correcciones; edición solo supervisor.
+      const [h, d] = await Promise.all([api(`${BASE}/${sucursal}/historial${filtro}`), api(`${BASE}/${sucursal}`)])
       if (h.estado === 200) { setHistorial(h.datos); setError('') } else setError(mensajeError(h.estado, h.datos))
-      if (d && d.estado === 200) setDatos(d.datos)
+      if (d.estado === 200) setDatos(d.datos)
+      else if (d.estado && d.estado !== 403) setError(mensajeError(d.estado, d.datos))
     } catch {
       setError('Sin conexión con el sistema.')
     }
-  }, [sucursal, corrige, filtro])
+  }, [sucursal, filtro])
   useEffect(() => { cargar() }, [cargar])
 
   async function hacer(...args) {
@@ -49,6 +52,9 @@ export function Correcciones({ sucursal, roles, ejecutar }) {
       {corrige && !datos && !error && <p className="chico">Cargando…</p>}
       {corrige && datos && <CorregirRecibido recepciones={datos.recepciones} hacer={hacer} />}
       {corrige && datos && <RebajarImporte facturas={datos.facturas} hacer={hacer} />}
+      {datos?.recepciones && (
+        <HistorialRecepcionesPdf recepciones={datos.recepciones} sucursal={sucursal} />
+      )}
       <section className="panel">
         <h2>Reporte de correcciones</h2>
         <p className="chico">Cada corrección queda con lo que decía antes, lo nuevo, el motivo, quién la hizo y cuándo. Nada se borra.</p>
@@ -87,6 +93,48 @@ export function Correcciones({ sucursal, roles, ejecutar }) {
         <a href={urlApi(`${BASE}/${sucursal}/historial.csv${filtro}`)} download>Descargar para Excel</a>
       </section>
     </div>
+  )
+}
+
+/** Recepciones recientes con reimpresión PDF (no depende de la última de la sesión). */
+function HistorialRecepcionesPdf({ recepciones, sucursal }) {
+  const unicas = []
+  const vistos = new Set()
+  for (const r of recepciones || []) {
+    if (!r.recepcion_id || vistos.has(r.recepcion_id)) continue
+    vistos.add(r.recepcion_id)
+    unicas.push(r)
+  }
+  return (
+    <section className="panel" data-testid="historial-recepciones-pdf">
+      <h2>Recepciones recientes</h2>
+      <p className="chico">Reimprime el comprobante de una recepción ya registrada.</p>
+      {unicas.length === 0 && <p className="chico">No hay recepciones en los últimos 30 días.</p>}
+      {unicas.length > 0 && (
+        <div className="tabla-scroll"><table className="tabla">
+          <thead><tr><th>Fecha</th><th>Proveedor</th><th>Documento</th><th /></tr></thead>
+          <tbody>
+            {unicas.map((r) => (
+              <tr key={r.recepcion_id}>
+                <td>{r.fecha}</td>
+                <td>{r.proveedor}</td>
+                <td>{r.documento || '—'}</td>
+                <td>
+                  <a
+                    className="boton"
+                    href={urlApi(`${BASE_ABAST}/${sucursal}/recepciones/${r.recepcion_id}/pdf`)}
+                    download
+                    data-testid={`pdf-recepcion-${r.recepcion_id}`}
+                  >
+                    PDF comprobante
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+    </section>
   )
 }
 

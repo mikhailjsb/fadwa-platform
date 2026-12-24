@@ -41,6 +41,7 @@ def pdf_recepcion(detalle: dict, *, identidad: IdentidadDocumento | None, con_co
             l.get("lote") or "—", l.get("vencimiento") or "—", l.get("destino") or "—",
         ]
         if con_costos:
+            # Enteros crudos: el motor PDF formatea con $ vía encabezados de moneda.
             fila += [l.get("costo_unitario_clp"), l.get("subtotal_clp")]
         filas.append(fila)
     totales = []
@@ -154,7 +155,9 @@ def pdf_credito_guia(doc: dict, *, identidad: IdentidadDocumento | None):
     encabezado = ["Producto", "Cantidad", "Precio unitario", "Subtotal"]
     filas = [[
         l.get("producto") or l.get("nombre") or l.get("producto_id") or "—",
-        l.get("cantidad"), l.get("precio_unitario_clp"), l.get("subtotal_clp"),
+        l.get("cantidad"),
+        l.get("precio_unitario_clp"),
+        l.get("subtotal_clp"),
     ] for l in doc.get("lineas") or []]
     return documento_voucher_pdf(
         f"guia_credito_{doc.get('folio') or 'doc'}",
@@ -185,8 +188,13 @@ def pdf_credito_factura(doc: dict, *, identidad: IdentidadDocumento | None):
         ("Vence", str(doc.get("vence_en") or "—")),
         ("Cobranza", str(doc.get("cobranza") or "—")),
     ]
-    encabezado = ["Guía", "Folio guía", "Monto"]
-    filas = [[g.get("guia_id"), g.get("folio"), g.get("monto_clp")] for g in doc.get("guias") or []]
+    encabezado = ["Folio guía", "Monto"]
+    filas = []
+    for g in doc.get("guias") or []:
+        folio_guia = (g.get("folio") or "").strip()
+        # Con folio visible no se expone el id interno (p. ej. GUI-…).
+        etiqueta = folio_guia or "—"
+        filas.append([etiqueta, g.get("monto_clp")])
     totales = [
         ("Total", formato_pesos(doc.get("total_clp") or doc.get("monto_clp"))),
         ("Abonado", formato_pesos(doc.get("abonado_clp"))),

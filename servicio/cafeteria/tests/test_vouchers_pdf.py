@@ -90,6 +90,7 @@ def test_pdf_recepcion_y_orden():
     txt = _texto_pdf(r.body)
     assert "recepción" in txt.lower() or "Recepción" in txt
     assert "Café Árabe" in txt
+    assert "$4.200" in txt and "$42.000" in txt
     assert "Quien recibe" in txt and "Quien entrega" in txt
     assert "factura del proveedor no acredita" in txt.lower() or "no acredita" in txt.lower()
 
@@ -107,6 +108,7 @@ def test_pdf_recepcion_y_orden():
     txt_o = _texto_pdf(o.body)
     assert "Orden de compra" in txt_o
     assert "Aliños" in txt_o
+    assert "$900" in txt_o and "$4.500" in txt_o
     assert "pendiente-x" not in txt_o
     assert "Aprueba" in txt_o
 
@@ -124,6 +126,7 @@ def test_pdf_credito_leyenda_simulada():
     g = pdf_credito_guia(doc, identidad=IDENTIDAD)
     txt = _texto_pdf(g.body)
     assert "Espresso" in txt
+    assert "$2.200" in txt and "$4.400" in txt
     assert "SIMULADO" in txt.upper() or "simulado" in txt.lower()
     assert "SII" in txt
 
@@ -131,7 +134,7 @@ def test_pdf_credito_leyenda_simulada():
         "folio": "SIM-FM-1", "periodo": "2026-12", "estado": "emitida",
         "emisor": doc["emisor"], "receptor": doc["receptor"],
         "sucursal_nombre": "Salón Centro", "localidad": "Chillán",
-        "guias": [{"guia_id": "G1", "folio": "SIM-1", "monto_clp": 4400}],
+        "guias": [{"guia_id": "GUI-INTERNO-99", "folio": "SIM-1", "monto_clp": 4400}],
         "total_clp": 4400, "abonado_clp": 0, "saldo_clp": 4400,
         "vence_en": "2027-01-23", "cobranza": "pendiente",
         "leyenda": doc["leyenda"],
@@ -139,4 +142,7 @@ def test_pdf_credito_leyenda_simulada():
     f = pdf_credito_factura(fac, identidad=IDENTIDAD)
     txt_f = _texto_pdf(f.body)
     assert "Factura mensual" in txt_f
+    assert "SIM-1" in txt_f
+    assert "$4.400" in txt_f
+    assert "GUI-INTERNO-99" not in txt_f
     assert "sin validez tributaria" in txt_f.lower() or "SIMULADO" in txt_f.upper()

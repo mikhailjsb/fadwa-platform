@@ -232,7 +232,7 @@ def _parece_moneda(encabezado: str) -> bool:
         return False
     claves = ("clp", "valor", "precio", "monto", "venta", "costo", "margen", "fondo",
               "efectivo", "ingreso", "egreso", "retiro", "ticket", "arqueo", "diferencia",
-              "débito", "debito", "fiado", "total $", "($)")
+              "débito", "debito", "fiado", "subtotal", "total $", "($)")
     return any(k in h for k in claves)
 
 
