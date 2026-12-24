@@ -9,12 +9,14 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
 import { ColaSinConexion, esLocal, estimarCuenta } from '../../lib/cola.js'
 import { cuerpoVinculoCliente } from '../../lib/clientes.js'
-import { cuentaSaldada, decisionTicketTrasCobroOffline, resumenTicketRapido } from '../../lib/pos_rapido.js'
+import { cuentaSaldada, decisionTicketTrasCobroOffline, fechaHoraDocumento, resumenTicketRapido } from '../../lib/pos_rapido.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { Turno } from './turno.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { CatalogoPos } from './catalogo_pos.js'
 import { TicketPos, BarraMovilCobro, avisoPuntosGanados, puedeImprimir } from './ticket_pos.js'
 import { VistaMesas, VistaPedidosWeb, MenuMas, ChipConexion } from './vistas_caja.js'
+import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
 
 const PESTANAS = [
   ['mostrador', 'Mostrador'],
@@ -34,6 +36,7 @@ export default function Caja() {
   const [detalle, setDetalle] = useState(null)
   const [carrito, setCarrito] = useState([])
   const [aviso, setAviso] = useState(null)
+  const [voucherAnulacion, setVoucherAnulacion] = useState(null)
   const [mesaQr, setMesaQr] = useState('')
   const [codigoRetiro, setCodigoRetiro] = useState('')
   const [pedidoWeb, setPedidoWeb] = useState(null)
@@ -385,11 +388,66 @@ export default function Caja() {
     }
   }
 
+  function mostrarVoucherOperacion({ titulo, filas, folio }) {
+    setVoucherAnulacion({
+      titulo,
+      meta: {
+        fecha: fechaHoraDocumento(),
+        folio: folio || (String(cuentaId || '').slice(-8).toUpperCase() || undefined),
+      },
+      filas,
+      firmas: ['Cajero / Autorizado'],
+    })
+  }
+
   async function cancelar(unidadId) {
     const motivo = window.prompt('Motivo de la anulación')
     if (!motivo) return
-    await hacer(`cancelar:${unidadId}`, `/cafeteria/unidades/${unidadId}/cancelacion`, { motivo }, () => 'Producto anulado.',
+    const unidad = (detalle?.unidades || []).find((u) => u.unidad_id === unidadId)
+    const ok = await hacer(`cancelar:${unidadId}`, `/cafeteria/unidades/${unidadId}/cancelacion`, { motivo }, () => 'Producto anulado.',
       (clave) => cola.encolar('cancelacion', cuentaId, { motivo }, clave, { unidad: unidadId }))
+    if (ok) {
+      mostrarVoucherOperacion({
+        titulo: 'COMPROBANTE DE ANULACIÓN',
+        filas: [
+          ['N.º cuenta', String(cuentaId || '—').slice(-12).toUpperCase()],
+          ['Ítem anulado', unidad?.producto || unidadId],
+          ['Monto', unidad?.precio_clp != null ? pesos(unidad.precio_clp) : '—'],
+          ['Motivo', motivo],
+          ['Cajero', ambito?.nombre || ambito?.usuario || '—'],
+          ['Fecha / hora', fechaHoraDocumento()],
+        ],
+      })
+    }
+    await cargarCuenta(cuentaId)
+  }
+
+  async function revertirPago(pagoId) {
+    const pago = (detalle?.pagos || []).find((p) => p.pago_id === pagoId)
+    if (!pago || pago.revertido) return
+    const motivo = window.prompt('Motivo de la reversa de pago')
+    if (!motivo) return
+    const ok = await hacer(
+      `reversa:${pagoId}`,
+      `/cafeteria/pagos/${pagoId}/reversa`,
+      { motivo },
+      () => 'Pago revertido.',
+    )
+    if (ok) {
+      mostrarVoucherOperacion({
+        titulo: 'COMPROBANTE DE REVERSA DE PAGO',
+        folio: String(pagoId || '').slice(-8).toUpperCase() || undefined,
+        filas: [
+          ['N.º cuenta', String(cuentaId || '—').slice(-12).toUpperCase()],
+          ['Pago', String(pagoId || '—').slice(-12).toUpperCase()],
+          ['Medio', pago.medio || '—'],
+          ['Monto', pesos(pago.aplicado_clp ?? pago.monto_clp)],
+          ['Motivo', motivo],
+          ['Autorizado por', ambito?.nombre || ambito?.usuario || '—'],
+          ['Fecha / hora', fechaHoraDocumento()],
+        ],
+      })
+    }
     await cargarCuenta(cuentaId)
   }
 
@@ -579,6 +637,7 @@ export default function Caja() {
   cambiarPestanaRef.current = cambiarPestana
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
   const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const puedeRevertirPago = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
   const sinMesa = [
     ...abiertas.filter((a) => !a.mesa_id && !pedidosWeb.some((p) => p.cuenta_id === a.cuenta_id)),
     ...enCola.pendientes.filter((i) => i.tipo === 'abrir' && !i.cuerpo.mesa_id)
@@ -633,6 +692,24 @@ export default function Caja() {
 
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
+        {voucherAnulacion && (
+          <p className="chico no-imprimir" data-testid="voucher-anulacion">
+            <button type="button" className="primario" onClick={() => imprimirConClase('imprime-comprobante')}>
+              Imprimir comprobante
+            </button>
+            {' '}
+            <button type="button" onClick={() => setVoucherAnulacion(null)}>Ocultar</button>
+            <VoucherImprimibleFadwa
+              titulo={voucherAnulacion.titulo}
+              empresa={empresaInfo}
+              sucursal={sucursalInfo}
+              meta={voucherAnulacion.meta}
+              filas={voucherAnulacion.filas}
+              firmas={voucherAnulacion.firmas}
+              testId="comprobante-anulacion"
+            />
+          </p>
+        )}
 
         <div className="pestanas pestanas-caja" role="tablist">
           {PESTANAS.map(([id, nombre]) => (
@@ -736,6 +813,7 @@ export default function Caja() {
                 onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
                 onQuitarLinea={quitarLineaCompleta}
                 onCancelar={cancelar}
+                onRevertirPago={puedeRevertirPago ? revertirPago : undefined}
                 onEnviar={enviarACocina}
                 onCobrarRapido={cobrarRapido}
                 onRefrescar={() => cargarCuenta(cuentaId)}

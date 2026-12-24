@@ -12,9 +12,12 @@ test('impresión: @page con nombre ticket/a4; default sin size 80mm', () => {
   assert.match(css, /@page\s+\{\s*margin:\s*10mm\s*;\s*\}/)
   assert.match(css, /@page\s+ticket\s*\{\s*size:\s*80mm\s+auto;\s*margin:\s*0\s*;\s*\}/)
   assert.match(css, /@page\s+a4\s*\{\s*size:\s*A4;\s*margin:\s*10mm\s*;\s*\}/)
+  assert.match(css, /@page\s+doc-a4\s*\{\s*size:\s*A4/)
+  assert.match(css, /@page\s+ticket-80\s*\{\s*size:\s*80mm\s+auto/)
   assert.match(css, /body\.imprime-comprobante\s+\.comprobante\s*\{[^}]*page:\s*ticket/s)
   assert.match(css, /body\.imprime-corte-ticket\s+\.corte-imprimible\s*\{[^}]*page:\s*ticket/s)
   assert.match(css, /body\.imprime-corte-a4\s+\.corte-imprimible\s*\{[^}]*page:\s*a4/s)
+  assert.match(css, /body\.imprime-doc-a4[\s\S]*page:\s*doc-a4/)
   // No debe quedar un @page global forzando 80 mm.
   assert.doesNotMatch(css, /@page\s*\{\s*size:\s*80mm/)
 })

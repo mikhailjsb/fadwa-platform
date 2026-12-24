@@ -406,3 +406,60 @@ class Inventario(Abastecimiento):
         return {"filas": filas, "total_clp": sum(valores, Decimal(0)),
                 "sin_precio": sum(1 for f in filas if f["decision"] != "rechazado" and f["valor_clp"] is None),
                 "pendientes": sum(1 for f in filas if f["decision"] is None)}
+
+
+    # ------------------------------------------------------------------ detalle para vales PDF
+    def detalle_baja(self, actor: Actor, empresa_id: str, baja_id: str) -> dict:
+        """Vale de merma / baja de inventario."""
+        fila = self.c.execute(
+            "SELECT b.id, b.sucursal_id, b.ubicacion_id, ub.nombre, b.insumo_id, i.nombre, i.unidad, "
+            "b.cantidad, b.tipo, b.motivo, b.actor, u.nombre, b.creado_en "
+            "FROM bajas_inventario b "
+            "JOIN insumos i ON i.empresa_id = b.empresa_id AND i.id = b.insumo_id "
+            "LEFT JOIN ubicaciones ub ON ub.empresa_id = b.empresa_id AND ub.sucursal_id = b.sucursal_id "
+            "AND ub.id = b.ubicacion_id "
+            "LEFT JOIN usuarios u ON u.id = b.actor "
+            "WHERE b.empresa_id = %s AND b.id = %s",
+            (empresa_id, baja_id),
+        ).fetchone()
+        if fila is None:
+            raise NoEncontrado("recurso no encontrado")
+        (bid, sid, ubi, ubi_nom, ins, nom, uni, cant, tipo, motivo, actor_id, actor_nom, creado) = fila
+        actor.exigir("ver", empresa_id, sid)
+        return {
+            "baja_id": bid, "sucursal_id": sid, "tipo": tipo,
+            "insumo_id": ins, "insumo": nom, "unidad": uni, "cantidad": cant,
+            "ubicacion": ubi_nom or ubi, "motivo": motivo,
+            "responsable": actor_nom or actor_id,
+            "creado_en": creado.isoformat() if creado else None,
+        }
+
+    def detalle_traslado(self, actor: Actor, empresa_id: str, traslado_id: str) -> dict:
+        """Vale de traslado bodega → cocina."""
+        fila = self.c.execute(
+            "SELECT t.id, t.sucursal_id, t.insumo_id, i.nombre, i.unidad, t.cantidad, "
+            "t.origen_id, uo.nombre, t.destino_id, ud.nombre, t.nota, t.excepcional, "
+            "t.actor, ua.nombre, t.creado_en, t.anula_a "
+            "FROM traslados_inventario t "
+            "JOIN insumos i ON i.empresa_id = t.empresa_id AND i.id = t.insumo_id "
+            "LEFT JOIN ubicaciones uo ON uo.empresa_id = t.empresa_id AND uo.sucursal_id = t.sucursal_id "
+            "AND uo.id = t.origen_id "
+            "LEFT JOIN ubicaciones ud ON ud.empresa_id = t.empresa_id AND ud.sucursal_id = t.sucursal_id "
+            "AND ud.id = t.destino_id "
+            "LEFT JOIN usuarios ua ON ua.id = t.actor "
+            "WHERE t.empresa_id = %s AND t.id = %s",
+            (empresa_id, traslado_id),
+        ).fetchone()
+        if fila is None:
+            raise NoEncontrado("recurso no encontrado")
+        (tid, sid, ins, nom, uni, cant, orig, orig_n, dest, dest_n, nota, exc,
+         actor_id, actor_nom, creado, anula) = fila
+        actor.exigir("ver", empresa_id, sid)
+        return {
+            "traslado_id": tid, "sucursal_id": sid,
+            "insumo_id": ins, "insumo": nom, "unidad": uni, "cantidad": cant,
+            "origen": orig_n or orig, "destino": dest_n or dest,
+            "nota": nota, "excepcional": bool(exc), "anula_a": anula,
+            "responsable": actor_nom or actor_id,
+            "creado_en": creado.isoformat() if creado else None,
+        }

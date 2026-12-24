@@ -14,6 +14,8 @@ import {
   decisionTicketTrasCobroOffline,
   desgloseIva,
   formatearRut,
+  normalizarRazonSocial,
+  timestampComprobante,
   origenDocumento,
 } from '../lib/pos_rapido.js'
 
@@ -162,6 +164,23 @@ test('formatearRut omite relleno e inválidos; formatea RUT chileno', () => {
   assert.equal(formatearRut('123'), '')
   assert.equal(formatearRut(''), '')
   assert.equal(formatearRut(null), '')
+})
+
+test('normalizarRazonSocial omite relleno Empresa pendiente', () => {
+  assert.equal(normalizarRazonSocial('Empresa pendiente de RUT'), 'Cafetería Fadwa')
+  assert.equal(normalizarRazonSocial('Cafetería Fadwa SpA'), 'Cafetería Fadwa SpA')
+  assert.equal(normalizarRazonSocial(''), 'Cafetería Fadwa')
+})
+
+test('timestampComprobante usa pago confirmado o apertura', () => {
+  assert.equal(timestampComprobante({
+    pagos: [
+      { estado: 'confirmado', revertido: false, confirmado_en: '2026-12-24T10:00:00-03:00' },
+      { estado: 'confirmado', revertido: false, confirmado_en: '2026-12-24T11:00:00-03:00' },
+    ],
+  }), '2026-12-24T11:00:00-03:00')
+  assert.equal(timestampComprobante({ abierta_en: '2026-12-24T09:00:00-03:00', pagos: [] }), '2026-12-24T09:00:00-03:00')
+  assert.equal(timestampComprobante(null), undefined)
 })
 
 test('origenDocumento', () => {
