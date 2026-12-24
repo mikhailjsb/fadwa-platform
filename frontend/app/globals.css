@@ -1091,3 +1091,49 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .ci-matriz-scroll .tabla tbody tr:hover td.ci-celda-rojo { background: color-mix(in srgb, var(--ci-rojo) 18%, var(--paper)); }
 .ci-matriz-scroll .tabla tbody tr:hover td.ci-celda-amarillo { background: color-mix(in srgb, var(--ci-amarillo) 20%, var(--paper)); }
 .ci-matriz-scroll .tabla tbody tr:hover td.ci-celda-verde { background: color-mix(in srgb, var(--ci-verde) 18%, var(--paper)); }
+
+/* Stock / recetas / mejor proveedor (Inteligencia Comercial) */
+.ci-badge-stock { margin-top: .35rem; cursor: default; }
+button.ci-badge-stock { cursor: pointer; font: inherit; }
+.ci-abastecimiento {
+  margin-top: 1.25rem;
+  border-left: 4px solid var(--teal);
+  background: linear-gradient(155deg, var(--paper), color-mix(in srgb, var(--teal-light) 55%, var(--paper)));
+  border-radius: 12px;
+  padding: .9rem 1rem;
+}
+.ci-abastecimiento h4 { margin-top: 0; }
+.ci-compra-lista .ci-compra-item { align-items: flex-start; gap: .75rem; }
+.ci-compra-cuerpo { flex: 1; min-width: 0; }
+.ci-chip-mejor {
+  border-color: color-mix(in srgb, var(--ci-verde) 45%, var(--line));
+  background: color-mix(in srgb, var(--ci-verde) 12%, #fff);
+  color: var(--ci-verde);
+  font-weight: 600;
+}
+.ci-barra-proveedores { margin: .45rem 0 .35rem; display: grid; gap: .3rem; }
+.ci-barra-prov-fila {
+  display: grid;
+  grid-template-columns: minmax(5rem, 7.5rem) 1fr auto;
+  gap: .4rem;
+  align-items: center;
+}
+.ci-barra-prov-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-barra-prov-track {
+  height: 8px;
+  border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+.ci-barra-prov-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 45%, var(--line));
+  transition: width .35s ease;
+}
+.ci-barra-prov-fill.mejor {
+  background: linear-gradient(90deg, var(--ci-verde), color-mix(in srgb, var(--teal) 70%, var(--ci-verde)));
+}
+@media (max-width: 560px) {
+  .ci-barra-prov-fila { grid-template-columns: 1fr; }
+}

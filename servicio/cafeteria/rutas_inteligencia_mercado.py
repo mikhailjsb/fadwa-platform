@@ -15,6 +15,7 @@ from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
 from .actividad_competencia import ActividadCompetencia
 from .ciclo_comercial import CicloComercial
 from .geo_competencia import GeoCompetencia
+from .inteligencia_abastecimiento import InteligenciaAbastecimiento
 from .inteligencia_mercado import InteligenciaMercado
 from .radar_comercial import RadarComercial
 from .rutas import _nucleo
@@ -579,6 +580,53 @@ def radar_guardar_lanzamiento(
             catalogo_id=datos.catalogo_id, producto=datos.producto,
             categoria=datos.categoria, precio_objetivo_clp=datos.precio_objetivo_clp,
             motivo=datos.motivo,
+        )
+
+
+class LineaOrdenPrep(_Estricto):
+    insumo_id: str = Field(min_length=1, max_length=80)
+    cantidad: float = Field(gt=0, le=1_000_000)
+    precio_unitario_clp: float | None = Field(default=None, ge=0, le=100_000_000)
+
+
+class PrepararOrdenCompra(_Estricto):
+    proveedor_id: str = Field(min_length=1, max_length=80)
+    lineas: list[LineaOrdenPrep] = Field(min_length=1, max_length=200)
+
+
+@router.get("/radar/abastecimiento")
+def radar_abastecimiento(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    dias_cobertura: StrictInt = Query(default=14, ge=7, le=30),
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+) -> dict:
+    """Qué comprar y mejor proveedor: stock/recetas cruzados con precios históricos."""
+    with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
+        return ia.panel_compra(actor, empresa, sucursal_id, dias_cobertura=dias_cobertura)
+
+
+@router.post("/radar/abastecimiento/preparar-orden")
+def radar_preparar_orden(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    datos: PrepararOrdenCompra = ...,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    """Crea borrador de orden de compra prellenado. No aprueba ni envía al proveedor."""
+    with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
+        lineas = [
+            {
+                "insumo_id": l.insumo_id,
+                "cantidad": l.cantidad,
+                "precio_unitario_clp": l.precio_unitario_clp,
+            }
+            for l in datos.lineas
+        ]
+        return ia.preparar_orden_compra(
+            actor, empresa, sucursal_id,
+            proveedor_id=datos.proveedor_id,
+            lineas=lineas,
+            clave=idempotency_key,
         )
 
 
