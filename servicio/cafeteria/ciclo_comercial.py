@@ -946,8 +946,8 @@ class CicloComercial(Nucleo):
             if not f.get("muestra") or f["muestra"] < 1:
                 continue
             propio = carta.get(f["producto_id"])
-            if not propio:
-                continue
+            if not propio or propio.get("tiene_tamanos"):
+                continue   # con tamaños no hay un único precio que comparar ni mover: el precio se decide por tamaño
             mediana = f["mediana_mercado_clp"]
             precio = f["precio_fadwa_clp"]
             costo = propio.get("costo_receta_clp")
@@ -1196,7 +1196,7 @@ class CicloComercial(Nucleo):
                     if cat and _plano(cat[0]) == clave_nom:
                         propio = carta.get(meta["producto_id"])
                         break
-            if not propio:
+            if not propio or propio.get("tiene_tamanos"):
                 continue
             costo = propio.get("costo_receta_clp")
             precio_promo = f.get("precio_clp")
@@ -1327,7 +1327,7 @@ class CicloComercial(Nucleo):
         # Caballos de batalla: se venden mucho y dejan poco → un escalón de precio, con sensibilidad de la demanda.
         propuestas = []
         for p in sorted(por_clase["caballo"], key=lambda x: -(prom - x["margen_clp"]) * int(x["unidades_vendidas"])):
-            if p["producto_id"] in con_ajuste_activo:
+            if p["producto_id"] in con_ajuste_activo or p.get("tiene_tamanos"):
                 continue                                     # ya hay una propuesta de precio basada en el mercado: no se duplica
             nuevo = escalon_menu(int(p["precio_clp"]))
             if nuevo is None:

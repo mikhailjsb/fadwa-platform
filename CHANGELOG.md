@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Agregado
+- **Margen por tamaño en el Radar y la ingeniería de menú** (#290): cada tamaño tiene su precio neto, su costo (su receta vigente; sin receta propia, la base) y su margen, y el producto pasa a ser el promedio de sus tamaños ponderado por lo vendido (partes iguales si aún no hay ventas). Antes usaban el precio y la receta base, que ya no son lo que se vende. Las propuestas de **precio** (mercado, promoción, caballo de batalla) se omiten en productos con tamaños, porque no hay un único precio que mover: se decide por tamaño. Los extras no entran todavía en el costo.
 - **Pantalla «Recetas y extras» en Bodega** (gerencia y administración; #291): define la receta de cada tamaño y crea o edita extras (precio, productos donde se ofrecen, suma o reemplazo de insumos) sin pasar por la API. Las cantidades van en la unidad del insumo; guardar lo mismo no crea otra revisión.
 - **Caja real conectada con el inventario por tamaño** (migración `0159`, reversible; **no se aplica en producción sin orden**). Antes el POS ignoraba el tamaño: un latte grande se cobraba al precio base y descontaba la misma receta que uno chico.
   - **Recetas por tamaño** (`receta_variante_lineas`, inmutable y numerada): lo que se descuenta del inventario al vender cada tamaño, en la unidad base del insumo (g, ml, u, porción). Cada línea usa la receta vigente cuando se creó, por el mostrador o por la web; un tamaño sin receta propia usa la receta base.
