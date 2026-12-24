@@ -121,6 +121,30 @@ class Nucleo:
             (total_delta, pagado_delta, estado, estado, empresa_id, cuenta_id),
         )
 
+    def _receta_de_unidad(self, empresa_id, unidad_id) -> list[tuple]:
+        """Receta que se descuenta de una unidad vendida, en la unidad base del insumo (g, ml, u o porción).
+
+        Si la línea eligió una variante (tamaño) con receta propia, la vigente cuando se creó la línea (inmutable y numerada); si no, la
+        receta base de la versión del producto que se vendió. Vale igual para el mostrador y para los pedidos web."""
+        fila = self.c.execute(
+            "SELECT l.producto_id, l.producto_version, l.variante_id, l.creado_en FROM unidades_consumo u "
+            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id WHERE u.empresa_id = %s AND u.id = %s",
+            (empresa_id, unidad_id)).fetchone()
+        if fila is None:
+            return []
+        producto_id, version, variante_id, creada = fila
+        if variante_id:
+            propia = self.c.execute(
+                "SELECT r.insumo_id, r.cantidad FROM receta_variante_lineas r WHERE r.empresa_id = %s AND r.producto_id = %s AND r.variante_id = %s "
+                "AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id "
+                "AND x.variante_id = r.variante_id AND x.definida_en <= %s) ORDER BY r.insumo_id",
+                (empresa_id, producto_id, variante_id, creada)).fetchall()
+            if propia:
+                return propia
+        return self.c.execute(
+            "SELECT insumo_id, cantidad FROM receta_lineas WHERE empresa_id = %s AND producto_id = %s AND version = %s ORDER BY insumo_id",
+            (empresa_id, producto_id, version)).fetchall()
+
     def _registrar_salida(self, actor: Actor, empresa_id, sucursal_id, unidad_id, causa, referencia) -> bool:
         """Salida definitiva de una unidad con todas sus líneas de receta. False si ya existía."""
         salida_id = _id("SAL")
@@ -131,16 +155,8 @@ class Nucleo:
         ).fetchone()
         if fila is None:
             return False
-        # Receta congelada: la de la versión del producto aplicada en la línea. Consumo por lote (FEFO),
-        # insumos en orden fijo para que dos salidas simultáneas bloqueen lotes en el mismo orden.
-        receta = self.c.execute(
-            "SELECT r.insumo_id, r.cantidad FROM unidades_consumo u "
-            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
-            "JOIN receta_lineas r ON r.empresa_id = l.empresa_id AND r.producto_id = l.producto_id AND r.version = l.producto_version "
-            "WHERE u.empresa_id = %s AND u.id = %s ORDER BY r.insumo_id",
-            (empresa_id, unidad_id),
-        ).fetchall()
-        for insumo_id, cantidad in receta:
+        # Receta congelada. Consumo por lote (FEFO), insumos en orden fijo para que dos salidas simultáneas bloqueen lotes en el mismo orden.
+        for insumo_id, cantidad in self._receta_de_unidad(empresa_id, unidad_id):
             lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, cantidad, causa, actor.usuario_id, salida_id=salida_id)
         return True
 
@@ -179,6 +195,51 @@ class Nucleo:
             self._auditar(actor, empresa_id, None, "publicar_producto", "producto", producto_id,
                           datos={"version": version, "precio_clp": precio_clp, "receta": receta})
         return {"producto_id": producto_id, "version": version}
+
+    def definir_receta_variante(self, actor: Actor, empresa_id: str, producto_id: str, variante_id: str,
+                                receta: dict[str, Decimal | str | int]) -> dict:
+        """Receta COMPLETA de una variante (tamaño): lo que se descuenta del inventario cada vez que se vende. Las cantidades van en la unidad
+        base del insumo (g, ml, u o porción). Es inmutable y numerada: cada línea de venta usa la vigente cuando se creó. Sin cambios, no crea otra."""
+        actor.exigir("publicar_producto", empresa_id, None)
+        if not receta:
+            raise TransicionInvalida("la receta de la variante necesita al menos un insumo")
+        cantidades: dict[str, Decimal] = {}
+        for insumo_id, cantidad in receta.items():
+            try:
+                valor = Decimal(str(cantidad))
+            except Exception:  # noqa: BLE001
+                raise TransicionInvalida(f"cantidad inválida para {insumo_id}") from None
+            if not valor.is_finite() or valor <= 0:
+                raise TransicionInvalida(f"la cantidad de {insumo_id} debe ser mayor que cero")
+            cantidades[insumo_id] = valor
+        with self.c.transaction():
+            if self.c.execute("SELECT 1 FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND id = %s AND activo",
+                              (empresa_id, producto_id, variante_id)).fetchone() is None:
+                raise NoEncontrado("variante no encontrada o inactiva")
+            faltan = [i for i in cantidades if self.c.execute("SELECT 1 FROM insumos WHERE empresa_id = %s AND id = %s", (empresa_id, i)).fetchone() is None]
+            if faltan:
+                raise TransicionInvalida("insumos que no existen: " + ", ".join(faltan[:5]))
+            self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"{producto_id}:{variante_id}"))
+            actual = self.receta_de_variante(actor, empresa_id, producto_id, variante_id)
+            if actual["receta"] and {k: Decimal(v) for k, v in actual["receta"].items()} == cantidades:
+                return {"producto_id": producto_id, "variante_id": variante_id, "rev": actual["rev"], "sin_cambio": True}
+            rev = (actual["rev"] or 0) + 1
+            for insumo_id, valor in cantidades.items():
+                self.c.execute(
+                    "INSERT INTO receta_variante_lineas (empresa_id, producto_id, variante_id, rev, insumo_id, cantidad, definida_por) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)", (empresa_id, producto_id, variante_id, rev, insumo_id, valor, actor.usuario_id))
+            self._auditar(actor, empresa_id, None, "definir_receta_variante", "producto", producto_id,
+                          datos={"variante_id": variante_id, "rev": rev, "receta": {k: str(v) for k, v in cantidades.items()}})
+        return {"producto_id": producto_id, "variante_id": variante_id, "rev": rev, "sin_cambio": False}
+
+    def receta_de_variante(self, actor: Actor, empresa_id: str, producto_id: str, variante_id: str) -> dict:
+        """Receta vigente de una variante: {rev, receta {insumo: cantidad}}; sin receta propia, rev None (usa la base del producto)."""
+        actor.exigir("ver", empresa_id, None)
+        filas = self.c.execute(
+            "SELECT insumo_id, cantidad, rev FROM receta_variante_lineas WHERE empresa_id = %s AND producto_id = %s AND variante_id = %s "
+            "AND rev = (SELECT max(rev) FROM receta_variante_lineas WHERE empresa_id = %s AND producto_id = %s AND variante_id = %s) ORDER BY insumo_id",
+            (empresa_id, producto_id, variante_id, empresa_id, producto_id, variante_id)).fetchall()
+        return {"rev": filas[0][2] if filas else None, "receta": {i: str(c) for i, c, _ in filas}}
 
     def cambiar_precio(self, actor: Actor, empresa_id: str, sucursal_id: str, producto_id: str, precio_clp: int,
                        motivo: str = "", *, clave: str | None = None) -> dict:
@@ -422,7 +483,7 @@ class Nucleo:
                     if cantidad <= 0:
                         raise TransicionInvalida("cantidad inválida")
                     fila = self.c.execute(
-                        "SELECT c.version, v.precio_clp, v.estacion FROM carta_sucursal c "
+                        "SELECT c.version, v.precio_clp, v.estacion, p.nombre FROM carta_sucursal c "
                         "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
                         "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id AND v.version = c.version "
                         "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.producto_id = %s AND c.disponible AND p.activo",
@@ -430,13 +491,25 @@ class Nucleo:
                     ).fetchone()
                     if fila is None:
                         raise TransicionInvalida(f"producto no disponible: {item['producto_id']}")
-                    version, precio, estacion = fila
+                    version, precio, estacion, nombre_producto = fila
+                    variantes = self.c.execute(
+                        "SELECT id, name, precio_clp FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND activo ORDER BY orden, id",
+                        (empresa_id, item["producto_id"])).fetchall()
+                    variante_id = item.get("variante_id") or None
+                    if variante_id is not None:
+                        elegida = next((v for v in variantes if v[0] == variante_id), None)
+                        if elegida is None:
+                            raise TransicionInvalida(f"variante no disponible: {variante_id}")
+                        precio = elegida[2]          # el precio es el del tamaño elegido, congelado en la línea
+                    elif variantes:
+                        raise TransicionInvalida(f"elige el tamaño de {nombre_producto}: " + ", ".join(f"{v[1]} (${v[2]})" for v in variantes))
                     linea_id = _id("LIN")
                     self.c.execute(
                         "INSERT INTO lineas_cuenta (empresa_id, id, sucursal_id, cuenta_id, producto_id, producto_version, "
-                        "precio_unitario_clp, cantidad, observacion, creado_por) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        "precio_unitario_clp, cantidad, observacion, creado_por, variante_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                         (empresa_id, linea_id, cuenta["sucursal_id"], cuenta_id, item["producto_id"], version, precio,
-                         cantidad, item.get("observacion", ""), actor.usuario_id),
+                         cantidad, item.get("observacion", ""), actor.usuario_id, variante_id),
                     )
                     for _ in range(cantidad):
                         unidad_id = _id("UC")
@@ -916,7 +989,13 @@ class Nucleo:
         ).fetchall()
         claves = ("producto_id", "nombre", "version", "precio_clp", "estacion", "disponible",
                   "categoria_id", "categoria", "categoria_orden", "orden")
-        return [dict(zip(claves, f)) for f in filas]
+        variantes: dict[str, list[dict]] = {}
+        for pid, vid, nombre, precio in self.c.execute(
+            "SELECT v.producto_id, v.id, v.name, v.precio_clp FROM producto_variantes v "
+            "JOIN carta_sucursal c ON c.empresa_id = v.empresa_id AND c.producto_id = v.producto_id AND c.sucursal_id = %s "
+            "WHERE v.empresa_id = %s AND v.activo ORDER BY v.producto_id, v.orden, v.id", (sucursal_id, empresa_id)).fetchall():
+            variantes.setdefault(pid, []).append({"variante_id": vid, "nombre": nombre, "precio_clp": precio})
+        return [{**dict(zip(claves, f)), "variantes": variantes.get(f[0], [])} for f in filas]
 
     def mesas(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         """Mesas con su cuenta abierta, si tiene. Las cuentas abiertas quedan visibles al cierre (RF-012)."""
@@ -942,9 +1021,10 @@ class Nucleo:
     def detalle_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str) -> dict:
         cuenta = self.ver_cuenta(actor, empresa_id, cuenta_id)
         unidades = self.c.execute(
-            "SELECT u.id, p.nombre, l.precio_unitario_clp, l.observacion, u.estacion, u.estado, l.id FROM unidades_consumo u "
+            "SELECT u.id, p.nombre || COALESCE(' · ' || pv.name, ''), l.precio_unitario_clp, l.observacion, u.estacion, u.estado, l.id FROM unidades_consumo u "
             "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "LEFT JOIN producto_variantes pv ON pv.empresa_id = l.empresa_id AND pv.producto_id = l.producto_id AND pv.id = l.variante_id "
             "WHERE u.empresa_id = %s AND u.cuenta_id = %s ORDER BY l.creado_en, u.id",
             (empresa_id, cuenta_id),
         ).fetchall()
@@ -971,11 +1051,12 @@ class Nucleo:
         """Pantalla de cocina o barra (KDS): unidades enviadas o preparadas, y cancelaciones recientes como aviso."""
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
-            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, p.nombre, l.observacion, u.estado, co.creado_en "
+            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, p.nombre || COALESCE(' · ' || pv.name, ''), l.observacion, u.estado, co.creado_en "
             "FROM unidades_consumo u "
             "JOIN cuentas c ON c.empresa_id = u.empresa_id AND c.id = u.cuenta_id "
             "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "LEFT JOIN producto_variantes pv ON pv.empresa_id = l.empresa_id AND pv.producto_id = l.producto_id AND pv.id = l.variante_id "
             "JOIN LATERAL (SELECT e.comanda_id FROM comanda_eventos e WHERE e.empresa_id = u.empresa_id AND e.unidad_id = u.id "
             "  AND e.evento = 'enviada' ORDER BY e.id DESC LIMIT 1) ult ON true "
             "JOIN comandas co ON co.empresa_id = u.empresa_id AND co.id = ult.comanda_id "

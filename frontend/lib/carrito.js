@@ -2,15 +2,38 @@
 // Funciones puras: el precio que vale es el que congela el servicio; aquí
 // solo se muestra una suma de referencia con los precios de la carta.
 
-export function agregar(carrito, producto) {
-  const i = carrito.findIndex((x) => x.producto_id === producto.producto_id)
-  if (i < 0) return [...carrito, { producto_id: producto.producto_id, nombre: producto.nombre, precio_clp: producto.precio_clp, cantidad: 1 }]
+/** Clave de una línea del carrito: un mismo producto en dos tamaños son dos líneas (cada una con su precio y su receta). */
+export function claveLinea(productoId, varianteId = null) {
+  return varianteId ? `${productoId}|${varianteId}` : productoId
+}
+
+function claveDe(x) {
+  return x.clave || claveLinea(x.producto_id, x.variante_id)
+}
+
+/** Agrega una unidad. Con `variante` ({variante_id, nombre, precio_clp}) la línea es la de ese tamaño, a su precio. */
+export function agregar(carrito, producto, variante = null) {
+  const clave = claveLinea(producto.producto_id, variante ? variante.variante_id : null)
+  const i = carrito.findIndex((x) => claveDe(x) === clave)
+  if (i < 0) {
+    return [...carrito, {
+      clave, producto_id: producto.producto_id, variante_id: variante ? variante.variante_id : null,
+      nombre: variante ? `${producto.nombre} · ${variante.nombre}` : producto.nombre,
+      precio_clp: variante ? variante.precio_clp : producto.precio_clp, cantidad: 1,
+    }]
+  }
   return carrito.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x))
 }
 
-export function quitar(carrito, productoId) {
+/** Suma una unidad a una línea que ya está en el carrito (el «+» de la lista del pedido). */
+export function sumarLinea(carrito, clave) {
+  return carrito.map((x) => (claveDe(x) === clave ? { ...x, cantidad: x.cantidad + 1 } : x))
+}
+
+/** Quita una unidad de una línea (por su clave; un producto sin tamaños usa su `producto_id`). */
+export function quitar(carrito, clave) {
   return carrito
-    .map((x) => (x.producto_id === productoId ? { ...x, cantidad: x.cantidad - 1 } : x))
+    .map((x) => (claveDe(x) === clave ? { ...x, cantidad: x.cantidad - 1 } : x))
     .filter((x) => x.cantidad > 0)
 }
 
@@ -18,15 +41,28 @@ export function totalReferencia(carrito) {
   return carrito.reduce((s, x) => s + x.precio_clp * x.cantidad, 0)
 }
 
-/** Cuerpo de POST /cafeteria/cuentas/{id}/lineas. */
+/** Cuerpo de POST /cafeteria/cuentas/{id}/lineas. Las líneas con tamaño llevan `variante_id`. */
 export function aItems(carrito) {
-  return carrito.map((x) => ({ producto_id: x.producto_id, cantidad: x.cantidad }))
+  return carrito.map((x) => (x.variante_id
+    ? { producto_id: x.producto_id, variante_id: x.variante_id, cantidad: x.cantidad }
+    : { producto_id: x.producto_id, cantidad: x.cantidad }))
 }
 
-/** Cantidad de un producto ya elegida en el carrito (0 si no está). */
+/** Unidades de un producto en el carrito, sumando todos sus tamaños (0 si no está). */
 export function cantidadEnCarrito(carrito, productoId) {
-  const linea = carrito.find((x) => x.producto_id === productoId)
+  return carrito.filter((x) => x.producto_id === productoId).reduce((s, x) => s + x.cantidad, 0)
+}
+
+/** Unidades de un tamaño concreto de un producto. */
+export function cantidadEnCarritoVariante(carrito, productoId, varianteId) {
+  const linea = carrito.find((x) => claveDe(x) === claveLinea(productoId, varianteId))
   return linea ? linea.cantidad : 0
+}
+
+/** Precio «desde» de un producto con tamaños (el menor); null si no tiene. */
+export function precioDesde(producto) {
+  const v = (producto && producto.variantes) || []
+  return v.length ? Math.min(...v.map((x) => x.precio_clp)) : null
 }
 
 /** Quita tildes para buscar «sand» y encontrar «Sándwich». */
