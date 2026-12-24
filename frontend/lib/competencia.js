@@ -520,3 +520,30 @@ export function resumenPulsoAudiencia(pulso) {
   return temas.length ? `${base} · temas: ${temas.join(', ')}` : base
 }
 
+/** Chips de competidor + precio para huecos de surtido (nunca un conteo frío solo). */
+export function chipsCompetidoresSurtido(lista = []) {
+  return (lista || [])
+    .filter((c) => c && c.nombre && c.precio_clp != null)
+    .map((c) => ({
+      competidor_id: c.competidor_id,
+      etiqueta: `${c.nombre} ${pesos(c.precio_clp)}`,
+      nombre: c.nombre,
+      precio_clp: c.precio_clp,
+      distancia_m: c.distancia_m,
+    }))
+}
+
+export function textoPenetracionSurtido(pct) {
+  if (pct == null || Number.isNaN(Number(pct))) return 'Sin dato de penetración'
+  const n = Number(pct)
+  return `${String(n).replace('.', ',')} % del barrio lo ofrece`
+}
+
+export function textoHuecoSurtido(fila) {
+  if (!fila) return ''
+  const chips = chipsCompetidoresSurtido(fila.competidores)
+  if (chips.length) return chips.map((c) => c.etiqueta).join(' · ')
+  const n = fila.competidores_con_producto
+  return n ? `Lo ofrecen ${n} competidores (sin detalle de precio aún)` : 'Sin competidores con precio'
+}
+

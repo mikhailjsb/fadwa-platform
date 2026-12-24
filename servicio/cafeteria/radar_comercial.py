@@ -996,6 +996,30 @@ class RadarComercial(Nucleo):
             ),
         }
 
+    def _geo_competidores_por_id(self, empresa_id: str, sucursal_id: str) -> dict[str, dict]:
+        """Mapa competidor_id → {nombre, distancia_m, minutos_caminata, lat/lon} desde la sucursal."""
+        from .geo_competencia import GeoCompetencia, haversine_m, minutos_caminata
+        geo = GeoCompetencia(self.c)
+        try:
+            ancla = geo.ancla_sucursal(empresa_id, sucursal_id)
+        except Exception:  # noqa: BLE001
+            return {}
+        out: dict[str, dict] = {}
+        for c in geo._competidores_con_geo(empresa_id):
+            dist = None
+            if c["latitud"] is not None and c["longitud"] is not None:
+                dist = haversine_m(ancla["latitud"], ancla["longitud"], c["latitud"], c["longitud"])
+            out[c["competidor_id"]] = {
+                "competidor_id": c["competidor_id"],
+                "nombre": c["nombre"],
+                "direccion": c.get("direccion"),
+                "latitud": c["latitud"],
+                "longitud": c["longitud"],
+                "distancia_m": int(round(dist)) if dist is not None else None,
+                "minutos_caminata": minutos_caminata(dist),
+            }
+        return out
+
     def surtido(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
         actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
         self.asegurar_catalogo_base(empresa_id)
@@ -1005,6 +1029,16 @@ class RadarComercial(Nucleo):
         for meta in emp.values():
             claves_carta.add(_plano(meta["producto_nombre"]))
         mercado = self._ultimos_precios_mercado(empresa_id)
+        geo_por_id = self._geo_competidores_por_id(empresa_id, sucursal_id)
+        nombres_comp = {
+            r[0]: r[1]
+            for r in self.c.execute(
+                "SELECT id, nombre FROM mi_competidores WHERE empresa_id = %s AND COALESCE(activo, true)",
+                (empresa_id,),
+            ).fetchall()
+        }
+        total_activos = max(1, len(nombres_comp))
+        temp = temporada_de()
         cats = {
             r[0]: {"nombre": r[1], "categoria": r[2]}
             for r in self.c.execute(
@@ -1019,15 +1053,60 @@ class RadarComercial(Nucleo):
                 continue
             if _plano(info["nombre"]) in claves_carta or cid in emp:
                 continue
+            # Un precio por competidor (el más reciente ya viene en _ultimos_precios_mercado).
+            por_comp: dict[str, dict] = {}
+            for p in precios:
+                pid = p["competidor_id"]
+                if pid not in por_comp or (p.get("observado_en") or "") > (por_comp[pid].get("observado_en") or ""):
+                    por_comp[pid] = p
+            lista_comp = []
+            for pid, p in por_comp.items():
+                g = geo_por_id.get(pid) or {}
+                lista_comp.append({
+                    "competidor_id": pid,
+                    "nombre": g.get("nombre") or nombres_comp.get(pid) or "Competidor",
+                    "precio_clp": p["precio_clp"],
+                    "distancia_m": g.get("distancia_m"),
+                    "minutos_caminata": g.get("minutos_caminata"),
+                    "direccion": g.get("direccion"),
+                })
+            lista_comp.sort(key=lambda x: (
+                x["distancia_m"] is None, x["distancia_m"] or 10**9, x["nombre"].casefold(),
+            ))
+            n_comp = len(lista_comp)
+            penetracion = round(n_comp * 100 / total_activos, 1)
+            cat = info["categoria"] or "Sin categoría"
+            pri = prioridad_estacional_categoria(cat, temp)
+            etiqueta = {
+                "alta": f"Oportunidad de temporada ({ETIQUETA_TEMPORADA[temp]})",
+                "media": f"Relevante en {ETIQUETA_TEMPORADA[temp]}",
+                "baja": "Hueco estable (baja urgencia estacional)",
+            }.get(pri, "Hueco de surtido")
             ausentes.append({
-                "catalogo_id": cid, "producto": info["nombre"], "categoria": info["categoria"],
-                "competidores_con_producto": len({p["competidor_id"] for p in precios}),
-                "mediana_mercado_clp": _mediana([p["precio_clp"] for p in precios]),
+                "catalogo_id": cid, "producto": info["nombre"], "categoria": cat,
+                "competidores_con_producto": n_comp,
+                "competidores": lista_comp,
+                "penetracion_pct": penetracion,
+                "penetracion_barrio": penetracion,
+                "prioridad_estacional": pri,
+                "etiqueta_oportunidad": etiqueta,
+                "temporada": temp,
+                "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
+                "mediana_mercado_clp": _mediana([c["precio_clp"] for c in lista_comp]),
                 "muestra": len(precios),
             })
         ausentes.sort(key=lambda a: (-a["competidores_con_producto"], a["producto"].casefold()))
-        return {"filas": ausentes, "modifica_precios": False,
-                "nota": "Productos canónicos vistos en competidores y ausentes en la carta de Fadwa."}
+        return {
+            "filas": ausentes,
+            "total_competidores_activos": total_activos,
+            "temporada_actual": temp,
+            "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
+            "modifica_precios": False,
+            "nota": (
+                "Huecos: productos que venden competidores y Fadwa aún no tiene. "
+                "Cada fila lista quién lo ofrece y a qué precio, ordenados por cercanía."
+            ),
+        }
 
     def historial_competidor(
         self, actor: Actor, empresa_id: str, competidor_id: str, *, producto: str | None = None, limite: int = 200,
@@ -1360,11 +1439,23 @@ class RadarComercial(Nucleo):
                 precios = [p["precio_clp"] for p in mercado.get(hueco.get("catalogo_id") or "", [])]
             est = _resumen_mercado(precios)
             ment = menciones.get((hueco.get("producto") or "").casefold(), 0)
+            comps_detalle = list(hueco.get("competidores") or [])
+            if cercanos:
+                cercanos_detalle = [c for c in comps_detalle if c.get("competidor_id") in cercanos]
+                if cercanos_detalle:
+                    comps_detalle = cercanos_detalle
+            nombres_chip = ", ".join(
+                f"{c['nombre']} ${int(c['precio_clp']):,}".replace(",", ".")
+                for c in comps_detalle[:6]
+            )
             lanzamientos.append({
                 "catalogo_id": hueco.get("catalogo_id"),
                 "producto": hueco.get("producto"),
                 "categoria": cat,
                 "competidores_con_producto": n_comp,
+                "competidores": comps_detalle,
+                "penetracion_pct": hueco.get("penetracion_pct"),
+                "etiqueta_oportunidad": hueco.get("etiqueta_oportunidad"),
                 "competidores_cercanos_con_dato": len(precios),
                 "precio_objetivo": {
                     "q1_clp": est["q1"], "mediana_clp": est["mediana"], "q3_clp": est["q3"],
@@ -1373,7 +1464,7 @@ class RadarComercial(Nucleo):
                 "prioridad_estacional": pri,
                 "menciones_osint": ment,
                 "motivo": (
-                    f"Lo ofrecen {n_comp} competidores"
+                    (f"Lo ofrecen: {nombres_chip}" if nombres_chip else f"Lo ofrecen {n_comp} competidores")
                     + (f" (dato de {len(precios)} cercanos)" if precios else "")
                     + f"; afinidad {pri} en {ETIQUETA_TEMPORADA[temp]}"
                     + (f"; {ment} menciones OSINT recientes" if ment else "")
