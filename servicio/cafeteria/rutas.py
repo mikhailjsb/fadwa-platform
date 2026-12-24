@@ -275,12 +275,31 @@ def detalle(cuenta_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depe
 
 @router.get("/yo")
 def yo(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    """Ámbitos del usuario para que la pantalla ofrezca solo sus sucursales y estaciones."""
+    """Ámbitos del usuario para que la pantalla ofrezca solo sus sucursales y estaciones.
+
+    Incluye empresa (razón social y RUT) y localidad de cada sucursal para membretes de
+    comprobantes y cortes; campos aditivos, retrocompatibles con clientes previos.
+    """
     with _nucleo(sesion, conexion) as (n, actor, empresa):
+        emp = conexion.execute(
+            "SELECT id, rut, razon_social FROM empresas WHERE id = %s", (empresa,),
+        ).fetchone()
         sucursales = conexion.execute(
-            "SELECT id, nombre FROM sucursales WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre", (empresa,)
+            "SELECT id, nombre, localidad FROM sucursales WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre",
+            (empresa,),
         ).fetchall()
-        visibles = [{"sucursal_id": s, "nombre": nom} for s, nom in sucursales
-                    if any(m.empresa_id == empresa and m.sucursal_id in (None, s) for m in actor.membresias)]
-        return {"usuario": sesion.nombre, "roles": sorted({m.rol for m in actor.membresias if m.empresa_id == empresa}),
-                "sucursales": visibles}
+        visibles = [
+            {"sucursal_id": s, "nombre": nom, "localidad": loc}
+            for s, nom, loc in sucursales
+            if any(m.empresa_id == empresa and m.sucursal_id in (None, s) for m in actor.membresias)
+        ]
+        return {
+            "usuario": sesion.nombre,
+            "roles": sorted({m.rol for m in actor.membresias if m.empresa_id == empresa}),
+            "sucursales": visibles,
+            "empresa": {
+                "id": emp[0] if emp else empresa,
+                "rut": emp[1] if emp else None,
+                "razon_social": emp[2] if emp else None,
+            },
+        }

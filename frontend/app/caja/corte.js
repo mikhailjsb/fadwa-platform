@@ -5,16 +5,21 @@ import { api, urlApi } from '../../lib/api.js'
 import { etiquetaDiferencia, imprimirCorte, MEDIOS_CORTE } from '../../lib/corte.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { useAmbito } from '../../lib/ambito.js'
+import { CorteImprimibleFadwa } from './membrete_fadwa.js'
 
 const BASE = '/cafeteria/caja'
 
 /** Panel de Corte X (parcial) y Corte Z (cierre) con vista imprimible 80 mm / A4. */
 export function PanelCortes({ sucursal, turnoId, estadoTurno, roles }) {
+  const { ambito } = useAmbito()
   const [corte, setCorte] = useState(null)
   const [aviso, setAviso] = useState('')
   const [formato, setFormato] = useState('ticket')
   const [cargando, setCargando] = useState(false)
   const veFinanzas = roles.some((r) => ['administracion', 'finanzas', 'gerencia', 'auditoria', 'caja'].includes(r))
+  const empresa = ambito?.empresa || null
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
 
   const cargar = useCallback(async (tipo) => {
     if (!turnoId) return
@@ -72,13 +77,27 @@ export function PanelCortes({ sucursal, turnoId, estadoTurno, roles }) {
         )}
       </div>
       {aviso && <p className="alerta chico" role="alert">{aviso}</p>}
-      {corte && <VistaCorte corte={corte} />}
+      {corte && <VistaCorte corte={corte} empresa={empresa} sucursalInfo={sucursalInfo} />}
     </section>
   )
 }
 
-function VistaCorte({ corte }) {
+function VistaCorte({ corte, empresa, sucursalInfo }) {
   const medio = corte.por_medio_clp || {}
+  const filasImpresion = [
+    ['Fondo inicial', pesos(corte.fondo_inicial_clp)],
+    ...MEDIOS_CORTE.map(([k, n]) => [n, pesos(medio[k] || 0)]),
+    ['Ingresos', pesos(corte.ingresos_clp)],
+    ['Egresos', pesos(corte.egresos_clp)],
+    ['Retiros', pesos(corte.retiros_clp)],
+    ['Ventas', String(corte.cantidad_ventas)],
+    ['Ticket promedio', pesos(corte.ticket_promedio_clp)],
+    ['Anulaciones', pesos(corte.anulaciones_devoluciones_clp)],
+    ['Total ventas', pesos(corte.total_ventas_clp)],
+    ['Efectivo esperado', pesos(corte.efectivo_esperado_clp)],
+    ['Efectivo contado', corte.efectivo_contado_clp == null ? '—' : pesos(corte.efectivo_contado_clp)],
+    ['Arqueo', etiquetaDiferencia(corte.diferencia_arqueo_clp)],
+  ]
   return (
     <div className="corte-caja" data-testid="vista-corte">
       <div className="corte-pantalla">
@@ -109,32 +128,12 @@ function VistaCorte({ corte }) {
         </table></div>
       </div>
 
-      <div className="corte-imprimible solo-imprimir" aria-hidden="true">
-        <h2 style={{ textAlign: 'center', margin: 0 }}>Cafetería Fadwa</h2>
-        <p style={{ textAlign: 'center', margin: '.2rem 0' }}><strong>{corte.etiqueta}</strong></p>
-        <p className="chico" style={{ textAlign: 'center' }}>
-          {corte.fecha_negocio} · {corte.caja} · {corte.abierto_por}
-        </p>
-        <table className="tabla-corte">
-          <tbody>
-            <tr><td>Fondo inicial</td><td>{pesos(corte.fondo_inicial_clp)}</td></tr>
-            {MEDIOS_CORTE.map(([k, n]) => (
-              <tr key={k}><td>{n}</td><td>{pesos(medio[k] || 0)}</td></tr>
-            ))}
-            <tr><td>Ingresos</td><td>{pesos(corte.ingresos_clp)}</td></tr>
-            <tr><td>Egresos</td><td>{pesos(corte.egresos_clp)}</td></tr>
-            <tr><td>Retiros</td><td>{pesos(corte.retiros_clp)}</td></tr>
-            <tr><td>Ventas</td><td>{corte.cantidad_ventas}</td></tr>
-            <tr><td>Ticket promedio</td><td>{pesos(corte.ticket_promedio_clp)}</td></tr>
-            <tr><td>Anulaciones</td><td>{pesos(corte.anulaciones_devoluciones_clp)}</td></tr>
-            <tr><td><strong>Total ventas</strong></td><td><strong>{pesos(corte.total_ventas_clp)}</strong></td></tr>
-            <tr><td>Efectivo esperado</td><td>{pesos(corte.efectivo_esperado_clp)}</td></tr>
-            <tr><td>Efectivo contado</td><td>{corte.efectivo_contado_clp == null ? '—' : pesos(corte.efectivo_contado_clp)}</td></tr>
-            <tr><td>Arqueo</td><td>{etiquetaDiferencia(corte.diferencia_arqueo_clp)}</td></tr>
-          </tbody>
-        </table>
-        <p className="chico" style={{ textAlign: 'center', marginTop: '.6rem' }}>Documento interno · no tributario</p>
-      </div>
+      <CorteImprimibleFadwa
+        corte={corte}
+        empresa={empresa}
+        sucursal={sucursalInfo}
+        filas={filasImpresion}
+      />
     </div>
   )
 }
