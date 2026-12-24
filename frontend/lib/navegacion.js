@@ -95,6 +95,7 @@ export const SECCIONES_GESTION = [
     id: 'finanzas',
     nombre: 'Finanzas',
     pestanas: [
+      ['cierre', 'Cierre de caja y propinas'],
       ['pasarelas', 'Pasarelas de pago'],
       ['financiamiento', 'Financiamiento', { simulacion: true }],
       ['tesoreria', 'Getnet y DTE', { simulacion: true }],

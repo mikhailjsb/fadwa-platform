@@ -964,3 +964,13 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   text-align: center; font-size: .72rem; margin: .55rem 0 0; color: var(--brown);
 }
 .comprobante-gracias { font-family: var(--serif), Georgia, serif; font-weight: 600; }
+
+/* Cierre de caja: el documento solo se ve al imprimir, en el papel que configure la plantilla (térmica 80/58 mm o A4). */
+.cierre-imprimible { display: none; }
+@media print {
+  body.imprime-cierre * { visibility: hidden; }
+  body.imprime-cierre .cierre-imprimible, body.imprime-cierre .cierre-imprimible * { visibility: visible; }
+  body.imprime-cierre .cierre-imprimible { display: block; position: absolute; left: 0; top: 0; color: #000; font-family: monospace; }
+  body.imprime-cierre .cierre-copia { page-break-after: always; padding: 2mm; }
+  body.imprime-cierre .cierre-copia hr { border: 0; border-top: 1px dashed #000; margin: 1.5mm 0; }
+}
