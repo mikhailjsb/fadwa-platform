@@ -19,6 +19,7 @@ import { ListaSemanal } from './lista.js'
 import { Pedir, SolicitudesPorAprobar } from './solicitudes.js'
 import { ConfigReposicion, Encargos, PedidosRecibidos, Sugerencia } from './reposicion.js'
 import { Descongelacion } from './descongelacion.js'
+import { Recetas } from './recetas.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
@@ -43,6 +44,7 @@ export default function Bodega() {
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
   const administra = !!ambito && ambito.roles.includes('administracion')
+  const defineRecetas = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const compras = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
   const pide = !!ambito && ['bodega', 'produccion', 'administracion'].some((r) => ambito.roles.includes(r))
   const configura = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
@@ -112,6 +114,7 @@ export default function Bodega() {
   }
 
   const pestanasPlanas = [
+    ...(defineRecetas ? [['recetas', 'Recetas y extras']] : []),
     ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'], ['recibir', 'Recibir mercadería'], ['contar', 'Contar'], ['temperaturas', 'Temperaturas'],
     ...(descongela ? [['descongelacion', 'Descongelación']] : []),
     ['reportes', 'Reportes'],
@@ -184,6 +187,7 @@ export default function Bodega() {
         {existencias !== null && pestana === 'contar' && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {pestana === 'temperaturas' && <Temperaturas sucursal={sucursal} ejecutar={ejecutar}
           nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre} />}
+        {existencias !== null && pestana === 'recetas' && defineRecetas && <Recetas sucursal={sucursal} insumos={existencias} />}
         {existencias !== null && pestana === 'descongelacion' && descongela && (
           <Descongelacion sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />
         )}
