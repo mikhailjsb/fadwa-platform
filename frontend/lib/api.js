@@ -13,9 +13,10 @@ export function urlApi(ruta) {
 const pendientes = new ClavesPendientes()
 
 /** ocurrido: hora ISO en que se hizo la acción, si se guardó sin conexión y se envía después (RF-062, ADR-0018). */
-export async function api(ruta, { metodo = 'GET', cuerpo, clave, ocurrido } = {}) {
+export async function api(ruta, { metodo = 'GET', cuerpo, clave, ocurrido, multipart = false } = {}) {
   const cabeceras = {}
-  if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json'
+  // Con FormData el navegador pone el boundary; no forzar application/json.
+  if (cuerpo !== undefined && !multipart) cabeceras['Content-Type'] = 'application/json'
   if (clave) cabeceras['Idempotency-Key'] = clave
   if (ocurrido) cabeceras['X-Ocurrido-En'] = ocurrido
   let respuesta
@@ -23,7 +24,7 @@ export async function api(ruta, { metodo = 'GET', cuerpo, clave, ocurrido } = {}
     respuesta = await fetch(BASE + ruta, {
       method: metodo,
       headers: cabeceras,
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+      body: cuerpo === undefined ? undefined : (multipart ? cuerpo : JSON.stringify(cuerpo)),
       credentials: 'include',
       cache: 'no-store',
     })
@@ -31,7 +32,8 @@ export async function api(ruta, { metodo = 'GET', cuerpo, clave, ocurrido } = {}
     throw new ApiCaida('sin conexión con el sistema')
   }
   // El proxy (Vercel → Railway) responde 502-504 cuando el servicio no está alcanzable: es caída, no rechazo.
-  if ([502, 503, 504].includes(respuesta.status)) throw new ApiCaida(`servicio no alcanzable (${respuesta.status})`)
+  // En lectura de documentos un 502 con JSON legible (visión fallida) no es caída de red.
+  if ([502, 503, 504].includes(respuesta.status) && !multipart) throw new ApiCaida(`servicio no alcanzable (${respuesta.status})`)
   const texto = await respuesta.text()
   let datos = {}
   try {
@@ -39,7 +41,17 @@ export async function api(ruta, { metodo = 'GET', cuerpo, clave, ocurrido } = {}
   } catch {
     datos = { detail: texto }
   }
+  if ([502, 503, 504].includes(respuesta.status) && multipart && !(datos && (datos.aviso || datos.error || datos.detail))) {
+    throw new ApiCaida(`servicio no alcanzable (${respuesta.status})`)
+  }
   return { estado: respuesta.status, datos }
+}
+
+/** Sube un archivo multipart (`archivo`) a una ruta POST del servicio. */
+export async function subirArchivo(ruta, archivo) {
+  const cuerpo = new FormData()
+  cuerpo.append('archivo', archivo)
+  return api(ruta, { metodo: 'POST', cuerpo, multipart: true })
 }
 
 /** Mutación idempotente: reintentar la misma intención reusa su clave. */

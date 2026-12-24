@@ -108,6 +108,39 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .aviso { padding: .7rem 1rem; border-radius: 10px; margin-bottom: 1rem; }
 .aviso.error { background: #f6e4e1; color: var(--danger); }
 .aviso.ok { background: var(--teal-light); color: var(--teal); }
+
+/* Escaneo de documentos en bodega (recibir / contar) */
+.escanear-documento {
+  background: linear-gradient(155deg, var(--paper) 0%, #fbf6ea 55%, var(--teal-light) 140%);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--teal);
+  border-radius: 14px;
+  padding: 1.1rem 1.25rem;
+  display: grid;
+  gap: .75rem;
+  margin-bottom: 1rem;
+}
+.escanear-documento h3 { margin: 0; color: var(--brown); }
+.escanear-zona {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .75rem;
+  padding: .85rem 1rem; border: 1.5px dashed var(--gold); border-radius: 12px; background: var(--cream);
+}
+.escanear-zona input[type="file"] { max-width: 22rem; }
+.badge-confianza {
+  display: inline-flex; align-items: center; gap: .25rem;
+  font-size: .78rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px; border: 1px solid transparent;
+}
+.confianza-alta { background: var(--teal-light); color: var(--teal); border-color: #b7d4d0; }
+.confianza-media { background: #f7efd8; color: #8a6a20; border-color: #e2d2a4; }
+.confianza-baja { background: #f8e8e5; color: var(--danger); border-color: #e2b8b1; }
+.badge-timbre {
+  display: inline-flex; align-items: center; gap: .3rem;
+  background: var(--teal-light); color: var(--teal); border: 1px solid #b7d4d0;
+  border-radius: 999px; padding: .2rem .65rem; font-size: .8rem; font-weight: 600;
+}
+.resumen-documento { display: grid; gap: .35rem; padding: .65rem .75rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+.resumen-documento .fila-meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.texto-documento { color: var(--muted); font-size: .85rem; margin: .15rem 0 0; }
 .cabecera-cuenta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .35rem 1rem; min-width: 0; }
 .cabecera-cuenta h2, .cabecera-cuenta .total { min-width: 0; overflow-wrap: anywhere; }
 .total { font-family: var(--serif), serif; font-size: 1.6rem; font-weight: 600; }

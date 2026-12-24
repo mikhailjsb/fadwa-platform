@@ -9,11 +9,12 @@ import io
 from datetime import timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 
 from ..rutas import comun
+from . import lectura_documentos as lectura
 from . import lotes
 from .documentos_pdf import cargar_identidad, formato_pesos
 from .exportaciones import respuesta_tabla
@@ -110,6 +111,44 @@ def movimientos(sucursal_id: str, desde: str | None = Query(default=None), hasta
 def diferencias(sucursal_id: str, anio: int, mes: int, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
         return _diferencias(a, actor, empresa, sucursal_id, anio, mes)
+
+
+@router.post("/{sucursal_id}/leer-conteo")
+async def leer_conteo_foto(
+    sucursal_id: str,
+    archivo: UploadFile = File(...),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+):
+    """Lee una foto/PDF de hoja de conteo y sugiere cantidades por insumo.
+
+    No registra el conteo: solo prellena la pantalla para validar y guardar.
+    """
+    with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
+        actor.exigir("registrar_conteo", empresa, sucursal_id)
+        a.inventario(actor, empresa, sucursal_id)  # valida sucursal en el ámbito
+        insumos = lectura.catalogo_insumos(a.c, empresa)
+        # Permisos y sucursal antes de cargar el archivo en memoria.
+        tope = lectura.MAX_ARCHIVO
+        contenido = await archivo.read(tope + 1)
+        if len(contenido) > tope:
+            raise HTTPException(status_code=413, detail="El archivo es demasiado grande (máximo 15 MB).")
+        try:
+            return lectura.leer_conteo(contenido, archivo.content_type, archivo.filename, insumos)
+        except lectura.DocumentoIlegible as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except lectura.LecturaVisionFallida as error:
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "vision_disponible": True,
+                    "aviso": str(error),
+                    "error": str(error),
+                    "filas": [],
+                    "sin_coincidencia": [],
+                    "alertas": [str(error)],
+                },
+            )
 
 
 @router.post("/{sucursal_id}/traslados")

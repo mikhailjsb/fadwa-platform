@@ -1,9 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, accion, ApiCaida } from '../../lib/api.js'
+import { api, accion, ApiCaida, subirArchivo } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea, resumenEntrada, tieneDetalles } from '../../lib/bodega.js'
+import {
+  avisoVencimiento, cantidad, claseConfianza, cuerpoLinea, enUbicacion, etiquetaConfianza, etiquetaUnidad,
+  factorValido, filtrarExistencias, lineaVacia, lineasDePedido, prellenarConteoDesdeFoto,
+  prellenarRecepcionDesdeDocumento, problemasLinea, resumenEntrada, tieneDetalles,
+} from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { AYUDA_BODEGA, grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
@@ -338,7 +342,11 @@ function Recibir({ sucursal, insumos, ejecutar }) {
   const [guardados, setGuardados] = useState({})
   const [lineas, setLineas] = useState([lineaVacia()])
   const [ocupado, setOcupado] = useState(false)
+  const [leyendo, setLeyendo] = useState(false)
+  const [resumenDoc, setResumenDoc] = useState(null)
+  const [avisoEscaneo, setAvisoEscaneo] = useState('')
   const borrador = useRef(crypto.randomUUID()) // una recepción = una intención, aunque se reintente
+  const inputDoc = useRef(null)
 
   useEffect(() => {
     if (!sucursal) return
@@ -369,6 +377,36 @@ function Recibir({ sucursal, insumos, ejecutar }) {
     setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, [campo]: valor } : l)))
   }
 
+  async function escanearDocumento(archivo) {
+    if (!archivo || !sucursal) return
+    setLeyendo(true)
+    setAvisoEscaneo('')
+    try {
+      const r = await subirArchivo(`${BASE}/${sucursal}/leer-documento`, archivo)
+      if (r.estado !== 200 && r.estado !== 502) {
+        setAvisoEscaneo(typeof r.datos?.detail === 'string' ? r.datos.detail : 'No se pudo leer el documento.')
+        return
+      }
+      const prep = prellenarRecepcionDesdeDocumento(r.datos)
+      setResumenDoc(prep.resumen)
+      if (prep.proveedor_id) setProveedor(prep.proveedor_id)
+      if (prep.guia) setGuia(prep.guia)
+      setOrden('')
+      setPedido('')
+      setLineas(prep.lineas)
+      if (r.datos?.aviso || !r.datos?.vision_disponible) {
+        setAvisoEscaneo(r.datos.aviso || 'Lectura por visión no configurada en este entorno; puedes subir el XML del SII o completar manualmente')
+      } else if (r.datos?.error) {
+        setAvisoEscaneo(r.datos.error)
+      }
+    } catch (e) {
+      setAvisoEscaneo(e instanceof ApiCaida ? 'Sin conexión con el sistema.' : 'No se pudo leer el documento.')
+    } finally {
+      setLeyendo(false)
+      if (inputDoc.current) inputDoc.current.value = ''
+    }
+  }
+
   const problemas = lineas.flatMap((l, i) => problemasLinea(l).map((p) => `Línea ${i + 1}: ${p}`))
   if (!proveedor) problemas.unshift('Elige el proveedor.')
   const recibibles = ordenes.filter((o) => o.estado !== 'borrador')
@@ -380,7 +418,7 @@ function Recibir({ sucursal, insumos, ejecutar }) {
       'Recepción registrada. Lo conforme quedó en el lugar donde se guardó; lo rechazado no entró.')
     if (ok) {
       borrador.current = crypto.randomUUID()
-      setLineas([lineaVacia()]); setOrden(''); setPedido(''); setGuia('')
+      setLineas([lineaVacia()]); setOrden(''); setPedido(''); setGuia(''); setResumenDoc(null); setAvisoEscaneo('')
       api(`${BASE}/${sucursal}/pedidos-por-recibir`).then((r) => r.estado === 200 && setPedidos(r.datos)).catch(() => {})
       api(`${BASE}/${sucursal}/ordenes`).then((r) => r.estado === 200 && setOrdenes(r.datos)).catch(() => {})
     }
@@ -391,10 +429,47 @@ function Recibir({ sucursal, insumos, ejecutar }) {
   return (
     <section className="panel bloque">
       <h2>Recibir una compra</h2>
-      <p className="chico">Anota lo que llegó físicamente, una línea por producto. Lo que entra queda en la bodega; la factura se registra aparte y no suma inventario.</p>
+      <div className="escanear-documento" data-testid="escanear-documento">
+        <h3>Escanear factura, guía o XML</h3>
+        <p className="chico">Toma una foto, sube el PDF o el XML del SII. La plataforma lee el timbre y las líneas, y te deja el formulario listo para validar.</p>
+        <div className="escanear-zona">
+          <input
+            ref={inputDoc}
+            type="file"
+            accept="image/*,application/pdf,.xml,text/xml,application/xml"
+            capture="environment"
+            disabled={leyendo}
+            data-testid="input-escanear-documento"
+            onChange={(e) => escanearDocumento(e.target.files?.[0])}
+          />
+          <button type="button" className="primario" disabled={leyendo} onClick={() => inputDoc.current?.click()}>
+            {leyendo ? 'Leyendo documento con visión…' : 'Tomar foto / Subir PDF o XML'}
+          </button>
+        </div>
+        {leyendo && <p className="chico" role="status">Leyendo documento con visión…</p>}
+        {avisoEscaneo && <p className="alerta chico" data-testid="aviso-escanear">{avisoEscaneo}</p>}
+        {resumenDoc && (
+          <div className="resumen-documento" data-testid="resumen-documento">
+            <div className="fila-meta">
+              <strong>{resumenDoc.emisor || 'Documento detectado'}</strong>
+              {resumenDoc.rut && <span className="chico">{resumenDoc.rut}</span>}
+              {resumenDoc.timbre_verificado && <span className="badge-timbre">Timbre SII verificado</span>}
+            </div>
+            <div className="fila-meta chico">
+              {resumenDoc.folio && <span>Folio/guía {resumenDoc.folio}</span>}
+              {resumenDoc.fecha && <span>{resumenDoc.fecha}</span>}
+              {resumenDoc.total != null && <span>Total ${Number(resumenDoc.total).toLocaleString('es-CL')}</span>}
+            </div>
+            {resumenDoc.alertas?.length > 0 && (
+              <ul className="chico alerta">{resumenDoc.alertas.map((a) => <li key={a}>{a}</li>)}</ul>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="chico">Ajusta a mano si hace falta. Lo que entra queda en la bodega; la factura se registra aparte y no suma inventario.</p>
       <div className="campos">
         <label>1. ¿Quién lo entregó?
-          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden} style={{ minWidth: '16rem' }}>
+          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden} style={{ minWidth: '16rem' }} data-testid="proveedor-recepcion">
             <option value="">Elegir proveedor…</option>
             {proveedores.map((p) => <option key={p.proveedor_id} value={p.proveedor_id}>{p.razon_social}</option>)}
           </select>
@@ -409,7 +484,7 @@ function Recibir({ sucursal, insumos, ejecutar }) {
             </select>
           </label>
         )}
-        <label>N.º de guía de despacho (opcional)<input value={guia} onChange={(e) => setGuia(e.target.value)} /></label>
+        <label>N.º de guía de despacho (opcional)<input value={guia} onChange={(e) => setGuia(e.target.value)} data-testid="guia-recepcion" /></label>
       </div>
       <h3 style={{ marginTop: '1rem' }}>2. ¿Qué llegó?</h3>
       {lineas.map((l, i) => {
@@ -417,12 +492,27 @@ function Recibir({ sucursal, insumos, ejecutar }) {
         const u = ins ? (etiquetaUnidad(ins.unidad) || 'u') : ''
         const r = ins ? resumenEntrada(l, ins.unidad) : null
         return (
-          <fieldset key={i} className="panel" style={{ border: '1px dashed var(--line)' }}>
+          <fieldset key={i} className="panel" style={{ border: '1px dashed var(--line)' }} data-testid={`linea-recepcion-${i}`}>
+            {(l.descripcion_documento || l.confianza) && (
+              <div className="fila" style={{ marginBottom: '.4rem', alignItems: 'center' }}>
+                {l.descripcion_documento && <p className="texto-documento">En el documento: {l.descripcion_documento}{l.nota_manuscrita ? ` · nota: ${l.nota_manuscrita}` : ''}</p>}
+                {l.confianza && (
+                  <span className={`badge-confianza ${claseConfianza(l.confianza)}`} data-testid={`confianza-${i}`}>
+                    {etiquetaConfianza(l.confianza)}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="campos">
               <label>Producto
                 <select value={l.insumo_id} onChange={(e) => cambiar(i, 'insumo_id', e.target.value)}>
                   <option value="">Elegir…</option>
-                  {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre}</option>)}
+                  {(l.candidatos || []).map((c) => (
+                    <option key={`c-${c.insumo_id}`} value={c.insumo_id}>{c.nombre} (sugerido)</option>
+                  ))}
+                  {insumos.filter((x) => !(l.candidatos || []).some((c) => c.insumo_id === x.insumo_id)).map((x) => (
+                    <option key={x.insumo_id} value={x.insumo_id}>{x.nombre}</option>
+                  ))}
                 </select>
               </label>
               <label>Cuántos llegaron (cajas, bolsas, unidades)<input inputMode="decimal" value={l.recibida} onChange={(e) => cambiar(i, 'recibida', e.target.value)} placeholder="Ej. 2" /></label>
@@ -465,22 +555,115 @@ function Contar({ sucursal, insumos, ejecutar }) {
   const [causa, setCausa] = useState('conteo de cierre')
   const lugares = (insumos[0] && insumos[0].ubicaciones) || []
   const [donde, setDonde] = useState('')
+  const [leyendo, setLeyendo] = useState(false)
+  const [propuestas, setPropuestas] = useState([])
+  const [sinMatch, setSinMatch] = useState([])
+  const [avisoEscaneo, setAvisoEscaneo] = useState('')
+  const inputConteo = useRef(null)
   useEffect(() => { if (!donde && lugares.length) setDonde((lugares.find((u) => u.tipo === 'almacen' && u.principal) || lugares[0]).ubicacion_id) }, [lugares, donde])
   const elegidoInsumo = insumos.find((x) => x.insumo_id === insumo)
   const intento = useRef(crypto.randomUUID())
   const valido = donde && insumo && fisica !== '' && Number(fisica.replace(',', '.')) >= 0 && causa.trim()
+
+  async function escanearConteo(archivo) {
+    if (!archivo || !sucursal) return
+    setLeyendo(true)
+    setAvisoEscaneo('')
+    try {
+      const r = await subirArchivo(`/cafeteria/inventario/${sucursal}/leer-conteo`, archivo)
+      if (r.estado !== 200 && r.estado !== 502) {
+        setAvisoEscaneo(typeof r.datos?.detail === 'string' ? r.datos.detail : 'No se pudo leer la hoja de conteo.')
+        return
+      }
+      const prep = prellenarConteoDesdeFoto(r.datos)
+      setPropuestas(prep.listas)
+      setSinMatch(prep.sin_coincidencia)
+      if (prep.aviso || !prep.vision_disponible) {
+        setAvisoEscaneo(prep.aviso || 'Lectura por visión no configurada en este entorno; puedes completar el conteo a mano')
+      } else if (r.datos?.error) {
+        setAvisoEscaneo(r.datos.error)
+      }
+      const primera = prep.listas[0]
+      if (primera) {
+        setInsumo(primera.insumo_id)
+        setFisica(primera.cantidad)
+      }
+    } catch (e) {
+      setAvisoEscaneo(e instanceof ApiCaida ? 'Sin conexión con el sistema.' : 'No se pudo leer la hoja de conteo.')
+    } finally {
+      setLeyendo(false)
+      if (inputConteo.current) inputConteo.current.value = ''
+    }
+  }
 
   async function registrar() {
     const ok = await ejecutar(`conteo:${intento.current}`, `${BASE}/${sucursal}/conteos`,
       { insumo_id: insumo, ubicacion_id: donde, cantidad_fisica: Number(fisica.replace(',', '.')), causa: causa.trim() },
       (d) => (Number(d.diferencia) === 0 ? 'Conteo registrado: coincide con el sistema.'
         : `Conteo registrado con diferencia de ${Number(d.diferencia)}. Administración revisará el ajuste.`))
-    if (ok) { intento.current = crypto.randomUUID(); setFisica('') }
+    if (ok) {
+      intento.current = crypto.randomUUID()
+      setFisica('')
+      setPropuestas((ps) => ps.filter((p) => p.insumo_id !== insumo))
+    }
+  }
+
+  async function registrarPropuesta(fila) {
+    if (!donde || !fila.insumo_id || fila.cantidad === '') return
+    const ok = await ejecutar(`conteo:${fila.insumo_id}:${intento.current}`, `${BASE}/${sucursal}/conteos`,
+      { insumo_id: fila.insumo_id, ubicacion_id: donde, cantidad_fisica: Number(String(fila.cantidad).replace(',', '.')), causa: causa.trim() || 'conteo desde foto' },
+      (d) => (Number(d.diferencia) === 0 ? `Conteo de ${fila.insumo_nombre || fila.insumo_id}: coincide.`
+        : `Conteo de ${fila.insumo_nombre || fila.insumo_id} con diferencia ${Number(d.diferencia)}.`))
+    if (ok) {
+      intento.current = crypto.randomUUID()
+      setPropuestas((ps) => ps.filter((p) => p.insumo_id !== fila.insumo_id))
+    }
   }
 
   return (
     <section className="panel bloque">
       <h2>Contar stock</h2>
+      <div className="escanear-documento" data-testid="escanear-conteo">
+        <h3>Cargar foto de hoja de conteo</h3>
+        <p className="chico">Sube la foto o el PDF de la planilla; se prellenan las cantidades con coincidencia alta o media para que las revises.</p>
+        <div className="escanear-zona">
+          <input
+            ref={inputConteo}
+            type="file"
+            accept="image/*,application/pdf"
+            capture="environment"
+            disabled={leyendo}
+            data-testid="input-escanear-conteo"
+            onChange={(e) => escanearConteo(e.target.files?.[0])}
+          />
+          <button type="button" className="primario" disabled={leyendo} onClick={() => inputConteo.current?.click()}>
+            {leyendo ? 'Leyendo hoja…' : 'Tomar foto / Subir PDF'}
+          </button>
+        </div>
+        {avisoEscaneo && <p className="alerta chico" data-testid="aviso-conteo">{avisoEscaneo}</p>}
+        {propuestas.length > 0 && (
+          <ul className="lista" data-testid="propuestas-conteo">
+            {propuestas.map((p) => (
+              <li key={p.insumo_id}>
+                <span>
+                  {p.insumo_nombre || p.insumo_id}: {p.cantidad}{p.unidad ? ` ${p.unidad}` : ''}
+                  <span className={`badge-confianza ${claseConfianza(p.confianza)}`} style={{ marginLeft: '.4rem' }}>{etiquetaConfianza(p.confianza)}</span>
+                  {p.descripcion_documento && <div className="texto-documento">En la hoja: {p.descripcion_documento}</div>}
+                </span>
+                <button type="button" className="primario" disabled={!donde} onClick={() => registrarPropuesta(p)}>Guardar</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {sinMatch.length > 0 && (
+          <div data-testid="sin-coincidencia-conteo">
+            <p className="chico">Sin coincidencia clara (elige a mano):</p>
+            <ul className="chico">{sinMatch.map((s) => (
+              <li key={s.descripcion_documento}>{s.descripcion_documento}{s.cantidad !== '' ? `: ${s.cantidad}` : ''}</li>
+            ))}</ul>
+          </div>
+        )}
+      </div>
       <p className="chico">Cuenta lo que hay a la vista, sin mirar el sistema. Bodega y cocina se cuentan por separado. Si no coincide, queda la diferencia para que administración la revise; nadie más ajusta el inventario.</p>
       <div className="campos">
         <label>1. ¿Dónde estás contando?
