@@ -50,6 +50,9 @@ def test_torta_de_10_descongelar_3_conserva_7_congeladas_3_asignadas_y_no_crea_s
     assert (r["porciones"], r["congeladas"], r["asignadas_aptas"], r["stock_creado"], r["modo"]) == (3, 7, 3, 0, "simulado")
     (e,) = des.estado(actor(c, "u-prod"), EMP, sucursal, "torta")
     assert (e["saldo"], e["congeladas"], e["asignadas_aptas"], e["asignadas_vencidas"], e["apto"]) == (10, 7, 3, 0, True)
+    # La pantalla necesita ver las porciones ya descongeladas para cerrarlas como usadas o descartadas.
+    assert e["estado_lote"] == "disponible"
+    assert [(d["porciones"], d["modo"], d["vencida"]) for d in e["descongelaciones"]] == [(3, "simulado", False)]
     # No crea stock: el kardex y el saldo no cambian.
     assert c.execute("SELECT count(*) FROM movimientos_kardex WHERE lote_id = %s", (lote,)).fetchone()[0] == movimientos
     assert saldo(c, sucursal, "torta") == 10

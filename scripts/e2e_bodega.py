@@ -71,7 +71,7 @@ def hay_pestana(page, nombre: str) -> bool:
 
 
 # Vistas que, para algunos roles, son la única de su grupo: el grupo no muestra subpestañas y basta con abrirlo.
-GRUPO_UNICO = {"Pedir": "Compras", "Temperaturas": "Control sanitario"}
+GRUPO_UNICO = {"Pedir": "Compras", "Temperaturas": "Control sanitario", "Descongelación": "Recetas y producción"}
 
 
 def pestana(page, nombre: str) -> None:

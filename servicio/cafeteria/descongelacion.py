@@ -79,7 +79,12 @@ class Descongelacion(Abastecimiento):
         elif limite is not None and ahora >= _fin_del_dia(limite):
             motivo = "lote vencido"
         saldo_int = int(Decimal(saldo))
-        return {"lote_id": lote_id, "sucursal_id": sucursal_id, "insumo_id": insumo_id, "condicion": condicion,
+        # Las porciones ya descongeladas y sin cerrar (vigentes o vencidas): la pantalla las muestra para marcarlas usadas o descartadas.
+        vigentes = [{"id": i, "porciones": p, "modo": m, "vence_en": v.isoformat(), "vencida": v <= ahora}
+                    for i, p, m, v in self.c.execute(
+                        "SELECT id, porciones, modo, vence_en FROM descongelaciones WHERE empresa_id = %s AND lote_id = %s "
+                        "AND estado = 'asignada' ORDER BY vence_en", (empresa_id, lote_id)).fetchall()]
+        return {"descongelaciones": vigentes, "estado_lote": estado, "lote_id": lote_id, "sucursal_id": sucursal_id, "insumo_id": insumo_id, "condicion": condicion,
                 "fecha_limite": limite.isoformat() if limite else None, "apto": motivo is None, "motivo_no_apto": motivo,
                 "saldo": saldo_int, "congeladas": max(0, saldo_int - aptas - vencidas),
                 "asignadas_aptas": aptas, "asignadas_vencidas": vencidas}
