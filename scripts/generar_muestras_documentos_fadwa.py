@@ -18,6 +18,12 @@ sys.path.insert(0, str(ROOT))
 
 from servicio.cafeteria.documentos_pdf import IdentidadDocumento, documento_corte_pdf, documento_tabla_pdf
 from servicio.cafeteria.exportaciones import planilla_xlsx
+from servicio.cafeteria.vouchers import (
+    pdf_credito_factura,
+    pdf_credito_guia,
+    pdf_orden_compra,
+    pdf_recepcion,
+)
 
 OUT = Path("/opt/cursor/artifacts/documentos-fadwa")
 OUT.mkdir(parents=True, exist_ok=True)
@@ -212,6 +218,80 @@ def main() -> None:
                 encoding="utf-8",
             )
         print("LibreOffice no disponible: metadatos openpyxl escritos")
+
+    # 7) Vouchers nuevos: recepción, OC, guía/factura crédito
+    recepcion = {
+        "recepcion_id": "REC-DEMO",
+        "creado_en": "2026-12-24T10:15:00-03:00",
+        "proveedor": "Distribuidora Norte SpA",
+        "proveedor_rut": "76.000.009-7",
+        "guia_o_documento": "G-4521",
+        "orden_id": "OC-DEMO",
+        "responsable": "Ana Bodega",
+        "lineas": [
+            {
+                "insumo": "Café Árabe", "pedido": 10, "recibido": 10, "rechazado": 0,
+                "lote": "L-24", "vencimiento": "2027-06-01", "destino": "Bodega",
+                "costo_unitario_clp": 4200, "subtotal_clp": 42000,
+            },
+            {
+                "insumo": "Champiñón", "pedido": 5, "recibido": 4, "rechazado": 1,
+                "motivo": "golpeado", "lote": "L-25", "vencimiento": "2027-01-15",
+                "destino": "Cocina", "costo_unitario_clp": 1800, "subtotal_clp": 7200,
+            },
+        ],
+        "total_clp": 49200,
+    }
+    pdf_rec = pdf_recepcion(recepcion, identidad=IDENTIDAD, con_costos=True)
+    (OUT / "recepcion.pdf").write_bytes(pdf_rec.body)
+    pdf_a_png(pdf_rec.body, "recepcion")
+
+    orden = {
+        "orden_id": "OC-DEMO", "estado": "aprobada",
+        "creada_en": "2026-12-20T09:00:00-03:00",
+        "proveedor": "Distribuidora Norte SpA", "proveedor_rut": "76.000.009-7",
+        "contacto": "+56 9 1111 2222", "sucursal_nombre": "Salón Centro",
+        "localidad": "Chillán", "creado_por": "Luis", "aprobado_por": "Gerencia",
+        "lineas": [
+            {"insumo": "Café Árabe", "cantidad": 10, "unidad": "kg",
+             "precio_estimado_clp": 4200, "subtotal_clp": 42000},
+            {"insumo": "Aliños", "cantidad": 5, "unidad": "kg",
+             "precio_estimado_clp": 900, "subtotal_clp": 4500},
+        ],
+        "total_estimado_clp": 46500,
+    }
+    pdf_oc = pdf_orden_compra(orden, identidad=IDENTIDAD)
+    (OUT / "orden_compra.pdf").write_bytes(pdf_oc.body)
+    pdf_a_png(pdf_oc.body, "orden_compra")
+
+    guia = {
+        "folio": "SIM-G-1", "emitida_en": "24/12/2026 12:00 CLT",
+        "emisor": {"razon_social": "Cafetería Fadwa SpA", "rut": "76.123.456-7"},
+        "receptor": {"razon_social": "Empresa Cliente SpA", "rut": "76.111.111-1"},
+        "sucursal_nombre": "Salón Centro", "localidad": "Chillán",
+        "lineas": [
+            {"producto": "Espresso", "cantidad": 10, "precio_unitario_clp": 2200, "subtotal_clp": 22000},
+            {"producto": "Pie de limón", "cantidad": 4, "precio_unitario_clp": 3300, "subtotal_clp": 13200},
+        ],
+        "total_clp": 35200,
+        "leyenda": "DOCUMENTO SIMULADO: sin validez tributaria (emisión real pendiente). No es un documento del SII.",
+    }
+    pdf_g = pdf_credito_guia(guia, identidad=IDENTIDAD)
+    (OUT / "guia_credito.pdf").write_bytes(pdf_g.body)
+    pdf_a_png(pdf_g.body, "guia_credito")
+
+    fac = {
+        "folio": "SIM-FM-202612", "periodo": "2026-12", "estado": "emitida",
+        "emisor": guia["emisor"], "receptor": guia["receptor"],
+        "sucursal_nombre": "Salón Centro", "localidad": "Chillán",
+        "guias": [{"guia_id": "G1", "folio": "SIM-G-1", "monto_clp": 35200}],
+        "total_clp": 35200, "abonado_clp": 0, "saldo_clp": 35200,
+        "vence_en": "2027-01-23", "cobranza": "pendiente",
+        "leyenda": guia["leyenda"],
+    }
+    pdf_f = pdf_credito_factura(fac, identidad=IDENTIDAD)
+    (OUT / "factura_credito.pdf").write_bytes(pdf_f.body)
+    pdf_a_png(pdf_f.body, "factura_credito")
 
     print("Artefactos en", OUT)
     for p in sorted(OUT.iterdir()):

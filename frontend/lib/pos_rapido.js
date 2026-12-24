@@ -159,6 +159,16 @@ export function desgloseIva(totalClp) {
 }
 
 /**
+ * Omite razón social de relleno («Empresa pendiente…»); fallback a Cafetería Fadwa.
+ * Alineado con `normalizar_razon_social` del motor PDF.
+ */
+export function normalizarRazonSocial(razon) {
+  const r = String(razon || '').trim()
+  if (!r || r.toLowerCase().startsWith('empresa pendiente')) return 'Cafetería Fadwa'
+  return r
+}
+
+/**
  * RUT chileno legible: `76.000.009-7`.
  * Devuelve '' si es relleno de migración (`pendiente-…`, `sintetico-…`) o no cumple
  * formato chileno (7–8 dígitos + DV 0-9/K), para omitir la línea en el membrete.
@@ -176,10 +186,18 @@ export function formatearRut(rut) {
   return `${conPuntos}-${dv}`
 }
 
-/** Fecha/hora de documento en Chile: `24/12/2026 · 10:06 CLT`. */
-export function fechaHoraDocumento(cuando = new Date()) {
-  const d = cuando instanceof Date ? cuando : new Date(cuando)
-  if (Number.isNaN(d.getTime())) return ''
+/**
+ * Fecha/hora de documento en Chile: `24/12/2026 · 10:06 CLT`.
+ * Si `cuando` es inválido o falta, usa la hora actual (solo como fallback).
+ */
+export function fechaHoraDocumento(cuando) {
+  let d
+  if (cuando === undefined || cuando === null || cuando === '') {
+    d = new Date()
+  } else {
+    d = cuando instanceof Date ? cuando : new Date(cuando)
+  }
+  if (Number.isNaN(d.getTime())) d = new Date()
   const partes = Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', {
       timeZone: 'America/Santiago',
@@ -189,6 +207,21 @@ export function fechaHoraDocumento(cuando = new Date()) {
   )
   const hora = partes.hour === '24' ? '00' : partes.hour
   return `${partes.day}/${partes.month}/${partes.year} · ${hora}:${partes.minute} CLT`
+}
+
+/**
+ * Timestamp real del cobro/venta para el comprobante: último pago confirmado,
+ * luego abierta_en / cobrado_en / emitido_en del detalle; si nada, undefined
+ * (fechaHoraDocumento usará el instante actual solo como fallback).
+ */
+export function timestampComprobante(detalle) {
+  if (!detalle) return undefined
+  const pagos = (detalle.pagos || []).filter((p) => !p.revertido && p.estado === 'confirmado')
+  for (let i = pagos.length - 1; i >= 0; i -= 1) {
+    const t = pagos[i].confirmado_en || pagos[i].creado_en || pagos[i].registrado_en
+    if (t) return t
+  }
+  return detalle.cobrado_en || detalle.liquidada_en || detalle.abierta_en || detalle.emitido_en || undefined
 }
 
 /** Origen legible para el membrete del comprobante. */

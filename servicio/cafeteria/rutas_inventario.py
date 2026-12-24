@@ -245,6 +245,22 @@ def configurar_guardado(insumo_id: str, datos: Guardado, sesion=Depends(comun.re
         return a.configurar_guardado(actor, empresa, insumo_id, datos.guardado)
 
 
+@router.get("/bajas/{baja_id}/pdf")
+def baja_pdf(baja_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> Response:
+    from .vouchers import pdf_baja
+    with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
+        detalle = a.detalle_baja(actor, empresa, baja_id)
+        identidad = _identidad(conexion, empresa, detalle.get("sucursal_id"), sesion, actor)
+    return pdf_baja(detalle, identidad=identidad)
+
+
+@router.get("/traslados/{traslado_id}/pdf")
+def traslado_pdf(traslado_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> Response:
+    from .vouchers import pdf_traslado
+    with _nucleo(sesion, conexion, Inventario) as (a, actor, empresa):
+        detalle = a.detalle_traslado(actor, empresa, traslado_id)
+        identidad = _identidad(conexion, empresa, detalle.get("sucursal_id"), sesion, actor)
+    return pdf_traslado(detalle, identidad=identidad)
 
 
 def _identidad(conexion, empresa, sucursal_id, sesion, actor):

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  lineasComprobante, pagosComprobante, puedeImprimir, resumenFiscalComprobante, AVISO_COMPROBANTE,
+  lineasComprobante, pagosComprobante, puedeImprimir, resumenFiscalComprobante,
+  AVISO_COMPROBANTE, AVISO_CUADRATURA,
 } from '../lib/comprobante.js'
 
 const detalle = {
@@ -50,4 +51,5 @@ test('resumenFiscalComprobante: neto + IVA incluido = total', () => {
   assert.equal(r.total_clp, 10300)
   assert.equal(r.neto_clp + r.iva_clp, 10300)
   assert.ok(AVISO_COMPROBANTE.includes('No válido como boleta'))
+  assert.ok(AVISO_CUADRATURA.includes('cuadratura de caja'))
 })

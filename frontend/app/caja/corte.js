@@ -98,6 +98,7 @@ function VistaCorte({ corte, empresa, sucursalInfo }) {
     ['Efectivo contado', corte.efectivo_contado_clp == null ? '—' : pesos(corte.efectivo_contado_clp)],
     ['Arqueo', etiquetaDiferencia(corte.diferencia_arqueo_clp)],
   ]
+  // N.º turno / apertura / cierre / firmas viven en CorteImprimibleFadwa (sin duplicar abierto_por).
   return (
     <div className="corte-caja" data-testid="vista-corte">
       <div className="corte-pantalla">

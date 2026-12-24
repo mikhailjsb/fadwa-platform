@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, accion, ApiCaida, subirArchivo } from '../../lib/api.js'
+import { api, accion, ApiCaida, subirArchivo, urlApi } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import {
   avisoVencimiento, cantidad, claseConfianza, cuerpoLinea, enUbicacion, etiquetaConfianza, etiquetaUnidad,
@@ -104,7 +104,7 @@ export default function Bodega() {
   // Al cambiar de vista se vuelve a leer el inventario: otra persona (o administración) pudo moverlo mientras esta pantalla estaba abierta.
   useEffect(() => { if (urlLeida.current) cargar() }, [pestana, cargar])
 
-  /** Ejecuta una acción, muestra el resultado y recarga. Devuelve true si el servicio la aceptó. */
+  /** Ejecuta una acción, muestra el resultado y recarga. Devuelve los datos si el servicio la aceptó. */
   async function ejecutar(intencion, ruta, cuerpo, exito) {
     let r
     try {
@@ -118,7 +118,7 @@ export default function Bodega() {
     if (r.estado === 200) {
       const t = typeof exito === 'function' ? exito(r.datos) : exito
       setAviso(typeof t === 'string' ? { tipo: 'ok', texto: t } : t) // un resultado puede ser una alerta
-      return true
+      return r.datos || true
     }
     setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
     return false
@@ -345,6 +345,7 @@ function Recibir({ sucursal, insumos, ejecutar }) {
   const [leyendo, setLeyendo] = useState(false)
   const [resumenDoc, setResumenDoc] = useState(null)
   const [avisoEscaneo, setAvisoEscaneo] = useState('')
+  const [ultimaRecepcionId, setUltimaRecepcionId] = useState('')
   const borrador = useRef(crypto.randomUUID()) // una recepción = una intención, aunque se reintente
   const inputDoc = useRef(null)
 
@@ -413,10 +414,11 @@ function Recibir({ sucursal, insumos, ejecutar }) {
 
   async function registrar() {
     setOcupado(true)
-    const ok = await ejecutar(`recepcion:${borrador.current}`, `${BASE}/${sucursal}/recepciones`,
+    const datos = await ejecutar(`recepcion:${borrador.current}`, `${BASE}/${sucursal}/recepciones`,
       { proveedor_id: proveedor, orden_id: orden || null, pedido_id: pedido || null, guia: guia || null, lineas: lineas.map(cuerpoLinea) },
       'Recepción registrada. Lo conforme quedó en el lugar donde se guardó; lo rechazado no entró.')
-    if (ok) {
+    if (datos) {
+      if (datos.recepcion_id) setUltimaRecepcionId(datos.recepcion_id)
       borrador.current = crypto.randomUUID()
       setLineas([lineaVacia()]); setOrden(''); setPedido(''); setGuia(''); setResumenDoc(null); setAvisoEscaneo('')
       api(`${BASE}/${sucursal}/pedidos-por-recibir`).then((r) => r.estado === 200 && setPedidos(r.datos)).catch(() => {})
@@ -429,6 +431,14 @@ function Recibir({ sucursal, insumos, ejecutar }) {
   return (
     <section className="panel bloque">
       <h2>Recibir una compra</h2>
+      {ultimaRecepcionId && (
+        <p className="chico" data-testid="pdf-recepcion">
+          <a className="boton" href={urlApi(`${BASE}/${sucursal}/recepciones/${ultimaRecepcionId}/pdf`)} download>
+            Imprimir / PDF comprobante
+          </a>
+          {' '}de la última recepción registrada.
+        </p>
+      )}
       <div className="escanear-documento" data-testid="escanear-documento">
         <h3>Escanear factura, guía o XML</h3>
         <p className="chico">Toma una foto, sube el PDF o el XML del SII. La plataforma lee el timbre y las líneas, y te deja el formulario listo para validar.</p>
