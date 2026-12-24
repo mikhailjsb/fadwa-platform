@@ -21,6 +21,7 @@ export function PanelCierre({ sucursal, puedeEditar }) {
       <h2>Cierre de caja</h2>
       <p className="chico">Qué ítems tiene el cierre, cómo se imprime cada documento y cuánto corresponde de propinas. Lo que cambies aquí rige desde el próximo cierre.</p>
       {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
+      <Titulares sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
       <Conceptos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
       <Documentos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
       <Propinas sucursal={sucursal} />
@@ -31,6 +32,116 @@ export function PanelCierre({ sucursal, puedeEditar }) {
 async function guardar(ruta, cuerpo) {
   const r = await api(ruta, { metodo: 'PUT', cuerpo })
   return r.estado === 200 ? { ok: true, datos: r.datos } : { ok: false, texto: mensajeError(r.estado, r.datos) }
+}
+
+function Titulares({ sucursal, puedeEditar, avisar }) {
+  const [datos, setDatos] = useState({ titulares: [], productos: [] })
+  const [filtro, setFiltro] = useState('')
+  const [nuevo, setNuevo] = useState({ nombre: '', tipo: 'tercero', afecta_iva: true, documento: '' })
+  const hoy = new Date()
+  const [mes, setMes] = useState(`${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`)
+  const [titularLiq, setTitularLiq] = useState('')
+  const [liq, setLiq] = useState(null)
+  const cargar = useCallback(async () => {
+    const r = await api(`${BASE}/${sucursal}/titulares?todos=true`).catch(() => null)
+    if (r && r.estado === 200) setDatos(r.datos)
+  }, [sucursal])
+  useEffect(() => { cargar() }, [cargar])
+  const terceros = datos.titulares.filter((t) => t.tipo === 'tercero')
+  useEffect(() => { if (!titularLiq && terceros.length) setTitularLiq(terceros[0].titular_id) }, [terceros, titularLiq])
+  useEffect(() => {
+    if (!titularLiq) return
+    api(`${BASE}/${sucursal}/terceros?titular_id=${titularLiq}&mes=${mes}`).then((r) => setLiq(r.estado === 200 ? r.datos : null)).catch(() => setLiq(null))
+  }, [sucursal, titularLiq, mes])
+  const poner = (id, parche) => setDatos((d) => ({ ...d, titulares: d.titulares.map((t) => (t.titular_id === id ? { ...t, ...parche } : t)) }))
+
+  async function enviar(t) {
+    const r = await guardar(`${BASE}/titulares/${t.titular_id}`, { nombre: t.nombre, afecta_iva: t.afecta_iva, documento: t.documento || null, activo: t.activo })
+    avisar(r.ok ? { tipo: 'ok', texto: `«${t.nombre}» guardado.` } : { tipo: 'error', texto: r.texto })
+    if (r.ok) cargar()
+  }
+  async function crear(e) {
+    e.preventDefault()
+    const id = nuevo.nombre.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40)
+    const r = await guardar(`${BASE}/titulares/${id}`, { nombre: nuevo.nombre, tipo: nuevo.tipo, afecta_iva: nuevo.afecta_iva, documento: nuevo.documento || null })
+    avisar(r.ok ? { tipo: 'ok', texto: `Titular «${nuevo.nombre}» creado.` } : { tipo: 'error', texto: r.texto })
+    if (r.ok) { setNuevo({ nombre: '', tipo: 'tercero', afecta_iva: true, documento: '' }); cargar() }
+  }
+  async function asignar(producto, titular_id) {
+    const r = await guardar(`${BASE}/productos/${encodeURIComponent(producto.producto_id)}/titular`, { titular_id })
+    avisar(r.ok ? { tipo: 'ok', texto: `«${producto.nombre}» ahora es de ${datos.titulares.find((t) => t.titular_id === titular_id)?.nombre}. Rige para lo que se venda desde ahora.` } : { tipo: 'error', texto: r.texto })
+    if (r.ok) cargar()
+  }
+  const productos = datos.productos.filter((p) => !filtro.trim() || p.nombre.toLowerCase().includes(filtro.trim().toLowerCase()))
+
+  return (
+    <section className="panel bloque" data-testid="titulares">
+      <h3>De quién es cada producto</h3>
+      <p className="chico">Lo que se vende por cuenta de un tercero (la Fundación) se recauda en la caja pero no es venta de Fadwa: queda fuera de ventas, márgenes y Radar, y tiene su liquidación mensual.</p>
+      <div className="tabla-scroll"><table className="tabla">
+        <thead><tr><th>Titular</th><th>Tipo</th><th>IVA</th><th>Documento que respalda la venta</th><th>Se usa</th><th /></tr></thead>
+        <tbody>
+          {datos.titulares.map((t) => (
+            <tr key={t.titular_id} data-testid={`titular-${t.titular_id}`}>
+              <td><input aria-label={`Nombre de ${t.titular_id}`} value={t.nombre} disabled={!puedeEditar} maxLength={80} onChange={(e) => poner(t.titular_id, { nombre: e.target.value })} /></td>
+              <td className="chico">{t.tipo === 'tercero' ? 'De un tercero (se rinde aparte)' : 'Propio'}</td>
+              <td><label className="casilla chico"><input type="checkbox" checked={t.afecta_iva} disabled={!puedeEditar} onChange={(e) => poner(t.titular_id, { afecta_iva: e.target.checked })} /> Lleva IVA</label></td>
+              <td><input aria-label={`Documento de ${t.titular_id}`} value={t.documento || ''} placeholder="Ej. Boleta de la Fundación" disabled={!puedeEditar} maxLength={200} onChange={(e) => poner(t.titular_id, { documento: e.target.value })} /></td>
+              <td><label className="casilla chico"><input type="checkbox" checked={t.activo} disabled={!puedeEditar || t.titular_id === 'fadwa'} onChange={(e) => poner(t.titular_id, { activo: e.target.checked })} /> Activo</label></td>
+              <td>{puedeEditar && <button type="button" onClick={() => enviar(t)}>Guardar</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {puedeEditar && (
+        <form onSubmit={crear}>
+          <div className="campos">
+            <label>Nuevo titular<input value={nuevo.nombre} maxLength={80} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} required /></label>
+            <label>Tipo<select value={nuevo.tipo} onChange={(e) => setNuevo({ ...nuevo, tipo: e.target.value })}><option value="tercero">De un tercero (se rinde aparte)</option><option value="propio">Propio</option></select></label>
+            <label className="casilla chico"><input type="checkbox" checked={nuevo.afecta_iva} onChange={(e) => setNuevo({ ...nuevo, afecta_iva: e.target.checked })} /> Lleva IVA</label>
+            <button className="primario">Agregar titular</button>
+          </div>
+        </form>
+      )}
+      <h4>Productos</h4>
+      <label>Buscar producto<input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Nombre…" /></label>
+      <div className="tabla-scroll" style={{ maxHeight: '22rem' }}><table className="tabla">
+        <thead><tr><th>Producto</th><th>Es de</th></tr></thead>
+        <tbody>
+          {productos.map((p) => (
+            <tr key={p.producto_id}>
+              <td>{p.nombre}</td>
+              <td><select aria-label={`Titular de ${p.nombre}`} value={p.titular_id} disabled={!puedeEditar} onChange={(e) => asignar(p, e.target.value)}>
+                {datos.titulares.filter((t) => t.activo || t.titular_id === p.titular_id).map((t) => <option key={t.titular_id} value={t.titular_id}>{t.nombre}</option>)}
+              </select></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {terceros.length > 0 && (
+        <>
+          <h4>Liquidación del mes</h4>
+          <div className="campos">
+            <label>Titular<select value={titularLiq} onChange={(e) => setTitularLiq(e.target.value)}>{terceros.map((t) => <option key={t.titular_id} value={t.titular_id}>{t.nombre}</option>)}</select></label>
+            <label>Mes<input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>
+          </div>
+          {liq && (
+            <>
+              <div className="tabla-scroll"><table className="tabla">
+                <thead><tr><th>Producto</th><th>Unidades</th><th>Recaudado</th></tr></thead>
+                <tbody>
+                  {liq.productos.map((p) => <tr key={p.producto_id}><td>{p.nombre}</td><td>{p.unidades}</td><td>{pesos(p.monto_clp)}</td></tr>)}
+                  <tr><td><strong>Total a rendir</strong></td><td>{liq.unidades}</td><td><strong>{pesos(liq.total_clp)}</strong></td></tr>
+                  {liq.neto_clp !== undefined && <tr><td className="chico">de los cuales neto / IVA</td><td /><td className="chico">{pesos(liq.neto_clp)} / {pesos(liq.iva_clp)}</td></tr>}
+                </tbody>
+              </table></div>
+              <a href={urlApi(`${BASE}/${sucursal}/terceros?titular_id=${titularLiq}&mes=${mes}&formato=csv`)} className="chico">Descargar para Excel</a>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
 }
 
 function Conceptos({ sucursal, puedeEditar, avisar }) {

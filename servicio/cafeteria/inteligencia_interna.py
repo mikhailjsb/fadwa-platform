@@ -92,7 +92,9 @@ class InteligenciaInterna(Nucleo):
             "FROM carta_sucursal c "
             "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
             "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id AND v.version = c.version "
-            "WHERE c.empresa_id = %s AND c.sucursal_id = %s ORDER BY c.producto_id",
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s "
+            "AND NOT EXISTS (SELECT 1 FROM titulares_venta t WHERE t.empresa_id = p.empresa_id AND t.id = p.titular_id AND t.tipo = 'tercero') "
+            "ORDER BY c.producto_id",
             (empresa_id, sucursal_id),
         ).fetchall()
         recetas: dict[tuple[str, int], list[tuple[str, Decimal]]] = {}
@@ -159,6 +161,7 @@ class InteligenciaInterna(Nucleo):
             f"JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             f"WHERE u.empresa_id = %s AND u.sucursal_id = %s "
             f"AND cu.estado <> 'anulada' "
+            f"AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') "
             f"AND (cu.estado = 'liquidada' OR (cu.modalidad = 'virtual' AND u.estado = 'entregada')) "
             f"AND u.estado <> 'cancelada' "
             f"AND COALESCE(cu.liquidada_en, l.creado_en) >= %s AND COALESCE(cu.liquidada_en, l.creado_en) < %s",
@@ -465,6 +468,7 @@ class InteligenciaInterna(Nucleo):
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
             "WHERE u.empresa_id = %s AND u.sucursal_id = %s "
             "AND cu.estado = 'liquidada' AND cu.modalidad <> 'credito' "
+            "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') "
             "AND u.estado <> 'cancelada' "
             "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s AND COALESCE(cu.liquidada_en, l.creado_en) < %s",
             (empresa_id, sucursal_id, ini_dt, fin_dt),
