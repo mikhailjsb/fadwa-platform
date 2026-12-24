@@ -22,6 +22,7 @@ from ..core.permisos import Actor, Denegado, NoEncontrado
 from . import lotes
 from .caja import Caja, DatoInvalido, _iso, _monto, _pesos, _texto
 from .operacion import TransicionInvalida
+from .titulares_venta import TitularesVenta
 
 # (id, nombre, grupo, naturaleza, rol, con_cantidad, orden)
 CONCEPTOS_BASE = (
@@ -61,7 +62,7 @@ def _entero(valor, campo: str, *, minimo: int = 0, maximo: int = 1_000_000_000) 
     return valor
 
 
-class CierreEstructurado(Caja):
+class CierreEstructurado(TitularesVenta, Caja):
     # ------------------------------------------------------------------ mantenedor de ítems
     def asegurar_conceptos(self, empresa_id: str) -> None:
         """Siembra los ítems de fábrica de la empresa la primera vez (idempotente; no pisa lo que el local ya cambió)."""
@@ -313,7 +314,10 @@ class CierreEstructurado(Caja):
         total_voucher = valor("total_tarjeta")
         sistema_tarjeta = totales["por_medio_clp"]["tarjeta"]
         propina_t, propina_e = valor("propina_tarjeta"), valor("propina_efectivo")
-        fundacion = valor("fundacion")
+        fuera_pos = valor("fundacion") or 0                     # lo anotado a mano: ventas de terceros que no pasaron por el POS
+        terceros_pos = self.terceros_del_turno(empresa_id, turno)   # lo que el POS ya sabe por titular de cada producto
+        en_pos = sum(t["monto_clp"] for t in terceros_pos)
+        fundacion = en_pos + fuera_pos
         personas = [{"usuario_id": i, "nombre": n} for i, n in self.c.execute(
             "SELECT u.id, u.nombre FROM caja_turno_personas p JOIN usuarios u ON u.id = p.usuario_id WHERE p.empresa_id = %s AND p.turno_id = %s "
             "ORDER BY u.nombre", (empresa_id, turno_id)).fetchall()]
@@ -331,15 +335,20 @@ class CierreEstructurado(Caja):
         planilla = {  # lo mismo que la planilla en papel, calculado
             "inicio_caja_conteo_clp": turno["efectivo_contado_clp"], "efectivo_clp": efectivo["ventas_efectivo_clp"],
             "getnet_clp": total_voucher if total_voucher is not None else sistema_tarjeta, "transferencia_clp": transferencia["sistema_clp"],
-            "fundacion_clp": fundacion or 0, "deposito_clp": retiro_cierre if cerrado else None, "propinas_clp": propinas["total_clp"],
+            "fundacion_clp": fundacion, "deposito_clp": retiro_cierre if cerrado else None, "propinas_clp": propinas["total_clp"],
+            "terceros_en_pos_clp": en_pos, "terceros_fuera_pos_clp": fuera_pos,
         }
-        planilla["venta_segun_caja_clp"] = (planilla["efectivo_clp"] + planilla["getnet_clp"] + planilla["transferencia_clp"] + planilla["fundacion_clp"])
+        # Lo vendido de terceros en el POS ya está dentro de efectivo, tarjeta y transferencias; solo lo anotado aparte se suma.
+        planilla["venta_segun_caja_clp"] = planilla["efectivo_clp"] + planilla["getnet_clp"] + planilla["transferencia_clp"] + fuera_pos
+        planilla["venta_propia_clp"] = planilla["venta_segun_caja_clp"] - fundacion
         planilla["total_clp"] = planilla["venta_segun_caja_clp"] + (planilla["inicio_caja_conteo_clp"] or 0)
         return {
             "turno": {k: turno[k] for k in ("turno_id", "sucursal_id", "caja", "estado", "fecha_negocio", "abierto_por", "abierto_en", "cerrado_por", "cerrado_en")},
             "efectivo": efectivo, "tarjeta": tarjeta, "transferencia": transferencia,
-            "terceros": [{"concepto_id": c["concepto_id"], "nombre": c["nombre"], **(vigentes.get(c["concepto_id"]) or {"monto_clp": None, "cantidad": None})}
-                         for c in conceptos.values() if c["naturaleza"] == "venta_tercero"],
+            "terceros": [{"titular_id": t["titular_id"], "nombre": f"{t['nombre']} (en el POS)", "monto_clp": t["monto_clp"], "por_medio_clp": t["por_medio_clp"],
+                          "unidades": t["unidades"]} for t in terceros_pos]
+            + [{"concepto_id": c["concepto_id"], "nombre": c["nombre"], **(vigentes.get(c["concepto_id"]) or {"monto_clp": None, "cantidad": None})}
+               for c in conceptos.values() if c["naturaleza"] == "venta_tercero"],
             "propinas": propinas, "personas": personas,
             "total_ventas_sistema_clp": total_sistema,
             "planilla": planilla, "validaciones": validaciones,
@@ -389,7 +398,7 @@ class CierreEstructurado(Caja):
         if propinas["total_clp"] and not personas:
             v("propinas_sin_personas", "aviso", "Hay propinas y no se indicó quiénes trabajaron el turno: no se podrán repartir.")
         if fundacion:
-            v("fundacion_aparte", "ok", f"{_pesos(fundacion)} son de la Fundación: se rinden aparte y no son venta de Fadwa.")
+            v("fundacion_aparte", "ok", f"{_pesos(fundacion)} son de terceros (Fundación): se rinden aparte y no son venta de Fadwa.")
         return out
 
     # ------------------------------------------------------------------ propinas del mes

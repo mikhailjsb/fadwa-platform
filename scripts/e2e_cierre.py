@@ -36,7 +36,17 @@ def restablecer_mantenedor(ger) -> None:
     """Deja el mantenedor como de fábrica para que la prueba se pueda repetir."""
     api = f"{FRONT}/api/cafeteria/cierre"
     ger.request.put(f"{api}/conceptos/tarjeta_debito", data={"nombre": "Débito"})
+    ger.request.put(f"{api}/productos/pie/titular", data={"titular_id": "fadwa"})
     ger.request.put(f"{api}/plantillas/cierre", data={"papel": "termico80", "copias": 1, "encabezado": ["Cafetería Fadwa"], "pie": ["Documento de control interno"]})
+
+
+def arqueo_exacto(monto: int) -> dict:
+    """Billetes y monedas, de mayor a menor, que suman exactamente `monto` (múltiplo de $10)."""
+    arqueo = {}
+    for d in (20000, 10000, 5000, 2000, 1000, 500, 100, 50, 10):
+        arqueo[str(d)], monto = divmod(monto, d)
+    assert monto == 0
+    return arqueo
 
 
 def cerrar_si_hay_abierto(ctx) -> None:
@@ -78,15 +88,25 @@ def main() -> int:
             caja.get_by_label("Nota", exact=False).fill("apertura de prueba")
             caja.get_by_role("button", name="Abrir turno").click()
         expect(caja.get_by_text("Turno abierto")).to_be_visible()
+        # Gerencia declara que el pie de limón es de la Fundación (desde el mantenedor) y la cajera lo vende junto con lo de Fadwa.
+        ger.goto(FRONT + "/gestion?seccion=finanzas&pestana=cierre")
+        titular_pie = ger.get_by_label("Titular de Pie de limón")
+        expect(titular_pie).to_be_visible()
+        titular_pie.select_option("fundacion")
+        expect(ger.locator(".aviso").first).to_contain_text("ahora es de Fundación")
+        comprobar(True, "gerencia pasa el «Pie de limón» a la Fundación desde el mantenedor")
         cobrar(ctx, "capuccino", "efectivo", 3200, "M1")
+        cobrar(ctx, "pie", "efectivo", 3300, "M4")
         cobrar(ctx, "sandwich", "tarjeta", 5900, "M2")
         cobrar(ctx, "jugo", "tarjeta", 3500, "M3")
         caja.reload(); caja.get_by_role("tab", name="Turno", exact=True).click()
         cierre = caja.get_by_test_id("datos-cierre")
         expect(cierre).to_be_visible()
         resumen = cierre.inner_text()
-        comprobar("Debería haber $117.380" in resumen and "$9.400" in resumen, "el sistema ya calculó el efectivo esperado ($114.180 + $3.200) y la tarjeta ($9.400) sin que la cajera anote nada")
+        comprobar("Debería haber $120.680" in resumen and "$9.400" in resumen, "el sistema ya calculó el efectivo esperado ($114.180 + $3.200 + $3.300) y la tarjeta ($9.400) sin que la cajera anote nada")
         comprobar("falta anotar el voucher" in caja.get_by_test_id("validaciones-cierre").inner_text(), "y avisa que falta el voucher de Getnet")
+        comprobar("Fundación (en el POS): se rinde aparte, no es venta de Fadwa" in resumen and "$3.300" in resumen, "lo vendido de la Fundación se separa solo: $3.300 que se rinden aparte")
+        comprobar("Venta propia de Fadwa" in resumen and "$12.600" in resumen, "y la venta propia de Fadwa es lo demás: $12.600 (café $3.200 + tarjeta $9.400)")
 
         print("\n== 2. Voucher de Getnet con un error a propósito", flush=True)
         def monto(nombre: str, valor: str, cantidad: str | None = None):
@@ -163,10 +183,16 @@ def main() -> int:
         # Deja la demo lista para otra corrida: cierra el turno con el efectivo que el sistema esperaba (5×20.000 + 10.000 + 5.000 + 2.000 + 3×100 + 50 + 3×10).
         turno = caja.evaluate("fetch('/api/cafeteria/caja/CENTRO/estado', {credentials: 'include'}).then(r => r.json()).then(d => d.turno.turno_id)")
         cierre_api = ctx.request.post(f"{FRONT}/api/cafeteria/caja/turnos/{turno}/cierre", headers=cabeceras(),
-                                      data={"arqueo": {"20000": 5, "10000": 1, "5000": 1, "2000": 1, "100": 3, "50": 1, "10": 3}, "declarado": {"tarjeta": 9400}})
+                                      data={"arqueo": arqueo_exacto(120680), "declarado": {"tarjeta": 9400}})
         comprobar(cierre_api.status == 200, "el turno se cierra con el efectivo contado")
         planilla = ctx.request.get(f"{FRONT}/api/cafeteria/cierre/turnos/{turno}").json()["planilla"]
-        comprobar(planilla["venta_segun_caja_clp"] == 3200 + 9400 and planilla["inicio_caja_conteo_clp"] == 117380, "la planilla en papel sale calculada: venta según caja $12.600 y conteo del cajón $117.380")
+        comprobar(planilla["venta_segun_caja_clp"] == 3200 + 3300 + 9400 and planilla["venta_propia_clp"] == 3200 + 9400 and planilla["inicio_caja_conteo_clp"] == 120680, "la planilla en papel sale calculada: venta según caja $15.900, de la cual $3.300 son de la Fundación y $12.600 son de Fadwa")
+        ger.goto(FRONT + "/gestion?seccion=finanzas&pestana=cierre")
+        liq = ger.get_by_test_id("titulares")
+        expect(liq).to_contain_text("Total a rendir")
+        texto = " ".join(liq.inner_text().split())
+        comprobar("Pie de limón 2" not in texto and ("Pie de limón" in texto) and any(m in texto for m in ("$3.300", "$6.600", "$9.900", "$13.200")),
+                  f"la liquidación del mes de la Fundación muestra el Pie de limón recaudado, con su total a rendir: {texto[texto.index('Total a rendir'):][:60]}")
         restablecer_mantenedor(ger)
         nav.close()
     print(f"\n{'FALLARON ' + str(len(b.fallos)) if b.fallos else 'TODO OK'} · capturas en {b.SALIDA}", flush=True)

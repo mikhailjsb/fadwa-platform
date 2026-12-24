@@ -8,11 +8,11 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 
 const BASE = '/cafeteria/cierre'
-const TITULO_GRUPO = { tarjeta: 'Voucher de Getnet', propina: 'Propinas', tercero: 'De terceros (Fundación): no es venta de Fadwa', transferencia: 'Transferencias', otro: 'Otros' }
+const TITULO_GRUPO = { tarjeta: 'Voucher de Getnet', propina: 'Propinas', tercero: 'De terceros fuera del POS (Fundación)', transferencia: 'Transferencias', otro: 'Otros' }
 const AYUDA_GRUPO = {
   tarjeta: 'Copia los montos tal como salen en el voucher del cierre de la terminal. El sistema comprueba que sumen y que coincidan con lo cobrado.',
   propina: 'Las propinas no son venta: se reparten entre quienes trabajaron el turno.',
-  tercero: 'Lo recaudado por cuenta de la Fundación se rinde aparte.',
+  tercero: 'Lo de la Fundación que se vende en el POS ya se calcula solo. Aquí va solo lo que se cobró fuera del sistema; se rinde aparte.',
 }
 
 /** Datos del cierre del turno: voucher de Getnet, propinas, Fundación, personas del turno y evidencia. El sistema valida solo. */
@@ -102,7 +102,11 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
           <tr><td>Efectivo: fondo {pesos(estado.efectivo.fondo_inicial_clp)} + ventas {pesos(estado.efectivo.ventas_efectivo_clp)}</td><td><strong>Debería haber {pesos(estado.efectivo.esperado_clp)}</strong></td></tr>
           <tr><td>Tarjeta según el sistema ({estado.tarjeta.sistema_cantidad} operaciones)</td><td><strong>{pesos(estado.tarjeta.sistema_clp)}</strong></td></tr>
           <tr><td>Transferencias según el sistema</td><td><strong>{pesos(estado.transferencia.sistema_clp)}</strong></td></tr>
-          <tr><td>Venta según caja (efectivo + tarjeta + transferencias + terceros)</td><td><strong>{pesos(estado.planilla.venta_segun_caja_clp)}</strong></td></tr>
+          {estado.terceros.filter((t) => t.titular_id && t.monto_clp > 0).map((t) => (
+            <tr key={t.titular_id}><td>{t.nombre}: se rinde aparte, no es venta de Fadwa</td><td><strong>{pesos(t.monto_clp)}</strong></td></tr>
+          ))}
+          <tr><td>Venta según caja (efectivo + tarjeta + transferencias)</td><td><strong>{pesos(estado.planilla.venta_segun_caja_clp)}</strong></td></tr>
+          {estado.planilla.fundacion_clp > 0 && <tr><td>Venta propia de Fadwa (sin lo de terceros)</td><td><strong>{pesos(estado.planilla.venta_propia_clp)}</strong></td></tr>}
         </tbody>
       </table></div>
       {grupos.map(([g, lista]) => (
