@@ -4,22 +4,22 @@
 export const GRUPOS_BODEGA = [
   {
     id: 'stock',
-    nombre: 'Stock y movimientos',
+    nombre: 'Lo que hay',
     pestanas: [
-      ['existencias', 'Inventario total'],
-      ['registro', 'Bodega y traslados'],
-      ['contar', 'Contar'],
-      ['recibir', 'Recibir mercadería'],
-      ['reportes', 'Reportes'],
+      ['existencias', 'Qué tengo'],
+      ['registro', 'Pasar a cocina'],
+      ['contar', 'Contar stock'],
+      ['recibir', 'Recibir compra'],
+      ['reportes', 'Historial'],
     ],
   },
   {
     id: 'compras',
-    nombre: 'Compras y proveedores',
+    nombre: 'Compras',
     pestanas: [
-      ['pedir', 'Pedir compra'],
-      ['compras', 'Compras y facturas'],
-      ['pagar', 'Pagar a proveedores'],
+      ['pedir', 'Pedir'],
+      ['compras', 'Facturas'],
+      ['pagar', 'Pagar'],
       ['precios', 'Precios'],
       ['recibidos', 'Pedidos recibidos'],
     ],
@@ -28,6 +28,8 @@ export const GRUPOS_BODEGA = [
     id: 'produccion',
     nombre: 'Recetas y producción',
     pestanas: [
+      ['insumos', 'Insumos'],
+      ['recetas', 'Recetas y extras'],
       ['descongelacion', 'Descongelación', { simulacion: true }],
     ],
   },
@@ -40,7 +42,7 @@ export const GRUPOS_BODEGA = [
   },
   {
     id: 'alertas',
-    nombre: 'Alertas y ajustes',
+    nombre: 'Por revisar',
     pestanas: [
       ['aprobar', 'Por aprobar'],
       ['correcciones', 'Correcciones'],
@@ -60,6 +62,26 @@ export function gruposBodegaVisibles(disponibles) {
     ...g,
     pestanas: g.pestanas.filter(([id]) => ids.has(id)),
   })).filter((g) => g.pestanas.length > 0)
+}
+
+/** Una línea de ayuda por vista: para qué sirve y cuándo se usa. Se muestra bajo las pestañas. */
+export const AYUDA_BODEGA = {
+  existencias: 'Todo lo que hay ahora, en la bodega y en la cocina. Aquí solo se mira; para mover o contar usa las otras pestañas.',
+  registro: 'Cuando sacas algo de la bodega para la cocina, anótalo aquí. El inventario total no cambia: solo cambia dónde está.',
+  contar: 'Cuenta lo que hay físicamente y anótalo. Si no coincide con el sistema, queda la diferencia para revisar.',
+  recibir: 'Cuando llega mercadería de un proveedor: qué llegó, cuánto y a qué precio. Aquí es donde el inventario sube.',
+  reportes: 'Movimientos, mermas, bajas y diferencias de conteo. Para revisar qué pasó, no para registrar el día a día.',
+  insumos: 'Lo que compras y guardas (café, leche, vasos). Agrégalos aquí antes de recibir una compra o armar una receta.',
+  recetas: 'Cuánto de cada insumo lleva cada producto y cada tamaño, y qué descuentan los extras. Es lo que la caja descuenta al vender.',
+  temperaturas: 'Registro de temperaturas de refrigeración y congelación.',
+  pedir: 'Pide a compras lo que falta. Compras lo ve y arma la orden.',
+  compras: 'Facturas y órdenes de compra de los proveedores.',
+  pagar: 'Pagos a proveedores contra sus facturas.',
+  precios: 'Cuánto cuesta cada insumo según las compras; sirve para calcular el costo de las recetas.',
+  recibidos: 'Pedidos que ya llegaron y están por cerrar.',
+  aprobar: 'Cosas que esperan una decisión de administración: cuarentenas, diferencias y órdenes.',
+  correcciones: 'Correcciones de cantidades o importes ya registrados, con su motivo.',
+  descongelacion: 'Vista orientativa de descongelación por porciones.',
 }
 
 /** Grupo que contiene una pestaña de bodega. */

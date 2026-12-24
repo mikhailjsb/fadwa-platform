@@ -73,6 +73,49 @@ def gestionar_qr_mesa(mesa_id: str, request: Request, datos: dict = Body(...),
     return r
 
 
+@router.get("/modificadores")
+def listar_modificadores(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
+    """Los extras (leche de avena, shot extra…) con su precio, su receta y los productos donde se ofrecen. Solo quien publica productos."""
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.listar_modificadores(actor, empresa)
+
+
+@router.put("/modificadores/{modificador_id}")
+def definir_modificador(modificador_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Crea o actualiza un extra. Cuerpo: {nombre, precio_extra_clp, receta?: [{modo, insumo_id, cantidad, reemplaza_insumo_id}], productos?: [id], activo?, orden?}."""
+    permitidas = {"nombre", "precio_extra_clp", "receta", "productos", "activo", "orden"}
+    if set(datos) - permitidas or "nombre" not in datos or "precio_extra_clp" not in datos:
+        raise HTTPException(status_code=422, detail="el cuerpo necesita nombre y precio_extra_clp; campos admitidos: " + ", ".join(sorted(permitidas)))
+    receta, productos = datos.get("receta"), datos.get("productos")
+    if (receta is not None and (not isinstance(receta, list) or any(not isinstance(x, dict) for x in receta))) or \
+            (productos is not None and (not isinstance(productos, list) or any(not isinstance(x, str) for x in productos))):
+        raise HTTPException(status_code=422, detail="receta es una lista de objetos y productos una lista de identificadores")
+    activo, orden = datos.get("activo", True), datos.get("orden", 0)
+    if not isinstance(activo, bool) or isinstance(orden, bool) or not isinstance(orden, int):
+        raise HTTPException(status_code=422, detail="activo debe ser verdadero o falso y orden un entero")
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.definir_modificador(actor, empresa, modificador_id, str(datos["nombre"]), datos["precio_extra_clp"],
+                                     receta=receta, productos=productos, activo=activo, orden=orden)
+
+
+@router.get("/productos/{producto_id}/variantes/{variante_id}/receta")
+def receta_de_variante(producto_id: str, variante_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Receta vigente de un tamaño (en la unidad base de cada insumo); sin receta propia, `rev` es null y se usa la del producto."""
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.receta_de_variante(actor, empresa, producto_id, variante_id)
+
+
+@router.put("/productos/{producto_id}/variantes/{variante_id}/receta")
+def definir_receta_de_variante(producto_id: str, variante_id: str, datos: dict = Body(...),
+                               sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Define la receta COMPLETA de un tamaño: lo que se descuenta del inventario al venderlo. Cuerpo: {"receta": {insumo_id: cantidad}}."""
+    receta = datos.get("receta")
+    if not isinstance(receta, dict) or set(datos) - {"receta"}:
+        raise HTTPException(status_code=422, detail='el cuerpo debe ser {"receta": {insumo_id: cantidad}}')
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.definir_receta_variante(actor, empresa, producto_id, variante_id, receta)
+
+
 @router.post("/sucursales/{sucursal_id}/productos/{producto_id}/precio")
 def cambiar_precio(sucursal_id: str, producto_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
@@ -232,12 +275,31 @@ def detalle(cuenta_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depe
 
 @router.get("/yo")
 def yo(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    """Ámbitos del usuario para que la pantalla ofrezca solo sus sucursales y estaciones."""
+    """Ámbitos del usuario para que la pantalla ofrezca solo sus sucursales y estaciones.
+
+    Incluye empresa (razón social y RUT) y localidad de cada sucursal para membretes de
+    comprobantes y cortes; campos aditivos, retrocompatibles con clientes previos.
+    """
     with _nucleo(sesion, conexion) as (n, actor, empresa):
+        emp = conexion.execute(
+            "SELECT id, rut, razon_social FROM empresas WHERE id = %s", (empresa,),
+        ).fetchone()
         sucursales = conexion.execute(
-            "SELECT id, nombre FROM sucursales WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre", (empresa,)
+            "SELECT id, nombre, localidad FROM sucursales WHERE empresa_id = %s AND pos_habilitado ORDER BY nombre",
+            (empresa,),
         ).fetchall()
-        visibles = [{"sucursal_id": s, "nombre": nom} for s, nom in sucursales
-                    if any(m.empresa_id == empresa and m.sucursal_id in (None, s) for m in actor.membresias)]
-        return {"usuario": sesion.nombre, "roles": sorted({m.rol for m in actor.membresias if m.empresa_id == empresa}),
-                "sucursales": visibles}
+        visibles = [
+            {"sucursal_id": s, "nombre": nom, "localidad": loc}
+            for s, nom, loc in sucursales
+            if any(m.empresa_id == empresa and m.sucursal_id in (None, s) for m in actor.membresias)
+        ]
+        return {
+            "usuario": sesion.nombre,
+            "roles": sorted({m.rol for m in actor.membresias if m.empresa_id == empresa}),
+            "sucursales": visibles,
+            "empresa": {
+                "id": emp[0] if emp else empresa,
+                "rut": emp[1] if emp else None,
+                "razon_social": emp[2] if emp else None,
+            },
+        }

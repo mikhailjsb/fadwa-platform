@@ -13,7 +13,16 @@ button.primario { background: var(--teal); border-color: var(--teal); color: #ff
 button.peligro { color: var(--danger); border-color: var(--danger); }
 a.boton { display: inline-flex; align-items: center; font: inherit; border: 1px solid var(--line); background: var(--paper); color: var(--brown); border-radius: 10px; padding: .7rem 1rem; min-height: 48px; text-decoration: none; }
 input, select { font: inherit; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-height: 46px; width: 100%; }
+/* Checkbox/radio: nunca width 100% (rompe alineación junto al texto). */
+input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; flex-shrink: 0; }
 label { display: grid; gap: .25rem; font-size: .9rem; color: var(--muted); }
+/* Casilla + etiqueta en la misma fila: evita que el checkbox salte arriba del texto
+   cuando el nombre ocupa 2–3 líneas (label{display:grid} + .fila{flex-wrap} lo provocaban). */
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: .5rem;
+  color: var(--brown);
+}
 .barra { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .8rem max(1.2rem, calc((100% - 1320px) / 2 + 2rem)); background: var(--paper); border-bottom: 1px solid var(--line); min-width: 0; }
 .barra .marca { font-family: var(--serif), serif; font-size: 1.5rem; font-weight: 600; }
 .barra .esp { flex: 1; min-width: 0; }
@@ -169,7 +178,7 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 @media print {
   body.imprime-comprobante * { visibility: hidden; }
   body.imprime-comprobante .comprobante, body.imprime-comprobante .comprobante * { visibility: visible; }
-  body.imprime-comprobante .comprobante { position: absolute; left: 0; top: 0; width: 72mm; font-size: 10pt; }
+  body.imprime-comprobante .comprobante { position: absolute; left: 0; top: 0; width: 80mm; font-size: 10pt; }
   body.imprime-comprobante .comprobante .tabla th, body.imprime-comprobante .comprobante .tabla td { border: none; padding: 1mm 0; }
 }
 
@@ -456,8 +465,89 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .colores-ambiente .swatch.activo { outline: 3px solid var(--gold); outline-offset: 1px; }
 .flechas { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
 .flechas button { padding: .4rem; }
-.casilla { display: flex; align-items: center; gap: .5rem; }
-.casilla input { width: auto; min-height: 0; }
+.casilla { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: .5rem; color: var(--brown); }
+.casilla input { width: auto; min-height: 0; flex-shrink: 0; }
+
+/* Destino de recepción (bodega vs cocina): lista densa con buscador y filtros. */
+.destino-insumos-cabecera {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: .65rem 1rem; width: 100%; background: transparent; border: 0; padding: 0; min-height: 0;
+  text-align: left; cursor: pointer; color: inherit; font: inherit;
+}
+.destino-insumos-cabecera:hover { background: transparent; }
+.destino-insumos-titulo { display: grid; gap: .2rem; min-width: 0; flex: 1 1 14rem; }
+.destino-insumos-titulo h2 { margin: 0; }
+.destino-insumos-resumen { margin: 0; }
+.destino-insumos-chevron { color: var(--muted); font-size: 1.1rem; flex: none; padding-top: .15rem; }
+.destino-insumos-cuerpo { display: grid; gap: .75rem; margin-top: .85rem; }
+.destino-insumos-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .65rem;
+}
+.destino-insumos-buscar {
+  display: flex; align-items: center; gap: .4rem; flex: 1 1 16rem; min-width: 0;
+}
+.destino-insumos-buscar input { flex: 1 1 auto; min-width: 0; }
+.destino-insumos-buscar .limpiar {
+  flex: none; min-height: 38px; padding: .3rem .7rem; font-size: .85rem;
+}
+.destino-insumos-filtros { display: flex; flex-wrap: wrap; gap: .35rem; }
+.destino-insumos-filtros button {
+  min-height: 36px; padding: .3rem .75rem; border-radius: 999px; font-size: .88rem;
+}
+.destino-insumos-filtros button.activo {
+  background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600;
+}
+.destino-insumos-lista {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: .55rem; max-height: min(42vh, 420px); overflow: auto;
+  overscroll-behavior: contain; padding: .15rem .1rem .35rem; -webkit-overflow-scrolling: touch;
+}
+.destino-insumo {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 12px;
+  background: #fffef9; min-width: 0; transition: border-color .15s ease, background .15s ease;
+}
+.destino-insumo:hover { border-color: rgba(48, 127, 128, .4); background: var(--paper); }
+.destino-insumo.guardando { opacity: .72; }
+.destino-insumo.error { border-color: var(--danger); background: #fbf0ee; }
+.destino-insumo-texto { display: grid; gap: .15rem; min-width: 0; flex: 1 1 auto; }
+.destino-insumo-nombre {
+  color: var(--brown); font-size: .95rem; line-height: 1.3; overflow-wrap: anywhere;
+}
+.destino-insumo-meta { display: flex; flex-wrap: wrap; gap: .3rem; }
+.destino-badge {
+  display: inline-flex; align-items: center; font-size: .72rem; color: var(--muted);
+  background: var(--cream); border: 1px solid var(--line); border-radius: 6px;
+  padding: .08rem .4rem; line-height: 1.2;
+}
+.destino-switch {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 5.4rem; min-height: 34px; padding: .25rem .55rem; border-radius: 999px;
+  font-size: .78rem; font-weight: 600; cursor: pointer; border: 1px solid transparent;
+}
+.destino-switch.bodega {
+  background: var(--teal-light); color: var(--teal); border-color: rgba(48, 127, 128, .35);
+}
+.destino-switch.cocina {
+  background: #f3ebe0; color: #6b5340; border-color: rgba(182, 145, 67, .35);
+}
+.destino-switch:disabled { cursor: default; }
+.destino-vacio {
+  display: grid; gap: .55rem; justify-items: start; padding: .85rem 0 .35rem;
+}
+.destino-vacio p { margin: 0; }
+
+/* Lista densa de casillas (p. ej. extras de receta): scroll y sin saltos verticales. */
+.lista-casillas {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: .35rem .65rem; max-height: min(36vh, 320px); overflow: auto;
+  overscroll-behavior: contain; padding: .35rem 0 .15rem;
+}
+.lista-casillas label {
+  display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: .5rem;
+  min-width: 0; margin: 0; color: var(--brown); line-height: 1.3;
+}
+.lista-casillas label span { min-width: 0; overflow-wrap: anywhere; }
 .salon-vacio { max-width: 40rem; margin: 2rem auto; }
 .salon-lateral .fila > label { max-width: none; }
 .salon-garzon { display: grid; gap: .45rem; }
@@ -531,3 +621,238 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .mis-puntos-wa { padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: #fbf6ea; }
 .mis-puntos-cartola h2 { font-size: 1.05rem; margin: 0 0 .5rem; color: var(--teal); }
 .mis-puntos-pie { text-align: center; color: var(--muted); margin-top: .5rem; }
+
+/* ——— POS caja rápida (mostrador 2–3 toques) ——— */
+.pagina-caja-pos { padding-bottom: 5.5rem; }
+.caja-encabezado {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem;
+  margin-bottom: .75rem;
+}
+.caja-encabezado .titulo-pantalla { flex: 1; min-width: 6rem; }
+.pestanas-caja { margin-bottom: .85rem; }
+.columnas-caja-pos {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .columnas-caja-pos { grid-template-columns: minmax(0, 1fr); }
+  .caja-col-der {
+    position: fixed; inset: auto 0 0 0; z-index: 35;
+    max-height: min(88vh, 720px); overflow: auto;
+    transform: translateY(110%);
+    transition: transform .22s ease;
+    box-shadow: 0 -8px 28px rgba(54, 33, 20, .18);
+    border-radius: 18px 18px 0 0;
+    background: var(--cream);
+    padding: .5rem;
+  }
+  .caja-col-der.sheet-visible { transform: translateY(0); }
+  .barra-movil-cobro { display: flex; }
+}
+@media (min-width: 901px) {
+  .barra-movil-cobro { display: none !important; }
+  .ticket-sheet-cerrar { display: none !important; }
+  .caja-col-der {
+    position: sticky; top: .75rem; max-height: calc(100vh - 1.5rem);
+    display: flex; flex-direction: column;
+  }
+  .ticket-pos { max-height: calc(100vh - 1.5rem); display: flex; flex-direction: column; overflow: hidden; }
+}
+
+.catalogo-pos { display: grid; gap: .85rem; min-width: 0; }
+.catalogo-buscar { max-width: none; }
+.catalogo-seccion-titulo { margin: 0 0 .4rem; font-size: 1.05rem; }
+.chips-categoria {
+  display: flex; flex-wrap: nowrap; gap: .35rem; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: .25rem;
+}
+.chips-categoria button {
+  flex: none; white-space: nowrap; min-height: 46px; padding: .45rem .9rem;
+  border-radius: 999px; font-size: .92rem;
+}
+.grilla-carta-abierta { max-height: min(62vh, 720px); }
+
+.ticket-pos {
+  display: flex; flex-direction: column; gap: .75rem; min-width: 0;
+  padding: 1rem 1.1rem;
+}
+.ticket-cabecera {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; align-items: flex-start;
+}
+.ticket-titulo { margin: 0; font-size: 1.25rem; }
+.ticket-cabecera-acciones { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chip-toggle, .chip-club {
+  min-height: 40px; padding: .35rem .7rem; font-size: .85rem; border-radius: 999px;
+  background: var(--cream); border: 1px solid var(--line);
+}
+.chip-toggle.activo, .chip-club { background: var(--teal-light); border-color: transparent; }
+.ticket-lineas {
+  flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: .35rem; min-height: 4rem; max-height: min(36vh, 320px);
+}
+.ticket-vacio { margin: .5rem 0; text-align: center; }
+.ticket-linea {
+  display: flex; justify-content: space-between; gap: .5rem; align-items: center;
+  border-bottom: 1px dashed var(--line); padding: .35rem 0; min-width: 0;
+}
+.ticket-linea-nombre { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .95rem; }
+.ticket-linea-ctrl { display: inline-flex; align-items: center; gap: .25rem; flex: none; }
+.ticket-cant { min-width: 1.25rem; text-align: center; font-weight: 600; }
+.ticket-precio { font-variant-numeric: tabular-nums; min-width: 4.5rem; text-align: right; }
+.ticket-quitar, .peligro-suave { color: var(--danger); border-color: transparent; background: transparent; }
+.ticket-cobro-fijo {
+  flex: none; display: grid; gap: .55rem;
+  border-top: 1px solid var(--line); padding-top: .75rem;
+  background: var(--paper);
+}
+.ticket-total-bloque {
+  display: flex; justify-content: space-between; align-items: baseline; gap: .5rem;
+}
+.secundario-cocina {
+  width: 100%; min-height: 46px; background: var(--cream); border-color: var(--gold); color: var(--brown);
+}
+.cobro-rapido { display: grid; gap: .5rem; }
+.cobro-medios-primarios { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.cobro-grande { min-height: 52px; font-size: 1.05rem; }
+.cobro-secundario { min-height: 46px; width: 100%; }
+.cobro-monto-label { max-width: none; }
+.enlace-voucher {
+  border: 0; background: transparent; color: var(--teal); min-height: 36px;
+  padding: .2rem 0; text-align: left; text-decoration: underline; text-underline-offset: 3px;
+}
+.banner-venta-cobrada { display: grid; gap: .5rem; }
+
+.barra-movil-cobro {
+  position: fixed; left: .75rem; right: .75rem; bottom: .75rem; z-index: 30;
+  display: none; align-items: center; justify-content: space-between; gap: .75rem;
+  min-height: 52px; padding: .65rem 1.1rem;
+  background: var(--teal); color: #fff; border: 0; border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(48, 127, 128, .35); font-weight: 600;
+}
+.barra-movil-total { font-family: var(--serif), Georgia, serif; font-size: 1.25rem; }
+.barra-movil-cta {
+  background: rgba(255,255,255,.2); border-radius: 999px; padding: .35rem .85rem; font-size: .9rem;
+}
+.ticket-sheet-cerrar {
+  align-self: flex-end; min-height: 40px; min-width: 40px;
+}
+
+.pos-modal-fondo {
+  position: fixed; inset: 0; z-index: 50; background: rgba(54, 33, 20, .4);
+  display: grid; place-items: end center; padding: .75rem;
+}
+@media (min-width: 601px) { .pos-modal-fondo { place-items: center; } }
+.pos-modal {
+  width: min(100%, 420px); max-height: min(88vh, 640px); overflow: auto;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 16px;
+  padding: 1rem 1.15rem; display: grid; gap: .75rem;
+  box-shadow: 0 16px 40px rgba(54, 33, 20, .2);
+}
+.pos-modal-club { width: min(100%, 480px); }
+.pos-modal-cabecera { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.pos-modal-cabecera h3 { margin: 0; }
+.pos-opcion-toque { width: 100%; min-height: 48px; justify-content: center; }
+
+.menu-mas-wrap { position: relative; }
+.menu-mas-btn {
+  min-height: 40px; padding: .35rem .75rem; font-size: .9rem;
+  background: transparent; border-color: var(--line); color: var(--muted);
+}
+.menu-mas-panel {
+  position: absolute; right: 0; top: calc(100% + .35rem); z-index: 40;
+  min-width: min(20rem, 88vw); display: grid; gap: .55rem; padding: .75rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(54, 33, 20, .12);
+}
+.menu-mas-item {
+  width: 100%; text-align: left; min-height: 46px; background: var(--cream); border-color: transparent;
+}
+.menu-mas-bloque { display: grid; gap: .4rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+
+.chip-conexion {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem;
+  font-size: .82rem; padding: .25rem .65rem; border-radius: 999px;
+  background: #f6e4e1; color: var(--danger); border: 1px solid transparent;
+}
+.chip-conexion-off { font-weight: 600; }
+.chip-conexion-cola { color: var(--brown); }
+
+/* ——— Membrete e impresión Fadwa (térmico 80 mm / PDF / A4) ——— */
+@media print {
+  /* Por defecto no forzar 80 mm: Cortes A4 y otras impresiones siguen en carta. */
+  @page { margin: 10mm; }
+  @page ticket { size: 80mm auto; margin: 0; }
+  @page a4 { size: A4; margin: 10mm; }
+
+  body.imprime-comprobante .comprobante {
+    page: ticket;
+    padding: 4mm 5mm;
+    width: 80mm;
+    max-width: 80mm;
+    box-sizing: border-box;
+    font-size: 10pt;
+  }
+  body.imprime-corte-ticket .corte-imprimible {
+    page: ticket;
+    padding: 4mm 5mm;
+    width: 80mm;
+    max-width: 80mm;
+    box-sizing: border-box;
+  }
+  body.imprime-corte-a4 .corte-imprimible {
+    page: a4;
+    box-sizing: border-box;
+  }
+}
+
+.membrete-fadwa { text-align: center; margin-bottom: .5rem; }
+.membrete-marca {
+  display: flex; align-items: center; justify-content: center; gap: .55rem; margin-bottom: .35rem;
+}
+.membrete-insignia {
+  width: 48px; height: 48px; object-fit: contain;
+  background: #fff; border-radius: 8px;
+}
+.membrete-titulos { text-align: left; }
+.membrete-nombre {
+  font-family: var(--serif), Georgia, serif; font-size: 1.15rem; font-weight: 600;
+  margin: 0; color: var(--brown); line-height: 1.15;
+}
+.membrete-sub {
+  margin: 0; font-size: .68rem; letter-spacing: .14em; color: var(--gold); font-weight: 600;
+}
+.membrete-filete {
+  height: 0; border: 0; border-top: 1.5px solid var(--brown);
+  border-bottom: 1px solid var(--gold); margin: .45rem 0 .55rem;
+}
+.membrete-razon, .membrete-local {
+  margin: 0; font-size: .78rem; color: var(--brown); line-height: 1.3;
+}
+.membrete-doc-titulo {
+  margin: .45rem 0 .35rem; font-family: var(--serif), Georgia, serif;
+  font-size: .95rem; font-weight: 600; letter-spacing: .04em;
+}
+.membrete-meta {
+  display: grid; gap: .15rem; margin: 0 0 .5rem; text-align: left; font-size: .78rem;
+}
+.membrete-meta > div { display: flex; justify-content: space-between; gap: .5rem; }
+.membrete-meta dt { color: var(--muted); margin: 0; }
+.membrete-meta dd { margin: 0; text-align: right; font-weight: 500; }
+
+.tabla-comprobante { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tabla-comprobante th, .tabla-comprobante td {
+  padding: .2rem 0; border: none; vertical-align: top; text-align: left;
+}
+.tabla-comprobante thead th {
+  border-bottom: 1px solid var(--line); font-size: .72rem; color: var(--muted); font-weight: 500;
+}
+.tabla-comprobante .col-cant { width: 2.2rem; }
+.tabla-comprobante .col-sub { text-align: right; white-space: nowrap; }
+.tabla-resumen td:first-child { color: var(--muted); }
+.chico-print { font-size: .72rem; color: var(--muted); }
+.comprobante-pie, .comprobante-gracias {
+  text-align: center; font-size: .72rem; margin: .55rem 0 0; color: var(--brown);
+}
+.comprobante-gracias { font-family: var(--serif), Georgia, serif; font-weight: 600; }

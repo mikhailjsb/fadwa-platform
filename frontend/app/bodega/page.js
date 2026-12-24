@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea } from '../../lib/bodega.js'
+import { avisoVencimiento, cantidad, cuerpoLinea, enUbicacion, etiquetaUnidad, factorValido, filtrarExistencias, lineaVacia, lineasDePedido, problemasLinea, resumenEntrada, tieneDetalles } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
+import { AYUDA_BODEGA, grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
 import { paginar } from '../../lib/paginar.js'
 import { Paginacion } from '../../lib/Paginacion.js'
 import { BodegaYTraslados, Reportes } from './inventario.js'
@@ -19,6 +19,8 @@ import { ListaSemanal } from './lista.js'
 import { Pedir, SolicitudesPorAprobar } from './solicitudes.js'
 import { ConfigReposicion, Encargos, PedidosRecibidos, Sugerencia } from './reposicion.js'
 import { Descongelacion } from './descongelacion.js'
+import { Recetas } from './recetas.js'
+import { Insumos } from './insumos.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
@@ -43,6 +45,10 @@ export default function Bodega() {
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
   const administra = !!ambito && ambito.roles.includes('administracion')
+  const defineRecetas = !!ambito && ambito.roles.includes('gerencia')   // publicar_producto y configurar_estructura son de gerencia
+  // Quién puede registrar cada cosa (igual que el servicio): no se muestra una pestaña que terminaría en «tu rol no permite esta acción».
+  const puedeRecibir = !!ambito && ['administracion', 'bodega'].some((r) => ambito.roles.includes(r))
+  const puedeContar = !!ambito && ['administracion', 'bodega', 'caja'].some((r) => ambito.roles.includes(r))
   const compras = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
   const pide = !!ambito && ['bodega', 'produccion', 'administracion'].some((r) => ambito.roles.includes(r))
   const configura = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
@@ -112,7 +118,11 @@ export default function Bodega() {
   }
 
   const pestanasPlanas = [
-    ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'], ['recibir', 'Recibir mercadería'], ['contar', 'Contar'], ['temperaturas', 'Temperaturas'],
+    ...(defineRecetas ? [['insumos', 'Insumos'], ['recetas', 'Recetas y extras']] : []),
+    ['existencias', 'Inventario total'], ['registro', 'Bodega y traslados'],
+    ...(puedeRecibir ? [['recibir', 'Recibir mercadería']] : []),
+    ...(puedeContar ? [['contar', 'Contar']] : []),
+    ['temperaturas', 'Temperaturas'],
     ...(descongela ? [['descongelacion', 'Descongelación']] : []),
     ['reportes', 'Reportes'],
     ...(pide || configura ? [['pedir', 'Pedir compra']] : []),
@@ -171,19 +181,22 @@ export default function Bodega() {
         {subPestanas.length === 1 && pestanaEsSimulacion(subPestanas[0][2]) && (
           <p className="chico bloque-simulacion"><span className="etiqueta-simulacion">Simulación</span> Vista orientativa hasta protocolo sanitario aprobado.</p>
         )}
+        {AYUDA_BODEGA[pestana] && <p className="chico ayuda-pestana" data-testid="ayuda-pestana">{AYUDA_BODEGA[pestana]}</p>}
         {existencias === null && !errorAmbito && <p className="chico">Cargando…</p>}
         {existencias !== null && pestana === 'existencias' && (
           <div className="bloque">
-            <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
             <Existencias sucursal={sucursal} existencias={existencias} />
+            <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
           </div>
         )}
         {ambito && sucursal && pestana === 'registro' && <BodegaYTraslados sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
         {ambito && sucursal && pestana === 'reportes' && <Reportes sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
-        {existencias !== null && pestana === 'recibir' && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
-        {existencias !== null && pestana === 'contar' && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+        {existencias !== null && pestana === 'recibir' && puedeRecibir && <Recibir sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+        {existencias !== null && pestana === 'contar' && puedeContar && <Contar sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
         {pestana === 'temperaturas' && <Temperaturas sucursal={sucursal} ejecutar={ejecutar}
           nombreSucursal={ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre} />}
+        {existencias !== null && pestana === 'insumos' && defineRecetas && <Insumos sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />}
+        {existencias !== null && pestana === 'recetas' && defineRecetas && <Recetas sucursal={sucursal} insumos={existencias} />}
         {existencias !== null && pestana === 'descongelacion' && descongela && (
           <Descongelacion sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />
         )}
@@ -233,7 +246,7 @@ function Existencias({ sucursal, existencias }) {
   return (
     <div className="columnas columnas-inv">
       <section className="panel">
-        <h2>Inventario total</h2>
+        <h2>Todo el inventario</h2>
         <p className="chico">Todos los insumos del local: lo de la bodega más lo de la cocina.</p>
         <div className="fila filtros-carta">
           <label className="filtro-buscar">Buscar insumo
@@ -365,64 +378,74 @@ function Recibir({ sucursal, insumos, ejecutar }) {
     setOcupado(false)
   }
 
+  const hayOrigen = recibibles.length > 0 || pedidos.length > 0
   return (
     <section className="panel bloque">
-      <h2>Ingreso rápido de compra</h2>
-      <p className="chico">Agrega varias líneas (cantidad y costo) y guarda toda la factura o guía de una vez.</p>
-      <p className="chico">Registra lo que llegó físicamente. Lo rechazado no entra; lo dudoso queda en cuarentena hasta que administración lo revise. La factura se registra aparte y no suma inventario.</p>
+      <h2>Recibir una compra</h2>
+      <p className="chico">Anota lo que llegó físicamente, una línea por producto. Lo que entra queda en la bodega; la factura se registra aparte y no suma inventario.</p>
       <div className="campos">
-        <label>Orden de compra (opcional)
-          <select value={orden} onChange={(e) => elegirOrden(e.target.value)}>
-            <option value="">Sin orden</option>
-            {recibibles.map((o) => <option key={o.orden_id} value={o.orden_id}>{o.proveedor} · {o.estado}</option>)}
-          </select>
-        </label>
-        {pedidos.length > 0 && (
-          <label>Pedido al encargado de compras (opcional)
-            <select value={pedido} onChange={(e) => elegirPedido(e.target.value)}>
-              <option value="">Sin pedido</option>
-              {pedidos.map((p) => <option key={p.pedido_id} value={p.pedido_id}>{fechaChile(p.creado_en)} · {p.lineas.map((l) => nombreInsumo(insumos, l.insumo_id)).join(', ')}</option>)}
-            </select>
-          </label>
-        )}
-        <label>Proveedor
-          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden}>
-            <option value="">Elegir…</option>
+        <label>1. ¿Quién lo entregó?
+          <select value={proveedor} onChange={(e) => setProveedor(e.target.value)} disabled={!!orden} style={{ minWidth: '16rem' }}>
+            <option value="">Elegir proveedor…</option>
             {proveedores.map((p) => <option key={p.proveedor_id} value={p.proveedor_id}>{p.razon_social}</option>)}
           </select>
         </label>
-        <label>Guía de despacho (opcional)<input value={guia} onChange={(e) => setGuia(e.target.value)} /></label>
+        {hayOrigen && (
+          <label>¿Responde a una orden o pedido? (rellena las líneas)
+            <select value={orden ? `o:${orden}` : pedido ? `p:${pedido}` : ''}
+              onChange={(e) => { const v = e.target.value; if (!v) { setOrden(''); setPedido('') } else if (v.startsWith('o:')) elegirOrden(v.slice(2)); else elegirPedido(v.slice(2)) }}>
+              <option value="">No, es una compra suelta</option>
+              {recibibles.map((o) => <option key={o.orden_id} value={`o:${o.orden_id}`}>Orden · {o.proveedor} · {o.estado}</option>)}
+              {pedidos.map((p) => <option key={p.pedido_id} value={`p:${p.pedido_id}`}>Pedido · {fechaChile(p.creado_en)} · {p.lineas.map((l) => nombreInsumo(insumos, l.insumo_id)).join(', ')}</option>)}
+            </select>
+          </label>
+        )}
+        <label>N.º de guía de despacho (opcional)<input value={guia} onChange={(e) => setGuia(e.target.value)} /></label>
       </div>
-      {lineas.map((l, i) => (
-        <fieldset key={i} className="panel campos" style={{ border: '1px dashed var(--line)' }}>
-          <label>Insumo
-            <select value={l.insumo_id} onChange={(e) => cambiar(i, 'insumo_id', e.target.value)}>
-              <option value="">Elegir…</option>
-              {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre}</option>)}
-            </select>
-          </label>
-          <label>Recibido<input inputMode="decimal" value={l.recibida} onChange={(e) => cambiar(i, 'recibida', e.target.value)} /></label>
-          <label>Rechazado<input inputMode="decimal" value={l.rechazada} onChange={(e) => cambiar(i, 'rechazada', e.target.value)} /></label>
-          <label>En cuarentena<input inputMode="decimal" value={l.cuarentena} onChange={(e) => cambiar(i, 'cuarentena', e.target.value)} /></label>
-          <label>Motivo de rechazo o cuarentena<input value={l.motivo} onChange={(e) => cambiar(i, 'motivo', e.target.value)} /></label>
-          <label>Unidades por paquete (factor)<input inputMode="decimal" placeholder="1" value={l.factor} onChange={(e) => cambiar(i, 'factor', e.target.value)} /></label>
-          <label>Vence (proveedor)<input type="date" value={l.vencimiento} onChange={(e) => cambiar(i, 'vencimiento', e.target.value)} /></label>
-          <label>Dónde se guarda
-            <select value={l.ubicacion_id} onChange={(e) => cambiar(i, 'ubicacion_id', e.target.value)}>
-              <option value="">{l.insumo_id ? `Lo de siempre (${insumos.find((x) => x.insumo_id === l.insumo_id)?.ubicaciones?.find((u) => u.tipo === (guardados[l.insumo_id] === false ? 'operativa' : 'almacen'))?.nombre || 'bodega'})` : 'Lo de siempre'}</option>
-              {(insumos[0]?.ubicaciones || []).map((u) => <option key={u.ubicacion_id} value={u.ubicacion_id}>{u.nombre}</option>)}
-            </select>
-          </label>
-          <label>Lote del proveedor<input value={l.lote_proveedor} onChange={(e) => cambiar(i, 'lote_proveedor', e.target.value)} /></label>
-          <label>Costo por paquete $ (vacío si no se sabe)<input inputMode="decimal" value={l.costo_unitario_clp} onChange={(e) => cambiar(i, 'costo_unitario_clp', e.target.value)} /></label>
-          {lineas.length > 1 && <button className="peligro" onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}>Quitar línea</button>}
-        </fieldset>
-      ))}
+      <h3 style={{ marginTop: '1rem' }}>2. ¿Qué llegó?</h3>
+      {lineas.map((l, i) => {
+        const ins = insumos.find((x) => x.insumo_id === l.insumo_id)
+        const u = ins ? (etiquetaUnidad(ins.unidad) || 'u') : ''
+        const r = ins ? resumenEntrada(l, ins.unidad) : null
+        return (
+          <fieldset key={i} className="panel" style={{ border: '1px dashed var(--line)' }}>
+            <div className="campos">
+              <label>Producto
+                <select value={l.insumo_id} onChange={(e) => cambiar(i, 'insumo_id', e.target.value)}>
+                  <option value="">Elegir…</option>
+                  {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre}</option>)}
+                </select>
+              </label>
+              <label>Cuántos llegaron (cajas, bolsas, unidades)<input inputMode="decimal" value={l.recibida} onChange={(e) => cambiar(i, 'recibida', e.target.value)} placeholder="Ej. 2" /></label>
+              <label>{ins ? `Cuántos ${u} trae cada uno` : 'Cuánto trae cada uno'}<input inputMode="decimal" placeholder={ins ? `Ej. 1000 (vacío si ya lo cuentas en ${u})` : '1'} value={l.factor} onChange={(e) => cambiar(i, 'factor', e.target.value)} /></label>
+              <label>Precio de cada uno $ (opcional)<input inputMode="decimal" value={l.costo_unitario_clp} onChange={(e) => cambiar(i, 'costo_unitario_clp', e.target.value)} placeholder="Neto, sin IVA" /></label>
+              <label>Fecha de vencimiento (opcional)<input type="date" value={l.vencimiento} onChange={(e) => cambiar(i, 'vencimiento', e.target.value)} /></label>
+            </div>
+            {r && <p className="chico" role="status" data-testid={`entrada-${i}`}><strong>Entran {r.entra}</strong> a la bodega{r.costoPorUnidad ? ` · ${r.costoPorUnidad}` : ''}{r.apartadas ? ' (sin lo rechazado o apartado)' : ''}.</p>}
+            <details open={tieneDetalles(l)}>
+              <summary className="chico">Si algo llegó mal o quieres anotar más ({tieneDetalles(l) ? 'tiene datos' : 'rechazos, lote, dónde guardarlo'})</summary>
+              <div className="campos">
+                <label>De lo que llegó, cuántos se rechazan<input inputMode="decimal" value={l.rechazada} onChange={(e) => cambiar(i, 'rechazada', e.target.value)} /></label>
+                <label>Cuántos quedan apartados (cuarentena)<input inputMode="decimal" value={l.cuarentena} onChange={(e) => cambiar(i, 'cuarentena', e.target.value)} /></label>
+                <label>Por qué (obligatorio si hay rechazo o cuarentena)<input value={l.motivo} onChange={(e) => cambiar(i, 'motivo', e.target.value)} /></label>
+                <label>Dónde se guarda
+                  <select value={l.ubicacion_id} onChange={(e) => cambiar(i, 'ubicacion_id', e.target.value)}>
+                    <option value="">{l.insumo_id ? `Lo de siempre (${insumos.find((x) => x.insumo_id === l.insumo_id)?.ubicaciones?.find((x) => x.tipo === (guardados[l.insumo_id] === false ? 'operativa' : 'almacen'))?.nombre || 'bodega'})` : 'Lo de siempre'}</option>
+                    {(insumos[0]?.ubicaciones || []).map((x) => <option key={x.ubicacion_id} value={x.ubicacion_id}>{x.nombre}</option>)}
+                  </select>
+                </label>
+                <label>N.º de lote del proveedor<input value={l.lote_proveedor} onChange={(e) => cambiar(i, 'lote_proveedor', e.target.value)} /></label>
+              </div>
+            </details>
+            {lineas.length > 1 && <button type="button" className="peligro" onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}>Quitar este producto</button>}
+          </fieldset>
+        )
+      })}
       <div className="fila">
-        <button onClick={() => setLineas((ls) => [...ls, lineaVacia()])}>Agregar línea</button>
-        <button className="primario" disabled={ocupado || problemas.length > 0} onClick={registrar}>Registrar recepción</button>
+        <button type="button" onClick={() => setLineas((ls) => [...ls, lineaVacia()])}>+ Otro producto</button>
+        <button className="primario" disabled={ocupado || problemas.length > 0} onClick={registrar}>Guardar recepción</button>
       </div>
-      {problemas.length > 0 && <ul className="chico">{problemas.map((p) => <li key={p}>{p}</li>)}</ul>}
+      {problemas.length > 0 && <div className="chico"><p>Para guardar falta:</p><ul>{problemas.map((p) => <li key={p}>{p}</li>)}</ul></div>}
     </section>
   )
 }
@@ -433,6 +456,8 @@ function Contar({ sucursal, insumos, ejecutar }) {
   const [causa, setCausa] = useState('conteo de cierre')
   const lugares = (insumos[0] && insumos[0].ubicaciones) || []
   const [donde, setDonde] = useState('')
+  useEffect(() => { if (!donde && lugares.length) setDonde((lugares.find((u) => u.tipo === 'almacen' && u.principal) || lugares[0]).ubicacion_id) }, [lugares, donde])
+  const elegidoInsumo = insumos.find((x) => x.insumo_id === insumo)
   const intento = useRef(crypto.randomUUID())
   const valido = donde && insumo && fisica !== '' && Number(fisica.replace(',', '.')) >= 0 && causa.trim()
 
@@ -446,24 +471,24 @@ function Contar({ sucursal, insumos, ejecutar }) {
 
   return (
     <section className="panel bloque">
-      <h2>Contar inventario</h2>
-      <p className="chico">Cuenta la bodega y la cocina por separado: anota lo que hay físicamente en el lugar que estás contando. Si no coincide, queda la diferencia para que administración la apruebe o rechace; nadie más ajusta el inventario.</p>
+      <h2>Contar stock</h2>
+      <p className="chico">Cuenta lo que hay a la vista, sin mirar el sistema. Bodega y cocina se cuentan por separado. Si no coincide, queda la diferencia para que administración la revise; nadie más ajusta el inventario.</p>
       <div className="campos">
-        <label>Dónde cuentas
+        <label>1. ¿Dónde estás contando?
           <select value={donde} onChange={(e) => setDonde(e.target.value)}>
             <option value="">Elegir…</option>
             {lugares.map((u) => <option key={u.ubicacion_id} value={u.ubicacion_id}>{u.nombre}</option>)}
           </select>
         </label>
-        <label>Insumo
+        <label>2. ¿Qué insumo?
           <select value={insumo} onChange={(e) => setInsumo(e.target.value)}>
             <option value="">Elegir…</option>
             {insumos.map((x) => <option key={x.insumo_id} value={x.insumo_id}>{x.nombre} ({etiquetaUnidad(x.unidad) || x.unidad})</option>)}
           </select>
         </label>
-        <label>Cantidad contada<input inputMode="decimal" value={fisica} onChange={(e) => setFisica(e.target.value)} /></label>
-        <label>Causa<input value={causa} onChange={(e) => setCausa(e.target.value)} /></label>
-        <button className="primario" disabled={!valido} onClick={registrar}>Registrar conteo</button>
+        <label>3. ¿Cuánto hay?{elegidoInsumo ? ` (en ${etiquetaUnidad(elegidoInsumo.unidad) || elegidoInsumo.unidad})` : ''}<input inputMode="decimal" value={fisica} onChange={(e) => setFisica(e.target.value)} placeholder="Lo que ves, no lo que dice el sistema" /></label>
+        <label>Motivo del conteo<input value={causa} onChange={(e) => setCausa(e.target.value)} /></label>
+        <button className="primario" disabled={!valido} onClick={registrar}>Guardar conteo</button>
       </div>
     </section>
   )

@@ -61,6 +61,32 @@ test('filtrarExistencias por nombre y unidad del maestro', () => {
   assert.equal(filtrarExistencias(lista, { texto: 'vaso' })[0].unidad, 'u')
 })
 
+test('destino de recepción: contadores, filtros Todos/Bodega/Cocina, buscador y toggle', async () => {
+  const { contadoresGuardado, filtrarPorDestino, resumenGuardado, siguienteGuardado } = await import('../lib/bodega.js')
+  const lista = [
+    { insumo_id: 'harina', nombre: 'Harina integral', guardado: true, unidad: 'g' },
+    { insumo_id: 'leche', nombre: 'Leche entera', guardado: true, unidad: 'ml' },
+    { insumo_id: 'tomate', nombre: 'Tomate cherry', guardado: false, unidad: 'g' },
+    { insumo_id: 'masa-fajitas', nombre: 'Masa de fajitas', guardado: false, unidad: 'u' },
+  ]
+  assert.deepEqual(contadoresGuardado(lista), { total: 4, bodega: 2, cocina: 2 })
+  assert.equal(resumenGuardado(contadoresGuardado(lista)), '2 en bodega · 2 directo a cocina')
+  assert.equal(filtrarPorDestino(lista, { destino: 'todos' }).length, 4)
+  assert.deepEqual(filtrarPorDestino(lista, { destino: 'bodega' }).map((p) => p.insumo_id), ['harina', 'leche'])
+  assert.deepEqual(filtrarPorDestino(lista, { destino: 'cocina' }).map((p) => p.insumo_id), ['tomate', 'masa-fajitas'])
+  assert.equal(filtrarPorDestino(lista, { texto: 'fajita', destino: 'todos' })[0].insumo_id, 'masa-fajitas')
+  assert.equal(filtrarPorDestino(lista, { texto: 'hari', destino: 'bodega' }).length, 1)
+  assert.equal(filtrarPorDestino(lista, { texto: 'tomate', destino: 'bodega' }).length, 0)
+  assert.equal(filtrarPorDestino(lista, { texto: 'xyz', destino: 'todos' }).length, 0)
+  assert.equal(filtrarPorDestino(lista, { texto: 'masa-fajitas' })[0].nombre, 'Masa de fajitas')
+  assert.equal(siguienteGuardado(true), false)
+  assert.equal(siguienteGuardado(false), true)
+  const trasToggle = lista.map((p) => p.insumo_id === 'tomate' ? { ...p, guardado: siguienteGuardado(p.guardado) } : p)
+  assert.deepEqual(contadoresGuardado(trasToggle), { total: 4, bodega: 3, cocina: 1 })
+  assert.equal(resumenGuardado({ bodega: 142, cocina: 16 }), '142 en bodega · 16 directo a cocina')
+  assert.deepEqual(contadoresGuardado([]), { total: 0, bodega: 0, cocina: 0 })
+})
+
 test('el registro de temperaturas abre en los últimos 7 días, cruzando meses', () => {
   assert.deepEqual(periodoInicial(new Date(2026, 11, 3)), { desde: '2026-11-27', hasta: '2026-12-03' })
   assert.deepEqual(periodoInicial(new Date(2027, 0, 2)), { desde: '2026-12-27', hasta: '2027-01-02' })

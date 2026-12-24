@@ -4,6 +4,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido
+- **Bodega**: «Insumos» y «Recetas y extras» las veía administración, pero solo gerencia puede guardarlas (daba «Tu rol no permite esta acción» después de llenar el formulario); ahora solo las ve gerencia. «Recibir compra» y «Contar stock» solo aparecen a quien puede registrarlas. «Qué tengo» muestra primero el inventario (la lista de compras bajaba el inventario fuera de la pantalla). «Pasar a cocina» muestra el resumen «Vas a pasar 400.000 g» antes de anotar, porque «400 envases de 1.000 g» y «400 g» se confundían.
+- `scripts/demo_local.py` ya carga los datos de demo (la app crea la empresa al migrar y el script creía que ya estaba cargada).
+
+### Cambiado
+- **Bodega, más simple de entender** (UX): pestañas con nombres llanos («Qué tengo», «Pasar a cocina», «Recibir compra», «Contar stock») y una línea de ayuda bajo cada una que explica para qué sirve. **Recibir compra** pasa de 12 campos por producto a 5 (producto, cuántos llegaron, cuánto trae cada uno, precio, vencimiento) con una vista previa en vivo («Entran 2.000 g · $24 por g»); rechazos, cuarentena, lote y lugar quedan en «Si algo llegó mal», que se abre solo si tiene datos; la orden o pedido se elige en un solo selector. **Contar** parte en la bodega, muestra la unidad junto a la cantidad y pide contar sin mirar el sistema. **Pasar a cocina** explica por qué hay que anotarlo.
+
+### Agregado
+- **Pestaña «Insumos» en Bodega** (gerencia y administración): antes no había forma de crear un insumo desde la pantalla (solo por API), y sin insumos no se podía recibir, contar ni armar recetas. Agrega uno con nombre, unidad (g, ml, u, porción) y costo de referencia opcional, o pega una lista; rechaza kilos y litros explicando que se cuenta en g y ml.
+- **Margen por tamaño en el Radar y la ingeniería de menú** (#290): cada tamaño tiene su precio neto, su costo (su receta vigente; sin receta propia, la base) y su margen, y el producto pasa a ser el promedio de sus tamaños ponderado por lo vendido (partes iguales si aún no hay ventas). Antes usaban el precio y la receta base, que ya no son lo que se vende. Las propuestas de **precio** (mercado, promoción, caballo de batalla) se omiten en productos con tamaños, porque no hay un único precio que mover: se decide por tamaño. Los extras no entran todavía en el costo.
+- **Pantalla «Recetas y extras» en Bodega** (gerencia y administración; #291): define la receta de cada tamaño y crea o edita extras (precio, productos donde se ofrecen, suma o reemplazo de insumos) sin pasar por la API. Las cantidades van en la unidad del insumo; guardar lo mismo no crea otra revisión.
+- **Caja real conectada con el inventario por tamaño** (migración `0159`, reversible; **no se aplica en producción sin orden**). Antes el POS ignoraba el tamaño: un latte grande se cobraba al precio base y descontaba la misma receta que uno chico.
+  - **Recetas por tamaño** (`receta_variante_lineas`, inmutable y numerada): lo que se descuenta del inventario al vender cada tamaño, en la unidad base del insumo (g, ml, u, porción). Cada línea usa la receta vigente cuando se creó, por el mostrador o por la web; un tamaño sin receta propia usa la receta base.
+  - **La caja obliga a elegir el tamaño** y cobra el precio de ese tamaño; la cocina y la cuenta leen «Latte · Grande». La carta del POS trae los tamaños de cada producto. En `/caja` un producto con tamaños se despliega para elegir; cada tamaño es su propia línea del pedido.
+  - `GET` y `PUT /cafeteria/productos/{id}/variantes/{variante}/receta`, y el importador de inventario acepta `variante` para cargar recetas por tamaño.
+  - Probado de punta a punta (13 pruebas): 2 kg de café entran como 2.000 g a $24 por gramo y 12 L de leche como 12.000 ml; vender 1 grande y 2 chicos descuenta exactamente 63 g de café y 550 ml de leche con su costo; la receta queda congelada en la línea; la falta de stock no bloquea la venta y deja 7 g «sin lote»; sin traslado la cocina queda en negativo y la bodega inflada.
+- **Extras y modificadores con precio e inventario** (migración `0160`, reversible; **no se aplica en producción sin orden**). Leche de avena, shot extra, para llevar:
+  - Cada extra tiene precio y una receta propia, inmutable y numerada, en modo **suma** (+9 g de café) o **reemplaza** un insumo de la receta en la misma cantidad que lleva ese tamaño (avena: 150 ml en el chico, 250 ml en el grande, sin descontar leche).
+  - La línea congela nombre, precio y revisión de cada extra; el precio de línea es tamaño + extras; la cocina lee «Latte · Grande + Leche de avena + Shot extra». Extra inactivo o no habilitado para el producto se rechaza.
+  - `GET /cafeteria/modificadores` y `PUT /cafeteria/modificadores/{id}` (solo quien publica productos); la carta del POS trae los extras de cada producto y `/caja` los muestra como botones junto al tamaño.
+  - Probado con base real (9 pruebas + API + front): 1 grande con avena y shot y 2 chicos con avena cobran $11.500 y descuentan 72 g de café, 550 ml de avena y 0 ml de leche, con su costo por lote.
+- **Manual de puesta en marcha de la caja** (`docs/runbooks/puesta-en-marcha-caja.md`): unidades, carga inicial, rutina diaria (recepción, traslado a cocina, venta, cierre), controles semanales y los límites que aún tiene (margen por tamaño, sub-recetas, pantalla de extras).
+
+### Corregido
+- La prueba de reversión de migraciones ahora revierte también la `0158` y la `0159` en el orden inverso real; antes dejaba la `0158` registrada como aplicada sin su efecto.
+
 ## [0.14.0] - 2026-12-23
 
 Ciclo comercial cerrado (decisiones accionables, panel de Chillán y captura rápida; migración `0157`), impacto en margen neto sin IVA y con sensibilidad, e ingeniería de menú (migración `0158`). Las migraciones `0157` y `0158` no se aplican en producción sin orden.

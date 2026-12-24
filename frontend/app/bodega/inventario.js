@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
-import { cantidad, cantidadPositiva, enUbicacion, filtrarExistencias, NOMBRE_MOVIMIENTO, mesAnterior } from '../../lib/bodega.js'
+import {
+  cantidad, cantidadPositiva, contadoresGuardado, enUbicacion, etiquetaUnidad, filtrarExistencias,
+  filtrarPorDestino, NOMBRE_MOVIMIENTO, mesAnterior, resumenGuardado, siguienteGuardado,
+} from '../../lib/bodega.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
@@ -66,7 +69,7 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
       )}
       <section className="panel">
         <h2>Lo que hay en la bodega</h2>
-        <p className="chico">Lo comprado entra aquí al registrar «Recibir mercadería». Sale solo cuando alguien lo lleva a la cocina o se da de baja.</p>
+        <p className="chico">Lo comprado entra aquí al registrar «Recibir compra». Sale solo cuando alguien lo pasa a la cocina o se da de baja.</p>
         <label className="filtro-buscar">Buscar insumo
           <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" autoComplete="off" data-testid="buscar-bodega" />
         </label>
@@ -155,16 +158,16 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
 
   return (
     <section className="panel">
-      <h2>Llevar de la bodega a la cocina</h2>
-      <p className="chico">Anota aquí lo que sacas de la bodega. Queda con tu nombre y la hora. No cambia el inventario total.</p>
+      <h2>Pasar de la bodega a la cocina</h2>
+      <p className="chico">Queda con tu nombre y la hora. Hazlo cada vez que saques algo de la bodega: si no, la cocina aparece en negativo y la bodega con más de lo que hay.</p>
       <div className="campos">
-        <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} />
-        <label>Cuánto<input inputMode="decimal" value={cuanto} onChange={(e) => setCuanto(e.target.value)} /></label>
+        <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} etiqueta="1. ¿Qué sacas?" />
+        <label>2. ¿Cuánto?<input inputMode="decimal" value={cuanto} onChange={(e) => setCuanto(e.target.value)} /></label>
         {elegido && contenido !== 1 && (
-          <label>Medida
+          <label>En qué medida
             <select value={medida} onChange={(e) => setMedida(e.target.value)}>
-              <option value="envases">Envases de {cantidad(contenido, elegido.unidad)}</option>
-              <option value="unidad">{cantidad(1, elegido.unidad).replace(/^1 /, '')} sueltos</option>
+              <option value="envases">envases completos de {cantidad(contenido, elegido.unidad)}</option>
+              <option value="unidad">{cantidad(1, elegido.unidad).replace(/^1 /, '')} (cantidad exacta)</option>
             </select>
           </label>
         )}
@@ -182,15 +185,18 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
             </label>
           </>
         )}
-        <label>{sobra ? 'Motivo de la corrección' : 'Nota (opcional)'}<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
+        <label>{sobra ? 'Motivo de la corrección' : 'Nota (opcional, ej. para el turno de la tarde)'}<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
         <button className="primario" disabled={ocupado || !elegido || n === null || origen === destino || (sobra && !(corrige && excepcional && nota.trim().length >= 10))}
-          onClick={trasladar}>Anotar</button>
+          onClick={trasladar}>Pasar a cocina</button>
       </div>
+      {elegido && n !== null && <p className="chico" role="status" data-testid="resumen-traslado"><strong>Vas a pasar {cantidad(pide, elegido.unidad)}</strong> de {elegido.nombre} a {nombreDe(destino).toLowerCase()}{contenido !== 1 && medida === 'envases' ? ` (${cuanto} envase(s) de ${cantidad(contenido, elegido.unidad)})` : ''}.</p>}
       {enOrigen && <p className="chico">En {nombreDe(origen).toLowerCase()} hay {cantidad(enOrigen.disponible, elegido.unidad)} disponibles.</p>}
       {sobra && !corrige && <p className="alerta chico">No hay tanto en {nombreDe(origen).toLowerCase()}. Si de verdad lo sacaste, avisa a administración para que cuente la bodega.</p>}
       {sobra && corrige && (
-        <label className="fila chico"><input type="checkbox" style={{ width: 'auto' }} checked={excepcional} onChange={(e) => setExcepcional(e.target.checked)} />
-          Autorizo trasladar más de lo disponible (corrección; escribe el motivo, al menos 10 letras)</label>
+        <label className="casilla chico">
+          <input type="checkbox" checked={excepcional} onChange={(e) => setExcepcional(e.target.checked)} />
+          Autorizo trasladar más de lo disponible (corrección; escribe el motivo, al menos 10 letras)
+        </label>
       )}
     </section>
   )
@@ -208,20 +214,159 @@ function Anular({ traslado, hacer }) {
 }
 
 function QueSeGuarda({ productos, hacer }) {
+  const [abierto, setAbierto] = useState(false)
+  const [busqueda, setBusqueda] = useState('')
+  const [destino, setDestino] = useState('todos')
+  const [locales, setLocales] = useState({})
+  const [guardando, setGuardando] = useState({})
+  const [errores, setErrores] = useState({})
+  const productosRef = useRef(productos)
+
+  useEffect(() => {
+    if (productosRef.current !== productos) {
+      productosRef.current = productos
+      setLocales({})
+      setErrores({})
+      setGuardando({})
+    }
+  }, [productos])
+
+  const conEstado = productos.map((p) => (
+    p.insumo_id in locales ? { ...p, guardado: locales[p.insumo_id] } : p
+  ))
+  const contadores = contadoresGuardado(conEstado)
+  const visibles = filtrarPorDestino(conEstado, { texto: busqueda, destino })
+  const resumen = resumenGuardado(contadores)
+
+  async function cambiarDestino(p) {
+    const actual = p.insumo_id in locales ? locales[p.insumo_id] : p.guardado
+    const nuevo = siguienteGuardado(actual)
+    setLocales((x) => ({ ...x, [p.insumo_id]: nuevo }))
+    setErrores((x) => {
+      if (!(p.insumo_id in x)) return x
+      const n = { ...x }
+      delete n[p.insumo_id]
+      return n
+    })
+    setGuardando((x) => ({ ...x, [p.insumo_id]: true }))
+    const ok = await hacer(
+      `guardado:${crypto.randomUUID()}`,
+      `${BASE}/insumos/${p.insumo_id}/guardado`,
+      { guardado: nuevo },
+      nuevo ? `${p.nombre} entrará a la bodega.` : `${p.nombre} entrará a la cocina.`,
+    )
+    setGuardando((x) => {
+      const n = { ...x }
+      delete n[p.insumo_id]
+      return n
+    })
+    if (!ok) {
+      setLocales((x) => {
+        const n = { ...x }
+        delete n[p.insumo_id]
+        return n
+      })
+      setErrores((x) => ({ ...x, [p.insumo_id]: 'No se pudo guardar. Inténtalo de nuevo.' }))
+    }
+  }
+
+  function limpiarBusqueda() {
+    setBusqueda('')
+    setDestino('todos')
+  }
+
   return (
-    <section className="panel">
-      <h2>Qué se guarda en la bodega</h2>
-      <p className="chico">Lo marcado entra a la bodega al recibirlo; lo demás (frutas, verduras, masa de fajitas) entra directo a la cocina. Al recibir se puede elegir otro lugar.</p>
-      <div className="campos">
-        {productos.map((p) => (
-          <label key={p.insumo_id} className="fila">
-            <input type="checkbox" style={{ width: 'auto' }} checked={p.guardado}
-              onChange={() => hacer(`guardado:${crypto.randomUUID()}`, `${BASE}/insumos/${p.insumo_id}/guardado`, { guardado: !p.guardado },
-                p.guardado ? `${p.nombre} entrará a la cocina.` : `${p.nombre} entrará a la bodega.`)} />
-            {p.nombre}
-          </label>
-        ))}
-      </div>
+    <section className="panel" data-testid="destino-insumos">
+      <button
+        type="button"
+        className="destino-insumos-cabecera"
+        aria-expanded={abierto}
+        onClick={() => setAbierto((v) => !v)}
+        data-testid="destino-insumos-toggle"
+      >
+        <div className="destino-insumos-titulo">
+          <h2>Qué se guarda en la bodega</h2>
+          <p className="chico destino-insumos-resumen" data-testid="destino-insumos-resumen">{resumen}</p>
+        </div>
+        <span className="destino-insumos-chevron" aria-hidden="true">{abierto ? '▾' : '▸'}</span>
+      </button>
+      {abierto && (
+        <div className="destino-insumos-cuerpo">
+          <p className="chico">
+            Configuración de recepción: «Bodega» entra al almacén; «Cocina» va directo a la operativa
+            (frutas, verduras, masa de fajitas…). Al recibir se puede elegir otro lugar.
+          </p>
+          <div className="destino-insumos-toolbar">
+            <div className="destino-insumos-buscar">
+              <input
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar insumo…"
+                autoComplete="off"
+                aria-label="Buscar insumo"
+                data-testid="destino-insumos-buscar"
+              />
+              {busqueda.trim() && (
+                <button type="button" className="limpiar" onClick={() => setBusqueda('')} data-testid="destino-insumos-limpiar">
+                  Limpiar
+                </button>
+              )}
+            </div>
+            <div className="destino-insumos-filtros" role="group" aria-label="Filtrar por destino">
+              <button type="button" className={destino === 'todos' ? 'activo' : ''} onClick={() => setDestino('todos')} data-testid="filtro-destino-todos">
+                Todos ({contadores.total})
+              </button>
+              <button type="button" className={destino === 'bodega' ? 'activo' : ''} onClick={() => setDestino('bodega')} data-testid="filtro-destino-bodega">
+                En bodega ({contadores.bodega})
+              </button>
+              <button type="button" className={destino === 'cocina' ? 'activo' : ''} onClick={() => setDestino('cocina')} data-testid="filtro-destino-cocina">
+                Directo a cocina ({contadores.cocina})
+              </button>
+            </div>
+          </div>
+          {visibles.length === 0 && (
+            <div className="destino-vacio" data-testid="destino-insumos-vacio">
+              <p className="chico">Ningún insumo coincide con la búsqueda o el filtro.</p>
+              <button type="button" onClick={limpiarBusqueda}>Limpiar filtro</button>
+            </div>
+          )}
+          {visibles.length > 0 && (
+            <div className="destino-insumos-lista" data-testid="destino-insumos-lista">
+              {visibles.map((p) => {
+                const ocupado = !!guardando[p.insumo_id]
+                const fallo = errores[p.insumo_id]
+                const clase = [
+                  'destino-insumo',
+                  ocupado ? 'guardando' : '',
+                  fallo ? 'error' : '',
+                ].filter(Boolean).join(' ')
+                return (
+                  <div key={p.insumo_id} className={clase} data-testid={`destino-insumo-${p.insumo_id}`}>
+                    <div className="destino-insumo-texto">
+                      <span className="destino-insumo-nombre">{p.nombre}</span>
+                      <span className="destino-insumo-meta">
+                        {etiquetaUnidad(p.unidad) && <span className="destino-badge">{etiquetaUnidad(p.unidad)}</span>}
+                        {fallo && <span className="chico" role="alert">{fallo}</span>}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`destino-switch ${p.guardado ? 'bodega' : 'cocina'}`}
+                      aria-pressed={p.guardado}
+                      aria-label={p.guardado ? `${p.nombre}: entra a bodega. Cambiar a cocina` : `${p.nombre}: entra a cocina. Cambiar a bodega`}
+                      disabled={ocupado}
+                      onClick={() => cambiarDestino(p)}
+                      data-testid={`destino-switch-${p.insumo_id}`}
+                    >
+                      {p.guardado ? 'Bodega' : 'Cocina'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }

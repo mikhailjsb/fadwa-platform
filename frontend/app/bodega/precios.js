@@ -64,7 +64,7 @@ export function Precios({ sucursal, roles, ejecutar }) {
         <h2>Lo que pagamos contra el mercado de {localidad}</h2>
         <p className="chico">El último precio recibido junto al más barato de los comercios de {localidad}, los dos sin IVA. Es solo una referencia: no cambia costos ni precios de venta.</p>
         <p className="chico">Cada vez que se va a comprar, anota los precios del comercio: lo consultado antes del lunes de esta semana aparece como «Actualizar antes de comprar».</p>
-        <label className="fila chico"><input type="checkbox" style={{ width: 'auto' }} checked={soloComparables} onChange={(e) => setSoloComparables(e.target.checked)} /> Solo insumos con precios</label>
+        <label className="casilla chico"><input type="checkbox" checked={soloComparables} onChange={(e) => setSoloComparables(e.target.checked)} /> Solo insumos con precios</label>
         {vista.length === 0 && <p className="chico">Todavía no hay precios anotados.</p>}
         {vista.length > 0 && (
           <div className="tabla-scroll"><table className="tabla">
@@ -208,7 +208,7 @@ function NuevaCotizacion({ sucursal, insumos, proveedores, hacer }) {
         <SelectorInsumo insumos={insumos} valor={f.insumo} cambiar={(v) => setF({ ...f, insumo: v })} />
         <label>Precio<input inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} /></label>
         <label>Trae ({ESCALA[unidad] || unidad || '—'})<input inputMode="decimal" value={f.contenido} onChange={(e) => setF({ ...f, contenido: e.target.value })} /></label>
-        <label className="fila chico"><input type="checkbox" style={{ width: 'auto' }} checked={f.iva} onChange={(e) => setF({ ...f, iva: e.target.checked })} /> El precio incluye IVA</label>
+        <label className="casilla chico"><input type="checkbox" checked={f.iva} onChange={(e) => setF({ ...f, iva: e.target.checked })} /> El precio incluye IVA</label>
         <label>Fecha<input type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></label>
         <label>Vale hasta (opcional)<input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <label>Nota (opcional)<input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>

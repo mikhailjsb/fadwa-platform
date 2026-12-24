@@ -42,6 +42,23 @@ def _id(prefijo: str) -> str:
     return f"{prefijo}-{uuid.uuid4().hex}"
 
 
+def aplicar_modificadores(receta: dict, lineas: list[dict]) -> dict:
+    """Receta de una unidad con sus extras aplicados. Cada línea de un extra es:
+    - `suma`: agrega `cantidad` (unidad base) del insumo (shot extra: +9 g de café).
+    - `reemplaza`: quita el insumo `reemplaza_insumo_id` y pone `insumo_id` en `cantidad` veces lo que la receta llevaba del reemplazado
+      (leche de avena en lugar de leche: la misma cantidad que lleva ese producto y tamaño). Si la receta no lleva el reemplazado, no hace nada.
+    Devuelve una receta nueva; la original no se toca."""
+    out = {i: Decimal(c) for i, c in receta.items()}
+    for ln in lineas:
+        if ln["modo"] == "suma":
+            out[ln["insumo_id"]] = out.get(ln["insumo_id"], Decimal(0)) + Decimal(ln["cantidad"])
+        else:
+            original = out.pop(ln["reemplaza_insumo_id"], None)
+            if original is not None:
+                out[ln["insumo_id"]] = out.get(ln["insumo_id"], Decimal(0)) + original * Decimal(ln["cantidad"])
+    return {i: c for i, c in out.items() if c > 0}
+
+
 class Nucleo:
     def __init__(self, conexion):
         if not conexion.autocommit:
@@ -121,6 +138,41 @@ class Nucleo:
             (total_delta, pagado_delta, estado, estado, empresa_id, cuenta_id),
         )
 
+    def _receta_de_unidad(self, empresa_id, unidad_id) -> list[tuple]:
+        """Receta que se descuenta de una unidad vendida, en la unidad base del insumo (g, ml, u o porción).
+
+        Parte de la receta del tamaño elegido (la vigente cuando se creó la línea) o, si no tiene propia, de la base de la versión que se vendió;
+        luego aplica los extras que pidió la línea con la revisión que congelaron. Vale igual para el mostrador y para los pedidos web."""
+        fila = self.c.execute(
+            "SELECT l.producto_id, l.producto_version, l.variante_id, l.creado_en, l.id FROM unidades_consumo u "
+            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id WHERE u.empresa_id = %s AND u.id = %s",
+            (empresa_id, unidad_id)).fetchone()
+        if fila is None:
+            return []
+        producto_id, version, variante_id, creada, linea_id = fila
+        base = None
+        if variante_id:
+            propia = self.c.execute(
+                "SELECT r.insumo_id, r.cantidad FROM receta_variante_lineas r WHERE r.empresa_id = %s AND r.producto_id = %s AND r.variante_id = %s "
+                "AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id "
+                "AND x.variante_id = r.variante_id AND x.definida_en <= %s) ORDER BY r.insumo_id",
+                (empresa_id, producto_id, variante_id, creada)).fetchall()
+            if propia:
+                base = propia
+        if base is None:
+            base = self.c.execute(
+                "SELECT insumo_id, cantidad FROM receta_lineas WHERE empresa_id = %s AND producto_id = %s AND version = %s ORDER BY insumo_id",
+                (empresa_id, producto_id, version)).fetchall()
+        receta = {i: Decimal(c) for i, c in base}
+        for modificador_id, rev in self.c.execute(
+                "SELECT modificador_id, rev FROM lineas_cuenta_modificadores WHERE empresa_id = %s AND linea_id = %s AND rev IS NOT NULL "
+                "ORDER BY modificador_id", (empresa_id, linea_id)).fetchall():
+            lineas = [{"modo": m, "insumo_id": i, "cantidad": c, "reemplaza_insumo_id": r} for m, i, c, r in self.c.execute(
+                "SELECT modo, insumo_id, cantidad, reemplaza_insumo_id FROM modificador_receta_lineas "
+                "WHERE empresa_id = %s AND modificador_id = %s AND rev = %s ORDER BY linea", (empresa_id, modificador_id, rev)).fetchall()]
+            receta = aplicar_modificadores(receta, lineas)
+        return sorted(receta.items())
+
     def _registrar_salida(self, actor: Actor, empresa_id, sucursal_id, unidad_id, causa, referencia) -> bool:
         """Salida definitiva de una unidad con todas sus líneas de receta. False si ya existía."""
         salida_id = _id("SAL")
@@ -131,16 +183,8 @@ class Nucleo:
         ).fetchone()
         if fila is None:
             return False
-        # Receta congelada: la de la versión del producto aplicada en la línea. Consumo por lote (FEFO),
-        # insumos en orden fijo para que dos salidas simultáneas bloqueen lotes en el mismo orden.
-        receta = self.c.execute(
-            "SELECT r.insumo_id, r.cantidad FROM unidades_consumo u "
-            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
-            "JOIN receta_lineas r ON r.empresa_id = l.empresa_id AND r.producto_id = l.producto_id AND r.version = l.producto_version "
-            "WHERE u.empresa_id = %s AND u.id = %s ORDER BY r.insumo_id",
-            (empresa_id, unidad_id),
-        ).fetchall()
-        for insumo_id, cantidad in receta:
+        # Receta congelada. Consumo por lote (FEFO), insumos en orden fijo para que dos salidas simultáneas bloqueen lotes en el mismo orden.
+        for insumo_id, cantidad in self._receta_de_unidad(empresa_id, unidad_id):
             lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, cantidad, causa, actor.usuario_id, salida_id=salida_id)
         return True
 
@@ -179,6 +223,140 @@ class Nucleo:
             self._auditar(actor, empresa_id, None, "publicar_producto", "producto", producto_id,
                           datos={"version": version, "precio_clp": precio_clp, "receta": receta})
         return {"producto_id": producto_id, "version": version}
+
+    def definir_modificador(self, actor: Actor, empresa_id: str, modificador_id: str, nombre: str, precio_extra_clp: int, *,
+                            receta: list[dict] | None = None, productos: list[str] | None = None, activo: bool = True, orden: int = 0) -> dict:
+        """Crea o actualiza un extra: su nombre, lo que cobra, a qué productos aplica y lo que descuenta del inventario.
+
+        `receta`: líneas {modo: suma|reemplaza, insumo_id, cantidad, reemplaza_insumo_id}. Es inmutable y numerada: una receta distinta crea una revisión
+        nueva y las líneas ya vendidas conservan la que usaron. `productos`: lista que REEMPLAZA a los productos habilitados (None = no cambia)."""
+        actor.exigir("publicar_producto", empresa_id, None)
+        nombre = (nombre or "").strip()
+        if not modificador_id or not (1 <= len(nombre) <= 60):
+            raise TransicionInvalida("el extra necesita identificador y un nombre de hasta 60 caracteres")
+        if isinstance(precio_extra_clp, bool) or not isinstance(precio_extra_clp, int) or precio_extra_clp < 0:
+            raise TransicionInvalida("el precio del extra debe ser un entero en pesos, cero o más")
+        lineas = []
+        for n, ln in enumerate(receta or [], start=1):
+            modo = ln.get("modo")
+            if modo not in ("suma", "reemplaza"):
+                raise TransicionInvalida(f"línea {n}: el modo debe ser «suma» o «reemplaza»")
+            try:
+                cantidad = Decimal(str(ln.get("cantidad")))
+            except Exception:  # noqa: BLE001
+                raise TransicionInvalida(f"línea {n}: cantidad inválida") from None
+            if not cantidad.is_finite() or cantidad <= 0:
+                raise TransicionInvalida(f"línea {n}: la cantidad debe ser mayor que cero")
+            reemplaza = ln.get("reemplaza_insumo_id") or None
+            if (modo == "reemplaza") != (reemplaza is not None):
+                raise TransicionInvalida(f"línea {n}: «reemplaza» exige reemplaza_insumo_id y «suma» no lo lleva")
+            if not ln.get("insumo_id"):
+                raise TransicionInvalida(f"línea {n}: falta el insumo")
+            lineas.append((n, modo, ln["insumo_id"], cantidad, reemplaza))
+        if len(lineas) > 30:
+            raise TransicionInvalida("un extra admite hasta 30 líneas de receta")
+        with self.c.transaction():
+            for n, _, insumo, _, reemplaza in lineas:
+                for i in {insumo, reemplaza} - {None}:
+                    if self.c.execute("SELECT 1 FROM insumos WHERE empresa_id = %s AND id = %s", (empresa_id, i)).fetchone() is None:
+                        raise TransicionInvalida(f"línea {n}: el insumo {i} no existe")
+            for pid in productos or []:
+                if self.c.execute("SELECT 1 FROM productos_venta WHERE empresa_id = %s AND id = %s", (empresa_id, pid)).fetchone() is None:
+                    raise TransicionInvalida(f"el producto {pid} no existe")
+            self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"mod:{modificador_id}"))
+            self.c.execute(
+                "INSERT INTO modificadores (empresa_id, id, nombre, precio_extra_clp, activo, orden) VALUES (%s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (empresa_id, id) DO UPDATE SET nombre = EXCLUDED.nombre, precio_extra_clp = EXCLUDED.precio_extra_clp, "
+                "activo = EXCLUDED.activo, orden = EXCLUDED.orden", (empresa_id, modificador_id, nombre, precio_extra_clp, bool(activo), int(orden)))
+            actual = self.c.execute(
+                "SELECT rev, modo, insumo_id, cantidad, reemplaza_insumo_id FROM modificador_receta_lineas WHERE empresa_id = %s AND modificador_id = %s "
+                "AND rev = (SELECT max(rev) FROM modificador_receta_lineas WHERE empresa_id = %s AND modificador_id = %s) ORDER BY linea",
+                (empresa_id, modificador_id, empresa_id, modificador_id)).fetchall()
+            rev_actual = actual[0][0] if actual else 0
+            sin_cambio = True
+            if receta is not None:
+                if not lineas and actual:
+                    raise TransicionInvalida("la receta de un extra no puede vaciarse: desactívalo si ya no descuenta inventario")
+                nuevas = [(m, i, c, r) for _, m, i, c, r in lineas]
+                previas = [(m, i, Decimal(c), r) for _, m, i, c, r in actual]
+                if nuevas and nuevas != previas:
+                    rev_actual += 1
+                    sin_cambio = False
+                    for n, modo, insumo, cantidad, reemplaza in lineas:
+                        self.c.execute(
+                            "INSERT INTO modificador_receta_lineas (empresa_id, modificador_id, rev, linea, modo, insumo_id, cantidad, reemplaza_insumo_id, definida_por) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", (empresa_id, modificador_id, rev_actual, n, modo, insumo, cantidad, reemplaza, actor.usuario_id))
+            if productos is not None:
+                self.c.execute("DELETE FROM producto_modificadores WHERE empresa_id = %s AND modificador_id = %s", (empresa_id, modificador_id))
+                for pid in dict.fromkeys(productos):
+                    self.c.execute("INSERT INTO producto_modificadores (empresa_id, producto_id, modificador_id) VALUES (%s, %s, %s)", (empresa_id, pid, modificador_id))
+            self._auditar(actor, empresa_id, None, "definir_modificador", "modificador", modificador_id,
+                          datos={"nombre": nombre, "precio_extra_clp": precio_extra_clp, "rev": rev_actual or None, "productos": productos, "activo": bool(activo)})
+        return {"modificador_id": modificador_id, "rev": rev_actual or None, "receta_sin_cambio": sin_cambio}
+
+    def listar_modificadores(self, actor: Actor, empresa_id: str) -> list[dict]:
+        """Los extras de la empresa con su precio, su receta vigente y los productos donde se ofrecen. Solo quien publica productos."""
+        actor.exigir("publicar_producto", empresa_id, None)
+        salida = []
+        for mid, nombre, precio, activo, orden in self.c.execute(
+                "SELECT id, nombre, precio_extra_clp, activo, orden FROM modificadores WHERE empresa_id = %s ORDER BY orden, nombre", (empresa_id,)).fetchall():
+            filas = self.c.execute(
+                "SELECT rev, modo, insumo_id, cantidad, reemplaza_insumo_id FROM modificador_receta_lineas WHERE empresa_id = %s AND modificador_id = %s "
+                "AND rev = (SELECT max(rev) FROM modificador_receta_lineas WHERE empresa_id = %s AND modificador_id = %s) ORDER BY linea",
+                (empresa_id, mid, empresa_id, mid)).fetchall()
+            salida.append({
+                "modificador_id": mid, "nombre": nombre, "precio_extra_clp": precio, "activo": activo, "orden": orden,
+                "rev": filas[0][0] if filas else None,
+                "receta": [{"modo": m, "insumo_id": i, "cantidad": str(c), "reemplaza_insumo_id": r} for _, m, i, c, r in filas],
+                "productos": [p for (p,) in self.c.execute("SELECT producto_id FROM producto_modificadores WHERE empresa_id = %s AND modificador_id = %s ORDER BY producto_id",
+                                                           (empresa_id, mid)).fetchall()],
+            })
+        return salida
+
+    def definir_receta_variante(self, actor: Actor, empresa_id: str, producto_id: str, variante_id: str,
+                                receta: dict[str, Decimal | str | int]) -> dict:
+        """Receta COMPLETA de una variante (tamaño): lo que se descuenta del inventario cada vez que se vende. Las cantidades van en la unidad
+        base del insumo (g, ml, u o porción). Es inmutable y numerada: cada línea de venta usa la vigente cuando se creó. Sin cambios, no crea otra."""
+        actor.exigir("publicar_producto", empresa_id, None)
+        if not receta:
+            raise TransicionInvalida("la receta de la variante necesita al menos un insumo")
+        cantidades: dict[str, Decimal] = {}
+        for insumo_id, cantidad in receta.items():
+            try:
+                valor = Decimal(str(cantidad))
+            except Exception:  # noqa: BLE001
+                raise TransicionInvalida(f"cantidad inválida para {insumo_id}") from None
+            if not valor.is_finite() or valor <= 0:
+                raise TransicionInvalida(f"la cantidad de {insumo_id} debe ser mayor que cero")
+            cantidades[insumo_id] = valor
+        with self.c.transaction():
+            if self.c.execute("SELECT 1 FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND id = %s AND activo",
+                              (empresa_id, producto_id, variante_id)).fetchone() is None:
+                raise NoEncontrado("variante no encontrada o inactiva")
+            faltan = [i for i in cantidades if self.c.execute("SELECT 1 FROM insumos WHERE empresa_id = %s AND id = %s", (empresa_id, i)).fetchone() is None]
+            if faltan:
+                raise TransicionInvalida("insumos que no existen: " + ", ".join(faltan[:5]))
+            self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"{producto_id}:{variante_id}"))
+            actual = self.receta_de_variante(actor, empresa_id, producto_id, variante_id)
+            if actual["receta"] and {k: Decimal(v) for k, v in actual["receta"].items()} == cantidades:
+                return {"producto_id": producto_id, "variante_id": variante_id, "rev": actual["rev"], "sin_cambio": True}
+            rev = (actual["rev"] or 0) + 1
+            for insumo_id, valor in cantidades.items():
+                self.c.execute(
+                    "INSERT INTO receta_variante_lineas (empresa_id, producto_id, variante_id, rev, insumo_id, cantidad, definida_por) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)", (empresa_id, producto_id, variante_id, rev, insumo_id, valor, actor.usuario_id))
+            self._auditar(actor, empresa_id, None, "definir_receta_variante", "producto", producto_id,
+                          datos={"variante_id": variante_id, "rev": rev, "receta": {k: str(v) for k, v in cantidades.items()}})
+        return {"producto_id": producto_id, "variante_id": variante_id, "rev": rev, "sin_cambio": False}
+
+    def receta_de_variante(self, actor: Actor, empresa_id: str, producto_id: str, variante_id: str) -> dict:
+        """Receta vigente de una variante: {rev, receta {insumo: cantidad}}; sin receta propia, rev None (usa la base del producto)."""
+        actor.exigir("ver", empresa_id, None)
+        filas = self.c.execute(
+            "SELECT insumo_id, cantidad, rev FROM receta_variante_lineas WHERE empresa_id = %s AND producto_id = %s AND variante_id = %s "
+            "AND rev = (SELECT max(rev) FROM receta_variante_lineas WHERE empresa_id = %s AND producto_id = %s AND variante_id = %s) ORDER BY insumo_id",
+            (empresa_id, producto_id, variante_id, empresa_id, producto_id, variante_id)).fetchall()
+        return {"rev": filas[0][2] if filas else None, "receta": {i: str(c) for i, c, _ in filas}}
 
     def cambiar_precio(self, actor: Actor, empresa_id: str, sucursal_id: str, producto_id: str, precio_clp: int,
                        motivo: str = "", *, clave: str | None = None) -> dict:
@@ -422,7 +600,7 @@ class Nucleo:
                     if cantidad <= 0:
                         raise TransicionInvalida("cantidad inválida")
                     fila = self.c.execute(
-                        "SELECT c.version, v.precio_clp, v.estacion FROM carta_sucursal c "
+                        "SELECT c.version, v.precio_clp, v.estacion, p.nombre FROM carta_sucursal c "
                         "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
                         "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id AND v.version = c.version "
                         "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.producto_id = %s AND c.disponible AND p.activo",
@@ -430,14 +608,45 @@ class Nucleo:
                     ).fetchone()
                     if fila is None:
                         raise TransicionInvalida(f"producto no disponible: {item['producto_id']}")
-                    version, precio, estacion = fila
+                    version, precio, estacion, nombre_producto = fila
+                    variantes = self.c.execute(
+                        "SELECT id, name, precio_clp FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND activo ORDER BY orden, id",
+                        (empresa_id, item["producto_id"])).fetchall()
+                    variante_id = item.get("variante_id") or None
+                    if variante_id is not None:
+                        elegida = next((v for v in variantes if v[0] == variante_id), None)
+                        if elegida is None:
+                            raise TransicionInvalida(f"variante no disponible: {variante_id}")
+                        precio = elegida[2]          # el precio es el del tamaño elegido, congelado en la línea
+                    elif variantes:
+                        raise TransicionInvalida(f"elige el tamaño de {nombre_producto}: " + ", ".join(f"{v[1]} (${v[2]})" for v in variantes))
+                    pedidos = item.get("modificadores") or []
+                    if not isinstance(pedidos, list) or any(not isinstance(m, str) for m in pedidos):
+                        raise TransicionInvalida("modificadores debe ser una lista de identificadores")
+                    pedidos = list(dict.fromkeys(pedidos))
+                    extras = []
+                    if pedidos:
+                        extras = self.c.execute(
+                            "SELECT m.id, m.nombre, m.precio_extra_clp, (SELECT max(r.rev) FROM modificador_receta_lineas r "
+                            "WHERE r.empresa_id = m.empresa_id AND r.modificador_id = m.id) FROM modificadores m "
+                            "JOIN producto_modificadores pm ON pm.empresa_id = m.empresa_id AND pm.modificador_id = m.id AND pm.producto_id = %s "
+                            "WHERE m.empresa_id = %s AND m.activo AND m.id = ANY(%s) ORDER BY m.id",
+                            (item["producto_id"], empresa_id, pedidos)).fetchall()
+                        if len(extras) != len(pedidos):
+                            raise TransicionInvalida(f"extra no disponible para {nombre_producto}: " + ", ".join(sorted(set(pedidos) - {e[0] for e in extras})))
+                        precio += sum(e[2] for e in extras)       # el precio de la línea ya incluye los extras
                     linea_id = _id("LIN")
                     self.c.execute(
                         "INSERT INTO lineas_cuenta (empresa_id, id, sucursal_id, cuenta_id, producto_id, producto_version, "
-                        "precio_unitario_clp, cantidad, observacion, creado_por) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        "precio_unitario_clp, cantidad, observacion, creado_por, variante_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                         (empresa_id, linea_id, cuenta["sucursal_id"], cuenta_id, item["producto_id"], version, precio,
-                         cantidad, item.get("observacion", ""), actor.usuario_id),
+                         cantidad, item.get("observacion", ""), actor.usuario_id, variante_id),
                     )
+                    for mid, mnombre, mprecio, mrev in extras:
+                        self.c.execute(
+                            "INSERT INTO lineas_cuenta_modificadores (empresa_id, linea_id, modificador_id, nombre, precio_extra_clp, rev) "
+                            "VALUES (%s, %s, %s, %s, %s, %s)", (empresa_id, linea_id, mid, mnombre, mprecio, mrev))
                     for _ in range(cantidad):
                         unidad_id = _id("UC")
                         self.c.execute(
@@ -916,7 +1125,20 @@ class Nucleo:
         ).fetchall()
         claves = ("producto_id", "nombre", "version", "precio_clp", "estacion", "disponible",
                   "categoria_id", "categoria", "categoria_orden", "orden")
-        return [dict(zip(claves, f)) for f in filas]
+        variantes: dict[str, list[dict]] = {}
+        for pid, vid, nombre, precio in self.c.execute(
+            "SELECT v.producto_id, v.id, v.name, v.precio_clp FROM producto_variantes v "
+            "JOIN carta_sucursal c ON c.empresa_id = v.empresa_id AND c.producto_id = v.producto_id AND c.sucursal_id = %s "
+            "WHERE v.empresa_id = %s AND v.activo ORDER BY v.producto_id, v.orden, v.id", (sucursal_id, empresa_id)).fetchall():
+            variantes.setdefault(pid, []).append({"variante_id": vid, "nombre": nombre, "precio_clp": precio})
+        extras: dict[str, list[dict]] = {}
+        for pid, mid, nombre, precio in self.c.execute(
+            "SELECT pm.producto_id, m.id, m.nombre, m.precio_extra_clp FROM producto_modificadores pm "
+            "JOIN modificadores m ON m.empresa_id = pm.empresa_id AND m.id = pm.modificador_id "
+            "JOIN carta_sucursal c ON c.empresa_id = pm.empresa_id AND c.producto_id = pm.producto_id AND c.sucursal_id = %s "
+            "WHERE pm.empresa_id = %s AND m.activo ORDER BY pm.producto_id, m.orden, m.nombre", (sucursal_id, empresa_id)).fetchall():
+            extras.setdefault(pid, []).append({"modificador_id": mid, "nombre": nombre, "precio_extra_clp": precio})
+        return [{**dict(zip(claves, f)), "variantes": variantes.get(f[0], []), "modificadores": extras.get(f[0], [])} for f in filas]
 
     def mesas(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         """Mesas con su cuenta abierta, si tiene. Las cuentas abiertas quedan visibles al cierre (RF-012)."""
@@ -942,22 +1164,37 @@ class Nucleo:
     def detalle_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str) -> dict:
         cuenta = self.ver_cuenta(actor, empresa_id, cuenta_id)
         unidades = self.c.execute(
-            "SELECT u.id, p.nombre, l.precio_unitario_clp, l.observacion, u.estacion, u.estado, l.id FROM unidades_consumo u "
+            "SELECT u.id, p.nombre || COALESCE(' · ' || pv.name, '') || COALESCE((SELECT ' + ' || string_agg(lm.nombre, ' + ' ORDER BY lm.nombre) FROM lineas_cuenta_modificadores lm WHERE lm.empresa_id = l.empresa_id AND lm.linea_id = l.id), ''), l.precio_unitario_clp, l.observacion, u.estacion, u.estado, l.id FROM unidades_consumo u "
             "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "LEFT JOIN producto_variantes pv ON pv.empresa_id = l.empresa_id AND pv.producto_id = l.producto_id AND pv.id = l.variante_id "
             "WHERE u.empresa_id = %s AND u.cuenta_id = %s ORDER BY l.creado_en, u.id",
             (empresa_id, cuenta_id),
         ).fetchall()
         pagos = self.c.execute(
-            "SELECT p.id, p.medio, p.monto_clp, p.aplicado_clp, p.cambio_clp, p.estado, r.id IS NOT NULL FROM pagos p "
+            "SELECT p.id, p.medio, p.monto_clp, p.aplicado_clp, p.cambio_clp, p.estado, p.referencia_externa, "
+            "r.id IS NOT NULL FROM pagos p "
             "LEFT JOIN reversas_pago r ON r.empresa_id = p.empresa_id AND r.pago_id = p.id "
             "WHERE p.empresa_id = %s AND p.cuenta_id = %s ORDER BY p.creado_en",
             (empresa_id, cuenta_id),
         ).fetchall()
         cuenta["unidades"] = [dict(zip(("unidad_id", "producto", "precio_clp", "observacion", "estacion", "estado", "linea_id"), f))
                               for f in unidades]
-        cuenta["pagos"] = [dict(zip(("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "revertido"), f))
-                           for f in pagos]
+        # referencia_externa es aditivo: sirve al comprobante (voucher) sin romper clientes previos.
+        cuenta["pagos"] = [dict(zip(
+            ("pago_id", "medio", "monto_clp", "aplicado_clp", "cambio_clp", "estado", "referencia_externa", "revertido"), f,
+        )) for f in pagos]
+        # Responsable y nombre de mesa para origen del comprobante (aditivo).
+        extra = self.c.execute(
+            "SELECT c.responsable, m.nombre FROM cuentas c "
+            "LEFT JOIN mesas m ON m.empresa_id = c.empresa_id AND m.sucursal_id = c.sucursal_id AND m.id = c.mesa_id "
+            "WHERE c.empresa_id = %s AND c.id = %s",
+            (empresa_id, cuenta_id),
+        ).fetchone()
+        if extra:
+            cuenta["responsable"] = extra[0]
+            if extra[1]:
+                cuenta["mesa_nombre"] = extra[1]
         web = self.c.execute(
             "SELECT pago_confirmado FROM pedidos_web_contacto WHERE empresa_id = %s AND cuenta_id = %s",
             (empresa_id, cuenta_id),
@@ -971,11 +1208,12 @@ class Nucleo:
         """Pantalla de cocina o barra (KDS): unidades enviadas o preparadas, y cancelaciones recientes como aviso."""
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
-            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, p.nombre, l.observacion, u.estado, co.creado_en "
+            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, p.nombre || COALESCE(' · ' || pv.name, '') || COALESCE((SELECT ' + ' || string_agg(lm.nombre, ' + ' ORDER BY lm.nombre) FROM lineas_cuenta_modificadores lm WHERE lm.empresa_id = l.empresa_id AND lm.linea_id = l.id), ''), l.observacion, u.estado, co.creado_en "
             "FROM unidades_consumo u "
             "JOIN cuentas c ON c.empresa_id = u.empresa_id AND c.id = u.cuenta_id "
             "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
             "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "LEFT JOIN producto_variantes pv ON pv.empresa_id = l.empresa_id AND pv.producto_id = l.producto_id AND pv.id = l.variante_id "
             "JOIN LATERAL (SELECT e.comanda_id FROM comanda_eventos e WHERE e.empresa_id = u.empresa_id AND e.unidad_id = u.id "
             "  AND e.evento = 'enviada' ORDER BY e.id DESC LIMIT 1) ult ON true "
             "JOIN comandas co ON co.empresa_id = u.empresa_id AND co.id = ult.comanda_id "

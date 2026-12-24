@@ -98,6 +98,25 @@ def test_flujo_de_mesa_por_http_con_idempotencia(clientes):
     assert r.status_code == 409
 
 
+@pytest.mark.rf("RF-002")
+def test_yo_incluye_empresa_y_localidad_de_sucursales(clientes):
+    """Campos aditivos para membretes de comprobante/corte: empresa + localidad por local."""
+    yo = clientes["cajera-a"].get("/cafeteria/yo")
+    assert yo.status_code == 200, yo.text
+    datos = yo.json()
+    assert datos["empresa"]["id"] == EMP
+    assert datos["empresa"]["rut"]
+    assert datos["empresa"]["razon_social"]
+    assert datos["usuario"]
+    assert "caja" in datos["roles"]
+    assert {s["sucursal_id"] for s in datos["sucursales"]} == {"A"}
+    assert all("localidad" in s and s["nombre"] for s in datos["sucursales"])
+    # cajera-b solo ve su local
+    yo_b = clientes["cajera-b"].get("/cafeteria/yo").json()
+    assert {s["sucursal_id"] for s in yo_b["sucursales"]} == {"B"}
+    assert yo_b["empresa"]["id"] == EMP
+
+
 @pytest.mark.rf("RF-002", "CP-01.04")
 def test_cuenta_de_otro_local_responde_404_por_http(clientes):
     r = clientes["cajera-b"].post("/cafeteria/cuentas", json={"sucursal_id": "B", "modalidad": "ordinaria", "mesa_id": "B1"}, headers=h())

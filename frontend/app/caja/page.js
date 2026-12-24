@@ -3,33 +3,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { agregar, aItems, cantidadCarritoEnCategoria, cantidadEnCarrito, categoriasCarta, filtrarCarta, quitar, totalReferencia } from '../../lib/carrito.js'
-import { nombreEstado, pesos } from '../../lib/formato.js'
+import { agregar, aItems, quitar, sumarLinea, totalReferencia } from '../../lib/carrito.js'
+import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { limpiarCodigoRetiro, mensajeRetiro, resumenPedidoWeb } from '../../lib/retiro.js'
-import { ColaSinConexion, NOMBRE_ACCION, esLocal, estimarCuenta } from '../../lib/cola.js'
+import { ColaSinConexion, esLocal, estimarCuenta } from '../../lib/cola.js'
+import { cuerpoVinculoCliente } from '../../lib/clientes.js'
+import { cuentaSaldada, decisionTicketTrasCobroOffline, resumenTicketRapido } from '../../lib/pos_rapido.js'
 import { Turno } from './turno.js'
-import PlanoSalon from '../salon/plano.js'
 import AmpliarPlano from '../salon/ampliar.js'
-import { AVISO_COMPROBANTE, lineasComprobante, pagosComprobante, puedeImprimir } from '../../lib/comprobante.js'
-import {
-  avisoPuntosGanados,
-  canjePesosDisponible,
-  catalogoCanjeable,
-  cuerpoAltaCliente,
-  cuerpoVinculoCliente,
-  detalleSaldoClub,
-  equivalentePesos,
-  etiquetaClub,
-  identificadorClienteFila,
-  nombreNivelClub,
-  normalizarRun,
-} from '../../lib/clientes.js'
-import { normalizarTelefonoCl } from '../../lib/telefono_cl.js'
+import { CatalogoPos } from './catalogo_pos.js'
+import { TicketPos, BarraMovilCobro, avisoPuntosGanados, puedeImprimir } from './ticket_pos.js'
+import { VistaMesas, VistaPedidosWeb, MenuMas, ChipConexion } from './vistas_caja.js'
 
-// Caja: pestaña Venta (mesas, cuenta abierta, carta, envío a cocina y cobro) y pestaña Turno
-// (apertura, movimientos, arqueo y cierre, Incremento 3).
-// Todos los montos los calcula el servicio; aquí solo se muestran.
+const PESTANAS = [
+  ['mostrador', 'Mostrador'],
+  ['mesas', 'Mesas'],
+  ['pedidos', 'Pedidos web'],
+  ['turno', 'Turno'],
+]
+
+// Caja POS: Mostrador (default) con catálogo 1-toque + ticket/cobro sticky;
+// Mesas y Pedidos web reutilizan el mismo ticket derecho; Turno intacto.
 export default function Caja() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [mesas, setMesas] = useState([])
@@ -50,20 +45,40 @@ export default function Caja() {
   const [sinRed, setSinRed] = useState(false)
   const [cola, setCola] = useState(null)
   const [enCola, setEnCola] = useState({ pendientes: [], conflictos: [] })
-  const [pestana, setPestana] = useState('venta')
+  const [pestana, setPestana] = useState('mostrador')
+  const [busqueda, setBusqueda] = useState('')
+  const [menuMas, setMenuMas] = useState(false)
+  const [clienteLocal, setClienteLocal] = useState(null)
+  const [ventaCobrada, setVentaCobrada] = useState(null)
+  const [destacarCobro, setDestacarCobro] = useState(false)
+  const [sheetTicket, setSheetTicket] = useState(false)
+  const [paraLlevar, setParaLlevar] = useState(true)
+  const [ticketKey, setTicketKey] = useState(0)
+  const buscarRef = useRef(null)
   const sincronizando = useRef(false)
+  const flujoRef = useRef(false)
+  const cambiarPestanaRef = useRef(() => {})
 
-  // Cola local por usuario y sucursal (RF-062, ADR-0018). Guarda las acciones de caja hechas sin internet; nunca claves de acceso.
   useEffect(() => {
     if (!ambito || !sucursal || typeof window === 'undefined') return
     setCola(new ColaSinConexion(window.localStorage, `fadwa-cola:${ambito.usuario}:${sucursal}`))
   }, [ambito, sucursal])
 
-  // La pantalla de caja queda guardada en el equipo para abrir aunque se recargue sin internet (public/sw.js).
   useEffect(() => {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {})
     }
+  }, [])
+
+  // Hash #pedidos-web desde la barra de contadores.
+  useEffect(() => {
+    function leerHash() {
+      if (typeof window === 'undefined') return
+      if (window.location.hash === '#pedidos-web') setPestana('pedidos')
+    }
+    leerHash()
+    window.addEventListener('hashchange', leerHash)
+    return () => window.removeEventListener('hashchange', leerHash)
   }, [])
 
   const refrescarCola = useCallback(() => {
@@ -91,7 +106,6 @@ export default function Caja() {
     } catch (e) {
       if (!(e instanceof ApiCaida)) throw e
       setSinRed(true)
-      // Sin red: última carta y mesas conocidas, para seguir tomando pedidos.
       const copia = JSON.parse(window.localStorage.getItem(memo) || 'null')
       if (copia) {
         setMesas((x) => (x.length ? x : copia.mesas))
@@ -109,7 +123,6 @@ export default function Caja() {
       else setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
     } catch {
       setSinRed(true)
-      // Sin red: lo último que dijo el servicio de esta cuenta (ADR-0018).
       const copia = JSON.parse(window.localStorage.getItem(memo) || 'null')
       if (copia) setDetalle(copia)
     }
@@ -117,7 +130,7 @@ export default function Caja() {
 
   const sincronizar = useCallback(async () => {
     if (!cola || cola.pendientes().length === 0 || sincronizando.current) return
-    sincronizando.current = true // una sola sincronización a la vez en esta pestaña
+    sincronizando.current = true
     let r
     try {
       r = await cola.sincronizar((ruta, cuerpo, clave, ocurrido) => api(ruta, { metodo: 'POST', cuerpo, clave, ocurrido }))
@@ -138,19 +151,78 @@ export default function Caja() {
   useEffect(() => { cargarCuenta(cuentaId) }, [cuentaId, cargarCuenta])
   useEffect(() => {
     refrescarCola()
-    sincronizar().catch(() => {}) // al abrir la pantalla, enviar lo que quedó guardado
+    sincronizar().catch(() => {})
     const t = setInterval(() => { sincronizar().catch(() => {}) }, 10000)
     window.addEventListener('online', sincronizar)
     return () => { clearInterval(t); window.removeEventListener('online', sincronizar) }
   }, [refrescarCola, sincronizar])
 
-  /** ADR-0020: caja cierra o reabre el canal de pedidos por QR de una mesa. El servicio decide si puede (idempotente). */
+  // Auto-refresco de pedidos web y cuentas abiertas cada 10 s (solo con pestaña visible).
+  useEffect(() => {
+    if (!sucursal) return
+    let id = null
+    function tick() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      cargarSucursal().catch(() => {})
+      if (cuentaId && !esLocal(cuentaId)) cargarCuenta(cuentaId).catch(() => {})
+    }
+    id = setInterval(tick, 10000)
+    function onVis() {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [sucursal, cuentaId, cargarSucursal, cargarCuenta])
+
+  // Atajos globales F2 / F4 / Esc. F2 usa cambiarPestana para no arrastrar mesa/pedido web.
+  useEffect(() => {
+    function onTecla(e) {
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !['F2', 'F4', 'Escape'].includes(e.key)) return
+      if (e.key === 'F2') {
+        e.preventDefault()
+        cambiarPestanaRef.current('mostrador')
+        setTimeout(() => buscarRef.current?.focus(), 0)
+      } else if (e.key === 'F4') {
+        e.preventDefault()
+        setDestacarCobro(true)
+        setSheetTicket(true)
+        document.getElementById('panel-cobro')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      } else if (e.key === 'Escape') {
+        setBusqueda('')
+        setDestacarCobro(false)
+        setMenuMas(false)
+        setSheetTicket(false)
+      }
+    }
+    window.addEventListener('keydown', onTecla)
+    return () => window.removeEventListener('keydown', onTecla)
+  }, [])
+
+  function detalleLocal(ref) {
+    const items = cola ? cola.pendientes().filter((i) => i.cuentaRef === ref) : []
+    const unidades = items.flatMap((i, k) => i.tipo !== 'lineas' ? [] : i.cuerpo.items.map((x, n) => ({
+      unidad_id: `${i.id}-${n}`, producto: (carta.find((p) => p.producto_id === x.producto_id) || {}).nombre || x.producto_id,
+      precio_clp: (carta.find((p) => p.producto_id === x.producto_id) || {}).precio_clp ?? null, cantidad: x.cantidad,
+      estado: items.slice(k + 1).some((j) => j.tipo === 'comanda') ? 'guardada_envio' : 'guardada',
+    })))
+    return {
+      id: ref, local: true, estado: 'abierta', modalidad: 'ordinaria', unidades, pagos: [], version: null,
+      total_clp: null, pagado_clp: null, saldo_clp: null,
+      responsable: items.find((i) => i.tipo === 'abrir')?.cuerpo?.responsable || 'Mostrador',
+    }
+  }
+
   async function canalQr(abrir) {
     if (!mesaQr) return setAviso({ tipo: 'error', texto: 'Elige una mesa.' })
     setOcupado(true)
     setAviso(null)
     try {
-      const r = await api(`/cafeteria/mesas/${encodeURIComponent(mesaQr)}/qr`, { metodo: 'POST', cuerpo: { sucursal_id: sucursal, accion: abrir ? 'abrir' : 'cerrar' } })
+      const r = await api(`/cafeteria/mesas/${encodeURIComponent(mesaQr)}/qr`, {
+        metodo: 'POST', cuerpo: { sucursal_id: sucursal, accion: abrir ? 'abrir' : 'cerrar' },
+      })
       if (r.estado === 200) setAviso({ tipo: 'ok', texto: abrir ? 'Pedidos por QR abiertos en esa mesa.' : 'Pedidos por QR cerrados en esa mesa.' })
       else setAviso({ tipo: 'error', texto: r.estado === 404 ? 'Esa mesa todavía no tiene QR emitido.' : mensajeError(r.estado, r.datos) })
     } catch {
@@ -160,11 +232,9 @@ export default function Caja() {
     }
   }
 
-  /** Ejecuta una acción y recarga. Si la red cae y la acción es encolable, se guarda con la misma clave. */
   async function hacer(intencion, ruta, cuerpo, exito, encolable) {
     setOcupado(true)
     setAviso(null)
-    // Si ya hay acciones guardadas sin conexión, esta se guarda detrás de ellas para que lleguen en el orden en que se hicieron.
     if (encolable && cola && cola.pendientes().length) {
       encolable(undefined)
       refrescarCola()
@@ -196,25 +266,14 @@ export default function Caja() {
       setAviso({ tipo: 'error', texto: 'Sin conexión. Vuelve a presionar cuando regrese: no se duplicará.' })
       return null
     } finally {
-      setOcupado(false)
+      if (!flujoRef.current) setOcupado(false)
       await cargarSucursal().catch(() => {})
     }
   }
 
-  function detalleLocal(ref) {
-    const items = cola ? cola.pendientes().filter((i) => i.cuentaRef === ref) : []
-    const unidades = items.flatMap((i, k) => i.tipo !== 'lineas' ? [] : i.cuerpo.items.map((x, n) => ({
-      unidad_id: `${i.id}-${n}`, producto: (carta.find((p) => p.producto_id === x.producto_id) || {}).nombre || x.producto_id,
-      precio_clp: (carta.find((p) => p.producto_id === x.producto_id) || {}).precio_clp ?? null, cantidad: x.cantidad,
-      // Si después de agregarlo se pidió enviar a cocina, ya no se ofrece enviar de nuevo.
-      estado: items.slice(k + 1).some((j) => j.tipo === 'comanda') ? 'guardada_envio' : 'guardada' })))
-    return { id: ref, local: true, estado: 'abierta', modalidad: 'ordinaria', unidades, pagos: [], version: null,
-      total_clp: null, pagado_clp: null, saldo_clp: null }
-  }
-
   async function buscarRetiro(e) {
     e.preventDefault()
-    if (!sucursal) return // el local se conoce al cargar el ámbito: sin él la ruta sería /sucursales//pedidos-web/…
+    if (!sucursal) return
     setPedidoWeb(null)
     const codigo = limpiarCodigoRetiro(codigoRetiro)
     if (!codigo) return setAviso({ tipo: 'error', texto: mensajeRetiro(422) })
@@ -222,220 +281,498 @@ export default function Caja() {
       const r = await api(`/cafeteria/sucursales/${sucursal}/pedidos-web/${codigo}`)
       if (r.estado !== 200) return setAviso({ tipo: 'error', texto: mensajeRetiro(r.estado) })
       setPedidoWeb(r.datos)
-      setCuentaId(r.datos.cuenta_id) // la cuenta del pedido queda abierta a la derecha para entregar y cobrar
+      setCuentaId(r.datos.cuenta_id)
       setCodigoRetiro('')
+      setVentaCobrada(null)
       setAviso({ tipo: 'ok', texto: resumenPedidoWeb(r.datos, pesos) })
     } catch (err) {
       setAviso({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : mensajeRetiro(0) })
     }
   }
 
-  async function abrirCuenta(modalidad, mesaId, responsable) {
+  async function abrirCuenta(modalidad, mesaId, responsable, { silencioso = false } = {}) {
     const cuerpo = { sucursal_id: sucursal, modalidad, mesa_id: mesaId || null, responsable: responsable || null }
     let ref = null
-    const r = await hacer(`abrir:${modalidad}:${mesaId || responsable}`, '/cafeteria/cuentas', cuerpo, () => 'Cuenta abierta.',
-      (clave) => { ref = cola.nuevaCuentaLocal(); cola.encolar('abrir', ref, cuerpo, clave) })
-    if (r && r.encolado) setCuentaId(ref)
-    else if (r) setCuentaId(r.cuenta_id)
+    const r = await hacer(
+      `abrir:${modalidad}:${mesaId || responsable}`,
+      '/cafeteria/cuentas',
+      cuerpo,
+      silencioso ? null : () => 'Cuenta abierta.',
+      (clave) => { ref = cola.nuevaCuentaLocal(); cola.encolar('abrir', ref, cuerpo, clave) },
+    )
+    if (r && r.encolado) { setCuentaId(ref); return ref }
+    if (r) { setCuentaId(r.cuenta_id); return r.cuenta_id }
+    return null
   }
 
-  async function agregarALaCuenta() {
-    if (detalle.local) {
-      cola.encolar('lineas', cuentaId, { items: aItems(carrito) })
-      setCarrito([])
-      refrescarCola()
-      return setDetalle(detalleLocal(cuentaId))
+  /** Crea cuenta Mostrador si hace falta, envía líneas del carrito y opcionalmente vincula cliente Club. */
+  async function asegurarCuentaYLineas() {
+    let id = cuentaId
+    let det = detalle
+    if (!id) {
+      const base = clienteLocal?.nombre || 'Mostrador'
+      const nombre = clienteLocal?.nombre
+        ? base
+        : (paraLlevar ? 'Mostrador · Para llevar' : 'Mostrador · En local')
+      id = await abrirCuenta('ordinaria', null, nombre, { silencioso: true })
+      if (!id) return null
+      // Vincular cliente Club si ya se eligió antes de abrir cuenta.
+      if (clienteLocal && !esLocal(id)) {
+        const cuerpo = cuerpoVinculoCliente(clienteLocal) || (clienteLocal.cliente_id ? { cliente_id: clienteLocal.cliente_id } : null)
+        if (cuerpo) {
+          try {
+            await accion(`cuenta-cli:${id}:${cuerpo.cliente_id || cuerpo.socio_id}`, `/cafeteria/cuentas/${id}/cliente`, cuerpo)
+          } catch { /* el cobro sigue; el vínculo se puede reintentar */ }
+        }
+      }
     }
-    const cuerpo = { items: aItems(carrito), version_esperada: detalle.version }
-    const r = await hacer(`lineas:${cuentaId}:${JSON.stringify(cuerpo)}`, `/cafeteria/cuentas/${cuentaId}/lineas`, cuerpo,
-      () => 'Agregado a la cuenta.', (clave) => cola.encolar('lineas', cuentaId, cuerpo, clave))
-    if (r) setCarrito([])
-    await cargarCuenta(cuentaId)
+    if (carrito.length > 0) {
+      if (esLocal(id)) {
+        cola.encolar('lineas', id, { items: aItems(carrito) })
+        setCarrito([])
+        refrescarCola()
+        det = detalleLocal(id)
+        setDetalle(det)
+      } else {
+        // Necesitamos la versión actual.
+        if (!det || det.id !== id) {
+          const r = await api(`/cafeteria/cuentas/${id}/detalle`)
+          if (r.estado === 200) det = r.datos
+          else {
+            setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
+            return null
+          }
+        }
+        const cuerpo = { items: aItems(carrito), version_esperada: det.version }
+        const r = await hacer(`lineas:${id}:${JSON.stringify(cuerpo)}`, `/cafeteria/cuentas/${id}/lineas`, cuerpo,
+          null, (clave) => cola.encolar('lineas', id, cuerpo, clave))
+        if (!r) return null
+        setCarrito([])
+        const r2 = await api(`/cafeteria/cuentas/${id}/detalle`)
+        if (r2.estado === 200) {
+          det = r2.datos
+          setDetalle(det)
+        }
+      }
+    }
+    return { id, detalle: det }
   }
 
   async function enviarACocina() {
-    if (detalle.local) {
-      cola.encolar('comanda', cuentaId)
-      refrescarCola()
-      setDetalle(detalleLocal(cuentaId))
-      return setAviso({ tipo: 'ok', texto: 'Guardado: se enviará a cocina al volver internet.' })
+    if (flujoRef.current) return false
+    flujoRef.current = true
+    setOcupado(true)
+    try {
+      const ctx = await asegurarCuentaYLineas()
+      if (!ctx) return
+      const { id, detalle: det } = ctx
+      if (det?.pedido_web === true && det?.pago_confirmado === false) {
+        setAviso({ tipo: 'error', texto: 'Pedido de internet: espera pago confirmado antes de enviarlo a cocina.' })
+        return
+      }
+      if (esLocal(id) || det?.local) {
+        cola.encolar('comanda', id)
+        refrescarCola()
+        setDetalle(detalleLocal(id))
+        return setAviso({ tipo: 'ok', texto: 'Guardado: se enviará a cocina al volver internet.' })
+      }
+      await hacer(`comanda:${id}:${det.version}`, `/cafeteria/cuentas/${id}/comandas`, {},
+        () => 'Enviado a cocina y barra.', (clave) => cola.encolar('comanda', id, {}, clave))
+      await cargarCuenta(id)
+    } finally {
+      flujoRef.current = false
+      setOcupado(false)
     }
-    await hacer(`comanda:${cuentaId}:${detalle.version}`, `/cafeteria/cuentas/${cuentaId}/comandas`, {},
-      () => 'Enviado a cocina y barra.', (clave) => cola.encolar('comanda', cuentaId, {}, clave))
-    await cargarCuenta(cuentaId)
   }
 
   async function cancelar(unidadId) {
-    const motivo = window.prompt('Motivo de la cancelación')
+    const motivo = window.prompt('Motivo de la anulación')
     if (!motivo) return
-    await hacer(`cancelar:${unidadId}`, `/cafeteria/unidades/${unidadId}/cancelacion`, { motivo }, () => 'Producto cancelado.',
+    await hacer(`cancelar:${unidadId}`, `/cafeteria/unidades/${unidadId}/cancelacion`, { motivo }, () => 'Producto anulado.',
       (clave) => cola.encolar('cancelacion', cuentaId, { motivo }, clave, { unidad: unidadId }))
     await cargarCuenta(cuentaId)
   }
 
-  async function cobrar(medio, monto, referencia) {
-    const cuerpo = { medio, monto_clp: monto, referencia_externa: referencia }
-    const vuelto = vista && vista.saldo_clp !== null && medio === 'efectivo' && monto > vista.saldo_clp ? monto - vista.saldo_clp : 0
-    if (detalle.local) { // cuenta abierta sin conexión: el cobro espera junto a ella (ADR-0018)
-      cola.encolar('pago', cuentaId, cuerpo, undefined, { aplicado: monto - vuelto })
-      refrescarCola()
-      setAviso({ tipo: 'ok', texto: `Cobro guardado sin conexión.${vuelto ? ` Vuelto estimado: ${pesos(vuelto)}.` : ''} Se enviará al volver internet.` })
+  async function cobrarRapido(medio, monto, referencia) {
+    if (flujoRef.current) return false
+    flujoRef.current = true
+    setOcupado(true)
+    setAviso(null)
+    try {
+      const ctx = await asegurarCuentaYLineas()
+      if (!ctx) return false
+      const { id, detalle: det } = ctx
+      const cuerpo = { medio, monto_clp: monto, referencia_externa: referencia }
+      const saldo = det?.saldo_clp
+      const vuelto = saldo !== null && saldo !== undefined && medio === 'efectivo' && monto > saldo ? monto - saldo : 0
+
+      if (esLocal(id) || det?.local) {
+        cola.encolar('pago', id, cuerpo, undefined, { aplicado: monto - vuelto })
+        refrescarCola()
+        aplicarCobroOffline({ id, local: true, monto, saldo, vuelto })
+        return true
+      }
+
+      const r = await hacer(
+        `pago:${id}:${medio}:${monto}:${referencia}`,
+        `/cafeteria/cuentas/${id}/pagos`,
+        cuerpo,
+        (d) => {
+          if (d.saldo_clp > 0) {
+            return `Pago parcial registrado. Saldo restante ${pesos(d.saldo_clp)}.`
+          }
+          const base = d.cambio_clp ? `Pago registrado. Vuelto: ${pesos(d.cambio_clp)}` : 'Pago registrado.'
+          const pts = avisoPuntosGanados(d.fidelizacion)
+          return pts ? `${base} ${pts}` : base
+        },
+        (clave) => cola.encolar('pago', id, cuerpo, clave, { aplicado: monto - vuelto }),
+      )
+      if (!r) return false
+      if (r.encolado) {
+        // Misma regla que cuenta local: pago parcial no resetea el ticket.
+        aplicarCobroOffline({ id, local: false, monto, saldo, vuelto })
+        return true
+      }
+
+      let detFinal = null
+      try {
+        const rf = await api(`/cafeteria/cuentas/${id}/detalle`)
+        if (rf.estado === 200) detFinal = rf.datos
+      } catch { /* ok */ }
+
+      const saldoRestante = detFinal?.saldo_clp ?? r.saldo_clp ?? 0
+      const sigueAbierta = detFinal ? !cuentaSaldada(detFinal) : (r.saldo_clp > 0)
+      const cambio = r.cambio_clp || vuelto || 0
+
+      if (sigueAbierta) {
+        setCuentaId(id)
+        if (detFinal) setDetalle(detFinal)
+        else await cargarCuenta(id)
+        setCarrito([])
+        setVentaCobrada({
+          parcial: true,
+          vuelto: cambio,
+          saldoRestante,
+          textoExtra: avisoPuntosGanados(r.fidelizacion) || '',
+          puedeImprimir: detFinal ? puedeImprimir(detFinal) : false,
+          detalle: detFinal,
+        })
+        setAviso({ tipo: 'ok', texto: `Pago parcial registrado · Saldo restante ${pesos(saldoRestante)}` })
+        setSheetTicket(true)
+        return true
+      }
+
+      setVentaCobrada({
+        vuelto: cambio,
+        textoExtra: avisoPuntosGanados(r.fidelizacion) || '',
+        puedeImprimir: detFinal ? puedeImprimir(detFinal) : false,
+        detalle: detFinal,
+      })
+      resetTicketMostrador(false)
+      // Mantener sheet abierto en móvil para poder tocar «Imprimir comprobante».
+      setSheetTicket(true)
       return true
+    } finally {
+      flujoRef.current = false
+      setOcupado(false)
     }
-    const r = await hacer(`pago:${cuentaId}:${medio}:${monto}:${referencia}`, `/cafeteria/cuentas/${cuentaId}/pagos`, cuerpo,
-      (d) => {
-        const base = d.cambio_clp ? `Pago registrado. Vuelto: ${pesos(d.cambio_clp)}` : 'Pago registrado.'
-        const pts = avisoPuntosGanados(d.fidelizacion)
-        return pts ? `${base} ${pts}` : base
-      },
-      (clave) => cola.encolar('pago', cuentaId, cuerpo, clave, { aplicado: monto - vuelto }))
-    if (r && r.encolado && vuelto) setAviso({ tipo: 'ok', texto: `Sin conexión: el cobro quedó guardado. Vuelto estimado: ${pesos(vuelto)}.` })
-    await cargarCuenta(cuentaId)
-    return r !== null
   }
 
-  // Lo guardado sin conexión para esta cuenta cambia lo que se muestra: total y saldo estimados (ADR-0018).
+  /** Cobro encolado/offline: parcial mantiene cuenta; total resetea el ticket. */
+  function aplicarCobroOffline({ id, local, monto, saldo, vuelto }) {
+    const decision = decisionTicketTrasCobroOffline({ monto, saldoAntes: saldo, vuelto })
+    if (decision.parcial) {
+      if (local) setDetalle(detalleLocal(id))
+      else {
+        setCuentaId(id)
+        setCarrito([])
+      }
+      setVentaCobrada({
+        parcial: true,
+        vuelto: 0,
+        saldoRestante: decision.saldoRestante,
+        textoExtra: 'Guardado sin conexión',
+        puedeImprimir: false,
+        detalle: null,
+      })
+      setAviso({
+        tipo: 'ok',
+        texto: `Pago parcial guardado sin conexión. Saldo restante estimado ${pesos(decision.saldoRestante)}.`,
+      })
+      setSheetTicket(true)
+      return
+    }
+    setVentaCobrada({
+      vuelto: decision.vuelto,
+      textoExtra: 'Guardado sin conexión',
+      puedeImprimir: false,
+      detalle: null,
+    })
+    setAviso({
+      tipo: 'ok',
+      texto: `Cobro guardado sin conexión.${decision.vuelto ? ` Vuelto estimado: ${pesos(decision.vuelto)}.` : ''} Se enviará al volver internet.`,
+    })
+    resetTicketMostrador(false)
+    setSheetTicket(true)
+  }
+
+  function resetTicketMostrador(limpiarBanner = true) {
+    setCuentaId('')
+    setDetalle(null)
+    setCarrito([])
+    setClienteLocal(null)
+    setPedidoWeb(null)
+    setTicketKey((k) => k + 1)
+    if (limpiarBanner) setVentaCobrada(null)
+    if (pestana !== 'mostrador' && pestana !== 'turno') setPestana('mostrador')
+  }
+
+  function nuevoTicket() {
+    resetTicketMostrador(true)
+    setAviso(null)
+    setSheetTicket(false)
+    setParaLlevar(true)
+  }
+
+  function quitarLineaCompleta(clave) {
+    setCarrito((c) => c.filter((x) => (x.clave || x.producto_id) !== clave))
+  }
+
   const guardadoCuenta = enCola.pendientes.filter((i) => i.cuentaRef === cuentaId)
   const vista = detalle && (detalle.local || guardadoCuenta.length)
-    ? { ...detalle, ...estimarCuenta(detalle, guardadoCuenta, carta), estimado: true,
+    ? {
+        ...detalle,
+        ...estimarCuenta(detalle, guardadoCuenta, carta),
+        estimado: true,
         pagos: [...detalle.pagos, ...guardadoCuenta.filter((i) => i.tipo === 'pago').map((i) => ({
-          pago_id: i.id, medio: i.cuerpo.medio, estado: 'guardado sin conexión', aplicado_clp: i.cuerpo.monto_clp, cambio_clp: 0 }))] }
+          pago_id: i.id, medio: i.cuerpo.medio, estado: 'guardado sin conexión', aplicado_clp: i.cuerpo.monto_clp, cambio_clp: 0,
+        }))],
+      }
     : detalle
 
-  // Mesa abierta sin conexión: se muestra ocupada y lleva a su cuenta local (evita abrirla dos veces).
   const localDeMesa = (m) => (enCola.pendientes.find((i) => i.tipo === 'abrir' && i.cuerpo.mesa_id === m.mesa_id) || {}).cuentaRef
   const cuentaDeMesa = (m) => m.cuenta_id || localDeMesa(m)
-  const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const mesasSinUbicar = conPlano ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)) : []
-  const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
-  // Ocupación de la lista de mesas (incluye cuentas locales sin red) sobre el dibujo del salón.
-  const mesasPlano = conPlano ? salon.mesas.map((m) => {
-    const lista = mesas.find((x) => x.mesa_id === m.mesa_id)
-    const cuenta = lista ? cuentaDeMesa(lista) : m.cuenta_id
-    return {
-      ...m,
-      cuenta_id: cuenta || null,
-      saldo_clp: lista && lista.cuenta_id ? lista.saldo_clp : m.saldo_clp,
+
+  /** Al ir a Mostrador: no arrastrar una mesa/pedido web al cobro de mostrador. */
+  function cambiarPestana(id) {
+    setMenuMas(false)
+    setAviso(null)
+    if (id === 'mostrador') {
+      const esMesa = !!cuentaId && !!mesas.find((m) => cuentaDeMesa(m) === cuentaId)
+      const esWeb = !!pedidosWeb.find((p) => p.cuenta_id === cuentaId) || (pedidoWeb && pedidoWeb.cuenta_id === cuentaId)
+      if (esMesa || esWeb || detalle?.mesa_id || detalle?.pedido_web) {
+        if (carrito.length > 0) {
+          const ok = typeof window === 'undefined' || window.confirm('Hay productos sin guardar en el ticket. ¿Descartarlos y abrir Mostrador limpio?')
+          if (!ok) return
+        }
+        setCuentaId('')
+        setDetalle(null)
+        setCarrito([])
+        setPedidoWeb(null)
+        setClienteLocal(null)
+        setVentaCobrada(null)
+        setTicketKey((k) => k + 1)
+      }
     }
-  }) : []
+    setPestana(id)
+  }
+  cambiarPestanaRef.current = cambiarPestana
+  const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
+  const puedeOrdenarSalon = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const sinMesa = [
     ...abiertas.filter((a) => !a.mesa_id && !pedidosWeb.some((p) => p.cuenta_id === a.cuenta_id)),
     ...enCola.pendientes.filter((i) => i.tipo === 'abrir' && !i.cuerpo.mesa_id)
-      .map((i) => ({ cuenta_id: i.cuentaRef, responsable: `${i.cuerpo.responsable} (sin conexión)`, modalidad: i.cuerpo.modalidad, total_clp: null, pagado_clp: 0 })),
+      .map((i) => ({
+        cuenta_id: i.cuentaRef,
+        responsable: `${i.cuerpo.responsable} (sin conexión)`,
+        modalidad: i.cuerpo.modalidad,
+        total_clp: null,
+        pagado_clp: 0,
+      })),
   ]
+
+  const mesaActiva = mesas.find((m) => cuentaDeMesa(m) === cuentaId)
+  const pedidoActivo = pedidosWeb.find((p) => p.cuenta_id === cuentaId) || (pedidoWeb?.cuenta_id === cuentaId ? pedidoWeb : null)
+  const resumen = resumenTicketRapido({ carrito, unidades: vista?.unidades || [], local: !!vista?.local })
+  const totalBarra = vista?.saldo_clp ?? vista?.total_clp ?? totalReferencia(carrito)
+  const nPedidos = pedidosWeb.length
+  const enVenta = pestana === 'mostrador' || pestana === 'mesas' || pestana === 'pedidos'
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
+  const empresaInfo = ambito?.empresa || null
 
   return (
     <>
       <Barra titulo="Caja" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
-      <main className="pagina">
-        <h1 className="titulo-pantalla">Caja</h1>
+      <main className="pagina pagina-caja-pos">
+        <div className="caja-encabezado">
+          <h1 className="titulo-pantalla" style={{ margin: 0 }}>Caja</h1>
+          <ChipConexion
+            sinRed={sinRed}
+            enCola={enCola}
+            onSincronizar={() => sincronizar().catch(() => {})}
+            onDescartar={(id) => { cola.descartarConflicto(id); refrescarCola() }}
+          />
+          <div className="menu-mas-wrap">
+            <button type="button" className="menu-mas-btn" aria-expanded={menuMas} onClick={() => setMenuMas((v) => !v)} data-testid="menu-mas-btn">
+              Más ⋯
+            </button>
+            <MenuMas
+              abierto={menuMas}
+              onCerrar={() => setMenuMas(false)}
+              mesas={mesas}
+              mesaQr={mesaQr}
+              setMesaQr={setMesaQr}
+              onCanalQr={canalQr}
+              ocupado={ocupado}
+              puedeOrdenarSalon={puedeOrdenarSalon}
+              onOrdenarSalon={() => { cargarSucursal(); setAmpliarPlano(true) }}
+              onIrTurno={() => setPestana('turno')}
+            />
+          </div>
+        </div>
+
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
-        <EstadoConexion sinRed={sinRed} enCola={enCola} onSincronizar={() => sincronizar().catch(() => {})}
-          onDescartar={(id) => { cola.descartarConflicto(id); refrescarCola() }} />
-        <div className="pestanas" role="tablist">
-          {[['venta', 'Venta'], ['turno', 'Turno de caja']].map(([id, nombre]) => (
-            <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? 'primario' : ''}
-              onClick={() => { setPestana(id); setAviso(null) }}>{nombre}</button>
+
+        <div className="pestanas pestanas-caja" role="tablist">
+          {PESTANAS.map(([id, nombre]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={pestana === id}
+              className={pestana === id ? 'primario' : ''}
+              onClick={() => cambiarPestana(id)}
+            >
+              {id === 'pedidos' ? `${nombre} (${nPedidos})` : nombre}
+            </button>
           ))}
         </div>
-        {pestana === 'turno' && ambito && <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola} />}
-        {pestana === 'venta' && <div className="columnas columnas-caja">
-          <section className="panel">
-            <form onSubmit={buscarRetiro} className="retiro-busqueda" aria-label="Retiro de pedidos por internet">
-              <label>Retiro de pedido web
-                <input value={codigoRetiro} onChange={(e) => setCodigoRetiro(e.target.value)} placeholder="Escanea el QR o escribe el código" autoComplete="off" disabled={!sucursal}
-                  autoCapitalize="characters" spellCheck={false} maxLength={14} data-testid="codigo-retiro" />
-              </label>
-              <button className="primario" disabled={ocupado || !sucursal || !codigoRetiro.trim()} data-testid="buscar-retiro">Buscar pedido</button>
-            </form>
-            <PanelPedidosWeb pedidos={pedidosWeb} cuentaId={cuentaId} onAbrir={setCuentaId} />
-            {pedidoWeb && <ul className="lista" data-testid="pedido-web">{pedidoWeb.items.map((i, k) => <li key={k}><span>{i.quantity} × {i.title}</span></li>)}</ul>}
-            <div className="fila" style={{ justifyContent: 'space-between' }}>
-              <h2 style={{ margin: 0 }}>Mesas</h2>
-              {conPlano && <span className="fila" role="group" aria-label="Cómo ver las mesas">
-                <button className={vistaMesas === 'plano' ? 'primario' : ''} onClick={() => setVistaMesas('plano')} data-testid="vista-plano">Plano</button>
-                <button className={vistaMesas === 'lista' ? 'primario' : ''} onClick={() => setVistaMesas('lista')}>Lista</button>
-              </span>}
-            </div>
-            {conPlano && vistaMesas === 'plano' && (
-              <div className="plano-contenedor plano-caja" data-testid="plano-caja">
-                <PlanoSalon plano={salon.plano} mesas={mesasPlano} elementos={salon.plano.elementos}
-                  seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
-                  onSeleccionar={(id) => { const m = mesas.find((x) => x.mesa_id === id); if (m && !ocupado) (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id)) }} />
-                <div className="plano-caja-acciones">
-                  <button type="button" className="primario" onClick={() => { cargarSucursal(); setAmpliarPlano(true) }} data-testid="ampliar-plano-btn">
-                    {puedeOrdenarSalon ? 'Ordenar salón' : 'Ampliar plano'}
-                  </button>
-                  <span className="chico">{mesasPlano.filter((m) => m.activa !== false && m.pos_x != null).length} en el plano</span>
-                </div>
-              </div>
-            )}
-            {conPlano && vistaMesas === 'plano' && mesasSinUbicar.length > 0 && (
-              <div className="bandeja-mesas" data-testid="bandeja-caja-sin-ubicar">
-                <h3>Mesas sin ubicar</h3>
-                <p className="chico">Ábrelas aquí o ubícalas con «{puedeOrdenarSalon ? 'Ordenar salón' : 'Ampliar plano'}».</p>
-                <div className="grilla">
-                  {mesasSinUbicar.map((sm) => {
-                    const m = mesas.find((x) => x.mesa_id === sm.mesa_id) || sm
-                    return (
-                      <button key={m.mesa_id} type="button" className={`mesa ${cuentaDeMesa(m) ? 'ocupada' : ''} ${cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId ? 'activa' : ''}`}
-                        disabled={ocupado}
-                        onClick={() => (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id))}>
-                        <strong>{m.nombre}</strong>
-                        <span className="chico">{cuentaDeMesa(m) ? (m.cuenta_id ? `Saldo ${pesos(m.saldo_clp)}` : 'Sin conexión') : 'Libre · abrir'}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-            <div className="grilla" hidden={conPlano && vistaMesas === 'plano'}>
-              {mesas.map((m) => (
-                <button key={m.cuenta_id || m.mesa_id} className={`mesa ${cuentaDeMesa(m) ? 'ocupada' : ''} ${cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId ? 'activa' : ''}`}
-                  disabled={ocupado}
-                  onClick={() => (cuentaDeMesa(m) ? setCuentaId(cuentaDeMesa(m)) : abrirCuenta('ordinaria', m.mesa_id))}>
-                  <strong>{m.nombre}</strong>
-                  <span className="chico">{m.cuenta_id ? `Saldo ${pesos(m.saldo_clp)}` : localDeMesa(m) ? 'Guardada sin conexión' : 'Libre · abrir'}</span>
-                </button>
-              ))}
-            </div>
-            <h3 style={{ marginTop: '1rem' }}>Pedidos por QR</h3>
-            <div className="fila">
-              <select aria-label="Mesa del QR" value={mesaQr} onChange={(e) => setMesaQr(e.target.value)}>
-                <option value="">Mesa…</option>
-                {[...new Map(mesas.map((m) => [m.mesa_id, m])).values()].map((m) => <option key={m.mesa_id} value={m.mesa_id}>{m.nombre}</option>)}
-              </select>
-              <button onClick={() => canalQr(false)} disabled={ocupado}>Cerrar QR</button>
-              <button onClick={() => canalQr(true)} disabled={ocupado}>Abrir QR</button>
-            </div>
-            <h3 style={{ marginTop: '1rem' }}>Sin mesa</h3>
-            <ul className="lista">
-              {sinMesa.map((a) => (
-                <li key={a.cuenta_id}>
-                  <button className={a.cuenta_id === cuentaId ? 'primario' : ''} onClick={() => setCuentaId(a.cuenta_id)}>
-                    {a.responsable || 'Cliente'} · {a.modalidad === 'virtual' ? 'en línea' : a.modalidad}
-                  </button>
-                  <span className="chico">{pesos(a.total_clp === null ? null : a.total_clp - a.pagado_clp)}</span>
-                </li>
-              ))}
-            </ul>
-            <NuevaSinMesa onAbrir={abrirCuenta} ocupado={ocupado} enLinea={!!ambito && ambito.roles.includes('administracion')} />
-          </section>
 
-          {vista ? (
-            <Cuenta detalle={vista} carta={carta} carrito={carrito} ocupado={ocupado} sucursal={sucursal}
-              cuentaId={cuentaId} onRefrescar={() => cargarCuenta(cuentaId)} onAviso={setAviso}
-              onSumar={(p) => setCarrito((c) => agregar(c, p))} onRestar={(id) => setCarrito((c) => quitar(c, id))}
-              onAgregar={agregarALaCuenta} onEnviar={enviarACocina} onCancelar={cancelar} onCobrar={cobrar} />
-          ) : (
-            <section className="panel"><p className="chico">Elige una mesa o una cuenta para trabajar.</p></section>
-          )}
-        </div>}
+        {pestana === 'turno' && ambito && (
+          <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola} />
+        )}
+
+        {enVenta && (
+          <div className="columnas columnas-caja-pos">
+            <div className="caja-col-izq">
+              {pestana === 'mostrador' && (
+                <CatalogoPos
+                  carta={carta}
+                  carrito={carrito}
+                  sucursal={sucursal}
+                  ocupado={ocupado}
+                  busqueda={busqueda}
+                  setBusqueda={setBusqueda}
+                  buscarRef={buscarRef}
+                  onSumar={(p, v, ex) => { setVentaCobrada(null); setCarrito((c) => agregar(c, p, v, ex)) }}
+                  onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
+                />
+              )}
+              {pestana === 'mesas' && (
+                <VistaMesas
+                  mesas={mesas}
+                  salon={salon}
+                  abiertas={abiertas}
+                  pedidosWeb={pedidosWeb}
+                  cuentaId={cuentaId}
+                  ocupado={ocupado}
+                  vistaMesas={vistaMesas}
+                  setVistaMesas={setVistaMesas}
+                  cuentaDeMesa={cuentaDeMesa}
+                  localDeMesa={localDeMesa}
+                  sinMesa={sinMesa}
+                  puedeOrdenarSalon={puedeOrdenarSalon}
+                  onAbrirMesa={(m) => {
+                    setVentaCobrada(null)
+                    const c = cuentaDeMesa(m)
+                    if (c) setCuentaId(c)
+                    else abrirCuenta('ordinaria', m.mesa_id)
+                  }}
+                  onSeleccionarCuenta={(id) => { setVentaCobrada(null); setCuentaId(id) }}
+                  onAmpliarPlano={() => { cargarSucursal(); setAmpliarPlano(true) }}
+                />
+              )}
+              {pestana === 'pedidos' && (
+                <VistaPedidosWeb
+                  codigoRetiro={codigoRetiro}
+                  setCodigoRetiro={setCodigoRetiro}
+                  onBuscar={buscarRetiro}
+                  ocupado={ocupado}
+                  sucursal={sucursal}
+                  pedidos={pedidosWeb}
+                  cuentaId={cuentaId}
+                  onAbrir={(id) => { setVentaCobrada(null); setCuentaId(id) }}
+                  pedidoWeb={pedidoWeb}
+                />
+              )}
+              {/* En mesas/pedidos también se puede sumar desde carta si hay cuenta o ticket activo */}
+              {(pestana === 'mesas' || pestana === 'pedidos') && (
+                <CatalogoPos
+                  carta={carta}
+                  carrito={carrito}
+                  sucursal={sucursal}
+                  ocupado={ocupado}
+                  busqueda={busqueda}
+                  setBusqueda={setBusqueda}
+                  buscarRef={buscarRef}
+                  onSumar={(p, v, ex) => { setVentaCobrada(null); setCarrito((c) => agregar(c, p, v, ex)) }}
+                  onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
+                />
+              )}
+            </div>
+
+            <div className={`caja-col-der ${sheetTicket ? 'sheet-visible' : ''}`}>
+              <TicketPos
+                pestana={pestana}
+                detalle={vista}
+                carrito={carrito}
+                ocupado={ocupado}
+                cuentaId={cuentaId}
+                mesaNombre={mesaActiva?.nombre || vista?.mesa_nombre}
+                pedidoCodigo={pedidoActivo?.codigo}
+                clienteLocal={clienteLocal}
+                onClienteLocal={setClienteLocal}
+                onSumarLinea={(clave) => setCarrito((c) => sumarLinea(c, clave))}
+                onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
+                onQuitarLinea={quitarLineaCompleta}
+                onCancelar={cancelar}
+                onEnviar={enviarACocina}
+                onCobrarRapido={cobrarRapido}
+                onRefrescar={() => cargarCuenta(cuentaId)}
+                onAviso={setAviso}
+                onNuevoTicket={nuevoTicket}
+                ventaCobrada={ventaCobrada}
+                destacarCobro={destacarCobro}
+                sheetAbierto={sheetTicket}
+                onCerrarSheet={() => setSheetTicket(false)}
+                paraLlevar={paraLlevar}
+                onParaLlevar={setParaLlevar}
+                empresa={empresaInfo}
+                sucursalInfo={sucursalInfo}
+                atendidoPor={ambito?.usuario}
+                ticketKey={ticketKey}
+              />
+            </div>
+          </div>
+        )}
+
+        {enVenta && (
+          <BarraMovilCobro
+            resumen={resumen}
+            total={totalBarra}
+            onAbrir={() => setSheetTicket(true)}
+          />
+        )}
       </main>
+
       {ampliarPlano && conPlano && (
-        <AmpliarPlano abierto={ampliarPlano} onCerrar={() => setAmpliarPlano(false)} sucursal={sucursal}
-          puedeEditar={puedeOrdenarSalon} salonInicial={salon} onGuardado={cargarSucursal}
+        <AmpliarPlano
+          abierto={ampliarPlano}
+          onCerrar={() => setAmpliarPlano(false)}
+          sucursal={sucursal}
+          puedeEditar={puedeOrdenarSalon}
+          salonInicial={salon}
+          onGuardado={cargarSucursal}
           seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
           cuentaDeMesa={cuentaDeMesa}
           onSeleccionarVista={(id) => {
@@ -444,702 +781,10 @@ export default function Caja() {
             if (cuentaDeMesa(m)) setCuentaId(cuentaDeMesa(m))
             else abrirCuenta('ordinaria', m.mesa_id)
             setAmpliarPlano(false)
-          }} />
+            setPestana('mesas')
+          }}
+        />
       )}
     </>
-  )
-}
-
-/** Pedidos hechos por internet que siguen abiertos: el código que el cliente muestra, su estado y lo que falta cobrar. */
-function PanelPedidosWeb({ pedidos, cuentaId, onAbrir }) {
-  if (!pedidos.length) return <p className="chico" id="pedidos-web" data-testid="pedidos-web-vacio">No hay pedidos de internet pendientes.</p>
-  return (
-    <section id="pedidos-web" aria-label="Pedidos de internet" data-testid="pedidos-web">
-      <h3>Pedidos de internet ({pedidos.length})</h3>
-      <ul className="pedidos-web">
-        {pedidos.map((p) => (
-          <li key={p.cuenta_id} className={`pedido-web ${p.estado} ${p.cuenta_id === cuentaId ? 'activo' : ''}`}>
-            <button onClick={() => onAbrir(p.cuenta_id)} aria-label={`Abrir el pedido ${p.codigo || p.cuenta_id}`}>
-              <strong className="pedido-codigo">{p.pago_confirmado === false ? 'pago…' : (p.codigo || '·····')}</strong>
-              <span className="pedido-nombre">{String(p.nombre || '').replace(/^Pedido web\s*/i, '') || 'Cliente'}</span>
-              <span className="insignia">{ESTADO_WEB[p.estado] || p.estado}</span>
-              <span className="chico">{p.por_cobrar_clp > 0 ? `por cobrar ${pesos(p.por_cobrar_clp)}` : 'pagado'}</span>
-              {p.aviso && (
-                <span className="chico" data-testid={`aviso-${p.cuenta_id}`}>
-                  Aviso: {AVISO_ESTADO[p.aviso.estado] || p.aviso.estado}
-                </span>
-              )}
-            </button>
-            {p.aviso?.wa_me && (
-              <a className="chico" href={p.aviso.wa_me} target="_blank" rel="noopener noreferrer"
-                data-testid={`wa-listo-${p.cuenta_id}`}
-                onClick={(e) => e.stopPropagation()}>
-                Avisar por WhatsApp
-              </a>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-const ESTADO_WEB = {
-  pendiente_pago: 'pago pendiente',
-  en_preparacion: 'en preparación',
-  listo: 'listo para entregar',
-  entregado: 'entregado',
-}
-const AVISO_ESTADO = { pendiente: 'pendiente', enviado: 'enviado', manual: 'manual' }
-
-function NuevaSinMesa({ onAbrir, ocupado, enLinea }) {
-  const [nombre, setNombre] = useState('')
-  const [modalidad, setModalidad] = useState('ordinaria')
-  return (
-    <form className="fila" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); onAbrir(modalidad, null, nombre); setNombre('') }}>
-      <input placeholder="Nombre del cliente" value={nombre} onChange={(e) => setNombre(e.target.value)} required style={{ flex: 2 }} />
-      <select value={modalidad} onChange={(e) => setModalidad(e.target.value)} style={{ flex: 1 }} aria-label="Tipo de cuenta">
-        <option value="ordinaria">Para llevar</option>
-        {enLinea && <option value="virtual">Pedido en línea</option>}
-      </select>
-      <button disabled={ocupado}>Abrir</button>
-    </form>
-  )
-}
-
-function TarjetaProducto({ producto, carrito, onSumar, onRestar }) {
-  const n = cantidadEnCarrito(carrito, producto.producto_id)
-  return (
-    <div className={`producto-carta ${n > 0 ? 'ocupada' : ''}`} data-testid={`producto-${producto.producto_id}`}>
-      <button type="button" className="producto-sumar" onClick={() => onSumar(producto)} aria-label={`Agregar ${producto.nombre}`}>
-        <strong>{producto.nombre}</strong>
-        <span className="chico">{pesos(producto.precio_clp)}</span>
-        {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
-      </button>
-      {n > 0 && (
-        <div className="cantidad-producto">
-          <button type="button" className="btn-cant" onClick={() => onRestar(producto.producto_id)} aria-label={`Restar ${producto.nombre}`}>−</button>
-          <span className="chico" aria-hidden="true">{n}</span>
-          <button type="button" className="btn-cant" onClick={() => onSumar(producto)} aria-label={`Sumar ${producto.nombre}`}>+</button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function Cuenta({ detalle, carta, carrito, ocupado, onSumar, onRestar, onAgregar, onEnviar, onCancelar, onCobrar, sucursal, cuentaId, onRefrescar, onAviso }) {
-  const [busqueda, setBusqueda] = useState('')
-  const [abiertaCat, setAbiertaCat] = useState('')
-  const [favoritos, setFavoritos] = useState([])
-  const [mostrarCobro, setMostrarCobro] = useState(false)
-  const buscarRef = useRef(null)
-  const cuentaClave = detalle.cuenta_id || detalle.id
-  useEffect(() => { setBusqueda(''); setAbiertaCat(''); setMostrarCobro(false) }, [cuentaClave])
-  useEffect(() => {
-    if (!sucursal) return
-    api(`/cafeteria/caja/${sucursal}/productos-rapidos`).then((r) => {
-      if (r.estado === 200) setFavoritos(r.datos.productos || [])
-    }).catch(() => {})
-  }, [sucursal])
-  useEffect(() => {
-    function onTecla(e) {
-      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && e.key !== 'Escape' && e.key !== 'F2' && e.key !== 'F4') return
-      if (e.key === 'F2') {
-        e.preventDefault()
-        buscarRef.current?.focus()
-      } else if (e.key === 'F4') {
-        e.preventDefault()
-        setMostrarCobro(true)
-        document.getElementById('panel-cobro')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      } else if (e.key === 'Escape') {
-        setBusqueda('')
-        setMostrarCobro(false)
-      }
-    }
-    window.addEventListener('keydown', onTecla)
-    return () => window.removeEventListener('keydown', onTecla)
-  }, [])
-  const porEnviar = detalle.unidades.filter((u) => u.estado === (detalle.local ? 'guardada' : 'registrada')).length
-  const abierta = detalle.estado === 'abierta'
-  const esperaPagoWeb = detalle.pedido_web === true && detalle.pago_confirmado === false
-  const categorias = categoriasCarta(carta)
-  const buscando = busqueda.trim().length > 0
-  const coincidencias = buscando ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible) : []
-  const unidadesCarrito = carrito.reduce((s, x) => s + x.cantidad, 0)
-  const mapaCarta = new Map(carta.map((p) => [p.producto_id, p]))
-  const favoritosVisibles = favoritos
-    .map((f) => mapaCarta.get(f.producto_id) || f)
-    .filter((p) => p.disponible !== false)
-    .slice(0, 10)
-
-  return (
-    <section className="panel cuenta-venta">
-      <div className="cabecera-cuenta">
-        <h2>Cuenta {detalle.modalidad === 'virtual' ? 'en línea' : ''}</h2>
-        <span className="total">Saldo {pesos(detalle.saldo_clp)}{detalle.estimado ? ' (estimado)' : ''}</span>
-      </div>
-      {detalle.club && (
-        <p className="fila club-cuenta" data-testid="badge-club-cuenta">
-          <span className="insignia ok">{etiquetaClub(detalle.club)}</span>
-          {detalle.club.nombre ? <span className="chico">{detalle.club.nombre}</span> : null}
-          {detalleSaldoClub(detalle.club) ? (
-            <span className="chico">{detalleSaldoClub(detalle.club)}</span>
-          ) : null}
-          {detalle.estado === 'abierta' && !detalle.local && (
-            <button type="button" disabled={ocupado} data-testid="desvincular-cliente-cuenta"
-              onClick={() => desvincularClienteCuenta(cuentaId, onRefrescar, onAviso)}>
-              Desvincular
-            </button>
-          )}
-        </p>
-      )}
-      <p className="chico">Total {pesos(detalle.total_clp)} · Pagado {pesos(detalle.pagado_clp)} · Estado: {detalle.estado}</p>
-      <p className="chico leyenda-atajos" title="Atajos de teclado">Atajos: <kbd>F2</kbd> buscar · <kbd>F4</kbd> cobrar · <kbd>Esc</kbd> limpiar</p>
-      {esperaPagoWeb && (
-        <p className="aviso" role="status" data-testid="espera-pago-web">
-          Pedido de internet: espera pago confirmado antes de enviarlo a cocina.
-        </p>
-      )}
-      {detalle.estimado && <p className="chico alerta">Hay acciones guardadas sin conexión: los montos son una estimación con los últimos precios conocidos. Al volver internet, el sistema los confirma.</p>}
-
-      <ul className="lista">
-        {detalle.unidades.map((u) => (
-          <li key={u.unidad_id}>
-            <span className={`estado-${u.estado}`}>{u.cantidad ? `${u.cantidad} × ` : ''}{u.producto} <span className="chico">· {nombreEstado(u.estado)}</span></span>
-            <span className="fila">
-              {pesos(u.precio_clp)}
-              {abierta && ['registrada', 'enviada'].includes(u.estado) && <button className="peligro" onClick={() => onCancelar(u.unidad_id)} disabled={ocupado}>Cancelar</button>}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {abierta && porEnviar > 0 && !esperaPagoWeb && (
-        <button className="primario" onClick={onEnviar} disabled={ocupado}>Enviar {porEnviar} a cocina y barra</button>
-      )}
-      {abierta && porEnviar > 0 && esperaPagoWeb && (
-        <button className="primario" disabled data-testid="enviar-cocina-bloqueado">
-          Enviar a cocina (pago pendiente)
-        </button>
-      )}
-
-      {abierta && (
-        <>
-          <div className="carrito-pedido" data-testid="carrito-pedido">
-            {carrito.length === 0 ? (
-              <p className="chico" style={{ margin: 0 }}>Elige productos abajo; el pedido en curso queda aquí arriba.</p>
-            ) : (
-              <>
-                <ul className="lista">
-                  {carrito.map((x) => (
-                    <li key={x.producto_id}>
-                      <span>{x.cantidad} × {x.nombre}</span>
-                      <span className="fila">
-                        <button type="button" className="btn-cant" onClick={() => onRestar(x.producto_id)} aria-label={`Quitar ${x.nombre}`}>−</button>
-                        <button type="button" className="btn-cant" onClick={() => onSumar(x)} aria-label={`Sumar ${x.nombre}`}>+</button>
-                        {pesos(x.precio_clp * x.cantidad)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="fila" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
-                  <span className="chico">{unidadesCarrito} {unidadesCarrito === 1 ? 'unidad' : 'unidades'} · referencia {pesos(totalReferencia(carrito))}</span>
-                  <button className="primario" onClick={onAgregar} disabled={ocupado} data-testid="agregar-a-cuenta">Agregar a la cuenta</button>
-                </div>
-              </>
-            )}
-          </div>
-
-          {favoritosVisibles.length > 0 && (
-            <div className="favoritos-pos" data-testid="favoritos-pos">
-              <h3 style={{ margin: '0 0 .4rem' }}>Más vendidos</h3>
-              <div className="grilla-favoritos">
-                {favoritosVisibles.map((p) => (
-                  <button key={p.producto_id} type="button" className="fav-pos" onClick={() => onSumar(p)}
-                    title={`Agregar ${p.nombre}`} disabled={ocupado}>
-                    <strong>{p.nombre}</strong>
-                    <span className="chico">{pesos(p.precio_clp)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="carta-caja" data-testid="carta-caja">
-            <div className="carta-caja-cabecera">
-              <h3 style={{ margin: 0 }}>Carta</h3>
-              <label className="filtro-buscar">Buscar en toda la carta
-                <input ref={buscarRef} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej.: latte, sándwich, sopa…"
-                  autoComplete="off" data-testid="buscar-producto" />
-              </label>
-            </div>
-
-            {buscando ? (
-              <>
-                <p className="chico">{coincidencias.length === 0 ? 'Ningún producto coincide.' : `${coincidencias.length} coincidencia${coincidencias.length === 1 ? '' : 's'}`}</p>
-                <div className="grilla-carta" data-testid="resultados-busqueda">
-                  {coincidencias.map((p) => (
-                    <TarjetaProducto key={p.producto_id} producto={p} carrito={carrito} onSumar={onSumar} onRestar={onRestar} />
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="acordeon-carta" data-testid="acordeon-carta">
-                {categorias.length === 0 && <p className="chico">Este local no tiene productos en su carta.</p>}
-                {categorias.map((cat) => {
-                  const abiertaEsta = abiertaCat === cat.id
-                  const enCarrito = cantidadCarritoEnCategoria(carrito, carta, cat.id)
-                  const productos = filtrarCarta(carta, { categoria: cat.id }).filter((p) => p.disponible)
-                  return (
-                    <section key={cat.id} className={`acordeon-cat ${abiertaEsta ? 'abierta' : ''}`}>
-                      <button type="button" className="acordeon-cat-btn" aria-expanded={abiertaEsta}
-                        data-testid={`cat-${cat.id}`}
-                        onClick={() => setAbiertaCat((a) => (a === cat.id ? '' : cat.id))}>
-                        <span className="acordeon-cat-titulo">{cat.titulo}</span>
-                        <span className="acordeon-cat-meta">
-                          <span className="chico">{cat.n}</span>
-                          {enCarrito > 0 && <span className="badge-cant cat-badge" aria-label={`${enCarrito} en el pedido`}>{enCarrito}</span>}
-                          <span className="acordeon-chevron" aria-hidden="true">{abiertaEsta ? '▾' : '▸'}</span>
-                        </span>
-                      </button>
-                      {abiertaEsta && (
-                        <div className="grilla-carta" data-testid={`productos-${cat.id}`}>
-                          {productos.map((p) => (
-                            <TarjetaProducto key={p.producto_id} producto={p} carrito={carrito} onSumar={onSumar} onRestar={onRestar} />
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-          {!detalle.local && (
-            <ClienteCuenta
-              cuentaId={cuentaId}
-              detalle={detalle}
-              ocupado={ocupado}
-              onRefrescar={onRefrescar}
-              onAviso={onAviso}
-            />
-          )}
-          <Cobro saldo={detalle.saldo_clp} ocupado={ocupado} onCobrar={onCobrar} destacado={mostrarCobro}
-            cuentaId={cuentaId} detalle={detalle} onRefrescar={onRefrescar} />
-        </>
-      )}
-
-      {detalle.pagos.length > 0 && (
-        <>
-          <h3>Pagos</h3>
-          <ul className="lista">
-            {detalle.pagos.map((p) => (
-              <li key={p.pago_id}>
-                <span>{p.medio} · {p.estado}{p.revertido ? ' · revertido' : ''}</span>
-                <span>{pesos(p.aplicado_clp)}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}</span>
-              </li>
-            ))}
-          </ul>
-          {puedeImprimir(detalle) && <button className="no-imprimir" onClick={imprimirComprobante}>Imprimir comprobante</button>}
-        </>
-      )}
-      {puedeImprimir(detalle) && <Comprobante detalle={detalle} />}
-    </section>
-  )
-}
-
-/** Recibo interno de la cuenta, en ancho de ticket. Solo se ve al imprimir; no es boleta ni factura (VT-01, RF-042). */
-function Comprobante({ detalle }) {
-  const ahora = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' })
-  return (
-    <div className="comprobante solo-imprimir" aria-hidden="true">
-      <h2 style={{ textAlign: 'center' }}>Cafetería Fadwa</h2>
-      <p className="chico" style={{ textAlign: 'center' }}>{ahora} · cuenta {String(detalle.cuenta_id || detalle.id || '').slice(-6)}</p>
-      <div className="tabla-scroll"><table className="tabla">
-        <tbody>
-          {lineasComprobante(detalle).map((l) => (
-            <tr key={`${l.producto}|${l.precio_clp}`}><td>{l.cantidad} × {l.producto}</td><td style={{ textAlign: 'right' }}>{pesos(l.subtotal_clp)}</td></tr>
-          ))}
-          <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{pesos(detalle.total_clp)}</strong></td></tr>
-          {pagosComprobante(detalle).map((p, i) => (
-            <tr key={i}><td>Pagado con {p.medio}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}</td><td style={{ textAlign: 'right' }}>{pesos(p.aplicado_clp)}</td></tr>
-          ))}
-        </tbody>
-      </table></div>
-      <p className="chico" style={{ textAlign: 'center', marginTop: '.6rem' }}><strong>{AVISO_COMPROBANTE}</strong></p>
-    </div>
-  )
-}
-
-/** Imprime solo el comprobante: el resto de la pantalla se oculta mientras dura la impresión (ver globals.css). */
-function imprimirComprobante() {
-  const quitar = () => { document.body.classList.remove('imprime-comprobante'); window.removeEventListener('afterprint', quitar) }
-  window.addEventListener('afterprint', quitar)
-  document.body.classList.add('imprime-comprobante')
-  window.print()
-}
-
-const BILLETES_CLP = [1000, 2000, 5000, 10000, 20000]
-
-async function desvincularClienteCuenta(cuentaId, onRefrescar, onAviso) {
-  if (!cuentaId) return
-  try {
-    const r = await accion(`cuenta-cli-off:${cuentaId}:${Date.now()}`, `/cafeteria/cuentas/${cuentaId}/cliente`, { desvincular: true })
-    if (r.estado === 200) {
-      onAviso?.({ tipo: 'ok', texto: 'Cliente desvinculado de esta cuenta.' })
-      await onRefrescar?.()
-    } else {
-      onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
-    }
-  } catch (e) {
-    onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
-  }
-}
-
-/** Busca, da de alta y canjea beneficios del Club en la cuenta abierta. */
-function ClienteCuenta({ cuentaId, detalle, ocupado, onRefrescar, onAviso }) {
-  const [clienteQ, setClienteQ] = useState('')
-  const [clientes, setClientes] = useState(null)
-  const [buscando, setBuscando] = useState(false)
-  const [mostrarAlta, setMostrarAlta] = useState(false)
-  const [altaNombre, setAltaNombre] = useState('')
-  const [altaTel, setAltaTel] = useState('')
-  const [altaRun, setAltaRun] = useState('')
-  const [altaCorreo, setAltaCorreo] = useState('')
-  const [altaWa, setAltaWa] = useState(false)
-  const [canjePesosPts, setCanjePesosPts] = useState('')
-  const [eligiendo, setEligiendo] = useState(false)
-  const club = detalle?.club
-  const canjes = catalogoCanjeable(detalle?.catalogo_fidelizacion, club?.saldo_puntos)
-  const puedeCanjePesos = canjePesosDisponible(club?.saldo_puntos)
-
-  useEffect(() => {
-    setClienteQ('')
-    setClientes(null)
-    setMostrarAlta(false)
-    setAltaNombre('')
-    setAltaTel('')
-    setAltaRun('')
-    setAltaCorreo('')
-    setAltaWa(false)
-    setCanjePesosPts('')
-  }, [cuentaId])
-
-  async function buscarCliente(e) {
-    e?.preventDefault?.()
-    const q = clienteQ.trim()
-    if (q.length < 2) return
-    setBuscando(true)
-    try {
-      const r = await api(`/cafeteria/clientes?q=${encodeURIComponent(q)}`)
-      if (r.estado === 200) setClientes(r.datos)
-      else setClientes({ clientes: [], error: mensajeError(r.estado, r.datos) })
-    } catch {
-      setClientes({ clientes: [], error: 'Sin conexión' })
-    } finally {
-      setBuscando(false)
-    }
-  }
-
-  async function vincularFila(fila) {
-    const cuerpo = cuerpoVinculoCliente(fila)
-    if (!cuerpo || !cuentaId) return
-    setEligiendo(true)
-    try {
-      const clave = cuerpo.cliente_id || cuerpo.socio_id
-      const r = await accion(`cuenta-cli:${cuentaId}:${clave}`, `/cafeteria/cuentas/${cuentaId}/cliente`, cuerpo)
-      if (r.estado === 200) {
-        const nom = fila.nombre || fila.club?.nombre || 'cliente'
-        onAviso?.({ tipo: 'ok', texto: `Quedó vinculado: ${nom}.` })
-        setClientes(null)
-        setClienteQ('')
-        await onRefrescar?.()
-      } else {
-        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
-      }
-    } catch (e) {
-      onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
-    } finally {
-      setEligiendo(false)
-    }
-  }
-
-  async function altaYVincular(e) {
-    e.preventDefault()
-    const nombre = altaNombre.trim()
-    const tel = altaTel.trim() ? normalizarTelefonoCl(altaTel) : null
-    const runNorm = altaRun.trim() ? normalizarRun(altaRun) : null
-    if (nombre.length < 2) return onAviso?.({ tipo: 'error', texto: 'Escribe el nombre del cliente.' })
-    if (!tel && !runNorm) {
-      return onAviso?.({ tipo: 'error', texto: 'Indica celular o RUN (al menos uno).' })
-    }
-    if (altaTel.trim() && !tel) return onAviso?.({ tipo: 'error', texto: 'El celular debe ser +56 9 y ocho dígitos.' })
-    if (altaRun.trim() && !runNorm) return onAviso?.({ tipo: 'error', texto: 'El RUN no es válido (revisa el dígito verificador).' })
-    const cuerpoAlta = cuerpoAltaCliente({
-      nombre,
-      telefono: tel,
-      run: runNorm,
-      correo: altaCorreo,
-      consentimiento_whatsapp: altaWa,
-    })
-    const claveAlta = tel || runNorm
-    setEligiendo(true)
-    try {
-      const alta = await accion(`cli-alta:${claveAlta}`, '/cafeteria/clientes', cuerpoAlta)
-      if (alta.estado !== 200) {
-        onAviso?.({ tipo: 'error', texto: mensajeError(alta.estado, alta.datos) })
-        return
-      }
-      const cid = alta.datos.cliente_id
-      const vin = await accion(`cuenta-cli:${cuentaId}:${cid}`, `/cafeteria/cuentas/${cuentaId}/cliente`, { cliente_id: cid })
-      if (vin.estado === 200) {
-        onAviso?.({ tipo: 'ok', texto: `${nombre} quedó en el Club y en esta cuenta.` })
-        setMostrarAlta(false)
-        setAltaNombre('')
-        setAltaTel('')
-        setAltaRun('')
-        setAltaCorreo('')
-        setAltaWa(false)
-        await onRefrescar?.()
-      } else {
-        onAviso?.({ tipo: 'error', texto: mensajeError(vin.estado, vin.datos) })
-      }
-    } catch (err) {
-      onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
-    } finally {
-      setEligiendo(false)
-    }
-  }
-
-  async function canjearPesos(e) {
-    e?.preventDefault?.()
-    const saldo = Number(club?.saldo_puntos)
-    const pts = Number(String(canjePesosPts).replace(/\D/g, ''))
-    if (!Number.isFinite(pts) || pts < 200) {
-      return onAviso?.({ tipo: 'error', texto: 'El canje en pesos requiere al menos 200 puntos.' })
-    }
-    if (pts > saldo) return onAviso?.({ tipo: 'error', texto: 'No alcanzan los puntos para ese monto.' })
-    setEligiendo(true)
-    try {
-      const r = await accion(
-        `cuenta-canje-pesos:${cuentaId}:${pts}`,
-        `/cafeteria/cuentas/${cuentaId}/canje-fidelizacion`,
-        { puntos: pts, tipo: 'pesos' },
-      )
-      if (r.estado === 200) {
-        const desc = equivalentePesos(pts)
-        onAviso?.({
-          tipo: 'ok',
-          texto: `Canje en pesos por ${desc.toLocaleString('es-CL')} $. Quedan ${r.datos.saldo_puntos} pts.`,
-        })
-        setCanjePesosPts('')
-        await onRefrescar?.()
-      } else {
-        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
-      }
-    } catch (err) {
-      onAviso?.({ tipo: 'error', texto: err instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
-    } finally {
-      setEligiendo(false)
-    }
-  }
-
-  async function canjear(codigo) {
-    if (!cuentaId || !codigo) return
-    setEligiendo(true)
-    try {
-      const r = await accion(`cuenta-canje:${cuentaId}:${codigo}`, `/cafeteria/cuentas/${cuentaId}/canje-fidelizacion`, { codigo })
-      if (r.estado === 200) {
-        const nom = r.datos.beneficio?.nombre || 'beneficio'
-        onAviso?.({ tipo: 'ok', texto: `Canje listo: ${nom}. Quedan ${r.datos.saldo_puntos} pts.` })
-        await onRefrescar?.()
-      } else {
-        onAviso?.({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
-      }
-    } catch (e) {
-      onAviso?.({ tipo: 'error', texto: e instanceof ApiCaida ? 'Sin conexión. Vuelve a intentarlo.' : 'Error inesperado.' })
-    } finally {
-      setEligiendo(false)
-    }
-  }
-
-  const lista = clientes?.clientes || []
-  const bloqueado = ocupado || eligiendo
-
-  return (
-    <div className="cliente-cuenta">
-      <div className="cliente-cobro" data-testid="cliente-cobro">
-        <label>Cliente / club / fiado
-          <span className="fila" style={{ gap: '.4rem' }}>
-            <input value={clienteQ} onChange={(e) => setClienteQ(e.target.value)} placeholder="Celular, RUN, nombre o código" autoComplete="off"
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarCliente(e) } }} />
-            <button type="button" onClick={buscarCliente} disabled={bloqueado || clienteQ.trim().length < 2}>
-              {buscando ? 'Buscando…' : 'Buscar'}
-            </button>
-          </span>
-        </label>
-        {clientes && (
-          <ul className="lista chico resultados-cliente">
-            {lista.map((c) => (
-              <li key={c.cliente_id || c.club?.socio_id}>
-                <button type="button" className="resultado-cliente" disabled={bloqueado} onClick={() => vincularFila(c)}>
-                  <span>
-                    {c.nombre || 'Sin nombre'}
-                    {c.club ? ` · Club ${nombreNivelClub(c.club.nivel)}` : ''}
-                    {c.credito ? ` · fiado ${c.credito.autorizado ? '' : '(sin crédito)'}` : ''}
-                  </span>
-                  <span>
-                    {c.club ? `${c.club.saldo_puntos} pts` : identificadorClienteFila(c)}
-                    {c.credito ? ` · saldo ${pesos(c.credito.saldo_pendiente_clp)}` : ''}
-                  </span>
-                </button>
-              </li>
-            ))}
-            {!lista.length && <li>{clientes.error || 'Sin coincidencias'}</li>}
-          </ul>
-        )}
-        <button type="button" data-testid="nuevo-cliente-club" disabled={bloqueado} onClick={() => setMostrarAlta((v) => !v)}>
-          Nuevo cliente / Club
-        </button>
-        {mostrarAlta && (
-          <form className="alta-cliente-caja" onSubmit={altaYVincular}>
-            <label>Nombre
-              <input value={altaNombre} onChange={(e) => setAltaNombre(e.target.value)} autoComplete="name" required minLength={2} />
-            </label>
-            <label>Celular +56 9 <span className="chico">(opcional si hay RUN)</span>
-              <input type="tel" inputMode="tel" value={altaTel} onChange={(e) => setAltaTel(e.target.value)} placeholder="+56 9 1234 5678" autoComplete="tel" />
-            </label>
-            <label>RUN <span className="chico">(opcional si hay celular)</span>
-              <input value={altaRun} onChange={(e) => setAltaRun(e.target.value)} placeholder="12.345.678-9" autoComplete="off" />
-            </label>
-            <label>Correo
-              <input type="email" value={altaCorreo} onChange={(e) => setAltaCorreo(e.target.value)} autoComplete="email" />
-            </label>
-            <label className="fila" style={{ alignItems: 'center', gap: '.5rem' }}>
-              <input type="checkbox" checked={altaWa} onChange={(e) => setAltaWa(e.target.checked)} />
-              Acepto recibir WhatsApp
-            </label>
-            <button className="primario" disabled={bloqueado}>Inscribir y vincular</button>
-          </form>
-        )}
-      </div>
-      {club && (
-        <p className="chico club-saldo-extra" data-testid="club-saldo-detalle">
-          Nivel {nombreNivelClub(club.nivel) || '—'} · Saldo {club.saldo_puntos} pts
-          {detalleSaldoClub(club) ? ` · ${detalleSaldoClub(club)}` : ''}
-        </p>
-      )}
-      {club && Number(club.saldo_puntos) > 0 && (
-        <div className="canje-fidelizacion" data-testid="canje-fidelizacion">
-          <h3>Canjear beneficio</h3>
-          {canjes.length === 0 ? (
-            <p className="chico">Con {club.saldo_puntos} pts todavía no alcanza para un beneficio del catálogo.</p>
-          ) : (
-            <ul className="lista">
-              {canjes.map((b) => (
-                <li key={b.codigo}>
-                  <span>{b.nombre || b.codigo} <span className="chico">· {b.puntos} pts</span></span>
-                  <button type="button" disabled={bloqueado} onClick={() => canjear(b.codigo)}>Canjear</button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {puedeCanjePesos && (
-            <form className="canje-pesos" data-testid="canje-pesos" onSubmit={canjearPesos} style={{ marginTop: '.75rem' }}>
-              <p className="chico">Canje en pesos (mín. 200 pts, 1 pt = $5)</p>
-              <span className="fila" style={{ gap: '.4rem', flexWrap: 'wrap' }}>
-                <input
-                  inputMode="numeric"
-                  value={canjePesosPts}
-                  onChange={(e) => setCanjePesosPts(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Puntos a canjear"
-                  style={{ maxWidth: 140 }}
-                />
-                <span className="chico">
-                  {canjePesosPts ? `≈ ${equivalentePesos(Number(canjePesosPts)).toLocaleString('es-CL')} $` : ''}
-                </span>
-                <button type="submit" className="primario" disabled={bloqueado}>Canjear en $</button>
-              </span>
-            </form>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function Cobro({ saldo, ocupado, onCobrar, destacado, cuentaId, detalle, onRefrescar }) {
-  const [medio, setMedio] = useState('efectivo')
-  const [monto, setMonto] = useState('')
-  const [referencia, setReferencia] = useState('')
-  // Referencia del efectivo fija hasta que el pago se registre: un reintento no crea otro pago.
-  const [refEfectivo, setRefEfectivo] = useState(() => `EF-${globalThis.crypto.randomUUID()}`)
-  if (saldo !== null && saldo <= 0) return null
-  const valor = monto === '' ? saldo : Number(monto) // con saldo desconocido hay que escribir el monto
-  const necesitaRef = medio !== 'efectivo'
-  const vuelto = medio === 'efectivo' && saldo !== null && valor > saldo ? valor - saldo : 0
-
-  return (
-    <form id="panel-cobro" className={`panel cobro-pos ${destacado ? 'cobro-destacado' : ''}`} style={{ display: 'grid', gap: '.6rem' }}
-      data-cuenta-id={cuentaId || ''}
-      onReset={() => onRefrescar?.()}
-      onSubmit={async (e) => {
-        e.preventDefault()
-        if (await onCobrar(medio, valor, necesitaRef ? referencia : refEfectivo)) {
-          setMonto(''); setReferencia(''); setRefEfectivo(`EF-${globalThis.crypto.randomUUID()}`)
-        }
-      }}>
-      <h3>Cobrar</h3>
-      {detalle?.club && (
-        <p className="chico">{etiquetaClub(detalle.club)}</p>
-      )}
-      <div className="fila">
-        {['efectivo', 'tarjeta', 'transferencia'].map((m) => (
-          <button type="button" key={m} className={m === medio ? 'primario' : ''} onClick={() => setMedio(m)}>{m[0].toUpperCase() + m.slice(1)}</button>
-        ))}
-      </div>
-      <label>{saldo === null ? 'Monto recibido (el total no se conoce sin conexión: escríbelo)' : `Monto recibido (vacío = saldo ${pesos(saldo)})`}
-        <input inputMode="numeric" value={monto} onChange={(e) => setMonto(e.target.value.replace(/\D/g, ''))} data-testid="monto-cobro" />
-      </label>
-      {medio === 'efectivo' && saldo !== null && (
-        <div className="billetes-rapidos" data-testid="billetes-rapidos">
-          <button type="button" onClick={() => setMonto(String(saldo))}>Exacto</button>
-          {BILLETES_CLP.filter((b) => b >= saldo).map((b) => (
-            <button type="button" key={b} onClick={() => setMonto(String(b))}>{pesos(b)}</button>
-          ))}
-          {vuelto > 0 && <span className="chico" data-testid="vuelto-estimado">Vuelto {pesos(vuelto)}</span>}
-        </div>
-      )}
-      {necesitaRef && (
-        <label>N.º de comprobante o voucher
-          <input value={referencia} onChange={(e) => setReferencia(e.target.value)} required />
-        </label>
-      )}
-      <button className="primario" disabled={ocupado || !(valor > 0)}>Registrar pago de {pesos(valor)}</button>
-    </form>
-  )
-}
-
-function EstadoConexion({ sinRed, enCola, onSincronizar, onDescartar }) {
-  const n = enCola.pendientes.length
-  if (!sinRed && n === 0 && enCola.conflictos.length === 0) return null
-  return (
-    <div className="aviso error" role="status">
-      {sinRed && <strong>Sin conexión. </strong>}
-      {n > 0 && <span>{n === 1 ? '1 acción guardada' : `${n} acciones guardadas`} en este equipo, a la espera de enviarse. </span>}
-      {n > 0 && <button onClick={onSincronizar}>Enviar ahora</button>}
-      {enCola.conflictos.length > 0 && (
-        <div style={{ marginTop: '.5rem' }}>
-          <strong>No se pudo aplicar al reconectar:</strong>
-          <ul className="lista">
-            {enCola.conflictos.map((c) => (
-              <li key={c.id}>
-                <span>{NOMBRE_ACCION[c.tipo] || c.tipo}: {c.motivo || mensajeError(c.estado, c.datos)}</span>
-                <button onClick={() => onDescartar(c.id)}>Entendido</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
   )
 }
