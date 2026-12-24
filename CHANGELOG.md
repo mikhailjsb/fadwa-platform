@@ -4,7 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Cambiado
+- **Bodega, más simple de entender** (UX): pestañas con nombres llanos («Qué tengo», «Pasar a cocina», «Recibir compra», «Contar stock») y una línea de ayuda bajo cada una que explica para qué sirve. **Recibir compra** pasa de 12 campos por producto a 5 (producto, cuántos llegaron, cuánto trae cada uno, precio, vencimiento) con una vista previa en vivo («Entran 2.000 g · $24 por g»); rechazos, cuarentena, lote y lugar quedan en «Si algo llegó mal», que se abre solo si tiene datos; la orden o pedido se elige en un solo selector. **Contar** parte en la bodega, muestra la unidad junto a la cantidad y pide contar sin mirar el sistema. **Pasar a cocina** explica por qué hay que anotarlo.
+
 ### Agregado
+- **Pestaña «Insumos» en Bodega** (gerencia y administración): antes no había forma de crear un insumo desde la pantalla (solo por API), y sin insumos no se podía recibir, contar ni armar recetas. Agrega uno con nombre, unidad (g, ml, u, porción) y costo de referencia opcional, o pega una lista; rechaza kilos y litros explicando que se cuenta en g y ml.
 - **Margen por tamaño en el Radar y la ingeniería de menú** (#290): cada tamaño tiene su precio neto, su costo (su receta vigente; sin receta propia, la base) y su margen, y el producto pasa a ser el promedio de sus tamaños ponderado por lo vendido (partes iguales si aún no hay ventas). Antes usaban el precio y la receta base, que ya no son lo que se vende. Las propuestas de **precio** (mercado, promoción, caballo de batalla) se omiten en productos con tamaños, porque no hay un único precio que mover: se decide por tamaño. Los extras no entran todavía en el costo.
 - **Pantalla «Recetas y extras» en Bodega** (gerencia y administración; #291): define la receta de cada tamaño y crea o edita extras (precio, productos donde se ofrecen, suma o reemplazo de insumos) sin pasar por la API. Las cantidades van en la unidad del insumo; guardar lo mismo no crea otra revisión.
 - **Caja real conectada con el inventario por tamaño** (migración `0159`, reversible; **no se aplica en producción sin orden**). Antes el POS ignoraba el tamaño: un latte grande se cobraba al precio base y descontaba la misma receta que uno chico.
