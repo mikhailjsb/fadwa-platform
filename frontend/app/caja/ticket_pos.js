@@ -37,6 +37,7 @@ export function TicketPos({
   onRestar,
   onQuitarLinea,
   onCancelar,
+  onRevertirPago,
   onEnviar,
   onCobrarRapido,
   onRefrescar,
@@ -201,7 +202,21 @@ export function TicketPos({
           {detalle.pagos.map((p) => (
             <li key={p.pago_id}>
               <span>{p.medio}{p.revertido ? ' · revertido' : ''}</span>
-              <span>{pesos(p.aplicado_clp)}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}</span>
+              <span className="ticket-pago-monto">
+                {pesos(p.aplicado_clp)}{p.cambio_clp ? ` (vuelto ${pesos(p.cambio_clp)})` : ''}
+                {onRevertirPago && !p.revertido && (p.estado === 'confirmado' || !p.estado) && (
+                  <button
+                    type="button"
+                    className="btn-cant peligro-suave"
+                    onClick={() => onRevertirPago(p.pago_id)}
+                    disabled={ocupado}
+                    title="Revertir pago"
+                    aria-label={`Revertir pago ${p.medio}`}
+                  >
+                    ↩
+                  </button>
+                )}
+              </span>
             </li>
           ))}
         </ul>

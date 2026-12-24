@@ -466,3 +466,15 @@ export function prellenarConteoDesdeFoto(respuesta) {
     vision_disponible: respuesta?.vision_disponible !== false,
   }
 }
+
+/** Lo que dice la propuesta FEFO del servicio: cuántas porciones ya hay listas, cuáles descongelar y cuántas quedarían sin cubrir. */
+export function textoPropuesta(p) {
+  const nuevas = (p.propuestas || []).reduce((s, x) => s + x.porciones, 0)
+  const partes = [`Con una demanda de ${p.demanda} porciones, ya hay ${p.listas_aptas} descongeladas y vigentes.`]
+  if (nuevas > 0) partes.push(`Conviene descongelar ${nuevas} más (${p.propuestas.map((x) => `${x.porciones} del lote ${x.lote_id.slice(0, 12)}…`).join(', ')}).`)
+  else if (p.sin_cubrir > 0) partes.push('No hay lotes congelados aptos para descongelar.')
+  else partes.push('No hace falta descongelar más.')
+  if (nuevas > 0 && p.sin_cubrir > 0) partes.push(`Aun así faltarían ${p.sin_cubrir}.`)
+  return partes.join(' ')
+}
+

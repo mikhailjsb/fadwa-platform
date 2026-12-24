@@ -1422,3 +1422,107 @@ class Abastecimiento(Nucleo):
             "ORDER BY c.creado_en", (empresa_id, sucursal_id)).fetchall()
         return [{"conteo_id": i, "insumo_id": ins, "contado": f, "sistema": s, "diferencia": f - s, "causa": ca,
                  "contado_por": u, "creado_en": cr, "ubicacion": ub} for i, ins, f, s, ca, u, cr, ub in filas]
+
+
+    # ------------------------------------------------------------------ detalle para comprobantes PDF
+    def detalle_recepcion(self, actor: Actor, empresa_id: str, sucursal_id: str, recepcion_id: str) -> dict:
+        """Comprobante de recepción: proveedor, guía, líneas y responsable."""
+        actor.exigir("ver", empresa_id, sucursal_id)
+        fila = self.c.execute(
+            "SELECT r.id, r.proveedor_id, p.razon_social, p.rut, r.orden_id, r.fecha_recepcion, r.guia_o_documento, "
+            "r.actor, u.nombre, r.creado_en "
+            "FROM recepciones r JOIN proveedores p ON p.empresa_id = r.empresa_id AND p.id = r.proveedor_id "
+            "LEFT JOIN usuarios u ON u.id = r.actor "
+            "WHERE r.empresa_id = %s AND r.sucursal_id = %s AND r.id = %s",
+            (empresa_id, sucursal_id, recepcion_id),
+        ).fetchone()
+        if fila is None:
+            raise NoEncontrado("recurso no encontrado")
+        rid, pid, razon, rut, orden_id, fecha, guia, actor_id, actor_nom, creado = fila
+        lineas_db = self.c.execute(
+            "SELECT rl.linea, rl.insumo_id, i.nombre, i.unidad, rl.orden_linea, "
+            "rl.cantidad_recibida, rl.cantidad_conforme, rl.cantidad_rechazada, rl.motivo, "
+            "rl.ubicacion_id, ub.nombre, l.lote_proveedor, l.vencimiento_proveedor, l.costo_unitario_clp, "
+            "COALESCE(ol.cantidad, 0) "
+            "FROM recepcion_lineas rl "
+            "JOIN insumos i ON i.empresa_id = rl.empresa_id AND i.id = rl.insumo_id "
+            "LEFT JOIN ubicaciones ub ON ub.empresa_id = rl.empresa_id AND ub.sucursal_id = %s AND ub.id = rl.ubicacion_id "
+            "LEFT JOIN lotes l ON l.empresa_id = rl.empresa_id AND l.id = rl.lote_id "
+            "LEFT JOIN orden_lineas ol ON ol.empresa_id = rl.empresa_id AND ol.orden_id = %s AND ol.linea = rl.orden_linea "
+            "WHERE rl.empresa_id = %s AND rl.recepcion_id = %s ORDER BY rl.linea",
+            (sucursal_id, orden_id, empresa_id, recepcion_id),
+        ).fetchall()
+        lineas = []
+        total = Decimal(0)
+        for (n, ins, nom, uni, oln, recibida, conforme, rechazada, motivo, ubi, ubi_nom,
+             lote, venc, costo, pedido) in lineas_db:
+            sub = None
+            if costo is not None and conforme is not None:
+                sub = (Decimal(costo) * Decimal(conforme)).quantize(Decimal("1"))
+                total += sub
+            lineas.append({
+                "linea": n, "insumo_id": ins, "insumo": nom, "unidad": uni,
+                "pedido": pedido, "recibido": recibida, "conforme": conforme,
+                "rechazado": rechazada, "motivo": motivo,
+                "destino": ubi_nom or ubi, "lote": lote,
+                "vencimiento": venc.isoformat() if venc else None,
+                "costo_unitario_clp": int(costo) if costo is not None else None,
+                "subtotal_clp": int(sub) if sub is not None else None,
+            })
+        return {
+            "recepcion_id": rid, "sucursal_id": sucursal_id,
+            "proveedor_id": pid, "proveedor": razon, "proveedor_rut": rut,
+            "orden_id": orden_id, "fecha_recepcion": fecha.isoformat() if hasattr(fecha, "isoformat") else str(fecha),
+            "guia_o_documento": guia, "responsable": actor_nom or actor_id,
+            "creado_en": creado.isoformat() if creado else None,
+            "lineas": lineas, "total_clp": int(total) if lineas and any(l.get("subtotal_clp") is not None for l in lineas) else None,
+        }
+
+    def detalle_orden_compra(self, actor: Actor, empresa_id: str, sucursal_id: str, orden_id: str) -> dict:
+        """Orden de compra corporativa para PDF."""
+        actor.exigir("ver", empresa_id, sucursal_id)
+        fila = self.c.execute(
+            "SELECT o.id, o.estado, o.proveedor_id, p.razon_social, p.rut, p.whatsapp_pedido, p.sitio_pedido, "
+            "o.creado_en, o.creado_por, uc.nombre, o.aprobado_por, ua.nombre, o.motivo_cancelacion, s.nombre, s.localidad "
+            "FROM ordenes_compra o "
+            "JOIN proveedores p ON p.empresa_id = o.empresa_id AND p.id = o.proveedor_id "
+            "JOIN sucursales s ON s.empresa_id = o.empresa_id AND s.id = o.sucursal_id "
+            "LEFT JOIN usuarios uc ON uc.id = o.creado_por "
+            "LEFT JOIN usuarios ua ON ua.id = o.aprobado_por "
+            "WHERE o.empresa_id = %s AND o.sucursal_id = %s AND o.id = %s",
+            (empresa_id, sucursal_id, orden_id),
+        ).fetchone()
+        if fila is None:
+            raise NoEncontrado("recurso no encontrado")
+        (oid, estado, pid, razon, rut, wa, sitio, creado, creador_id, creador, aprob_id, aprob,
+         motivo_c, suc_nom, localidad) = fila
+        lineas_db = self.c.execute(
+            "SELECT ol.linea, ol.insumo_id, i.nombre, i.unidad, ol.cantidad, ol.precio_unitario_clp "
+            "FROM orden_lineas ol JOIN insumos i ON i.empresa_id = ol.empresa_id AND i.id = ol.insumo_id "
+            "WHERE ol.empresa_id = %s AND ol.orden_id = %s ORDER BY ol.linea",
+            (empresa_id, orden_id),
+        ).fetchall()
+        lineas, total = [], Decimal(0)
+        hay_precio = True
+        for n, ins, nom, uni, cant, precio in lineas_db:
+            sub = None
+            if precio is None:
+                hay_precio = False
+            else:
+                sub = (Decimal(precio) * Decimal(cant)).quantize(Decimal("1"))
+                total += sub
+            lineas.append({
+                "linea": n, "insumo_id": ins, "insumo": nom, "unidad": uni,
+                "cantidad": cant, "precio_estimado_clp": int(precio) if precio is not None else None,
+                "subtotal_clp": int(sub) if sub is not None else None,
+            })
+        contacto = wa or sitio or None
+        return {
+            "orden_id": oid, "estado": estado, "sucursal_id": sucursal_id,
+            "sucursal_nombre": suc_nom, "localidad": localidad or "",
+            "proveedor_id": pid, "proveedor": razon, "proveedor_rut": rut, "contacto": contacto,
+            "creada_en": creado.isoformat() if creado else None,
+            "creado_por": creador or creador_id, "aprobado_por": aprob or aprob_id,
+            "motivo_cancelacion": motivo_c, "lineas": lineas,
+            "total_estimado_clp": int(total) if hay_precio and lineas else None,
+        }

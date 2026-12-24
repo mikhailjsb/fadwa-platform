@@ -88,3 +88,33 @@ def documento_factura(factura_id: str, sesion=Depends(comun.requerir_sesion), co
 def documento_guia(guia_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, Credito) as (a, actor, empresa):
         return a.documento_guia(actor, empresa, guia_id)
+
+
+def _identidad_credito(conexion, empresa, sucursal_id, sesion, actor):
+    from .documentos_pdf import cargar_identidad
+    try:
+        return cargar_identidad(
+            conexion, empresa, sucursal_id,
+            usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+        )
+    except LookupError:
+        return None
+
+
+@router.get("/facturas/{factura_id}/documento.pdf")
+def documento_factura_pdf(factura_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    from fastapi.responses import Response
+    from .vouchers import pdf_credito_factura
+    with _nucleo(sesion, conexion, Credito) as (a, actor, empresa):
+        doc = a.documento_factura(actor, empresa, factura_id)
+        identidad = _identidad_credito(conexion, empresa, doc.get("sucursal_id"), sesion, actor)
+    return pdf_credito_factura(doc, identidad=identidad)
+
+
+@router.get("/guias/{guia_id}/documento.pdf")
+def documento_guia_pdf(guia_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    from .vouchers import pdf_credito_guia
+    with _nucleo(sesion, conexion, Credito) as (a, actor, empresa):
+        doc = a.documento_guia(actor, empresa, guia_id)
+        identidad = _identidad_credito(conexion, empresa, doc.get("sucursal_id"), sesion, actor)
+    return pdf_credito_guia(doc, identidad=identidad)

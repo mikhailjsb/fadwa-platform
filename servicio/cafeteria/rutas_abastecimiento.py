@@ -536,3 +536,40 @@ def pedidos_para_contabilidad(sesion=Depends(comun.requerir_sesion), conexion=De
 def pedidos_a_compras(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
     with _abast(sesion, conexion) as (a, actor, empresa):
         return a.pedidos_a_compras(actor, empresa)
+
+
+def _identidad_abast(conexion, empresa, sucursal_id, sesion, actor):
+    from .documentos_pdf import cargar_identidad
+    try:
+        return cargar_identidad(
+            conexion, empresa, sucursal_id,
+            usuario=getattr(sesion, "nombre", None) or actor.usuario_id,
+        )
+    except LookupError:
+        return None
+
+
+@router.get("/{sucursal_id}/recepciones/{recepcion_id}/pdf")
+def recepcion_pdf(sucursal_id: str, recepcion_id: str, sesion=Depends(comun.requerir_sesion),
+                  conexion=Depends(comun.conexion)) -> Response:
+    from .vouchers import pdf_recepcion
+    with _abast(sesion, conexion) as (a, actor, empresa):
+        detalle = a.detalle_recepcion(actor, empresa, sucursal_id, recepcion_id)
+        identidad = _identidad_abast(conexion, empresa, sucursal_id, sesion, actor)
+        con_costos = _ve_costos(actor, empresa)
+        if not con_costos:
+            for l in detalle.get("lineas") or []:
+                l.pop("costo_unitario_clp", None)
+                l.pop("subtotal_clp", None)
+            detalle["total_clp"] = None
+    return pdf_recepcion(detalle, identidad=identidad, con_costos=con_costos)
+
+
+@router.get("/{sucursal_id}/ordenes/{orden_id}/pdf")
+def orden_compra_pdf(sucursal_id: str, orden_id: str, sesion=Depends(comun.requerir_sesion),
+                     conexion=Depends(comun.conexion)) -> Response:
+    from .vouchers import pdf_orden_compra
+    with _abast(sesion, conexion) as (a, actor, empresa):
+        detalle = a.detalle_orden_compra(actor, empresa, sucursal_id, orden_id)
+        identidad = _identidad_abast(conexion, empresa, sucursal_id, sesion, actor)
+    return pdf_orden_compra(detalle, identidad=identidad)

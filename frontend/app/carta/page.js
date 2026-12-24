@@ -6,6 +6,8 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { precioDeTexto, problemaPrecio, resumenImportacion, resumenPendiente, textoCanalQr } from '../../lib/carta.js'
 import { nombreEstacion, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { fechaHoraDocumento, formatearRut, normalizarRazonSocial } from '../../lib/pos_rapido.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { CicloVida } from './ciclo_vida.js'
 import { ComercialCarta } from './comercial_carta.js'
 
@@ -234,36 +236,35 @@ export default function Carta() {
                   <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
                   <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
                   <div className="fila">
-                    <button onClick={() => {
-                      const cleanup = () => {
-                        document.body.classList.remove('imprime-qr-mesa')
-                        window.removeEventListener('afterprint', cleanup)
-                      }
-                      document.body.classList.add('imprime-qr-mesa')
-                      window.addEventListener('afterprint', cleanup, { once: true })
-                      window.print()
-                      // Fallback si el navegador no dispara afterprint.
-                      setTimeout(cleanup, 5000)
-                    }}>Imprimir</button>
+                    <button onClick={() => imprimirConClase('imprime-qr-mesa')}>Imprimir</button>
                     <button onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
                   </div>
                 </div>
               )}
-              {qr && (
-                <div className="cartel-mesa-qr solo-imprimir" aria-hidden="true">
-                  <img src="/insignia-96.png" alt="" width={72} height={72} />
-                  <p className="cartel-marca">Cafetería Fadwa</p>
-                  <p className="cartel-local">
-                    {(ambito && (ambito.sucursales.find((x) => x.sucursal_id === sucursal) || {}).nombre) || 'Local'}
-                  </p>
-                  <h2 className="cartel-mesa">{qr.nombre}</h2>
-                  {qr.qr_svg
-                    ? <img className="cartel-qr" src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={220} height={220} />
-                    : <p>Código: {qr.token}</p>}
-                  <p className="cartel-pin">PIN <strong>{qr.pin}</strong></p>
-                  <p className="cartel-bienvenida">Escanea el código, ingresa el PIN y pide desde tu mesa. Bienvenido.</p>
-                </div>
-              )}
+              {qr && (() => {
+                const sucInfo = (ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}
+                const razon = normalizarRazonSocial(ambito?.empresa?.razon_social)
+                const rut = formatearRut(ambito?.empresa?.rut)
+                const localNombre = sucInfo.nombre || ''
+                const localidad = sucInfo.localidad || ''
+                const localLinea = [localNombre, localidad].filter(Boolean).join(' · ')
+                return (
+                  <div className="cartel-mesa-qr solo-imprimir" aria-hidden="true">
+                    <img src="/insignia-96.png" alt="" width={72} height={72} />
+                    <p className="cartel-marca">Cafetería Fadwa</p>
+                    <p className="cartel-submarca">CAFÉ CULTURA</p>
+                    <p className="cartel-razon">{razon}{rut ? ` · RUT ${rut}` : ''}</p>
+                    {localLinea ? <p className="cartel-local">{localLinea}</p> : null}
+                    <h2 className="cartel-mesa">{qr.nombre}</h2>
+                    {qr.qr_svg
+                      ? <img className="cartel-qr" src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={220} height={220} />
+                      : <p>Código: {qr.token}</p>}
+                    <p className="cartel-pin">PIN <strong>{qr.pin}</strong></p>
+                    <p className="cartel-bienvenida">Escanea el código, ingresa el PIN y pide desde tu mesa. Bienvenido.</p>
+                    <p className="cartel-emision chico">Emitido {fechaHoraDocumento()}</p>
+                  </div>
+                )
+              })()}
               {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
               {mesas && mesas.length > 0 && (
                 <div className="tabla-scroll"><table className="tabla">

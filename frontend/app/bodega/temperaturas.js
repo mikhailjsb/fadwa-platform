@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { TIPOS_TEMPERATURA, periodoInicial, rangoTemperatura } from '../../lib/bodega.js'
+import { fechaHoraDocumento, formatearRut, normalizarRazonSocial } from '../../lib/pos_rapido.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 
 const BASE = '/cafeteria/abastecimiento'
 const num = (v) => Number(String(v).replace(',', '.'))
@@ -18,8 +20,8 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
   const [errorHistorial, setErrorHistorial] = useState('')
   const [corrigiendo, setCorrigiendo] = useState(null)
   const [membrete, setMembrete] = useState({
-    razon_social: empresa?.razon_social || '',
-    rut: empresa?.rut || '',
+    razon_social: normalizarRazonSocial(empresa?.razon_social),
+    rut: formatearRut(empresa?.rut),
     localidad: localidad || '',
   })
 
@@ -40,8 +42,12 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
   useEffect(() => { cargar() }, [cargar])
 
   useEffect(() => {
-    if (empresa?.razon_social && empresa?.rut) {
-      setMembrete({ razon_social: empresa.razon_social, rut: empresa.rut, localidad: localidad || '' })
+    if (empresa?.razon_social || empresa?.rut) {
+      setMembrete({
+        razon_social: normalizarRazonSocial(empresa.razon_social),
+        rut: formatearRut(empresa.rut),
+        localidad: localidad || '',
+      })
       return
     }
     let vivo = true
@@ -50,8 +56,8 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
       const emp = r.datos.empresa || {}
       const suc = (r.datos.sucursales || []).find((s) => s.sucursal_id === sucursal) || {}
       setMembrete({
-        razon_social: emp.razon_social || '',
-        rut: emp.rut || '',
+        razon_social: normalizarRazonSocial(emp.razon_social),
+        rut: formatearRut(emp.rut),
         localidad: suc.localidad || localidad || '',
       })
     }).catch(() => {})
@@ -104,7 +110,7 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
           <h2 style={{ flex: 1 }}>Registro de temperaturas</h2>
           <label>Desde<input type="date" value={periodo.desde} onChange={(e) => setPeriodo((p) => ({ ...p, desde: e.target.value }))} /></label>
           <label>Hasta<input type="date" value={periodo.hasta} onChange={(e) => setPeriodo((p) => ({ ...p, hasta: e.target.value }))} /></label>
-          <button onClick={() => window.print()} disabled={!historial || !historial.length}>Imprimir</button>
+          <button onClick={() => imprimirConClase('imprime-doc-a4')} disabled={!historial || !historial.length}>Imprimir</button>
           <a className="enlace" href={urlApi(`${BASE}/${sucursal}/temperaturas.csv?${consulta}`)} download>Descargar planilla</a>
         </div>
         <div className="solo-imprimir membrete-fadwa-doc">
@@ -114,6 +120,7 @@ export function Temperaturas({ sucursal, nombreSucursal, localidad, empresa, eje
               <strong>Cafetería Fadwa · Café Cultura</strong>
               <div>{membrete.razon_social || 'Cafetería Fadwa'}{membrete.rut ? ` · RUT ${membrete.rut}` : ''}</div>
               <div>Local: {nombreSucursal || sucursal}{membrete.localidad ? ` · ${membrete.localidad}` : ''}</div>
+              <div className="chico">Emisión: {fechaHoraDocumento()}</div>
             </div>
           </div>
           <h2>Registro sanitario de temperaturas</h2>

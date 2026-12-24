@@ -6,6 +6,7 @@ import { desgloseIva } from './pos_rapido.js'
 
 const MEDIOS = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', credito: 'Crédito empresarial' }
 export const AVISO_COMPROBANTE = 'Comprobante interno de consumo · No válido como boleta ni factura electrónica.'
+export const AVISO_CUADRATURA = 'Comprobante interno de cuadratura de caja. No constituye boleta, factura ni documento tributario.'
 export const PIE_COMPROBANTE = 'Gracias por tu visita · Cafetería Fadwa'
 
 /** Líneas agrupadas por producto y precio, sin lo cancelado o dado de baja. */

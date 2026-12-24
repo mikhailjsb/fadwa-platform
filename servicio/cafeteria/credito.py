@@ -273,10 +273,25 @@ class Credito(Nucleo):
 
     # ------------------------------------------------------------------ documentos simulados (RF-043)
     def _emisor(self, empresa_id: str) -> dict:
+        from .documentos_pdf import normalizar_razon_social, normalizar_rut
         rut, razon = self.c.execute("SELECT rut, razon_social FROM empresas WHERE id = %s", (empresa_id,)).fetchone()
-        return {"rut": rut, "razon_social": razon, "emisor_simulado": True}
+        return {
+            "rut": normalizar_rut(rut),
+            "razon_social": normalizar_razon_social(razon),
+            "emisor_simulado": True,
+        }
+
+    def _sucursal_meta(self, empresa_id: str, sucursal_id: str) -> dict:
+        fila = self.c.execute(
+            "SELECT nombre, COALESCE(localidad, '') FROM sucursales WHERE empresa_id = %s AND id = %s",
+            (empresa_id, sucursal_id),
+        ).fetchone()
+        if not fila:
+            return {"sucursal_id": sucursal_id, "sucursal_nombre": sucursal_id, "localidad": ""}
+        return {"sucursal_id": sucursal_id, "sucursal_nombre": fila[0], "localidad": fila[1] or ""}
 
     def documento_guia(self, actor: Actor, empresa_id: str, guia_id: str) -> dict:
+        from .documentos_pdf import formatear_fecha_hora_clt, normalizar_razon_social, normalizar_rut
         fila = self.c.execute("SELECT sucursal_id, cliente_id, folio, monto_clp, creado_en FROM guias WHERE empresa_id = %s AND id = %s",
                               (empresa_id, guia_id)).fetchone()
         if fila is None:
@@ -285,16 +300,30 @@ class Credito(Nucleo):
         actor.exigir("ver_credito", empresa_id, sucursal_id)
         rut, razon, _, _ = self._cliente(empresa_id, cliente_id)
         lineas = self.c.execute(
-            "SELECT l.producto_id, l.precio_unitario_clp, count(*) FROM guia_unidades gu JOIN unidades_consumo u ON u.empresa_id = gu.empresa_id "
-            "AND u.id = gu.unidad_id JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
-            "WHERE gu.empresa_id = %s AND gu.guia_id = %s GROUP BY l.producto_id, l.precio_unitario_clp ORDER BY l.producto_id",
+            "SELECT l.producto_id, p.nombre, l.precio_unitario_clp, count(*) "
+            "FROM guia_unidades gu "
+            "JOIN unidades_consumo u ON u.empresa_id = gu.empresa_id AND u.id = gu.unidad_id "
+            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
+            "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "WHERE gu.empresa_id = %s AND gu.guia_id = %s "
+            "GROUP BY l.producto_id, p.nombre, l.precio_unitario_clp ORDER BY p.nombre",
             (empresa_id, guia_id)).fetchall()
-        return {"tipo": "guia_de_despacho", "folio": folio, "emitida_en": creada.isoformat(), "emisor": self._emisor(empresa_id),
-                "receptor": {"rut": rut, "razon_social": razon},
-                "lineas": [{"producto_id": p, "precio_unitario_clp": pr, "cantidad": int(q), "subtotal_clp": pr * int(q)} for p, pr, q in lineas],
-                "total_clp": monto, "simulado": True, "valido_tributariamente": False, "leyenda": LEYENDA}
+        return {
+            "tipo": "guia_de_despacho", "guia_id": guia_id, "folio": folio,
+            "emitida_en": formatear_fecha_hora_clt(creada),
+            "emitida_en_iso": creada.isoformat() if creada else None,
+            "emisor": self._emisor(empresa_id),
+            "receptor": {"rut": normalizar_rut(rut), "razon_social": normalizar_razon_social(razon)},
+            **self._sucursal_meta(empresa_id, sucursal_id),
+            "lineas": [{
+                "producto_id": p, "producto": nom, "nombre": nom,
+                "precio_unitario_clp": pr, "cantidad": int(q), "subtotal_clp": pr * int(q),
+            } for p, nom, pr, q in lineas],
+            "total_clp": monto, "simulado": True, "valido_tributariamente": False, "leyenda": LEYENDA,
+        }
 
     def documento_factura(self, actor: Actor, empresa_id: str, factura_id: str) -> dict:
+        from .documentos_pdf import normalizar_razon_social, normalizar_rut
         fila = self.c.execute("SELECT sucursal_id, cliente_id FROM facturas_mensuales WHERE empresa_id = %s AND id = %s",
                               (empresa_id, factura_id)).fetchone()
         if fila is None:
@@ -306,8 +335,14 @@ class Credito(Nucleo):
         guias = self.c.execute("SELECT g.id, g.folio, g.monto_clp FROM factura_mensual_guias l JOIN guias g ON g.empresa_id = l.empresa_id "
                                "AND g.id = l.guia_id WHERE l.empresa_id = %s AND l.factura_id = %s ORDER BY g.folio",
                                (empresa_id, factura_id)).fetchall()
-        return {"tipo": "factura_mensual", "folio": f["folio"], "periodo": f["periodo"], "estado": f["estado"], "emisor": self._emisor(empresa_id),
-                "receptor": {"rut": rut, "razon_social": razon},
-                "guias": [{"guia_id": g, "folio": fo, "monto_clp": m} for g, fo, m in guias],
-                "total_clp": f["monto_clp"], "abonado_clp": f["abonado_clp"], "saldo_clp": f["saldo_clp"], "vence_en": f["vence_en"],
-                "cobranza": f["cobranza"], "simulado": True, "valido_tributariamente": False, "leyenda": LEYENDA}
+        return {
+            "tipo": "factura_mensual", "factura_id": factura_id, "folio": f["folio"], "periodo": f["periodo"],
+            "estado": f["estado"], "emisor": self._emisor(empresa_id),
+            "receptor": {"rut": normalizar_rut(rut), "razon_social": normalizar_razon_social(razon)},
+            **self._sucursal_meta(empresa_id, sucursal_id),
+            "guias": [{"guia_id": g, "folio": fo, "monto_clp": m} for g, fo, m in guias],
+            "total_clp": f["monto_clp"], "monto_clp": f["monto_clp"],
+            "abonado_clp": f["abonado_clp"], "saldo_clp": f["saldo_clp"],
+            "vence_en": f["vence_en"], "cobranza": f["cobranza"],
+            "simulado": True, "valido_tributariamente": False, "leyenda": LEYENDA,
+        }

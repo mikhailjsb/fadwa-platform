@@ -152,6 +152,22 @@ def _ahora_clt() -> str:
     return datetime.now(ZONA).strftime("%d/%m/%Y %H:%M CLT")
 
 
+def formatear_fecha_hora_clt(valor: Any) -> str:
+    """Fecha/hora en Chile: `24/12/2026 15:04 CLT`. Acepta datetime, ISO o vacío (→ ahora)."""
+    if valor is None or valor == "":
+        return _ahora_clt()
+    if isinstance(valor, datetime):
+        dt = valor if valor.tzinfo else valor.replace(tzinfo=ZONA)
+        return dt.astimezone(ZONA).strftime("%d/%m/%Y %H:%M CLT")
+    try:
+        dt = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZONA)
+        return dt.astimezone(ZONA).strftime("%d/%m/%Y %H:%M CLT")
+    except ValueError:
+        return str(valor)
+
+
 def _esc(texto: Any) -> str:
     t = "" if texto is None else str(texto)
     return (
@@ -216,7 +232,7 @@ def _parece_moneda(encabezado: str) -> bool:
         return False
     claves = ("clp", "valor", "precio", "monto", "venta", "costo", "margen", "fondo",
               "efectivo", "ingreso", "egreso", "retiro", "ticket", "arqueo", "diferencia",
-              "débito", "debito", "fiado", "total $", "($)")
+              "débito", "debito", "fiado", "subtotal", "total $", "($)")
     return any(k in h for k in claves)
 
 
@@ -768,6 +784,162 @@ def documento_corte_pdf(
         "Documento interno de cuadratura de caja. No constituye boleta, factura ni documento tributario.",
         estilos["meta"],
     ))
+
+    def _canvas(*args, **kwargs):
+        return _CanvasNumerado(*args, identidad=identidad, **kwargs)
+
+    doc.build(story, canvasmaker=_canvas)
+    return _respuesta_pdf(nombre, buf.getvalue())
+
+def documento_voucher_pdf(
+    nombre: str,
+    titulo: str,
+    *,
+    identidad: IdentidadDocumento | None = None,
+    meta: Sequence[tuple[str, str]] | None = None,
+    encabezado: list[str] | None = None,
+    filas: list[list] | None = None,
+    totales: Sequence[tuple[str, str]] | None = None,
+    notas: Sequence[str] | None = None,
+    firmas: Sequence[str] | None = None,
+    leyenda: str | None = None,
+    orientacion: str | None = None,
+    mensaje_vacio: str | None = None,
+) -> Response:
+    """PDF de voucher/comprobante corporativo: membrete, meta, tabla, totales, firmas y leyenda."""
+    _registrar_fuentes()
+    estilos = _estilos()
+    pagesize = landscape(A4) if orientacion == "landscape" else A4
+    margen = 14 * mm
+    ancho = pagesize[0] - 2 * margen
+
+    story: list = []
+    story.extend(_encabezado_flowables(estilos, identidad, titulo, ancho=ancho))
+    if meta:
+        cuerpo_meta = []
+        for etiq, val in meta:
+            cuerpo_meta.append([
+                Paragraph(_esc(etiq), estilos["cuerpo_bold"]),
+                Paragraph(_esc(val), estilos["cuerpo_der"]),
+            ])
+        t_meta = Table(cuerpo_meta, colWidths=[ancho * 0.4, ancho * 0.6])
+        t_meta.setStyle(TableStyle([
+            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [BLANCO, CREMA_FILA]),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, DORADO),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(t_meta)
+        story.append(Spacer(1, 3 * mm))
+
+    if encabezado:
+        monedas = [_parece_moneda(h) for h in encabezado]
+        numeros = [_parece_numero(h) or monedas[i] for i, h in enumerate(encabezado)]
+        data_filas = filas or []
+        col_w = _anchos_columnas(encabezado, data_filas, monedas, numeros, ancho, font_size=7.5)
+        if not data_filas:
+            head_only = Table(
+                [[Paragraph(_esc(h), estilos["th"]) for h in encabezado]],
+                colWidths=col_w,
+            )
+            head_only.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), CAFE),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            story.append(head_only)
+            story.append(Spacer(1, 2 * mm))
+            story.append(_caja_vacio(estilos, mensaje_vacio or "Sin líneas en este documento", ancho))
+        else:
+            head = [Paragraph(_esc(h), estilos["th"]) for h in encabezado]
+            data = [head]
+            n_cols = len(encabezado)
+            for fila in data_filas:
+                fila = list(fila) + [None] * (n_cols - len(fila))
+                row = []
+                for i in range(n_cols):
+                    est = estilos["td_num"] if (monedas[i] or numeros[i]) else estilos["td"]
+                    row.append(_celda_parrafo(
+                        fila[i], est, moneda=monedas[i],
+                        numerico=numeros[i] and not monedas[i],
+                    ))
+                data.append(row)
+            tabla = Table(data, colWidths=col_w, repeatRows=1)
+            estilo_t = [
+                ("BACKGROUND", (0, 0), (-1, 0), CAFE),
+                ("TEXTCOLOR", (0, 0), (-1, 0), CREMA),
+                ("GRID", (0, 0), (-1, -1), 0.25, DORADO),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ]
+            for i, es_num in enumerate(numeros):
+                if es_num:
+                    estilo_t.append(("ALIGN", (i, 1), (i, -1), "RIGHT"))
+            for r in range(1, len(data)):
+                if r % 2 == 0:
+                    estilo_t.append(("BACKGROUND", (0, r), (-1, r), CREMA_FILA))
+            tabla.setStyle(TableStyle(estilo_t))
+            story.append(tabla)
+        story.append(Spacer(1, 3 * mm))
+
+    if totales:
+        cuerpo_tot = [[
+            Paragraph(_esc(e), estilos["cuerpo_bold"]),
+            Paragraph(_esc(v), estilos["cuerpo_der"]),
+        ] for e, v in totales]
+        t_tot = Table(cuerpo_tot, colWidths=[ancho * 0.55, ancho * 0.45])
+        t_tot.setStyle(TableStyle([
+            ("LINEABOVE", (0, 0), (-1, 0), 1.0, CAFE),
+            ("LINEBELOW", (0, -1), (-1, -1), 1.0, CAFE),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]))
+        story.append(t_tot)
+        story.append(Spacer(1, 3 * mm))
+
+    if notas:
+        for n in notas:
+            story.append(Paragraph(_esc(n), estilos["cuerpo"]))
+        story.append(Spacer(1, 2 * mm))
+
+    if firmas:
+        n = len(firmas)
+        col = ancho / n
+        celdas = [
+            Paragraph(f"_________________________<br/>{_esc(f)}", estilos["firma"])
+            for f in firmas
+        ]
+        t_f = Table([celdas], colWidths=[col] * n)
+        t_f.setStyle(TableStyle([
+            ("TOPPADDING", (0, 0), (-1, -1), 16),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ]))
+        story.append(KeepTogether([t_f]))
+        story.append(Spacer(1, 3 * mm))
+
+    if leyenda:
+        story.append(Paragraph(_esc(leyenda), estilos["meta"]))
+    else:
+        story.append(Paragraph(
+            "Documento interno · Cafetería Fadwa · No tributario.",
+            estilos["meta"],
+        ))
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=pagesize,
+        leftMargin=margen, rightMargin=margen,
+        topMargin=12 * mm, bottomMargin=18 * mm,
+        title=titulo, author="Cafetería Fadwa",
+    )
 
     def _canvas(*args, **kwargs):
         return _CanvasNumerado(*args, identidad=identidad, **kwargs)

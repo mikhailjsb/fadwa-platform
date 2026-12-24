@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
-import { etiquetaUnidad } from '../../lib/bodega.js'
+import { etiquetaUnidad, textoPropuesta } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/descongelacion'
@@ -45,8 +45,9 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
   }
 
   async function descongelar(loteId) {
-    const p = Number(porciones[loteId] || 1)
-    const h = Number(horas[loteId] || 24)
+    // Se envía lo que la pantalla muestra: el campo aparece con 2 porciones y 24 horas aunque nadie lo haya tocado.
+    const p = Number(porciones[loteId] ?? '2')
+    const h = Number(horas[loteId] ?? '24')
     const ok = await ejecutar(
       `descongelar:${loteId}:${intento.current}`,
       `${BASE}/${sucursal}/lotes/${encodeURIComponent(loteId)}`,
@@ -90,8 +91,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
         </div>
         {propuesta && (
           <div className="aviso ok">
-            Propuesta FEFO: cubrir <strong>{propuesta.cubierto ?? propuesta.total_propuesto ?? 0}</strong> porciones
-            {propuesta.faltante ? ` (faltante ${propuesta.faltante})` : ''}. Requiere aprobación manual por lote.
+            <strong>Propuesta FEFO.</strong> {textoPropuesta(propuesta)} Requiere aprobación manual por lote.
           </div>
         )}
       </section>
@@ -110,7 +110,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                 <tr key={l.lote_id}>
                   <td>
                     <strong>{l.lote_id}</strong>
-                    <div className="chico">Límite: {l.fecha_limite || 'sin fecha'} · estado {l.estado}</div>
+                    <div className="chico">Límite: {l.fecha_limite || 'sin fecha'} · {l.apto ? 'apto' : l.motivo_no_apto}</div>
                   </td>
                   <td>
                     <select value={l.condicion} onChange={(e) => cambiarCondicion(l.lote_id, e.target.value)}>
@@ -120,11 +120,11 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                     </select>
                   </td>
                   <td>
-                    Total {l.saldo} · congelado {l.congelado ?? '—'} · asignado {l.asignado ?? 0}
+                    Total {l.saldo} · sin descongelar {l.congeladas} · descongelado vigente {l.asignadas_aptas}
                     {(l.descongelaciones || []).map((d) => (
                       <div key={d.id} className="chico" style={{ marginTop: 4 }}>
-                        {d.porciones} porc. · vence {fechaChile(d.vence_en)} ({d.estado}, {d.modo})
-                        {d.estado === 'activa' && (
+                        {d.porciones} porc. · vence {fechaChile(d.vence_en)} ({d.vencida ? 'vencida' : 'vigente'}, {d.modo})
+                        {(
                           <span className="fila" style={{ marginTop: 2 }}>
                             <button onClick={() => cerrar(d.id, 'usada')}>Usada</button>
                             <input placeholder="Motivo descarte" value={motivos[d.id] || ''}
@@ -136,7 +136,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                     ))}
                   </td>
                   <td>
-                    {l.condicion === 'congelado' && l.estado === 'disponible' ? (
+                    {l.condicion === 'congelado' && l.apto && l.congeladas > 0 ? (
                       <div className="fila">
                         <input inputMode="numeric" placeholder="Porc." value={porciones[l.lote_id] ?? '2'} style={{ width: 65 }}
                           onChange={(e) => setPorciones((x) => ({ ...x, [l.lote_id]: e.target.value }))} />
@@ -144,7 +144,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                           onChange={(e) => setHoras((x) => ({ ...x, [l.lote_id]: e.target.value }))} />
                         <button className="primario" onClick={() => descongelar(l.lote_id)}>Descongelar</button>
                       </div>
-                    ) : <span className="chico">Marca como «congelado» para descongelar</span>}
+                    ) : <span className="chico">{l.condicion !== 'congelado' ? 'Marca como «congelado» para descongelar' : !l.apto ? `No se puede: ${l.motivo_no_apto}` : 'No quedan porciones sin descongelar'}</span>}
                   </td>
                 </tr>
               ))}

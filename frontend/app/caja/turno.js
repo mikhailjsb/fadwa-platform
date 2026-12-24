@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
+import { useAmbito } from '../../lib/ambito.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { fechaHoraDocumento } from '../../lib/pos_rapido.js'
 import {
   DENOMINACIONES, cuerpoCierre, cuerpoMovimiento, montoEntero, nombreMedio, nombreMovimiento,
   problemasApertura, problemasCierre, problemasMovimiento, totalConteo, turnoSinConexion,
 } from '../../lib/turno.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { PanelCortes } from './corte.js'
+import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
 
 const BASE = '/cafeteria/caja'
 
@@ -17,10 +21,14 @@ const BASE = '/cafeteria/caja'
 // Sin internet (RF-062, ADR-0018) todo sigue: abrir, movimientos y cierre quedan guardados en el equipo y se
 // envían al volver la conexión; mientras tanto se ve una estimación y el cuadre real lo hace el servicio al recibirlos.
 export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
+  const { ambito } = useAmbito()
+  const empresa = ambito?.empresa || null
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
   const [estado, setEstado] = useState(null)
   const [cerrado, setCerrado] = useState(null)
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
+  const [voucher, setVoucher] = useState(null)
   const opera = roles.includes('caja') || roles.includes('administracion')
   const memo = `fadwa-turno:${sucursal}`
 
@@ -96,13 +104,47 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
       {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
       {sinRed && <p className="chico alerta">Sin conexión: puedes seguir trabajando. Lo que hagas queda guardado en este equipo y el sistema lo cuadra al volver internet.</p>}
       {turno && turno.estimado && <p className="chico alerta">Montos estimados con lo guardado sin conexión; el sistema los confirma al recibirlo.</p>}
+      {voucher && (
+        <p className="chico no-imprimir">
+          <button type="button" className="primario" onClick={() => imprimirConClase('imprime-comprobante')} data-testid="imprimir-voucher-turno">
+            Imprimir comprobante de {voucher.etiqueta}
+          </button>
+          <VoucherImprimibleFadwa
+            titulo={voucher.titulo}
+            empresa={empresa}
+            sucursal={sucursalInfo}
+            meta={voucher.meta}
+            filas={voucher.filas}
+            firmas={voucher.firmas}
+            testId="voucher-turno"
+          />
+        </p>
+      )}
       {cerrado && <ResultadoCierre turno={cerrado} />}
       {!turno && estado.dia_cerrado && <p className="chico">El día de hoy está cerrado. Para abrir otro turno, Gerencia debe reabrirlo.</p>}
       {!turno && opera && !estado.dia_cerrado && (
         <Apertura estado={estado} onAbrir={async (cuerpo) => {
           const d = await ejecutar(`turno:abrir:${sucursal}:${JSON.stringify(cuerpo)}`, `${BASE}/${sucursal}/turnos`, cuerpo, 'Caja abierta.',
             (clave) => cola.encolar('turno_abrir', cola.nuevoTurnoLocal(), cuerpo, clave, { sucursal }))
-          if (d) setCerrado(null)
+          if (d) {
+            setCerrado(null)
+            const tid = d.turno_id || d.id
+            setVoucher({
+              etiqueta: 'apertura',
+              titulo: 'APERTURA DE TURNO',
+              meta: {
+                fecha: fechaHoraDocumento(d.abierto_en),
+                folio: tid ? String(tid).slice(-8).toUpperCase() : undefined,
+              },
+              filas: [
+                ['N.º de turno', tid ? String(tid).slice(-10).toUpperCase() : '—'],
+                ['Cajero', d.abierto_por || '—'],
+                ['Fecha / hora apertura', fechaHoraDocumento(d.abierto_en)],
+                ['Fondo inicial', pesos(d.fondo_inicial_clp ?? cuerpo.fondo_inicial_clp)],
+              ],
+              firmas: ['Cajero / Cajera'],
+            })
+          }
         }} />
       )}
       {!turno && !opera && <p className="chico">No hay un turno abierto en esta sucursal.</p>}
@@ -110,12 +152,53 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
         <div className="columnas">
           <Resumen turno={turno} />
           <section className="bloque">
-            {opera && <Movimiento turno={turno} onRegistrar={(cuerpo) => guardarOEnviar(`turno:mov:${ref}:${JSON.stringify(cuerpo)}`,
-              `${BASE}/turnos/${ref}/movimientos`, cuerpo, `${nombreMovimiento(cuerpo.tipo)} registrado.`, 'movimiento')} />}
+            {opera && <Movimiento turno={turno} onRegistrar={async (cuerpo) => {
+              const d = await guardarOEnviar(`turno:mov:${ref}:${JSON.stringify(cuerpo)}`,
+                `${BASE}/turnos/${ref}/movimientos`, cuerpo, `${nombreMovimiento(cuerpo.tipo)} registrado.`, 'movimiento')
+              if (d && !d.guardado) {
+                setVoucher({
+                  etiqueta: 'movimiento',
+                  titulo: `VALE DE ${nombreMovimiento(cuerpo.tipo).toUpperCase()}`,
+                  meta: { fecha: fechaHoraDocumento(d.registrado_en) },
+                  filas: [
+                    ['Tipo', nombreMovimiento(cuerpo.tipo)],
+                    ['Monto', pesos(cuerpo.monto_clp)],
+                    ['Motivo', cuerpo.motivo || '—'],
+                    ['Respaldo', cuerpo.respaldo || '—'],
+                    ['Cajero', d.actor || turno.abierto_por || '—'],
+                    ['Fecha / hora', fechaHoraDocumento(d.registrado_en)],
+                  ],
+                  firmas: ['Cajero / Cajera', 'Supervisor'],
+                })
+              }
+              return d
+            }} />}
             {opera && <Cierre turno={turno} denominaciones={estado.denominaciones || DENOMINACIONES} onCerrar={async (cuerpo) => {
               const d = await guardarOEnviar(`turno:cierre:${ref}:${JSON.stringify(cuerpo)}`, `${BASE}/turnos/${ref}/cierre`,
                 cuerpo, 'Turno cerrado.', 'turno_cierre')
-              if (d && !d.guardado) setCerrado(d)
+              if (d && !d.guardado) {
+                setCerrado(d)
+                const t = d.totales || turno.totales || {}
+                setVoucher({
+                  etiqueta: 'cierre',
+                  titulo: 'CIERRE DE TURNO',
+                  meta: {
+                    fecha: fechaHoraDocumento(d.cerrado_en),
+                    folio: d.turno_id ? String(d.turno_id).slice(-8).toUpperCase() : undefined,
+                  },
+                  filas: [
+                    ['N.º de turno', d.turno_id ? String(d.turno_id).slice(-10).toUpperCase() : '—'],
+                    ['Apertura', fechaHoraDocumento(d.abierto_en || turno.abierto_en)],
+                    ['Cierre', fechaHoraDocumento(d.cerrado_en)],
+                    ['Fondo inicial', pesos(d.fondo_inicial_clp ?? turno.fondo_inicial_clp)],
+                    ...Object.entries(t.por_medio_clp || {}).map(([m, v]) => [`Ventas ${nombreMedio(m)}`, pesos(v)]),
+                    ['Efectivo esperado', pesos(t.efectivo_esperado_clp ?? d.efectivo_esperado_clp)],
+                    ['Efectivo contado', pesos(d.efectivo_contado_clp)],
+                    ['Diferencia', pesos(d.diferencia_clp)],
+                  ],
+                  firmas: ['Cajero / Cajera', 'Supervisor'],
+                })
+              }
               return !!d
             }} />}
           </section>

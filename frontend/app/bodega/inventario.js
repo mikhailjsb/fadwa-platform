@@ -2,12 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
+import { useAmbito } from '../../lib/ambito.js'
 import {
   cantidad, cantidadPositiva, contadoresGuardado, enUbicacion, etiquetaUnidad, filtrarExistencias,
   filtrarPorDestino, NOMBRE_MOVIMIENTO, mesAnterior, resumenGuardado, siguienteGuardado,
 } from '../../lib/bodega.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { fechaHoraDocumento } from '../../lib/pos_rapido.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
+import { VoucherImprimibleFadwa } from '../caja/membrete_fadwa.js'
 
 const BASE = '/cafeteria/inventario'
 const FECHA = new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago' })
@@ -127,6 +131,9 @@ export function BodegaYTraslados({ sucursal, roles, ejecutar }) {
 }
 
 function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
+  const { ambito } = useAmbito()
+  const empresa = ambito?.empresa || null
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
   const almacen = ubicaciones.find((u) => u.tipo === 'almacen' && u.principal) || {}
   const operativa = ubicaciones.find((u) => u.tipo === 'operativa' && u.principal) || {}
   const [insumo, setInsumo] = useState('')
@@ -137,6 +144,7 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
   const [destino, setDestino] = useState(operativa.ubicacion_id || '')
   const [excepcional, setExcepcional] = useState(false)
   const [ocupado, setOcupado] = useState(false)
+  const [ultimoVale, setUltimoVale] = useState(null)
   const intento = useRef(crypto.randomUUID())
   const elegido = productos.find((p) => p.insumo_id === insumo)
   const contenido = elegido ? Number(elegido.contenido_envase) : 1
@@ -150,15 +158,46 @@ function Trasladar({ sucursal, productos, ubicaciones, corrige, hacer }) {
     setOcupado(true)
     const cuerpo = { insumo_id: insumo, cantidad: n, en_envases: contenido !== 1 && medida === 'envases', nota: nota.trim() || null,
       origen_id: origen, destino_id: destino, excepcional: sobra && excepcional }
-    const ok = await hacer(`traslado:${intento.current}:${JSON.stringify(cuerpo)}`, `${BASE}/${sucursal}/traslados`, cuerpo,
+    const datos = await hacer(`traslado:${intento.current}:${JSON.stringify(cuerpo)}`, `${BASE}/${sucursal}/traslados`, cuerpo,
       (d) => `Anotado: ${cantidad(d.cantidad, elegido.unidad)} de ${elegido.nombre} pasaron de ${nombreDe(origen)} a ${nombreDe(destino)}. En ${nombreDe(origen).toLowerCase()} quedan ${cantidad(d.queda_en_origen, elegido.unidad)}.`)
-    if (ok) { intento.current = crypto.randomUUID(); setInsumo(''); setCuanto(''); setNota(''); setExcepcional(false) }
+    if (datos) {
+      setUltimoVale({
+        id: datos.traslado_id,
+        tipo: 'traslado',
+        filas: [
+          ['Tipo', 'Traslado bodega → cocina'],
+          ['Insumo', elegido.nombre],
+          ['Cantidad', cantidad(datos.cantidad || n, elegido.unidad)],
+          ['Origen', nombreDe(origen)],
+          ['Destino', nombreDe(destino)],
+          ['Nota', nota.trim() || '—'],
+          ['Fecha', fechaHoraDocumento()],
+        ],
+      })
+      intento.current = crypto.randomUUID(); setInsumo(''); setCuanto(''); setNota(''); setExcepcional(false)
+    }
     setOcupado(false)
   }
 
   return (
     <section className="panel">
       <h2>Pasar de la bodega a la cocina</h2>
+      {ultimoVale && (
+        <p className="chico no-imprimir">
+          {ultimoVale.id && <a className="boton" href={urlApi(`${BASE}/traslados/${ultimoVale.id}/pdf`)} download>Imprimir vale (PDF)</a>}
+          {' '}
+          <button type="button" onClick={() => imprimirConClase('imprime-comprobante')}>Imprimir vale</button>
+          <VoucherImprimibleFadwa
+            titulo="VALE DE TRASLADO"
+            empresa={empresa}
+            sucursal={sucursalInfo}
+            meta={{ fecha: fechaHoraDocumento(), folio: ultimoVale.id ? String(ultimoVale.id).slice(-8).toUpperCase() : undefined }}
+            filas={ultimoVale.filas}
+            firmas={['Responsable']}
+            testId="vale-traslado"
+          />
+        </p>
+      )}
       <p className="chico">Queda con tu nombre y la hora. Hazlo cada vez que saques algo de la bodega: si no, la cocina aparece en negativo y la bodega con más de lo que hay.</p>
       <div className="campos">
         <ElegirInsumo insumos={productos} valor={insumo} alCambiar={setInsumo} etiqueta="1. ¿Qué sacas?" />
@@ -505,7 +544,11 @@ export function Reportes({ sucursal, roles, ejecutar }) {
 }
 
 function DarDeBaja({ sucursal, datos, hacer }) {
+  const { ambito } = useAmbito()
+  const empresa = ambito?.empresa || null
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
   const [f, setF] = useState({ insumo_id: '', ubicacion_id: '', cantidad: '', tipo: 'vencido', motivo: '' })
+  const [ultimoVale, setUltimoVale] = useState(null)
   const intento = useRef(crypto.randomUUID())
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
   const elegido = datos.productos.find((p) => p.insumo_id === f.insumo_id)
@@ -513,8 +556,20 @@ function DarDeBaja({ sucursal, datos, hacer }) {
 
   async function registrar() {
     const cuerpo = { ...f, cantidad: n, motivo: f.motivo.trim() }
-    const ok = await hacer(`baja:${intento.current}`, `${BASE}/${sucursal}/bajas`, cuerpo, `Baja registrada: salió ${cantidad(n, elegido.unidad)} de ${elegido.nombre}.`)
-    if (ok) { intento.current = crypto.randomUUID(); setF((x) => ({ ...x, cantidad: '', motivo: '' })) }
+    const datosResp = await hacer(`baja:${intento.current}`, `${BASE}/${sucursal}/bajas`, cuerpo, `Baja registrada: salió ${cantidad(n, elegido.unidad)} de ${elegido.nombre}.`)
+    if (datosResp) {
+      setUltimoVale({
+        id: datosResp.baja_id,
+        filas: [
+          ['Tipo', f.tipo === 'vencido' ? 'Vencido / bloqueado' : 'Dañado'],
+          ['Insumo', elegido.nombre],
+          ['Cantidad', cantidad(n, elegido.unidad)],
+          ['Motivo', f.motivo.trim()],
+          ['Fecha', fechaHoraDocumento()],
+        ],
+      })
+      intento.current = crypto.randomUUID(); setF((x) => ({ ...x, cantidad: '', motivo: '' }))
+    }
   }
 
   return (
@@ -539,6 +594,22 @@ function DarDeBaja({ sucursal, datos, hacer }) {
         <label>Qué pasó<input maxLength={300} value={f.motivo} onChange={set('motivo')} /></label>
         <button className="peligro" disabled={!elegido || !f.ubicacion_id || n === null || !f.motivo.trim()} onClick={registrar}>Dar de baja</button>
       </div>
+      {ultimoVale && (
+        <p className="chico no-imprimir">
+          {ultimoVale.id && <a className="boton" href={urlApi(`${BASE}/bajas/${ultimoVale.id}/pdf`)} download>Imprimir vale (PDF)</a>}
+          {' '}
+          <button type="button" onClick={() => imprimirConClase('imprime-comprobante')}>Imprimir vale</button>
+          <VoucherImprimibleFadwa
+            titulo="VALE DE MERMA / BAJA"
+            empresa={empresa}
+            sucursal={sucursalInfo}
+            meta={{ fecha: fechaHoraDocumento(), folio: ultimoVale.id ? String(ultimoVale.id).slice(-8).toUpperCase() : undefined }}
+            filas={ultimoVale.filas}
+            firmas={['Responsable']}
+            testId="vale-baja"
+          />
+        </p>
+      )}
     </section>
   )
 }
@@ -551,28 +622,45 @@ const MOTIVOS_MERMA_UI = [
 ]
 
 function MermaRapida({ sucursal, datos, hacer, administra }) {
+  const { ambito } = useAmbito()
+  const empresa = ambito?.empresa || null
+  const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
   const [insumo, setInsumo] = useState('')
   const [motivo, setMotivo] = useState('vencimiento')
-  const [cantidad, setCant] = useState('')
+  const [cantTxt, setCant] = useState('')
+  const [ultimoVale, setUltimoVale] = useState(null)
   const intento = useRef(crypto.randomUUID())
-  if (!administra) return null
   const elegido = datos.productos.find((p) => p.insumo_id === insumo)
-  const n = cantidadPositiva(cantidad)
+  const n = cantidadPositiva(cantTxt)
   const ubicacionId = (elegido && (elegido.ubicaciones.find((u) => Number(u.saldo) > 0) || {}).ubicacion_id)
     || (datos.ubicaciones[0] || {}).ubicacion_id
+  if (!administra) return null
 
   async function registrar() {
     if (!elegido || !ubicacionId || n === null) return
+    const glosa = MOTIVOS_MERMA_UI.find(([k]) => k === motivo)?.[1] || motivo
     const cuerpo = {
       insumo_id: insumo,
       ubicacion_id: ubicacionId,
       cantidad: n,
       tipo: motivo,
-      motivo: MOTIVOS_MERMA_UI.find(([k]) => k === motivo)?.[1] || motivo,
+      motivo: glosa,
     }
-    const ok = await hacer(`merma:${intento.current}`, `${BASE}/${sucursal}/bajas`, cuerpo,
+    const datosResp = await hacer(`merma:${intento.current}`, `${BASE}/${sucursal}/bajas`, cuerpo,
       `Merma anotada: ${cantidad(n, elegido.unidad)} de ${elegido.nombre}.`)
-    if (ok) { intento.current = crypto.randomUUID(); setCant(''); setInsumo('') }
+    if (datosResp) {
+      setUltimoVale({
+        id: datosResp.baja_id,
+        filas: [
+          ['Tipo', `Merma · ${glosa}`],
+          ['Insumo', elegido.nombre],
+          ['Cantidad', cantidad(n, elegido.unidad)],
+          ['Motivo', glosa],
+          ['Fecha', fechaHoraDocumento()],
+        ],
+      })
+      intento.current = crypto.randomUUID(); setCant(''); setInsumo('')
+    }
   }
 
   return (
@@ -586,9 +674,25 @@ function MermaRapida({ sucursal, datos, hacer, administra }) {
             {MOTIVOS_MERMA_UI.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
           </select>
         </label>
-        <label>Cantidad<input inputMode="decimal" value={cantidad} onChange={(e) => setCant(e.target.value)} /></label>
+        <label>Cantidad<input inputMode="decimal" value={cantTxt} onChange={(e) => setCant(e.target.value)} /></label>
         <button className="peligro" disabled={!elegido || n === null} onClick={registrar}>Registrar merma</button>
       </div>
+      {ultimoVale && (
+        <p className="chico no-imprimir">
+          {ultimoVale.id && <a className="boton" href={urlApi(`${BASE}/bajas/${ultimoVale.id}/pdf`)} download>Imprimir vale (PDF)</a>}
+          {' '}
+          <button type="button" onClick={() => imprimirConClase('imprime-comprobante')}>Imprimir vale</button>
+          <VoucherImprimibleFadwa
+            titulo="VALE DE MERMA"
+            empresa={empresa}
+            sucursal={sucursalInfo}
+            meta={{ fecha: fechaHoraDocumento(), folio: ultimoVale.id ? String(ultimoVale.id).slice(-8).toUpperCase() : undefined }}
+            filas={ultimoVale.filas}
+            firmas={['Responsable']}
+            testId="vale-merma"
+          />
+        </p>
+      )}
     </section>
   )
 }
