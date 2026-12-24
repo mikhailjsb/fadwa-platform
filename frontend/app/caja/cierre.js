@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
-import { NIVEL, formularioDesdeEstado, lineasCierre, medidasPapel, partidasCambiadas } from '../../lib/cierre.js'
+import { NIVEL, aplicarSugerencias, formularioDesdeEstado, lineasCierre, medidasPapel, partidasCambiadas } from '../../lib/cierre.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 
 const BASE = '/cafeteria/cierre'
-const TITULO_GRUPO = { tarjeta: 'Voucher de Getnet', propina: 'Propinas', tercero: 'De terceros (Fundación): no es venta de Fadwa', transferencia: 'Transferencias', otro: 'Otros' }
+const TITULO_GRUPO = { tarjeta: 'Voucher de Getnet', propina: 'Propinas', tercero: 'De terceros fuera del POS (Fundación)', transferencia: 'Transferencias', otro: 'Otros' }
 const AYUDA_GRUPO = {
   tarjeta: 'Copia los montos tal como salen en el voucher del cierre de la terminal. El sistema comprueba que sumen y que coincidan con lo cobrado.',
   propina: 'Las propinas no son venta: se reparten entre quienes trabajaron el turno.',
-  tercero: 'Lo recaudado por cuenta de la Fundación se rinde aparte.',
+  tercero: 'Lo de la Fundación que se vende en el POS ya se calcula solo. Aquí va solo lo que se cobró fuera del sistema; se rinde aparte.',
 }
 
 /** Datos del cierre del turno: voucher de Getnet, propinas, Fundación, personas del turno y evidencia. El sistema valida solo. */
@@ -26,6 +26,7 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [problemas, setProblemas] = useState([])
   const [ocupado, setOcupado] = useState(false)
+  const [leidos, setLeidos] = useState([])   // ítems que el voucher llenó solos: hay que confirmarlos
   const archivo = useRef(null)
   const edita = roles.includes('caja') || roles.includes('administracion')
 
@@ -68,6 +69,7 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
         if (r.estado !== 200) return setAviso({ tipo: 'error', texto: mensajeError(r.estado, r.datos) })
       }
       setNota('')
+      setLeidos([])
       setAviso({ tipo: 'ok', texto: 'Datos del cierre guardados.' })
       await cargar()
     } catch { setAviso({ tipo: 'error', texto: 'Sin conexión: no se guardó. Vuelve a intentarlo.' }) } finally { setOcupado(false) }
@@ -77,14 +79,27 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
     const f = e.target.files && e.target.files[0]
     if (!f) return
     setOcupado(true)
+    setAviso({ tipo: '', texto: 'Guardando la foto y leyendo el voucher…' })
     const datos = new FormData()
     datos.append('archivo', f)
-    datos.append('tipo', 'voucher_resumen')
     try {
-      const r = await fetch(urlApi(`${BASE}/turnos/${encodeURIComponent(turnoId)}/evidencias`), { method: 'POST', body: datos, credentials: 'include' })
+      const r = await fetch(urlApi(`${BASE}/turnos/${encodeURIComponent(turnoId)}/leer-voucher`), { method: 'POST', body: datos, credentials: 'include' })
       const cuerpo = await r.json().catch(() => ({}))
-      setAviso(r.status === 200 ? { tipo: 'ok', texto: 'Foto del voucher guardada tal como salió.' } : { tipo: 'error', texto: mensajeError(r.status, cuerpo) })
-      if (r.status === 200) await cargar()
+      if (r.status !== 200) return setAviso({ tipo: 'error', texto: mensajeError(r.status, cuerpo) })
+      const nuevo = await api(`${BASE}/turnos/${encodeURIComponent(turnoId)}`)
+      if (nuevo.estado === 200) {
+        setEstado(nuevo.datos)
+        const base = formularioDesdeEstado(nuevo.datos)
+        if (cuerpo.leido && cuerpo.partidas.length) {
+          const { valores: conLeido, ids } = aplicarSugerencias(base, cuerpo.partidas)
+          setValores(conLeido)
+          setLeidos(ids)
+        } else setValores(base)
+      }
+      const avisos = (cuerpo.avisos || []).join(' ')
+      setAviso(cuerpo.leido
+        ? { tipo: avisos ? 'error' : 'ok', texto: `Guardé la foto tal cual y leí el voucher: revisa los montos marcados y confirma con «Guardar datos del cierre». ${avisos}`.trim() }
+        : { tipo: 'error', texto: avisos || 'La foto quedó guardada.' })
     } catch { setAviso({ tipo: 'error', texto: 'Sin conexión: no se subió la foto.' }) } finally { setOcupado(false); if (archivo.current) archivo.current.value = '' }
   }
 
@@ -102,7 +117,11 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
           <tr><td>Efectivo: fondo {pesos(estado.efectivo.fondo_inicial_clp)} + ventas {pesos(estado.efectivo.ventas_efectivo_clp)}</td><td><strong>Debería haber {pesos(estado.efectivo.esperado_clp)}</strong></td></tr>
           <tr><td>Tarjeta según el sistema ({estado.tarjeta.sistema_cantidad} operaciones)</td><td><strong>{pesos(estado.tarjeta.sistema_clp)}</strong></td></tr>
           <tr><td>Transferencias según el sistema</td><td><strong>{pesos(estado.transferencia.sistema_clp)}</strong></td></tr>
-          <tr><td>Venta según caja (efectivo + tarjeta + transferencias + terceros)</td><td><strong>{pesos(estado.planilla.venta_segun_caja_clp)}</strong></td></tr>
+          {estado.terceros.filter((t) => t.titular_id && t.monto_clp > 0).map((t) => (
+            <tr key={t.titular_id}><td>{t.nombre}: se rinde aparte, no es venta de Fadwa</td><td><strong>{pesos(t.monto_clp)}</strong></td></tr>
+          ))}
+          <tr><td>Venta según caja (efectivo + tarjeta + transferencias)</td><td><strong>{pesos(estado.planilla.venta_segun_caja_clp)}</strong></td></tr>
+          {estado.planilla.fundacion_clp > 0 && <tr><td>Venta propia de Fadwa (sin lo de terceros)</td><td><strong>{pesos(estado.planilla.venta_propia_clp)}</strong></td></tr>}
         </tbody>
       </table></div>
       {grupos.map(([g, lista]) => (
@@ -112,14 +131,15 @@ export function DatosCierre({ sucursal, turnoId, roles }) {
           <div className="campos">
             {lista.map((c) => (
               <div key={c.concepto_id} className="fila">
-                <label>{c.nombre} $<input inputMode="numeric" disabled={!edita} value={(valores[c.concepto_id] || {}).monto || ''} onChange={(e) => campo(c.concepto_id, 'monto', e.target.value)} /></label>
+                <label>{c.nombre} $<input inputMode="numeric" disabled={!edita} value={(valores[c.concepto_id] || {}).monto || ''} onChange={(e) => campo(c.concepto_id, 'monto', e.target.value)}
+                  style={leidos.includes(c.concepto_id) ? { background: '#fff6d6', outline: '2px solid #b69143' } : undefined} data-leido={leidos.includes(c.concepto_id) ? 'si' : undefined} /></label>
                 {c.con_cantidad && <label>N.º<input inputMode="numeric" disabled={!edita} style={{ maxWidth: '5rem' }} value={(valores[c.concepto_id] || {}).cantidad || ''} onChange={(e) => campo(c.concepto_id, 'cantidad', e.target.value)} /></label>}
               </div>
             ))}
           </div>
           {g === 'tarjeta' && (
             <div className="fila">
-              <label>Foto o PDF del voucher (se guarda tal cual, sin recortar)
+              <label>Foto o PDF del voucher: se guarda tal cual y el sistema lo lee para proponerte los montos
                 <input type="file" ref={archivo} accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" disabled={!edita || ocupado} onChange={subir} data-testid="subir-voucher" />
               </label>
               {estado.evidencias.map((v) => (

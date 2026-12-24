@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formularioDesdeEstado, lineasCierre, medidasPapel, partidasCambiadas, textoACantidad, textoAMonto } from '../lib/cierre.js'
+import { aplicarSugerencias, formularioDesdeEstado, lineasCierre, medidasPapel, partidasCambiadas, textoACantidad, textoAMonto } from '../lib/cierre.js'
 
 const pesos = (n) => `$${Number(n).toLocaleString('es-CL')}`
 
@@ -82,4 +82,15 @@ test('el documento sigue la plantilla: secciones, etiquetas y textos', () => {
   const t2 = corta.map((l) => [l.a, l.b].filter(Boolean).join(' '))
   assert.ok(!t2.some((t) => t.startsWith('Fondo')) && !t2.some((t) => t.includes('No cuadra')) && !corta.some((l) => l.t === 'firma'))
   assert.ok(t2.some((t) => t.startsWith('Total Getnet')), 'la etiqueta configurada reemplaza a la de fábrica')
+})
+
+test('lo leído del voucher se propone en el formulario sin guardar nada y queda marcado', () => {
+  const estado = { conceptos, partidas: {} }
+  const base = formularioDesdeEstado(estado)
+  const { valores, ids } = aplicarSugerencias(base, [{ concepto_id: 'tarjeta_credito', monto_clp: 37760, cantidad: 5 }, { concepto_id: 'propina_efectivo', monto_clp: 900 }])
+  assert.deepEqual(ids, ['tarjeta_credito', 'propina_efectivo'])
+  assert.deepEqual(valores.tarjeta_credito, { monto: '37760', cantidad: '5' })
+  assert.deepEqual(valores.propina_efectivo, { monto: '900', cantidad: '' })
+  assert.deepEqual(base.tarjeta_credito, { monto: '', cantidad: '' }, 'el formulario original no se modifica')
+  assert.deepEqual(partidasCambiadas(valores, estado).partidas.map((p) => p.concepto_id), ['tarjeta_credito', 'propina_efectivo'], 'solo al guardar se envían')
 })

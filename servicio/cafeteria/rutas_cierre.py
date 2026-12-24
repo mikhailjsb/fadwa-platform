@@ -38,6 +38,18 @@ class Partidas(_Estricto):
     origen: str = "manual"
 
 
+class Titular(_Estricto):
+    nombre: str = Field(min_length=1, max_length=80)
+    tipo: str | None = None
+    afecta_iva: bool | None = None
+    documento: str | None = Field(default=None, max_length=200)
+    activo: bool | None = None
+
+
+class AsignarTitular(_Estricto):
+    titular_id: str = Field(min_length=2, max_length=40)
+
+
 class Personas(_Estricto):
     usuario_ids: list[str] = Field(max_length=30)
 
@@ -64,6 +76,47 @@ def definir_concepto(concepto_id: str, datos: Concepto, sesion=Depends(comun.req
     with _cierre(sesion, conexion) as (c, actor, empresa):
         return c.definir_concepto(actor, empresa, concepto_id, datos.nombre, grupo=datos.grupo, naturaleza=datos.naturaleza, rol=datos.rol,
                                   con_cantidad=datos.con_cantidad, orden=datos.orden, activo=datos.activo)
+
+
+@router.get("/{sucursal_id}/titulares")
+def titulares(sucursal_id: str, todos: bool = False, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Los titulares de venta (Fadwa, la Fundación…) y a quién pertenece cada producto."""
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        return {"titulares": c.titulares(actor, empresa, sucursal_id, incluir_inactivos=todos), "productos": c.productos_con_titular(actor, empresa, sucursal_id)}
+
+
+@router.put("/titulares/{titular_id}")
+def definir_titular(titular_id: str, datos: Titular, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Crea o cambia un titular de venta: nombre, si es propio o de un tercero, IVA y documento. Gerencia y Administración."""
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        return c.definir_titular(actor, empresa, titular_id, datos.nombre, tipo=datos.tipo, afecta_iva=datos.afecta_iva, documento=datos.documento, activo=datos.activo)
+
+
+@router.put("/productos/{producto_id}/titular")
+def asignar_titular(producto_id: str, datos: AsignarTitular, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        return c.asignar_titular(actor, empresa, producto_id, datos.titular_id)
+
+
+@router.get("/{sucursal_id}/terceros")
+def liquidacion(sucursal_id: str, titular_id: str = Query(min_length=2, max_length=40), mes: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+                formato: str = Query(default="json", pattern="^(json|csv)$"), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)):
+    """Liquidación del mes de un tercero (la Fundación): lo recaudado por producto y por día, para rendirle."""
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        datos = c.liquidacion_mes(actor, empresa, sucursal_id, mes, titular_id)
+    if formato == "json":
+        return datos
+    salida = io.StringIO()
+    w = csv.writer(salida, delimiter=";")
+    w.writerow([f"Liquidación {datos['titular']['nombre']}", mes])
+    w.writerow(["Producto", "Unidades", "Monto recaudado (CLP)"])
+    for p in datos["productos"]:
+        w.writerow([p["nombre"], p["unidades"], p["monto_clp"]])
+    w.writerow(["Total", datos["unidades"], datos["total_clp"]])
+    if "neto_clp" in datos:
+        w.writerow(["Neto", "", datos["neto_clp"]]); w.writerow(["IVA", "", datos["iva_clp"]])
+    return Response("﻿" + salida.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="liquidacion-{titular_id}-{mes}.csv"', "Cache-Control": "no-store"})
 
 
 @router.get("/{sucursal_id}/personal")
@@ -99,6 +152,21 @@ async def subir_evidencia(turno_id: str, archivo: UploadFile = File(...), tipo: 
     contenido = await archivo.read(MAXIMO_EVIDENCIA + 1)
     with _cierre(sesion, conexion) as (c, actor, empresa):
         return c.subir_evidencia(actor, empresa, turno_id, tipo, archivo.filename or "voucher", archivo.content_type or "", contenido, nota)
+
+
+@router.post("/turnos/{turno_id}/leer-voucher")
+async def leer_voucher(turno_id: str, archivo: UploadFile = File(...), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Guarda el voucher de Getnet tal cual y lo lee con el proveedor de visión: devuelve montos SUGERIDOS (no entran al cierre hasta confirmarlos)."""
+    contenido = await archivo.read(MAXIMO_EVIDENCIA + 1)
+    with _cierre(sesion, conexion) as (c, actor, empresa):
+        return c.leer_voucher(actor, empresa, turno_id, archivo.filename or "voucher", archivo.content_type or "", contenido)
+
+
+@router.get("/lectura-voucher")
+def estado_lectura(sesion=Depends(comun.requerir_sesion)) -> dict:
+    """¿Está activa la lectura automática del voucher? (depende del proveedor de visión configurado)"""
+    from .. import vision
+    return vision.estado()
 
 
 @router.get("/turnos/{turno_id}/evidencias/{evidencia_id}")

@@ -31,6 +31,7 @@ from .ciencia_datos_mercado import (
     resumen_temporada,
     temporada_de,
 )
+from .inteligencia_abastecimiento import InteligenciaAbastecimiento
 from .inteligencia_mercado import InteligenciaMercado
 from .operacion import Nucleo, TransicionInvalida, _id
 from .vistas_mercado import _clave, _pct
@@ -361,7 +362,9 @@ class RadarComercial(Nucleo):
             " AND v.version = cs.version "
             "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id "
             " AND cat.id = p.categoria_comercial_id "
-            "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible",
+            "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible "
+            # Lo que se vende por cuenta de un tercero (la Fundación) no es de Fadwa: no entra en precios, márgenes ni decisiones.
+            "AND NOT EXISTS (SELECT 1 FROM titulares_venta t WHERE t.empresa_id = p.empresa_id AND t.id = p.titular_id AND t.tipo = 'tercero')",
             (sucursal_id, desde, empresa_id, sucursal_id),
         ).fetchall()
         salida = []
@@ -705,7 +708,32 @@ class RadarComercial(Nucleo):
                     and (brecha is not None and brecha <= -5)
                     else None
                 ),
+                "version": propio.get("version") or 1,
             })
+
+        # Stock real + receta (preparados) para semáforo de abastecimiento en cada fila.
+        try:
+            abast = InteligenciaAbastecimiento(self.c)
+            stock_map = abast.enriquecer_productos(
+                empresa_id, sucursal_id,
+                [
+                    {
+                        "producto_id": x["producto_id"],
+                        "nombre": x["producto"],
+                        "version": x.get("version") or 1,
+                        "unidades_vendidas_30d": x.get("unidades_vendidas_30d") or 0,
+                    }
+                    for x in filas
+                ],
+            )
+            for x in filas:
+                x["stock"] = stock_map.get(x["producto_id"])
+                x.pop("version", None)
+        except Exception:  # noqa: BLE001 — stock es enriquecimiento; la matriz no debe fallar
+            _log.exception("no se pudo enriquecer stock en matriz")
+            for x in filas:
+                x.setdefault("stock", None)
+                x.pop("version", None)
 
         con_brecha = [x for x in filas if x["brecha_pct"] is not None]
         # Índice global: 100 = paridad; <100 Fadwa más barata.
@@ -766,6 +794,7 @@ class RadarComercial(Nucleo):
                 "confianza_estadistica": x.get("confianza_estadistica"),
                 "prioridad_estacional": x.get("prioridad_estacional"),
                 "ahora_en_temporada": x.get("prioridad_estacional") == "alta",
+                "stock": x.get("stock"),
             }
             for x in perdidas[:3]
         ]
@@ -984,6 +1013,7 @@ class RadarComercial(Nucleo):
             "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
             "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
             "AND cu.modalidad <> 'credito' "
+            + "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') " +
             "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
             "GROUP BY 1",
             (empresa_id, sucursal_id, desde),
@@ -1409,6 +1439,7 @@ class RadarComercial(Nucleo):
                 " AND cat.id = p.categoria_comercial_id "
                 "WHERE l.empresa_id = %s AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
                 "AND cu.modalidad <> 'credito' "
+                + "AND COALESCE(l.titular_id, 'fadwa') NOT IN (SELECT t.id FROM titulares_venta t WHERE t.empresa_id = l.empresa_id AND t.tipo = 'tercero') " +
                 "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
                 "GROUP BY 1",
                 (empresa_id, sucursal_id, desde),
@@ -1537,15 +1568,45 @@ class RadarComercial(Nucleo):
             -x["menciones_osint"],
             x["producto"].casefold(),
         ))
+        # Panel de compra + stock de carta (los lanzamientos son huecos sin producto_id Fadwa).
+        abastecimiento = None
+        try:
+            ia = InteligenciaAbastecimiento(self.c)
+            carta_ctx = [
+                {
+                    "producto_id": p["producto_id"],
+                    "nombre": p["nombre"],
+                    "version": p["version"],
+                    "unidades_vendidas_30d": p.get("unidades_vendidas") or 0,
+                    "demanda_proyectada_30d": next(
+                        (
+                            pr.get("unidades_proyectadas")
+                            for pr in proyecciones
+                            if pr["categoria"] == (p.get("categoria") or "Sin categoría")
+                            and pr.get("unidades_proyectadas") is not None
+                        ),
+                        None,
+                    ),
+                }
+                for p in carta
+            ]
+            abastecimiento = ia.panel_compra(
+                actor, empresa_id, sucursal_id,
+                dias_cobertura=14, productos_contexto=carta_ctx,
+            )
+        except Exception:  # noqa: BLE001
+            _log.exception("no se pudo armar panel de abastecimiento en predicción")
         return {
             "temporada_actual": temp,
             "etiqueta_temporada": ETIQUETA_TEMPORADA[temp],
             "proyeccion_30d": proyecciones,
             "lanzamientos_sugeridos": lanzamientos[:20],
+            "abastecimiento": abastecimiento,
             "modifica_precios": False,
             "nota": (
                 "Proyección informativa con ventas reales y factor estacional de Chillán. "
-                "Sin histórico suficiente no se inventan unidades ni ingresos."
+                "Sin histórico suficiente no se inventan unidades ni ingresos. "
+                "El bloque de compra usa stock real y recetas; no cambia precios ni emite órdenes solo."
             ),
         }
 

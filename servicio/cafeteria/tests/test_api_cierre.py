@@ -65,3 +65,18 @@ def test_la_evidencia_sube_y_baja_identica_por_http(clientes):  # noqa: F811
     assert caja.post(ruta, files={"archivo": ("a.exe", b"MZ", "application/x-msdownload")}, data={"tipo": "voucher_resumen"}).status_code == 422
     assert caja.post(ruta, files={"archivo": ("a.png", PNG, "image/png")}, data={"tipo": "inventado"}).status_code == 422
     assert caja.get(f"{ruta}/{uuid.uuid4().hex}").status_code == 404
+
+
+def test_leer_voucher_por_http_guarda_la_foto_aunque_la_lectura_este_apagada(clientes, monkeypatch):  # noqa: F811
+    from servicio import vision
+    monkeypatch.setattr(vision, "proveedor_configurado", lambda *a, **k: None)
+    caja, ger = clientes["cajera-a"], clientes["gerente"]
+    turno = (caja.get("/cafeteria/caja/A/estado").json().get("turno") or {}).get("turno_id") or _turno(caja)
+    r = caja.post(f"/cafeteria/cierre/turnos/{turno}/leer-voucher", files={"archivo": ("v.png", PNG, "image/png")})
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert cuerpo["leido"] is False and cuerpo["partidas"] == [] and "no está activa" in cuerpo["avisos"][0]
+    bajada = ger.get(f"/cafeteria/cierre/turnos/{turno}/evidencias/{cuerpo['evidencia_id']}")
+    assert bajada.status_code == 200 and bajada.content == PNG, "la foto quedó guardada tal cual aunque no se pudo leer"
+    assert caja.post(f"/cafeteria/cierre/turnos/{turno}/leer-voucher", files={"archivo": ("v.exe", b"MZ", "application/x-msdownload")}).status_code == 422
+    assert caja.get("/cafeteria/cierre/lectura-voucher").json()["activa"] is False
