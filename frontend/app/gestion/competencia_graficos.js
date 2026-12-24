@@ -21,6 +21,20 @@ function posTooltip(e) {
   return { x: e.clientX + 14, y: e.clientY + 10 }
 }
 
+function truncarEtiqueta(texto, max = 14) {
+  const s = String(texto || '')
+  if (s.length <= max) return s
+  return `${s.slice(0, Math.max(1, max - 1))}…`
+}
+
+const ETIQUETA_TRAMO_CORTA = {
+  lt_m15: '<−15%',
+  m15_m5: '−15/−5',
+  m5_p5: '±5%',
+  p5_p15: '+5/+15',
+  gt_p15: '>+15%',
+}
+
 export const COLOR = {
   teal: '#307f80',
   tealSoft: '#b9d8d7',
@@ -71,7 +85,7 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar, m
   const max = Math.max(1, ...tramos.map((t) => t.cantidad || 0))
   const w = 520
   const h = 230
-  const pad = { t: 28, r: 12, b: 36, l: 34 }
+  const pad = { t: 28, r: 12, b: 56, l: 34 }
   const innerW = w - pad.l - pad.r
   const innerH = h - pad.t - pad.b
   const gap = 11
@@ -124,7 +138,16 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar, m
               {t.cantidad > 0 && peak && (
                 <text x={x + barW / 2} y={y - 6} textAnchor="middle" fontSize="10.5" fontWeight="600" fill={COLOR.brown}>{t.cantidad}</text>
               )}
-              <text x={x + barW / 2} y={pad.t + innerH + 16} textAnchor="middle" fontSize="10.5" fill={COLOR.muted}>{t.etiqueta}</text>
+              <text
+                x={x + barW / 2}
+                y={pad.t + innerH + 18}
+                textAnchor="end"
+                fontSize="10"
+                fill={COLOR.muted}
+                transform={`rotate(-25 ${x + barW / 2} ${pad.t + innerH + 18})`}
+              >
+                {truncarEtiqueta(ETIQUETA_TRAMO_CORTA[t.tramo] || t.etiqueta, 12)}
+              </text>
             </g>
           )
         })}
@@ -243,7 +266,7 @@ export function BarrasIndiceCategoria({ filas = [] }) {
   const [tip, setTip] = useState(null)
   const w = 520
   const rowH = 28
-  const pad = { t: 8, r: 56, b: 24, l: 120 }
+  const pad = { t: 8, r: 64, b: 24, l: 148 }
   const h = pad.t + pad.b + Math.max(1, filas.length) * rowH
   const innerW = w - pad.l - pad.r
   const indices = filas.map((f) => f.indice ?? 100)
@@ -271,11 +294,21 @@ export function BarrasIndiceCategoria({ filas = [] }) {
               onMouseEnter={(e) => setTip({ ...posTooltip(e), text: `${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)` })}
               onMouseMove={(e) => setTip({ ...posTooltip(e), text: `${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)` })}
             >
-              <text x={pad.l - 8} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>{f.categoria}</text>
+              <text x={pad.l - 12} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>
+                {truncarEtiqueta(f.categoria, 14)}
+                <title>{f.categoria}</title>
+              </text>
               <rect x={left} y={y} width={Math.max(width, 2)} height={16} rx="3" fill={colorSemaforo(f.semaforo)} opacity="0.85">
                 <title>{`${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)`}</title>
               </rect>
-              <text x={x + (x >= x100 ? 6 : -6)} y={y + 12} textAnchor={x >= x100 ? 'start' : 'end'} fontSize="11" fontWeight="600" fill={COLOR.brown}>
+              <text
+                x={x >= x100 ? Math.max(x + 10, x100 + 10) : Math.min(x - 10, x100 - 10)}
+                y={y + 12}
+                textAnchor={x >= x100 ? 'start' : 'end'}
+                fontSize="11"
+                fontWeight="600"
+                fill={COLOR.brown}
+              >
                 {String(f.indice).replace('.', ',')}
               </text>
             </g>
@@ -418,7 +451,7 @@ export function BarrasOsintCompetidor({ barras = [] }) {
   const [tip, setTip] = useState(null)
   const w = 520
   const rowH = 36
-  const pad = { t: 8, r: 16, b: 28, l: 120 }
+  const pad = { t: 8, r: 28, b: 28, l: 148 }
   const h = pad.t + pad.b + Math.max(1, barras.length) * rowH
   const innerW = w - pad.l - pad.r
   const maxT = Math.max(1, ...barras.map((b) => b.total || 0))
@@ -443,7 +476,10 @@ export function BarrasOsintCompetidor({ barras = [] }) {
           const key = b.competidor_id || b.alcance || `fila-${i}`
           return (
             <g key={key}>
-              <text x={pad.l - 8} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>{b.competidor}</text>
+              <text x={pad.l - 12} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>
+                {truncarEtiqueta(b.competidor, 14)}
+                <title>{b.competidor}</title>
+              </text>
               {segs.map((s) => {
                 const ww = scale(s.n)
                 const etiqueta = `${b.competidor}: ${s.k} ${s.n}`

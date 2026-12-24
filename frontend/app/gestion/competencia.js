@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { paginar } from '../../lib/paginar.js'
 import {
   ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
   resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
@@ -23,6 +24,7 @@ import {
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento,
+  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, resumenEficienciaCaptura,
 } from '../../lib/competencia.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, PrediccionPrecioMedio, Sparkline,
@@ -43,6 +45,60 @@ const SUBS = [
   { id: 'fuentes', label: 'Fuentes y captura' },
 ]
 const RADIOS_M = [300, 600, 1000, 2000]
+const TAMANOS_PAGINA = [15, 30, 50]
+const ESTADOS_JOB_FIN = new Set(['ok', 'parcial', 'fallida'])
+
+function esperarMs(ms) {
+  return new Promise((resolve) => { setTimeout(resolve, ms) })
+}
+
+async function esperarJobMercado(jobId, { maxIntentos = 150 } = {}) {
+  for (let i = 0; i < maxIntentos; i += 1) {
+    await esperarMs(800)
+    const r = await api(`${BASE}/jobs/${encodeURIComponent(jobId)}`).catch(() => null)
+    if (!r) return { error: 'No hay conexión con el sistema.' }
+    if (r.estado !== 200) return { error: mensajeError(r.estado, r.datos) }
+    if (ESTADOS_JOB_FIN.has(r.datos?.estado)) return r.datos
+  }
+  return { error: 'La revisión sigue en curso. Recarga en unos minutos.' }
+}
+
+function serieDesdePrediccion(prediccion) {
+  const s = prediccion?.serie_ingresos
+  if (!s || !Array.isArray(s.serie) || s.serie.length < 2) return null
+  return {
+    serie: s.serie,
+    hoyClp: s.hoy_clp ?? null,
+    proyeccionClp: s.proyeccion_clp ?? null,
+    variacionPct: s.variacion_pct ?? null,
+  }
+}
+
+function proyeccionSinUnidades(filas = []) {
+  if (!filas.length) return true
+  return filas.every((p) => p.unidades_proyectadas == null)
+}
+
+function PaginacionCi({ info, onCambiar, porPagina, onPorPagina, testId }) {
+  if (!info || info.total === 0) return null
+  return (
+    <nav className="ci-paginacion" aria-label="Paginación" data-testid={testId || 'paginacion-ci'}>
+      {onPorPagina && (
+        <label className="chico">
+          Por página
+          <select value={porPagina} onChange={(e) => onPorPagina(Number(e.target.value))}>
+            {TAMANOS_PAGINA.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      )}
+      <span className="ci-paginacion-ctrl">
+        <button type="button" disabled={info.pagina <= 1} onClick={() => onCambiar(info.pagina - 1)}>← Anterior</button>
+        <span className="chico">Página {info.pagina} de {info.paginas}</span>
+        <button type="button" disabled={info.pagina >= info.paginas} onClick={() => onCambiar(info.pagina + 1)}>Siguiente →</button>
+      </span>
+    </nav>
+  )
+}
 
 function BadgeSemaforo({ valor }) {
   const clase = valor === 'rojo' || valor === 'amarillo' || valor === 'verde' ? valor : ''
@@ -333,6 +389,12 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [filtroBusqueda, setFiltroBusqueda] = useState('')
   const [filtroTramo, setFiltroTramo] = useState(null)
   const [filtroComp, setFiltroComp] = useState('')
+  const [filtroCruce, setFiltroCruce] = useState('con')
+  const [paginaMatriz, setPaginaMatriz] = useState(1)
+  const [porPaginaMatriz, setPorPaginaMatriz] = useState(15)
+  const [paginaFuentes, setPaginaFuentes] = useState(1)
+  const [fuentesSel, setFuentesSel] = useState([])
+  const [ocupadoOsint, setOcupadoOsint] = useState(false)
   const [sugerencia, setSugerencia] = useState(null)
   const [precioAplicar, setPrecioAplicar] = useState('')
   const [motivoAplicar, setMotivoAplicar] = useState('Sugerencia del radar comercial (paridad de mercado)')
@@ -370,7 +432,6 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [actividad, setActividad] = useState(null)
   const [contacto, setContacto] = useState(null)
   const [surtido, setSurtido] = useState(null)
-  const [mapaLeafletCaido, setMapaLeafletCaido] = useState(false)
   const [abastecimiento, setAbastecimiento] = useState(null)
   const [focoCompra, setFocoCompra] = useState(null)
 
@@ -425,6 +486,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   }, [sucursal, radioM, osintFiltro, filtroAlcanceOsint])
 
   useEffect(() => { cargar() }, [cargar])
+  useEffect(() => { setPaginaMatriz(1) }, [filtroCat, filtroSem, filtroBusqueda, filtroTramo, filtroComp, filtroCruce, porPaginaMatriz])
+  useEffect(() => { setPaginaFuentes(1) }, [fuentes?.fuentes?.length])
 
   const abrirFicha = useCallback(async (id) => {
     if (!id) {
@@ -468,6 +531,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         setResultado(r.datos.error
           ? r.datos.error
           : `OpenStreetMap: ${r.datos.encontrados} negocios en ${r.datos.radio_m} m (${(r.datos.nuevos || []).length} nuevos).`)
+        await cargar()
       } else setResultado(mensajeError(r.estado, r.datos))
     } finally {
       setOcupado(false)
@@ -686,15 +750,20 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     }
   }
 
-  async function aprobarDescubiertas() {
+  async function aprobarDescubiertas(ids = null) {
     setOcupado(true)
     setResVigilancia('')
     try {
+      const cuerpo = { motivo: motivoAprobar.trim() }
+      if (Array.isArray(ids) && ids.length) cuerpo.fuente_ids = ids
       const r = await api(`${BASE}/fuentes/aprobar-descubiertas`, {
-        metodo: 'POST', cuerpo: { motivo: motivoAprobar.trim() },
+        metodo: 'POST', cuerpo,
       })
       setResVigilancia(r.estado === 200 ? resumenAprobacion(r.datos) : mensajeError(r.estado, r.datos))
-      if (r.estado === 200) await cargar()
+      if (r.estado === 200) {
+        setFuentesSel([])
+        await cargar()
+      }
     } finally {
       setOcupado(false)
     }
@@ -707,10 +776,51 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       const r = await api(`${BASE}/vigilancia/ejecutar`, {
         metodo: 'POST', cuerpo: { descubrir: false, zona: zona.trim() || null },
       })
-      setResVigilancia(r.estado === 200 ? resumenVigilancia(r.datos) : mensajeError(r.estado, r.datos))
-      if (r.estado === 200) await cargar()
+      if (r.estado === 202 && r.datos?.job_id) {
+        setResVigilancia('Revisión en curso…')
+        const job = await esperarJobMercado(r.datos.job_id)
+        if (job.error) setResVigilancia(job.error)
+        else if (job.estado === 'fallida') setResVigilancia(job.resumen?.error || 'La revisión no pudo completarse.')
+        else {
+          const efic = resumenEficienciaCaptura(job.resumen)
+          const base = resumenVigilancia(job.resumen)
+          setResVigilancia([base, efic].filter(Boolean).join(' '))
+          await cargar()
+        }
+      } else {
+        const efic = r.estado === 200 ? resumenEficienciaCaptura(r.datos) : ''
+        setResVigilancia(r.estado === 200
+          ? [resumenVigilancia(r.datos), efic].filter(Boolean).join(' ')
+          : mensajeError(r.estado, r.datos))
+        if (r.estado === 200) await cargar()
+      }
     } finally {
       setOcupado(false)
+    }
+  }
+
+  async function escanearOsint() {
+    setOcupadoOsint(true)
+    setResultado('')
+    try {
+      const r = await api(`${BASE}/osint/escanear`, { metodo: 'POST', cuerpo: {} })
+      if (r.estado === 202 && r.datos?.job_id) {
+        setResultado('Escaneo OSINT en curso…')
+        const job = await esperarJobMercado(r.datos.job_id)
+        if (job.error) setResultado(job.error)
+        else if (job.estado === 'fallida') setResultado(job.resumen?.error || 'El escaneo OSINT no pudo completarse.')
+        else {
+          setResultado('Escaneo OSINT listo.')
+          await cargar()
+        }
+      } else if (r.estado === 200) {
+        setResultado('Escaneo OSINT listo.')
+        await cargar()
+      } else {
+        setResultado(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupadoOsint(false)
     }
   }
 
@@ -947,10 +1057,39 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const porAprobar = fuentesPorAprobar(catalogo.fuentes || [])
   const nombresCarta = (matriz?.filas || []).map((f) => f.producto).filter(Boolean)
   const placeholderCaptura = placeholderCapturaProductos(nombresCarta)
-  const filasFiltradas = useMemo(() => filtrarFilasMatriz(matriz?.filas || [], {
+  const filasSinCruceFiltro = useMemo(() => filtrarFilasMatriz(matriz?.filas || [], {
     categoria: filtroCat, semaforo: filtroSem, busqueda: filtroBusqueda,
-    tramo: filtroTramo, competidorId: filtroComp,
+    tramo: filtroTramo, competidorId: filtroComp, cruce: 'todos',
   }), [matriz, filtroCat, filtroSem, filtroBusqueda, filtroTramo, filtroComp])
+  const conteoCruce = useMemo(() => {
+    const con = filasSinCruceFiltro.filter((f) => f.mediana_mercado_clp != null).length
+    const sin = filasSinCruceFiltro.length - con
+    return { con, sin, todos: filasSinCruceFiltro.length }
+  }, [filasSinCruceFiltro])
+  const filasFiltradas = useMemo(() => ordenarFilasMatriz(filtrarFilasMatriz(matriz?.filas || [], {
+    categoria: filtroCat, semaforo: filtroSem, busqueda: filtroBusqueda,
+    tramo: filtroTramo, competidorId: filtroComp, cruce: filtroCruce,
+  })), [matriz, filtroCat, filtroSem, filtroBusqueda, filtroTramo, filtroComp, filtroCruce])
+  const paginaMatrizInfo = useMemo(
+    () => paginar(filasFiltradas, paginaMatriz, porPaginaMatriz),
+    [filasFiltradas, paginaMatriz, porPaginaMatriz],
+  )
+  const paginaFuentesInfo = useMemo(
+    () => paginar(fuentes?.fuentes || [], paginaFuentes, 15),
+    [fuentes, paginaFuentes],
+  )
+  const descubrimientosMapa = useMemo(() => {
+    const vistos = new Set()
+    const out = []
+    for (const n of [...(descubiertos?.nuevos || []), ...(descubiertos?.agregados || [])]) {
+      const id = n.competidor_id || n.osm_id || n.nombre
+      if (!id || vistos.has(id)) continue
+      if (n.latitud == null || n.longitud == null) continue
+      vistos.add(id)
+      out.push(n)
+    }
+    return out
+  }, [descubiertos])
   const competidoresMatriz = matriz?.competidores || []
   const radios = geo?.radios_disponibles_m || RADIOS_M
   const precioNum = Number(precioAplicar)
@@ -959,10 +1098,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     [osint, filtroAlcanceOsint],
   )
   const pulso = osint?.pulso_audiencia
-  const predSerie = useMemo(
-    () => seriePrediccionDesdeKpis(kpis, matriz?.filas || []),
-    [kpis, matriz?.filas],
-  )
+  const predSerie = useMemo(() => {
+    const real = serieDesdePrediccion(prediccion)
+    if (real) return real
+    return seriePrediccionDesdeKpis(kpis, matriz?.filas || [])
+  }, [prediccion, kpis, matriz?.filas])
   const topAccion = (matriz?.valor_accionable?.top_perdidas || [])[0]
   const huecosCount = (surtido?.filas || prediccion?.lanzamientos_sugeridos || []).length
   const penetracionTop = (() => {
@@ -1155,7 +1295,35 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </div>
           )}
 
-          {(prediccion?.proyeccion_30d || []).length > 0 && (
+          {proyeccionSinUnidades(prediccion?.proyeccion_30d || []) && prediccion?.simulador_estacional && (
+            <div className="ci-card" style={{ marginTop: 16 }} data-testid="simulador-estacional">
+              <h3>{prediccion.simulador_estacional.etiqueta_modelo || prediccion.simulador_estacional.modelo || 'Modelo estacional Chillán + mercado'}</h3>
+              <p className="ci-hint">{prediccion.simulador_estacional.nota || 'Sin histórico POS suficiente no se inventan unidades vendidas.'}</p>
+              {(prediccion.simulador_estacional.productos_empujar || []).length > 0 && (
+                <ul className="lista">
+                  {prediccion.simulador_estacional.productos_empujar.map((p) => (
+                    <li key={p.producto || p.nombre || p.categoria}>
+                      <span>
+                        <strong>{p.producto || p.nombre}</strong>
+                        {p.categoria ? ` · ${p.categoria}` : ''}
+                        {p.accion ? ` · ${p.accion}` : ''}
+                        {p.precio_sugerido_clp != null ? ` · ${pesos(p.precio_sugerido_clp)}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(prediccion.simulador_estacional.recomendaciones || []).length > 0 && (
+                <ul className="lista">
+                  {prediccion.simulador_estacional.recomendaciones.map((rec, i) => (
+                    <li key={i}><span className="chico">{typeof rec === 'string' ? rec : (rec.texto || rec.recomendacion || '')}</span></li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {(prediccion?.proyeccion_30d || []).some((p) => p.unidades_proyectadas != null) && (
             <div className="ci-card" style={{ marginTop: 16 }}>
               <h3>Predicción a 30 días por categoría</h3>
               <p className="ci-hint">{prediccion?.nota || 'Proyección con ventas reales. Sin histórico no se inventan unidades.'}</p>
@@ -1261,6 +1429,17 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 <button type="button" onClick={() => setFiltroTramo(null)}>Quitar filtro de brecha</button>
               )}
             </div>
+            <div className="ci-pills-cruce ci-seg" role="group" aria-label="Cruce de mercado" data-testid="pills-cruce">
+              <button type="button" className={filtroCruce === 'con' ? 'on' : ''} onClick={() => setFiltroCruce('con')}>
+                Con cruce ({conteoCruce.con})
+              </button>
+              <button type="button" className={filtroCruce === 'todos' ? 'on' : ''} onClick={() => setFiltroCruce('todos')}>
+                Todos ({conteoCruce.todos})
+              </button>
+              <button type="button" className={filtroCruce === 'sin' ? 'on' : ''} onClick={() => setFiltroCruce('sin')}>
+                Sin cruce ({conteoCruce.sin})
+              </button>
+            </div>
             {filasFiltradas.length === 0 && <p className="chico">No hay filas con estos filtros. Captura cartas o confirma emparejamientos.</p>}
             {filasFiltradas.length > 0 && (
               <div className="ci-matriz-scroll"><table className="ci-mx">
@@ -1278,7 +1457,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                     <th />
                   </tr>
                 </thead>
-                <tbody>{filasFiltradas.map((f) => (
+                <tbody>{paginaMatrizInfo.items.map((f) => (
                   <tr key={f.producto_id}>
                     <td className="pn">
                       <strong>{f.producto}</strong>
@@ -1315,6 +1494,13 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 ))}</tbody>
               </table></div>
             )}
+            <PaginacionCi
+              info={paginaMatrizInfo}
+              onCambiar={setPaginaMatriz}
+              porPagina={porPaginaMatriz}
+              onPorPagina={setPorPaginaMatriz}
+              testId="paginacion-matriz"
+            />
           </div>
 
           <div className="ci-card ci-huecos-surtido" data-testid="huecos-surtido-matriz" style={{ marginTop: 16 }}>
@@ -1354,23 +1540,23 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               Presión competitiva ponderada: {String(geo.presion_competitiva).replace('.', ',')} · {(geo.competidores || []).length} negocios en el radio.
             </p>
           )}
-          {!mapaLeafletCaido && (
-            <MapaCompetenciaLeaflet
-              ancla={geo?.ancla}
-              competidores={geo?.competidores || []}
-              radioMax={radioM}
-              seleccionado={fichaId}
-              onSeleccionar={(id) => setFichaId(id || null)}
-              onTilesFallo={() => setMapaLeafletCaido(true)}
-              onCambiarRadio={(r) => setRadioM(Number(r))}
-              radios={radios}
-              puedeDescubrir={!!puedeGestionar}
-              ocupado={ocupado}
-              onDescubrir={descubrirRadio}
-            />
-          )}
-          <details className="ci-radar-respaldo" open={mapaLeafletCaido}>
-            <summary>Radar SVG {mapaLeafletCaido ? '(respaldo activo)' : '(opcional)'}</summary>
+          <MapaCompetenciaLeaflet
+            ancla={geo?.ancla}
+            competidores={geo?.competidores || []}
+            descubrimientos={descubrimientosMapa}
+            radioMax={radioM}
+            seleccionado={fichaId}
+            activo={sub === 'mapa'}
+            onSeleccionar={(id) => abrirFicha(id || null)}
+            onTilesFallo={() => { /* el mapa permanece; el radar SVG sigue opcional */ }}
+            onCambiarRadio={(r) => setRadioM(Number(r))}
+            radios={radios}
+            puedeDescubrir={!!puedeGestionar}
+            ocupado={ocupado}
+            onDescubrir={descubrirRadio}
+          />
+          <details className="ci-radar-respaldo">
+            <summary>Radar SVG (opcional)</summary>
             <div className="ci-filtros">
               <label>Radio
                 <select value={radioM} onChange={(e) => setRadioM(Number(e.target.value))} data-testid="selector-radio-svg">
@@ -1383,7 +1569,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               competidores={geo?.competidores || []}
               radioMax={radioM}
               seleccionado={fichaId}
-              onSeleccionar={(id) => setFichaId(id || null)}
+              onSeleccionar={(id) => { if (!id) abrirFicha(null); else abrirFicha(id) }}
             />
           </details>
           {(geo?.sin_coordenadas || []).length > 0 && (
@@ -1427,11 +1613,24 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         <section className="panel" data-testid="radar-osint">
           <h2 className="ci-titulo-seccion">Alertas OSINT</h2>
           <p className="ci-sub">{osint?.nota || 'Qué dicen los clientes de Fadwa y qué hace la competencia, filtrado por alcance. Solo fuentes públicas.'}</p>
+          {puedeGestionar && (
+            <div className="fila" style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                className="ci-btn-teal"
+                disabled={ocupadoOsint}
+                onClick={escanearOsint}
+                data-testid="escanear-osint"
+              >
+                {ocupadoOsint ? 'Escaneando…' : 'Escanear OSINT'}
+              </button>
+            </div>
+          )}
 
           <div className="ci-osint-grid">
             <aside className="ci-card ci-pulso-audiencia" data-testid="pulso-audiencia">
               <h3>Pulso de audiencia</h3>
-              <p className="ci-hint">Sentimiento de menciones de Fadwa · últimos 7 días</p>
+              <p className="ci-hint">Sentimiento de menciones de Fadwa · últimos 30 días</p>
               {(pulso?.total_senales || 0) > 0 ? (
                 <>
                   <div className="ci-pulse" aria-label="Sentimiento agregado">
@@ -1631,10 +1830,26 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               {porAprobar.length > 0 && (
                 <div data-testid="aprobar-fuentes">
                   <p><strong>{porAprobar.length}</strong> {porAprobar.length === 1 ? 'fuente descubierta espera' : 'fuentes descubiertas esperan'} tu aprobación:</p>
-                  <ul className="lista" data-testid="fuentes-por-aprobar">{porAprobar.slice(0, 12).map((f) => (
+                  <ul className="lista" data-testid="fuentes-por-aprobar">{porAprobar.slice(0, 12).map((f) => {
+                    const nom = f.competidor || (catalogo.competidores || []).find((c) => c.competidor_id === f.competidor_id)?.nombre || 'Competidor'
+                    const marcada = fuentesSel.includes(f.fuente_id)
+                    return (
                     <li key={f.fuente_id} style={{ display: 'block' }}>
                       <div className="fila" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                        <span className="chico">{f.url}</span>
+                        <label className="chico" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                          <input
+                            type="checkbox"
+                            checked={marcada}
+                            onChange={() => setFuentesSel((xs) => (marcada ? xs.filter((id) => id !== f.fuente_id) : [...xs, f.fuente_id]))}
+                          />
+                          <span>
+                            <strong>{nom}</strong>
+                            {' '}
+                            <span className="ci-badge ci-b-teal">{textoTipoFuente(f)}</span>
+                            <br />
+                            {etiquetaUrlFuente(f)}
+                          </span>
+                        </label>
                         <span className="fila" style={{ flexWrap: 'wrap' }}>
                           <button type="button" disabled={ocupado || previas[f.fuente_id]?.cargando} onClick={() => verPrevia(f.fuente_id)} data-testid={`previa-${f.fuente_id}`}>Ver qué leería</button>
                           <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={() => decidirFuente(f.fuente_id, true)}>Aprobar</button>
@@ -1649,11 +1864,22 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                             {previas[f.fuente_id].ejemplos?.length > 0 && <ul className="lista">{previas[f.fuente_id].ejemplos.map((e, i) => <li key={i}><span className="chico">{textoEjemploPrecio(e)}</span></li>)}</ul>}
                             <p className="chico">Solo es una lectura de prueba: no se guarda nada.</p>
                           </div>))}
-                    </li>))}</ul>
+                    </li>
+                    )
+                  })}</ul>
                   {porAprobar.length > 12 && <p className="chico">y {porAprobar.length - 12} más…</p>}
                   <div className="fila">
                     <label>Motivo (de la aprobación o del rechazo)<input value={motivoAprobar} onChange={(e) => setMotivoAprobar(e.target.value)} minLength={5} maxLength={300} /></label>
-                    <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={aprobarDescubiertas}>Aprobar todas</button>
+                    <button
+                      type="button"
+                      className="primario"
+                      disabled={ocupado || motivoAprobar.trim().length < 5 || fuentesSel.length === 0}
+                      onClick={() => aprobarDescubiertas(fuentesSel)}
+                      data-testid="aprobar-seleccionadas"
+                    >
+                      Aprobar seleccionadas
+                    </button>
+                    <button type="button" className="primario" disabled={ocupado || motivoAprobar.trim().length < 5} onClick={() => aprobarDescubiertas()}>Aprobar todas</button>
                   </div>
                 </div>
               )}
@@ -1672,11 +1898,17 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <div className="tabla-scroll"><table className="tabla">
               <thead><tr><th>Competidor y fuente</th><th>Estado</th><th>Hoy</th><th>Avisos</th></tr></thead>
               <tbody>
-                {fuentes.fuentes.map((f) => {
+                {paginaFuentesInfo.items.map((f) => {
                   const nivel = nivelMasAlto(f.alertas)
                   return (
                     <tr key={f.fuente_id}>
-                      <td><strong>{f.competidor}</strong><br /><span className="chico">{textoMetodo(f.metodo)} · {f.url}</span></td>
+                      <td>
+                        <strong>{f.competidor}</strong>
+                        {' '}
+                        <span className="ci-badge ci-b-teal">{textoTipoFuente(f)}</span>
+                        <br />
+                        <span className="chico">{etiquetaUrlFuente(f)}</span>
+                      </td>
                       <td><span className={`insignia ${nivel === 'ok' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NIVEL[nivel]}</span><br /><span className="chico">{textoEstadoFuente(f.estado)}</span></td>
                       <td>{f.items_hoy} de {f.cuota_diaria_items}</td>
                       <td>{f.alertas.length === 0 ? <span className="chico">Sin avisos</span> : <ul className="lista">{f.alertas.map((a, i) => <li key={i}>{a.texto}</li>)}</ul>}</td>
@@ -1685,6 +1917,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 })}
               </tbody>
             </table></div>
+          )}
+          {fuentes && fuentes.fuentes.length > 0 && (
+            <PaginacionCi info={paginaFuentesInfo} onCambiar={setPaginaFuentes} testId="paginacion-fuentes" />
           )}
 
           {puedeGestionar && (
@@ -1792,7 +2027,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                         <select required value={csvFuente} onChange={(e) => setCsvFuente(e.target.value)}>
                           <option value="">Elegir…</option>
                           {(catalogo.fuentes || []).filter((f) => f.estado === 'aprobada').map((f) => (
-                            <option key={f.fuente_id} value={f.fuente_id}>{f.url} ({textoMetodo(f.metodo)})</option>
+                            <option key={f.fuente_id} value={f.fuente_id}>{etiquetaUrlFuente(f)} ({textoTipoFuente(f)})</option>
                           ))}
                         </select>
                       </label>

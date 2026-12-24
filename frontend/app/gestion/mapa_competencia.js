@@ -42,6 +42,7 @@ function textoAmenaza(semaforo) {
 export function MapaCompetenciaLeaflet({
   ancla,
   competidores = [],
+  descubrimientos = [],
   radioMax = 2000,
   seleccionado = null,
   onSeleccionar,
@@ -51,14 +52,16 @@ export function MapaCompetenciaLeaflet({
   puedeDescubrir = false,
   ocupado = false,
   onDescubrir,
+  activo = true,
 }) {
   const hostRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
   const marcadoresRef = useRef(new Map())
+  const hallazgosRef = useRef(new Map())
   const anillosRef = useRef([])
   const fadwaRef = useRef(null)
-  const [tilesOk, setTilesOk] = useState(true)
+  const [avisoTiles, setAvisoTiles] = useState(false)
   const [mapaListo, setMapaListo] = useState(false)
 
   const centro = useMemo(() => ({
@@ -74,6 +77,21 @@ export function MapaCompetenciaLeaflet({
     return [...list].sort((a, b) => (a.distancia_m ?? 1e9) - (b.distancia_m ?? 1e9))
   }, [competidores, radioMax])
 
+  const hallazgos = useMemo(() => {
+    const idsPanel = new Set((competidores || []).map((c) => c.competidor_id).filter(Boolean))
+    const vistos = new Set()
+    const list = []
+    for (const d of descubrimientos || []) {
+      if (d.latitud == null || d.longitud == null) continue
+      if (d.competidor_id && idsPanel.has(d.competidor_id)) continue
+      const id = d.competidor_id || d.osm_id || d.nombre
+      if (!id || vistos.has(id)) continue
+      vistos.add(id)
+      list.push({ ...d, _pinId: String(id) })
+    }
+    return list
+  }, [descubrimientos, competidores])
+
   const ficha = useMemo(() => (
     (competidores || []).find((c) => c.competidor_id === seleccionado)
     || visibles[0]
@@ -81,7 +99,7 @@ export function MapaCompetenciaLeaflet({
   ), [competidores, seleccionado, visibles])
 
   useEffect(() => {
-    if (!tilesOk || !hostRef.current) return undefined
+    if (!hostRef.current) return undefined
     let cancelado = false
     let erroresTiles = 0
 
@@ -116,8 +134,8 @@ export function MapaCompetenciaLeaflet({
       })
       capa.on('tileerror', () => {
         erroresTiles += 1
-        if (erroresTiles >= 4) {
-          setTilesOk(false)
+        if (erroresTiles >= 12) {
+          setAvisoTiles(true)
           onTilesFallo?.()
         }
       })
@@ -146,6 +164,7 @@ export function MapaCompetenciaLeaflet({
       cancelado = true
       setMapaListo(false)
       marcadoresRef.current.clear()
+      hallazgosRef.current.clear()
       anillosRef.current = []
       fadwaRef.current = null
       if (mapRef.current) {
@@ -153,11 +172,21 @@ export function MapaCompetenciaLeaflet({
         mapRef.current = null
       }
     }
-  }, [centro.lat, centro.lng, tilesOk, onTilesFallo, ancla?.nombre])
+  }, [centro.lat, centro.lng, onTilesFallo, ancla?.nombre])
+
+  useEffect(() => {
+    if (!activo) return undefined
+    const map = mapRef.current
+    if (!map) return undefined
+    const t = window.setTimeout(() => {
+      try { map.invalidateSize(true) } catch { /* noop */ }
+    }, 80)
+    return () => window.clearTimeout(t)
+  }, [activo, mapaListo])
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !mapaListo || !tilesOk) return undefined
+    if (!map || !mapaListo) return undefined
 
     let cancelado = false
     ;(async () => {
@@ -225,28 +254,55 @@ export function MapaCompetenciaLeaflet({
         }
       }
 
+      const vivosHallazgo = new Set()
+      hallazgos.forEach((d) => {
+        vivosHallazgo.add(d._pinId)
+        const html = '<div class="ci-pin ci-pin-osm" aria-hidden="true"></div>'
+        const icon = L.divIcon({
+          className: 'ci-pin-wrap',
+          html,
+          iconSize: [28, 28],
+          iconAnchor: [14, 28],
+        })
+        let m = hallazgosRef.current.get(d._pinId)
+        if (!m) {
+          m = L.marker([d.latitud, d.longitud], { icon, zIndexOffset: 200 })
+          m.on('click', () => onSeleccionar?.(d.competidor_id || d._pinId))
+          m.addTo(map)
+          hallazgosRef.current.set(d._pinId, m)
+        } else {
+          m.setLatLng([d.latitud, d.longitud])
+          m.setIcon(icon)
+        }
+        const dist = d.distancia_m != null
+          ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
+          : 'hallazgo OSM'
+        m.bindTooltip(`${d.nombre} · ${dist} · pendiente`, { direction: 'top', opacity: 0.95 })
+      })
+      for (const [id, m] of [...hallazgosRef.current.entries()]) {
+        if (!vivosHallazgo.has(id)) {
+          m.remove()
+          hallazgosRef.current.delete(id)
+        }
+      }
+
       try { map.invalidateSize(true) } catch { /* noop */ }
     })()
 
     return () => { cancelado = true }
   }, [
-    centro.lat, centro.lng, mapaListo, tilesOk, visibles, seleccionado,
-    radioMax, onSeleccionar, ficha?.competidor_id,
+    centro.lat, centro.lng, mapaListo, visibles, seleccionado,
+    radioMax, onSeleccionar, ficha?.competidor_id, hallazgos,
   ])
-
-  if (!tilesOk) {
-    return (
-      <div className="ci-mapa-fallback" data-testid="mapa-leaflet-chillan">
-        <p className="chico" role="status">
-          No se pudieron cargar las capas del mapa (OpenStreetMap). Usa el radar SVG de respaldo más abajo.
-        </p>
-      </div>
-    )
-  }
 
   return (
     <div className="ci-mapa-layout" data-testid="mapa-leaflet-chillan">
       <div className="ci-mapa-host">
+        {avisoTiles && (
+          <p className="ci-mapa-aviso-tiles chico" role="status">
+            Algunas capas de OpenStreetMap tardan en cargar. El mapa sigue disponible; puedes reintentar o usar el radar SVG opcional.
+          </p>
+        )}
         <div ref={hostRef} className="ci-mapa-leaflet" aria-label="Mapa de competencia Chillán" />
       </div>
       <aside className="ci-mapa-side" aria-live="polite">
@@ -300,6 +356,22 @@ export function MapaCompetenciaLeaflet({
                 </button>
               )
             })}
+            {hallazgos.map((d) => (
+              <button
+                key={`osm-${d._pinId}`}
+                type="button"
+                className="ci-li ci-li-osm"
+                onClick={() => onSeleccionar?.(d.competidor_id || d._pinId)}
+              >
+                <i className="ci-li-osm-pin" aria-hidden="true" />
+                <b>{d.nombre}</b>
+                <em>
+                  {d.distancia_m != null
+                    ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
+                    : 'OSM'}
+                </em>
+              </button>
+            ))}
           </div>
         </div>
 

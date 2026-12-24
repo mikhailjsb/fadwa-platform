@@ -15,6 +15,7 @@ import {
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento,
+  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -235,9 +236,44 @@ test('helpers matriz y semáforo', () => {
   assert.equal(filtrarFilasMatriz(filas, { semaforo: 'rojo' }).length, 1)
   assert.equal(filtrarFilasMatriz(filas, { busqueda: 'lat' }).length, 1)
   assert.equal(filtrarFilasMatriz(filas, { competidorId: 'a', tramo: 'm5_p5' }).length, 0)
+  const cruceFilas = [
+    { producto: 'Latte', mediana_mercado_clp: 3500, impacto_mensual_clp: 12000, brecha_pct: -8 },
+    { producto: 'Té', mediana_mercado_clp: null, impacto_mensual_clp: null, brecha_pct: null },
+    { producto: 'Muffin', mediana_mercado_clp: 2800, impacto_mensual_clp: -4000, brecha_pct: 12 },
+  ]
+  assert.equal(filtrarFilasMatriz(cruceFilas, { cruce: 'con' }).length, 2)
+  assert.equal(filtrarFilasMatriz(cruceFilas, { cruce: 'sin' }).length, 1)
+  assert.equal(filtrarFilasMatriz(cruceFilas, { cruce: 'todos' }).length, 3)
   assert.equal(resolverSubCompetencia('paridad'), 'matriz')
   assert.equal(resolverSubCompetencia('geo'), 'mapa')
   assert.equal(resolverSubCompetencia('desconocido'), 'resumen')
+})
+
+test('ordenarFilasMatriz: impacto absoluto, nulos al final, luego brecha', () => {
+  const orden = ordenarFilasMatriz([
+    { producto: 'Sin dato', impacto_mensual_clp: null, brecha_pct: -40 },
+    { producto: 'Chico', impacto_mensual_clp: 2000, brecha_pct: -3 },
+    { producto: 'Grande', impacto_mensual_clp: -15000, brecha_pct: 4 },
+    { producto: 'Empate brecha', impacto_mensual_clp: 2000, brecha_pct: -18 },
+  ])
+  assert.deepEqual(orden.map((f) => f.producto), ['Grande', 'Empate brecha', 'Chico', 'Sin dato'])
+})
+
+test('textoTipoFuente, etiquetaUrlFuente y resumenEficienciaCaptura', () => {
+  assert.equal(textoTipoFuente({ tipo_fuente: 'Carta web' }), 'Carta web')
+  assert.equal(textoTipoFuente({ canal_captura: 'texto_libre' }), 'Texto libre')
+  assert.equal(textoTipoFuente({ canal_captura: 'foto_carta' }), 'Foto de carta')
+  assert.equal(textoTipoFuente({ metodo: 'manual', es_captura_interna: true }), 'OpenStreetMap')
+  assert.equal(textoTipoFuente({ metodo: 'web_publica' }), 'Web pública')
+  assert.equal(etiquetaUrlFuente({ url: 'https://captura.local/cafe-norte' }), 'Captura manual (sin URL pública)')
+  assert.equal(etiquetaUrlFuente({ url_publica: 'https://cafenorte.cl/carta' }), 'https://cafenorte.cl/carta')
+  assert.equal(etiquetaUrlFuente({ url: null, es_captura_interna: true }), 'Captura manual (sin URL pública)')
+  assert.doesNotMatch(etiquetaUrlFuente({ url: 'https://captura.local/x' }), /captura\.local/)
+  assert.equal(
+    resumenEficienciaCaptura({ eficiencia: { fuentes_total: 17, desde_cache: 12, actualizadas: 5, segundos: 1.4 } }),
+    '17 fuentes · 12 desde caché · 5 actualizadas en 1,4 s',
+  )
+  assert.equal(resumenEficienciaCaptura(null), '')
 })
 
 test('helpers surtido: chips por cercanía y penetración', () => {
@@ -262,6 +298,13 @@ test('mapa Leaflet y huecos de surtido en la UI', () => {
   const mapa = readFileSync(new URL('../app/gestion/mapa_competencia.js', import.meta.url), 'utf8')
   assert.match(mapa, /data-testid="mapa-leaflet-chillan"/)
   assert.match(mapa, /openstreetmap\.org/)
+  assert.match(mapa, /descubrimientos/)
+  assert.match(mapa, /invalidateSize/)
+  assert.match(mapa, /activo/)
+  assert.doesNotMatch(mapa, /tilesOk/)
+  assert.match(fuente, /activo=\{sub === 'mapa'\}/)
+  assert.match(fuente, /descubrimientos=\{descubrimientosMapa\}/)
+  assert.match(fuente, /await cargar\(\)/)
 })
 
 test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códigos internos', () => {
@@ -283,6 +326,23 @@ test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códig
   assert.match(fuente, /alcance.*audiencia_fadwa/)
   assert.match(fuente, /Actualizar decisiones/)
   assert.match(fuente, /Captura rápida/)
+  assert.match(fuente, /Escanear OSINT/)
+  assert.match(fuente, /data-testid="escanear-osint"/)
+  assert.match(fuente, /\/osint\/escanear/)
+  assert.match(fuente, /data-testid="simulador-estacional"/)
+  assert.match(fuente, /Modelo estacional Chillán \+ mercado/)
+  assert.match(fuente, /serie_ingresos/)
+  assert.match(fuente, /Con cruce/)
+  assert.match(fuente, /Página \{info\.pagina\} de \{info\.paginas\}/)
+  assert.match(fuente, /← Anterior/)
+  assert.match(fuente, /Siguiente →/)
+  assert.match(fuente, /Aprobar seleccionadas/)
+  assert.match(fuente, /últimos 30 días/)
+  assert.doesNotMatch(fuente, /últimos 7 días/)
+  assert.match(fuente, /jobs\/\$\{encodeURIComponent\(jobId\)\}/)
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+  assert.match(css, /\.ci-paginacion/)
+  assert.match(css, /\.ci-pills-cruce/)
   assert.match(fuente, /textoImpactoDecision/)
   assert.doesNotMatch(fuente, /GEMINI_API_KEY|MERCADO_VIGILANCIA/)
   assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|VT-\d+/)

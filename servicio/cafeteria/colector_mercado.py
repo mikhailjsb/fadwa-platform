@@ -14,6 +14,7 @@ Reglas estrictas de cumplimiento y seguridad:
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -23,9 +24,11 @@ import socket
 import urllib.error
 import urllib.request
 import urllib.robotparser
+from datetime import datetime, timedelta
 from html import unescape
 from typing import Any, Callable
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from ..core.permisos import Actor, NoEncontrado
 from . import extractor_cafeteria
@@ -38,6 +41,8 @@ MAX_BYTES = 2 * 1024 * 1024  # cartas con imágenes en línea pasan de 512 KB; s
 TIMEOUT_SEGUNDOS = 8.0
 MAX_REDIRECTS = 5
 USER_AGENT = "FadwaMarketCollector/1.0 (+https://cafeteriafadwa.com; commercial-api-only)"
+TTL_CACHE_HORAS = 6
+ZONA = ZoneInfo("America/Santiago")
 
 
 _CABECERAS_SENSIBLES = frozenset({"authorization", "proxy-authorization", "cookie"})
@@ -223,33 +228,104 @@ def parsear_html_publico(url_base: str, html: str) -> list[dict[str, Any]]:
     return items
 
 
-def _fetch_https_texto(url: str, bearer: str | None = None) -> tuple[int, Any]:
-    """Descarga una página HTML pública si robots.txt lo permite. Devuelve (status, texto)."""
+def _fetch_https_texto(
+    url: str,
+    bearer: str | None = None,
+    *,
+    etag: str | None = None,
+    last_modified: str | None = None,
+) -> tuple[int, Any, dict[str, str]]:
+    """Descarga HTML público si robots.txt lo permite. Devuelve (status, texto|None, cabeceras)."""
     p = urlparse(url)
-    ok, robots = _leer_bytes(f"{p.scheme}://{p.netloc}/robots.txt")
-    if ok == 200 and not robots_permite(robots.decode("utf-8", "replace"), url):
+    ok, robots, _ = _leer_bytes(f"{p.scheme}://{p.netloc}/robots.txt")
+    if ok == 200 and robots and not robots_permite(robots.decode("utf-8", "replace"), url):
         raise TransicionInvalida("robots.txt de la fuente no permite la consulta automática")
-    estado, cuerpo = _leer_bytes(url)
-    return estado, (cuerpo.decode("utf-8", "replace") if estado < 400 else None)
+    estado, cuerpo, cab = _leer_bytes(url, etag=etag, last_modified=last_modified)
+    if estado == 304:
+        return 304, None, cab
+    return estado, (cuerpo.decode("utf-8", "replace") if estado < 400 and cuerpo else None), cab
 
 
-def _leer_bytes(url: str) -> tuple[int, bytes]:
+def _leer_bytes(
+    url: str,
+    *,
+    etag: str | None = None,
+    last_modified: str | None = None,
+) -> tuple[int, bytes, dict[str, str]]:
     url_segura = validar_url_publica_https(url)
-    req = urllib.request.Request(
-        url_segura, headers={"Accept": "text/html,*/*", "User-Agent": USER_AGENT}, method="GET",
-    )
+    headers = {"Accept": "text/html,*/*", "User-Agent": USER_AGENT}
+    if etag:
+        headers["If-None-Match"] = etag
+    if last_modified:
+        headers["If-Modified-Since"] = last_modified
+    req = urllib.request.Request(url_segura, headers=headers, method="GET")
     try:
         with _opener_seguro().open(req, timeout=TIMEOUT_SEGUNDOS) as resp:
             raw = resp.read(MAX_BYTES + 1)
             if len(raw) > MAX_BYTES:
                 raise TransicionInvalida("la página de la fuente supera el máximo permitido (2 MB)")
-            return resp.status, raw
+            cab = {k.lower(): v for k, v in resp.headers.items()}
+            return resp.status, raw, cab
     except TransicionInvalida:
         raise
     except urllib.error.HTTPError as err:
-        return int(err.code), b""
+        cab = {k.lower(): v for k, v in (err.headers.items() if err.headers else [])}
+        if int(err.code) == 304:
+            return 304, b"", cab
+        return int(err.code), b"", cab
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TransicionInvalida(f"no se pudo conectar con la fuente: {type(exc).__name__}") from exc
+
+
+def _hash_contenido(cuerpo: str | bytes | None) -> str | None:
+    if cuerpo is None:
+        return None
+    if isinstance(cuerpo, str):
+        cuerpo = cuerpo.encode("utf-8", "replace")
+    return hashlib.sha256(cuerpo).hexdigest()
+
+
+def _leer_cache_fuente(mi: InteligenciaMercado, empresa_id: str, fuente_id: str) -> dict[str, Any]:
+    try:
+        fila = mi.c.execute(
+            "SELECT cache_etag, cache_last_modified, cache_content_hash, cache_hasta "
+            "FROM mi_fuentes WHERE empresa_id = %s AND id = %s",
+            (empresa_id, fuente_id),
+        ).fetchone()
+    except Exception:  # noqa: BLE001 — columnas aún no migradas
+        return {}
+    if not fila:
+        return {}
+    return {
+        "etag": fila[0],
+        "last_modified": fila[1],
+        "content_hash": fila[2],
+        "cache_hasta": fila[3],
+    }
+
+
+def _guardar_cache_fuente(
+    mi: InteligenciaMercado,
+    empresa_id: str,
+    fuente_id: str,
+    *,
+    etag: str | None,
+    last_modified: str | None,
+    content_hash: str | None,
+    ttl_horas: int = TTL_CACHE_HORAS,
+) -> None:
+    hasta = datetime.now(ZONA) + timedelta(hours=max(1, ttl_horas))
+    try:
+        mi.c.execute(
+            "UPDATE mi_fuentes SET cache_etag = COALESCE(%s, cache_etag), "
+            "cache_last_modified = COALESCE(%s, cache_last_modified), "
+            "cache_content_hash = COALESCE(%s, cache_content_hash), "
+            "cache_hasta = %s, actualizado_en = clock_timestamp() "
+            "WHERE empresa_id = %s AND id = %s",
+            (etag, last_modified, content_hash, hasta, empresa_id, fuente_id),
+        )
+    except Exception:  # noqa: BLE001
+        _log.debug("no se pudo guardar caché de fuente %s", fuente_id, exc_info=True)
 
 
 def _fetch_https_json(url: str, bearer: str | None = None, cabecera: str = "Authorization") -> tuple[int, Any]:
@@ -284,7 +360,10 @@ def sincronizar_fuente_oficial(
     bearer: str | None = None,
     fetcher: Callable[[str, str | None], tuple[int, Any]] | None = None,
 ) -> dict:
-    """Sincroniza una fuente `api_oficial` aprobada aplicando todas las reglas RF-077 y RF-085."""
+    """Sincroniza una fuente `api_oficial`/`web_publica` aprobada (RF-077 / RF-085).
+
+    Usa ETag / Last-Modified / content_hash + TTL para omitir re-parseo cuando la fuente no cambió.
+    """
     actor.exigir("ejecutar_recoleccion_mercado", empresa_id, None)
     fila = mi.c.execute(
         "SELECT url, metodo, estado, uso_comercial FROM mi_fuentes WHERE empresa_id = %s AND id = %s",
@@ -307,26 +386,101 @@ def sincronizar_fuente_oficial(
     if estado != "aprobada" or not uso_comercial:
         raise TransicionInvalida("la fuente debe estar aprobada y contar con licencia de uso comercial")
 
+    cache = _leer_cache_fuente(mi, empresa_id, fuente_id) if fetcher is None else {}
+    ahora = datetime.now(ZONA)
+    hasta = cache.get("cache_hasta")
+    if hasta is not None and getattr(hasta, "tzinfo", None) is None:
+        hasta = hasta.replace(tzinfo=ZONA)
+    if fetcher is None and cache.get("content_hash") and hasta and hasta > ahora:
+        # TTL vigente: no reconsultar la red.
+        res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=304)
+        return {
+            **res,
+            "adaptador_ejecutado": metodo,
+            "items_recibidos": 0,
+            "senales_creadas": 0,
+            "desde_cache": True,
+            "cache_motivo": "ttl",
+        }
+
     # Producción: validación completa con DNS. Con fetcher de prueba (sin red): misma
     # política de esquema/host/IP literal, sin DNS (aislado; no es bypass de producción).
     url_segura = validar_url_publica_https(url, resolver_dns=fetcher is None)
+    cabeceras: dict[str, str] = {}
     if fetcher is not None:
-        llamar = fetcher
+        status, payload = fetcher(url_segura, bearer)
     elif metodo == "web_publica":
-        llamar = _fetch_https_texto
+        status, payload, cabeceras = _fetch_https_texto(
+            url_segura,
+            bearer,
+            etag=cache.get("etag"),
+            last_modified=cache.get("last_modified"),
+        )
     elif experimental:
-        llamar = lambda u, b: _fetch_https_json(u, b, "x-access-key")  # noqa: E731 - HikerAPI usa x-access-key
+        status, payload = _fetch_https_json(url_segura, bearer, "x-access-key")
     else:
-        llamar = _fetch_https_json
-    status, payload = llamar(url_segura, bearer)
+        status, payload = _fetch_https_json(url_segura, bearer)
+
+    if status == 304:
+        _guardar_cache_fuente(
+            mi, empresa_id, fuente_id,
+            etag=cabeceras.get("etag") or cache.get("etag"),
+            last_modified=cabeceras.get("last-modified") or cache.get("last_modified"),
+            content_hash=cache.get("content_hash"),
+        )
+        res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=304)
+        return {
+            **res,
+            "adaptador_ejecutado": metodo,
+            "items_recibidos": 0,
+            "senales_creadas": 0,
+            "desde_cache": True,
+            "cache_motivo": "not_modified",
+        }
+
     if status in (401, 403, 429):
         return mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=status)
     if status >= 400:
         raise TransicionInvalida(f"la fuente oficial respondió HTTP {status}")
+
+    content_hash = _hash_contenido(
+        payload if isinstance(payload, (str, bytes))
+        else json.dumps(payload, sort_keys=True, default=str)
+    )
+    if (
+        fetcher is None
+        and content_hash
+        and cache.get("content_hash")
+        and content_hash == cache["content_hash"]
+    ):
+        _guardar_cache_fuente(
+            mi, empresa_id, fuente_id,
+            etag=cabeceras.get("etag"),
+            last_modified=cabeceras.get("last-modified"),
+            content_hash=content_hash,
+        )
+        res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=[], http_status=status)
+        return {
+            **res,
+            "adaptador_ejecutado": metodo,
+            "items_recibidos": 0,
+            "senales_creadas": 0,
+            "desde_cache": True,
+            "cache_motivo": "same_hash",
+        }
+
     if metodo == "web_publica" and isinstance(payload, str):
+        def _llamar_anidado(u: str, b: str | None) -> tuple[int, Any]:
+            if fetcher is not None:
+                return fetcher(u, b)
+            st, cuerpo, _ = _fetch_https_texto(u, b)
+            return st, cuerpo
+
         _nombrar_competidor(mi, empresa_id, fuente_id, url_segura, payload)
         guardar_contacto(mi, empresa_id, fuente_id, url_segura, payload)
-        items = _items_cafeteria(url_segura, payload, llamar, bearer, resolver_dns=fetcher is None)
+        items = _items_cafeteria(
+            url_segura, payload, _llamar_anidado, bearer, resolver_dns=fetcher is None,
+        )
     else:
         items = parsear_payload_oficial(url_segura, payload)
     res = mi.ejecutar_recoleccion(actor, empresa_id, fuente_id, items=items, http_status=status)
@@ -336,7 +490,21 @@ def sincronizar_fuente_oficial(
             recoleccion_id=res.get("recoleccion_id"), fuente_id=fuente_id,
         ) if metodo == "web_publica" else 0
     )
-    return {**res, "adaptador_ejecutado": metodo, "items_recibidos": len(items), "senales_creadas": senales}
+    if fetcher is None:
+        _guardar_cache_fuente(
+            mi, empresa_id, fuente_id,
+            etag=cabeceras.get("etag"),
+            last_modified=cabeceras.get("last-modified"),
+            content_hash=content_hash,
+        )
+    return {
+        **res,
+        "adaptador_ejecutado": metodo,
+        "items_recibidos": len(items),
+        "senales_creadas": senales,
+        "desde_cache": False,
+        "cache_motivo": None,
+    }
 
 
 def guardar_contacto(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, url: str, html: str) -> bool:

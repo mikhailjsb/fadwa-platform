@@ -313,7 +313,9 @@ class GeoCompetencia(Nucleo):
     def descubrir_radio(
         self, actor: Actor, empresa_id: str, sucursal_id: str, *,
         radio_m: int = 1000, fetcher: Fetcher | None = None,
+        persistir: bool = True, zona: str = "Chillán",
     ) -> dict:
+        """Descubre cafés/panaderías vía Overpass. Con persistir=True guarda coords de inmediato."""
         actor.exigir("gestionar_fuentes_mercado", empresa_id, None)
         ancla = self.ancla_sucursal(empresa_id, sucursal_id)
         radio_m = max(50, min(int(radio_m), 5000))
@@ -324,30 +326,81 @@ class GeoCompetencia(Nucleo):
         except TransicionInvalida as err:
             return {
                 "ancla": ancla, "radio_m": radio_m, "encontrados": 0,
-                "nuevos": [], "ya_en_panel": [], "error": str(err),
+                "nuevos": [], "ya_en_panel": [], "agregados": [], "error": str(err),
                 "modifica_precios": False,
             }
         existentes = self._competidores_con_geo(empresa_id)
         nombres = {c["nombre"].casefold() for c in existentes}
+        # Actualiza coords de los ya registrados si OSM trae lat/lon y el perfil no las tiene.
+        for n in hallados:
+            if n["nombre"].casefold() not in nombres:
+                continue
+            match = next((c for c in existentes if c["nombre"].casefold() == n["nombre"].casefold()), None)
+            if not match or match.get("latitud") is not None:
+                continue
+            try:
+                self.c.execute(
+                    "INSERT INTO mi_competidor_perfil "
+                    "(empresa_id, competidor_id, direccion, latitud, longitud, fuente_perfil, actualizado_en) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, clock_timestamp()) "
+                    "ON CONFLICT (empresa_id, competidor_id) DO UPDATE SET "
+                    "latitud = COALESCE(mi_competidor_perfil.latitud, EXCLUDED.latitud), "
+                    "longitud = COALESCE(mi_competidor_perfil.longitud, EXCLUDED.longitud), "
+                    "direccion = COALESCE(mi_competidor_perfil.direccion, EXCLUDED.direccion), "
+                    "actualizado_en = clock_timestamp()",
+                    (
+                        empresa_id, match["competidor_id"],
+                        (n.get("direccion") or "")[:200] or None,
+                        float(n["latitud"]), float(n["longitud"]),
+                        f"overpass:{n.get('osm_id')}" if n.get("osm_id") else "overpass_radio",
+                    ),
+                )
+            except Exception:  # noqa: BLE001
+                pass
         nuevos, ya = [], []
         for n in hallados:
             item = {
                 **n,
                 "minutos_caminata": minutos_caminata(n["distancia_m"]),
                 "ya_registrado": n["nombre"].casefold() in nombres,
+                "latitud": n.get("latitud"),
+                "longitud": n.get("longitud"),
             }
             if item["ya_registrado"]:
                 ya.append(item)
             else:
                 nuevos.append(item)
+        agregados = []
+        if persistir:
+            for n in nuevos:
+                if n.get("latitud") is None or n.get("longitud") is None:
+                    continue
+                try:
+                    r = self.agregar_descubierto(
+                        actor, empresa_id,
+                        nombre=n["nombre"], latitud=float(n["latitud"]), longitud=float(n["longitud"]),
+                        direccion=n.get("direccion"), osm_id=n.get("osm_id"),
+                        sitio_web=n.get("sitio_web"), zona=zona,
+                    )
+                    agregados.append({**n, "competidor_id": r["competidor_id"], "guardado": True})
+                except Exception:  # noqa: BLE001 — no tumbar el lote por un duplicado
+                    agregados.append({**n, "guardado": False})
         return {
             "ancla": ancla,
             "radio_m": radio_m,
             "encontrados": len(hallados),
-            "nuevos": nuevos,
+            "nuevos": nuevos if not persistir else [a for a in agregados if not a.get("ya_registrado")],
             "ya_en_panel": ya,
+            "agregados": agregados,
             "modifica_precios": False,
-            "nota": "Datos abiertos OpenStreetMap (ODbL). Nada se guarda hasta que agregues un competidor.",
+            "nota": (
+                "Datos abiertos OpenStreetMap (ODbL). "
+                + (
+                    f"Se guardaron {len([a for a in agregados if a.get('guardado')])} negocios con coordenadas."
+                    if persistir else
+                    "Nada se guarda hasta que agregues un competidor."
+                )
+            ),
         }
 
     def agregar_descubierto(

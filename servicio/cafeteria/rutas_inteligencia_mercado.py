@@ -5,13 +5,13 @@ import base64
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from .. import vision
 from ..rutas import comun
-from . import colector_mercado, descubrimiento_mercado, vigilancia_mercado
+from . import colector_mercado, descubrimiento_mercado, mercado_jobs, vigilancia_mercado
 from .actividad_competencia import ActividadCompetencia
 from .ciclo_comercial import CicloComercial
 from .geo_competencia import GeoCompetencia
@@ -236,20 +236,78 @@ def estado_vigilancia(sesion=Depends(comun.requerir_sesion), conexion=Depends(co
 
 
 @router.post("/vigilancia/ejecutar")
-def ejecutar_vigilancia(datos: VigilanciaEjecutar,
-                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
-    """Corre ahora el ciclo automático (descubrir competidores y sincronizar fuentes aprobadas). Lo mismo que hace el hilo."""
+def ejecutar_vigilancia(
+    datos: VigilanciaEjecutar,
+    request: Request,
+    response: Response,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Encola el ciclo de vigilancia (202 Accepted + job_id). No bloquea la UI."""
     cfg = vigilancia_mercado.configuracion_desde_entorno() or {}
+    database_url = getattr(request.app.state, "database_url", None)
     with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
         actor.exigir("ejecutar_recoleccion_mercado", empresa, None)
         with vigilancia_mercado.candado(mi.c) as libre:
             if not libre:
-                raise HTTPException(status_code=409, detail="Ya hay una revisión en curso (programada o de otra persona). Espera a que termine.")
-            return vigilancia_mercado.ejecutar_ciclo(
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ya hay una revisión en curso (programada o de otra persona). Espera a que termine.",
+                )
+        if not database_url:
+            # Entornos de prueba sin URL de app: ciclo síncrono (compatibilidad).
+            out = vigilancia_mercado.ejecutar_ciclo(
                 mi, empresa, zona=datos.zona or cfg.get("zona", "Chillán"),
-                categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO), intervalo_horas=1,
-                descubrir=datos.descubrir, urls_semilla=cfg.get("urls_semilla", ()),
-                disparada_por=actor.usuario_id)
+                categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO),
+                intervalo_horas=1, descubrir=datos.descubrir,
+                urls_semilla=cfg.get("urls_semilla", ()),
+                disparada_por=actor.usuario_id,
+            )
+            response.status_code = 200
+            return out
+        out = vigilancia_mercado.encolar_vigilancia(
+            mi.c, database_url, empresa, actor=actor,
+            zona=datos.zona or cfg.get("zona", "Chillán"),
+            descubrir=datos.descubrir,
+            categorias=cfg.get("categorias", vigilancia_mercado.CATEGORIAS_POR_DEFECTO),
+            urls_semilla=cfg.get("urls_semilla", ()),
+            intervalo_horas=1,
+        )
+        response.status_code = 202
+        return out
+
+
+@router.get("/jobs/{job_id}")
+def estado_job_mercado(
+    job_id: str,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Progreso liviano de un job de vigilancia u OSINT."""
+    with _nucleo(sesion, conexion, InteligenciaMercado) as (mi, actor, empresa):
+        return mercado_jobs.estado_job_para_actor(mi.c, actor, empresa, job_id)
+
+
+@router.post("/osint/escanear")
+def osint_escanear(
+    request: Request,
+    response: Response,
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Escaneo OSINT público no bloqueante (202 + job_id)."""
+    database_url = getattr(request.app.state, "database_url", None)
+    with _nucleo(sesion, conexion, ActividadCompetencia) as (ac, actor, empresa):
+        actor.exigir("ejecutar_recoleccion_mercado", empresa, None)
+        if not database_url:
+            from .osint_recolector import escanear_osint_publico
+            response.status_code = 200
+            return escanear_osint_publico(ac, actor, empresa)
+        out = vigilancia_mercado.encolar_osint(
+            ac.c, database_url, empresa, actor=actor,
+        )
+        response.status_code = 202
+        return out
 
 
 @router.post("/fuentes/aprobar-descubiertas")
@@ -466,9 +524,11 @@ def osint_descubrir_radio(
     datos: DescubrirRadio,
     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
 ) -> dict:
-    """Descubre cafés/panaderías en un radio (Overpass/OSM) sin guardar hasta que se agreguen."""
+    """Descubre cafés/panaderías en un radio (Overpass/OSM) y guarda coordenadas de inmediato."""
     with _nucleo(sesion, conexion, GeoCompetencia) as (g, actor, empresa):
-        return g.descubrir_radio(actor, empresa, datos.sucursal_id, radio_m=datos.radio_m)
+        return g.descubrir_radio(
+            actor, empresa, datos.sucursal_id, radio_m=datos.radio_m, persistir=True,
+        )
 
 
 @router.post("/osint/descubrir-radio/agregar")
