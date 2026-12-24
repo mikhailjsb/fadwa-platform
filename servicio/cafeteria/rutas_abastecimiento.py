@@ -15,11 +15,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..rutas import comun
+from . import lectura_documentos as lectura
 from .abastecimiento import Abastecimiento
 from .lista_compras import ListaCompras
 from .rutas import _nucleo
@@ -161,6 +162,72 @@ def historial_temperaturas_csv(sucursal_id: str, desde: str = Query(...), hasta:
 def diferencias(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> list:
     with _abast(sesion, conexion) as (a, actor, empresa):
         return a.diferencias_abiertas(actor, empresa)
+
+
+# ---------------------------------------------------------------- lectura de documentos (visión / TED / XML)
+@router.post("/{sucursal_id}/leer-documento")
+async def leer_documento_recepcion(
+    sucursal_id: str,
+    archivo: UploadFile = File(...),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+):
+    """Lee factura, guía o XML del SII y sugiere proveedor + líneas de recepción.
+
+    No escribe inventario: solo prellena la pantalla de recepción para validar.
+    """
+    from .. import importacion_productos as importacion
+
+    with _abast(sesion, conexion) as (a, actor, empresa):
+        actor.exigir("registrar_recepcion", empresa, sucursal_id)
+        # Exige que la sucursal exista en el ámbito (misma regla que existencias).
+        a.existencias(actor, empresa, sucursal_id)
+        proveedores = lectura.catalogo_proveedores(a.c, empresa)
+        insumos = lectura.catalogo_insumos(a.c, empresa)
+        # Permisos y sucursal antes de cargar el archivo en memoria.
+        tope = lectura.MAX_ARCHIVO
+        contenido = await archivo.read(tope + 1)
+        if len(contenido) > tope:
+            raise HTTPException(status_code=413, detail="El archivo es demasiado grande (máximo 15 MB).")
+        try:
+            return lectura.leer_documento(
+                contenido, archivo.content_type, archivo.filename, proveedores, insumos,
+            )
+        except importacion.FacturaInvalida as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except lectura.DocumentoIlegible as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except lectura.LecturaVisionFallida as error:
+            cuerpo = {
+                "vision_disponible": True,
+                "vision_usada": False,
+                "timbre_verificado": bool(error.ted),
+                "ted": error.ted,
+                "documento": {
+                    "emisor_rut": (error.ted or {}).get("emisor_rut"),
+                    "folio": (error.ted or {}).get("folio"),
+                    "fecha_emision": (error.ted or {}).get("fecha_emision"),
+                    "monto_total_clp": (error.ted or {}).get("monto_total_clp"),
+                    "emisor_razon_social": None,
+                    "tipo_dte": (error.ted or {}).get("tipo_dte"),
+                    "tipo_nombre": (error.ted or {}).get("tipo_nombre"),
+                    "monto_neto_clp": None,
+                    "iva_clp": None,
+                    "monto_exento_clp": None,
+                } if error.ted else {},
+                "proveedor": lectura.mapear_proveedor(
+                    proveedores,
+                    (error.ted or {}).get("emisor_rut"),
+                    None,
+                ) if error.ted else None,
+                "lineas": [],
+                "alertas": [str(error)],
+                "aviso": str(error),
+                "error": str(error),
+            }
+            if error.ted:
+                return cuerpo
+            return JSONResponse(status_code=502, content=cuerpo)
 
 
 # ---------------------------------------------------------------- altas (con Idempotency-Key)
