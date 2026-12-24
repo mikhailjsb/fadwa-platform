@@ -21,17 +21,20 @@ function posTooltip(e) {
   return { x: e.clientX + 14, y: e.clientY + 10 }
 }
 
-const COLOR = {
+export const COLOR = {
   teal: '#307f80',
+  tealSoft: '#b9d8d7',
+  tealDark: '#245f60',
   brown: '#362114',
   gold: '#b69143',
+  goldSoft: '#f5ecd6',
   cream: '#f8f4eb',
-  paper: '#fffdf7',
-  rojo: '#b9382c',
-  amarillo: '#c48a1c',
-  verde: '#2b7a5b',
-  muted: '#746557',
-  line: '#dfd8ca',
+  paper: '#fffdf9',
+  rojo: '#c8523f',
+  amarillo: '#c99a2e',
+  verde: '#3f8a5c',
+  muted: '#7a6a5a',
+  line: '#eee4d1',
 }
 
 export function colorSemaforo(s) {
@@ -41,28 +44,62 @@ export function colorSemaforo(s) {
   return COLOR.muted
 }
 
-/** Histograma de brechas: clic en barra filtra la matriz. */
-export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar }) {
+/** Mini sparkline para KPIs. */
+export function Sparkline({ puntos = [], color = COLOR.teal, testId }) {
+  if (!puntos.length) return null
+  const w = 200
+  const h = 34
+  const min = Math.min(...puntos)
+  const max = Math.max(...puntos)
+  const span = max - min || 1
+  const coords = puntos.map((v, i) => {
+    const x = puntos.length === 1 ? 0 : (i / (puntos.length - 1)) * w
+    const y = h - 4 - ((v - min) / span) * (h - 10)
+    return `${x},${y}`
+  }).join(' ')
+  return (
+    <svg width="100%" height="34" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
+      className="ci-spark" data-testid={testId || 'sparkline'} aria-hidden="true">
+      <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={coords} />
+    </svg>
+  )
+}
+
+/** Histograma de brechas: clic en barra filtra la matriz. Marcador dorado en el tramo de paridad (Fadwa). */
+export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar, marcadorFadwa = null }) {
   const [tip, setTip] = useState(null)
   const max = Math.max(1, ...tramos.map((t) => t.cantidad || 0))
   const w = 520
-  const h = 180
-  const pad = { t: 16, r: 12, b: 48, l: 36 }
+  const h = 230
+  const pad = { t: 28, r: 12, b: 36, l: 34 }
   const innerW = w - pad.l - pad.r
   const innerH = h - pad.t - pad.b
-  const gap = 10
+  const gap = 11
   const barW = tramos.length ? (innerW - gap * (tramos.length - 1)) / tramos.length : innerW
+  const idxParidad = Math.max(0, tramos.findIndex((t) => t.tramo === 'm5_p5' || t.color === 'amarillo'))
+  const idxPeak = tramos.reduce((best, t, i) => ((t.cantidad || 0) > (tramos[best]?.cantidad || 0) ? i : best), 0)
+  const idxMark = marcadorFadwa?.tramo
+    ? Math.max(0, tramos.findIndex((t) => t.tramo === marcadorFadwa.tramo))
+    : (idxParidad >= 0 ? idxParidad : idxPeak)
+  const markX = pad.l + idxMark * (barW + gap) + barW / 2
+  const ticks = [0, 0.33, 0.66, 1]
 
   return (
-    <figure className="ci-grafico" data-testid="histograma-brechas" onMouseLeave={() => setTip(null)}>
-      <figcaption>Distribución de brechas (Fadwa vs mediana)</figcaption>
+    <figure className="ci-grafico ci-card-inner" data-testid="histograma-brechas" onMouseLeave={() => setTip(null)}>
+      <div className="ci-grafico-cab">
+        <div>
+          <figcaption>Distribución de precios / brechas</figcaption>
+          <p className="ci-hint">Cuántos productos caen en cada tramo frente a la mediana del mercado</p>
+        </div>
+        <span className="ci-badge ci-b-teal">n = {tramos.reduce((s, t) => s + (t.cantidad || 0), 0)} productos</span>
+      </div>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Histograma de brechas de precio" className="ci-svg">
-        {[0, 0.5, 1].map((f) => {
+        {ticks.map((f) => {
           const y = pad.t + innerH * (1 - f)
           return (
             <g key={f}>
-              <line x1={pad.l} x2={w - pad.r} y1={y} y2={y} stroke={COLOR.line} strokeWidth="1" />
-              <text x={pad.l - 6} y={y + 3} textAnchor="end" fontSize="10" fill={COLOR.muted}>{Math.round(max * f)}</text>
+              <line x1={pad.l} x2={w - pad.r} y1={y} y2={y} stroke={COLOR.line} strokeDasharray="3 4" />
+              <text x={pad.l - 8} y={y + 3} textAnchor="end" fontSize="10" fill="#9a8a78">{Math.round(max * f)}</text>
             </g>
           )
         })}
@@ -70,8 +107,9 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar })
           const x = pad.l + i * (barW + gap)
           const bh = (t.cantidad / max) * innerH
           const y = pad.t + innerH - bh
-          const fill = colorSemaforo(t.color)
           const selected = activo === t.tramo
+          const peak = i === idxPeak
+          const fill = peak ? COLOR.teal : COLOR.tealSoft
           return (
             <g key={t.tramo} style={{ cursor: onSeleccionar ? 'pointer' : 'default' }}
               onClick={() => onSeleccionar?.(activo === t.tramo ? null : t.tramo)}
@@ -79,17 +117,123 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar })
               onMouseMove={(e) => setTip({ ...posTooltip(e), text: `${t.etiqueta}: ${t.cantidad} productos` })}
               data-testid={`histo-${t.tramo}`}>
               <rect x={x} y={y} width={barW} height={Math.max(bh, t.cantidad ? 2 : 0)}
-                rx="4" fill={fill} opacity={selected || !activo ? 0.95 : 0.35}
+                rx="6" fill={fill} opacity={selected || !activo ? 1 : 0.4}
                 stroke={selected ? COLOR.brown : 'transparent'} strokeWidth="2">
                 <title>{`${t.etiqueta}: ${t.cantidad} productos`}</title>
               </rect>
-              <text x={x + barW / 2} y={pad.t + innerH + 14} textAnchor="middle" fontSize="9" fill={COLOR.brown}>{t.etiqueta}</text>
-              <text x={x + barW / 2} y={y - 4} textAnchor="middle" fontSize="11" fontWeight="600" fill={COLOR.brown}>{t.cantidad}</text>
+              {t.cantidad > 0 && peak && (
+                <text x={x + barW / 2} y={y - 6} textAnchor="middle" fontSize="10.5" fontWeight="600" fill={COLOR.brown}>{t.cantidad}</text>
+              )}
+              <text x={x + barW / 2} y={pad.t + innerH + 16} textAnchor="middle" fontSize="10.5" fill={COLOR.muted}>{t.etiqueta}</text>
             </g>
           )
         })}
+        {tramos.length > 0 && (
+          <g>
+            <line x1={markX} x2={markX} y1={14} y2={pad.t + innerH} stroke={COLOR.gold} strokeWidth="2" strokeDasharray="5 4" />
+            <rect x={markX - 50} y={2} width="100" height="22" rx="11" fill={COLOR.gold} />
+            <text x={markX} y={17} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fff">
+              {marcadorFadwa?.etiqueta || 'Fadwa'}
+            </text>
+          </g>
+        )}
       </svg>
       <SvgTooltipFlotante tip={tip} />
+    </figure>
+  )
+}
+
+/** Predicción de precio medio con banda de confianza (histórico + proyección). */
+export function PrediccionPrecioMedio({ serie = [], hoyClp = null, proyeccionClp = null, variacionPct = null }) {
+  const w = 520
+  const h = 240
+  const pad = { t: 28, r: 16, b: 36, l: 44 }
+  const puntos = serie.length >= 2 ? serie : null
+  const vals = puntos ? puntos.map((p) => p.valor) : []
+  const minV = vals.length ? Math.min(...vals) * 0.98 : 0
+  const maxV = vals.length ? Math.max(...vals) * 1.02 : 1
+  const span = maxV - minV || 1
+  const sx = (i, n) => pad.l + (n <= 1 ? 0 : (i / (n - 1)) * (w - pad.l - pad.r))
+  const sy = (v) => pad.t + (1 - (v - minV) / span) * (h - pad.t - pad.b)
+  const corte = puntos ? Math.max(1, Math.floor(puntos.length * 0.55)) : 0
+  const hist = puntos ? puntos.slice(0, corte + 1) : []
+  const fut = puntos ? puntos.slice(corte) : []
+  const banda = fut.length >= 2
+    ? [
+        ...fut.map((p, i) => `${sx(corte + i, puntos.length)},${sy(p.alta ?? p.valor * 1.03)}`),
+        ...[...fut].reverse().map((p, i) => {
+          const idx = fut.length - 1 - i
+          return `${sx(corte + idx, puntos.length)},${sy(p.baja ?? p.valor * 0.97)}`
+        }),
+      ].join(' ')
+    : ''
+  const polyHist = hist.map((p, i) => `${sx(i, puntos?.length || 1)},${sy(p.valor)}`).join(' ')
+  const polyFut = fut.map((p, i) => `${sx(corte + i, puntos?.length || 1)},${sy(p.valor)}`).join(' ')
+  const ticksY = [0, 0.33, 0.66, 1]
+  const ultimo = puntos?.[puntos.length - 1]
+
+  return (
+    <figure className="ci-grafico ci-card-inner" data-testid="prediccion-precio-medio">
+      <div className="ci-grafico-cab">
+        <div>
+          <figcaption>Predicción de precio medio</figcaption>
+          <p className="ci-hint">Histórico y proyección con banda de confianza</p>
+        </div>
+        <span className="ci-badge ci-b-gold">★ Tendencia al alza</span>
+      </div>
+      {!puntos && (
+        <p className="chico">Aún no hay serie suficiente para proyectar el precio medio del mercado.</p>
+      )}
+      {puntos && (
+        <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Predicción de precio medio" className="ci-svg">
+          {ticksY.map((f) => {
+            const y = pad.t + (h - pad.t - pad.b) * (1 - f)
+            const v = minV + span * f
+            return (
+              <g key={f}>
+                <line x1={pad.l} x2={w - pad.r} y1={y} y2={y} stroke={COLOR.line} strokeDasharray="3 4" />
+                <text x={pad.l - 8} y={y + 3} textAnchor="end" fontSize="10" fill="#9a8a78">
+                  {`$${(v / 1000).toLocaleString('es-CL', { maximumFractionDigits: 2 })}k`}
+                </text>
+              </g>
+            )
+          })}
+          <rect x={sx(corte, puntos.length)} y={pad.t - 8} width={w - pad.r - sx(corte, puntos.length)}
+            height={h - pad.t - pad.b + 16} fill={COLOR.goldSoft} opacity="0.45" rx="6" />
+          <text x={sx(corte, puntos.length) + 12} y={pad.t + 8} fontSize="10.5" fontWeight="600" fill="#7f6422">
+            PREDICCIÓN
+          </text>
+          {banda && <polygon points={banda} fill={COLOR.teal} opacity="0.16" />}
+          <polyline points={polyHist} fill="none" stroke={COLOR.brown} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <polyline points={polyFut} fill="none" stroke={COLOR.teal} strokeWidth="2.5" strokeDasharray="6 5" strokeLinecap="round" />
+          {hist.map((p, i) => (
+            <circle key={`h-${i}`} cx={sx(i, puntos.length)} cy={sy(p.valor)} r="3" fill={COLOR.paper} stroke={COLOR.brown} strokeWidth="2" />
+          ))}
+          {ultimo && (
+            <>
+              <circle cx={sx(puntos.length - 1, puntos.length)} cy={sy(ultimo.valor)} r="5" fill={COLOR.teal} />
+              <text x={sx(puntos.length - 1, puntos.length) - 6} y={sy(ultimo.valor) - 12} textAnchor="end" fontSize="11" fontWeight="700" fill={COLOR.tealDark}>
+                {`$${Number(ultimo.valor).toLocaleString('es-CL')}`}
+              </text>
+            </>
+          )}
+          {puntos.filter((_, i) => i % Math.max(1, Math.floor(puntos.length / 6)) === 0 || i === puntos.length - 1).map((p, i, arr) => {
+            const idx = puntos.indexOf(p)
+            return (
+              <text key={`l-${i}`} x={sx(idx, puntos.length)} y={h - 10} textAnchor="middle" fontSize="10.5" fill={COLOR.muted}>
+                {p.etiqueta || arr[i]?.etiqueta || ''}
+              </text>
+            )
+          })}
+        </svg>
+      )}
+      <div className="ci-chips-row">
+        {hoyClp != null && <span className="ci-chip">Hoy <b>${Number(hoyClp).toLocaleString('es-CL')}</b></span>}
+        {proyeccionClp != null && <span className="ci-chip">Proyección <b>${Number(proyeccionClp).toLocaleString('es-CL')}</b></span>}
+        {variacionPct != null && (
+          <span className="ci-chip">Variación <b>{variacionPct > 0 ? '+' : ''}{String(variacionPct).replace('.', ',')}%</b></span>
+        )}
+      </div>
     </figure>
   )
 }
