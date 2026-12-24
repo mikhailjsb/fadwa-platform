@@ -12,6 +12,7 @@ import {
   resolverSubCompetencia, queryAlcanceOsint, filtrarAlertasOsint, resumenPulsoAudiencia,
   textoTemaAudiencia, textoSemaforo, textoAlcanceOsint, FILTROS_ALCANCE_OSINT,
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
+  chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -235,6 +236,30 @@ test('helpers matriz y semáforo', () => {
   assert.equal(resolverSubCompetencia('paridad'), 'matriz')
   assert.equal(resolverSubCompetencia('geo'), 'mapa')
   assert.equal(resolverSubCompetencia('desconocido'), 'resumen')
+})
+
+test('helpers surtido: chips por cercanía y penetración', () => {
+  const chips = chipsCompetidoresSurtido([
+    { competidor_id: 'a', nombre: 'Starbucks', precio_clp: 4200, distancia_m: 120 },
+    { competidor_id: 'b', nombre: 'Café Norte', precio_clp: 3800 },
+  ])
+  assert.equal(chips.length, 2)
+  assert.match(chips[0].label, /Starbucks/)
+  assert.match(chips[0].label, /\$4\.200/)
+  assert.match(textoPenetracionSurtido(33.3), /33,3 %/)
+  assert.equal(etiquetaTendenciaIndice(95).clase, 'verde')
+  assert.equal(etiquetaTendenciaIndice(108).clase, 'rojo')
+})
+
+test('mapa Leaflet y huecos de surtido en la UI', () => {
+  const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
+  assert.match(fuente, /mapa-leaflet-chillan|MapaCompetenciaLeaflet/)
+  assert.match(fuente, /\/radar\/surtido\?/)
+  assert.match(fuente, /data-testid="huecos-surtido-matriz"/)
+  assert.match(fuente, /data-testid="chips-competidores"/)
+  const mapa = readFileSync(new URL('../app/gestion/mapa_competencia.js', import.meta.url), 'utf8')
+  assert.match(mapa, /data-testid="mapa-leaflet-chillan"/)
+  assert.match(mapa, /openstreetmap\.org/)
 })
 
 test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códigos internos', () => {

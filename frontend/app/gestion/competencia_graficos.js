@@ -1,6 +1,25 @@
 'use client'
 
+import { useState } from 'react'
+
 /** Gráficos SVG de ciencia de datos para Inteligencia Comercial (paleta Fadwa). */
+
+function SvgTooltipFlotante({ tip }) {
+  if (!tip) return null
+  return (
+    <div
+      className="ci-svg-tooltip"
+      style={{ position: 'fixed', left: tip.x, top: tip.y, zIndex: 80 }}
+      role="tooltip"
+    >
+      {tip.text}
+    </div>
+  )
+}
+
+function posTooltip(e) {
+  return { x: e.clientX + 14, y: e.clientY + 10 }
+}
 
 const COLOR = {
   teal: '#307f80',
@@ -24,6 +43,7 @@ export function colorSemaforo(s) {
 
 /** Histograma de brechas: clic en barra filtra la matriz. */
 export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar }) {
+  const [tip, setTip] = useState(null)
   const max = Math.max(1, ...tramos.map((t) => t.cantidad || 0))
   const w = 520
   const h = 180
@@ -34,7 +54,7 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar })
   const barW = tramos.length ? (innerW - gap * (tramos.length - 1)) / tramos.length : innerW
 
   return (
-    <figure className="ci-grafico" data-testid="histograma-brechas">
+    <figure className="ci-grafico" data-testid="histograma-brechas" onMouseLeave={() => setTip(null)}>
       <figcaption>Distribución de brechas (Fadwa vs mediana)</figcaption>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Histograma de brechas de precio" className="ci-svg">
         {[0, 0.5, 1].map((f) => {
@@ -55,6 +75,8 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar })
           return (
             <g key={t.tramo} style={{ cursor: onSeleccionar ? 'pointer' : 'default' }}
               onClick={() => onSeleccionar?.(activo === t.tramo ? null : t.tramo)}
+              onMouseEnter={(e) => setTip({ ...posTooltip(e), text: `${t.etiqueta}: ${t.cantidad} productos` })}
+              onMouseMove={(e) => setTip({ ...posTooltip(e), text: `${t.etiqueta}: ${t.cantidad} productos` })}
               data-testid={`histo-${t.tramo}`}>
               <rect x={x} y={y} width={barW} height={Math.max(bh, t.cantidad ? 2 : 0)}
                 rx="4" fill={fill} opacity={selected || !activo ? 0.95 : 0.35}
@@ -67,12 +89,14 @@ export function HistogramaBrechas({ tramos = [], activo = null, onSeleccionar })
           )
         })}
       </svg>
+      <SvgTooltipFlotante tip={tip} />
     </figure>
   )
 }
 
 /** Barras horizontales: índice Fadwa vs mercado por categoría (100 = paridad). */
 export function BarrasIndiceCategoria({ filas = [] }) {
+  const [tip, setTip] = useState(null)
   const w = 520
   const rowH = 28
   const pad = { t: 8, r: 56, b: 24, l: 120 }
@@ -85,7 +109,7 @@ export function BarrasIndiceCategoria({ filas = [] }) {
   const x100 = scale(100)
 
   return (
-    <figure className="ci-grafico" data-testid="barras-indice-categoria">
+    <figure className="ci-grafico" data-testid="barras-indice-categoria" onMouseLeave={() => setTip(null)}>
       <figcaption>Índice de precio por categoría (100 = paridad)</figcaption>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Índice Fadwa por categoría" className="ci-svg">
         <line x1={x100} x2={x100} y1={pad.t} y2={h - pad.b} stroke={COLOR.gold} strokeWidth="2" strokeDasharray="4 3" />
@@ -99,7 +123,10 @@ export function BarrasIndiceCategoria({ filas = [] }) {
           const left = Math.min(x100, x)
           const width = Math.abs(x - x100)
           return (
-            <g key={f.categoria}>
+            <g key={f.categoria}
+              onMouseEnter={(e) => setTip({ ...posTooltip(e), text: `${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)` })}
+              onMouseMove={(e) => setTip({ ...posTooltip(e), text: `${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)` })}
+            >
               <text x={pad.l - 8} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>{f.categoria}</text>
               <rect x={left} y={y} width={Math.max(width, 2)} height={16} rx="3" fill={colorSemaforo(f.semaforo)} opacity="0.85">
                 <title>{`${f.categoria}: índice ${f.indice} (${f.brecha_pct > 0 ? '+' : ''}${f.brecha_pct} %)`}</title>
@@ -111,12 +138,14 @@ export function BarrasIndiceCategoria({ filas = [] }) {
           )
         })}
       </svg>
+      <SvgTooltipFlotante tip={tip} />
     </figure>
   )
 }
 
 /** Dispersión / burbujas: brecha % × ventas; tamaño ~ |impacto|. */
 export function BurbujasImpacto({ puntos = [] }) {
+  const [tip, setTip] = useState(null)
   const w = 520
   const h = 240
   const pad = { t: 20, r: 20, b: 40, l: 48 }
@@ -135,7 +164,7 @@ export function BurbujasImpacto({ puntos = [] }) {
   const x0 = sx(0)
 
   return (
-    <figure className="ci-grafico" data-testid="burbujas-impacto">
+    <figure className="ci-grafico" data-testid="burbujas-impacto" onMouseLeave={() => setTip(null)}>
       <figcaption>Impacto comercial (brecha % × ventas 30 días)</figcaption>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Dispersión de impacto comercial" className="ci-svg">
         <rect x={pad.l} y={pad.t} width={sx(0) - pad.l} height={innerH}
@@ -156,14 +185,19 @@ export function BurbujasImpacto({ puntos = [] }) {
           const tip = p.sin_ventas || p.impacto_base === 'sin_ventas'
             ? `${p.producto}: sin ventas POS en 30 días (no se inventa impacto)`
             : `${p.producto}: brecha ${p.brecha_pct} %, ${p.unidades_vendidas_30d} u., impacto ${p.impacto_mensual_clp?.toLocaleString('es-CL')} CLP/mes`
+          const tipText = tip
           return (
             <circle key={p.producto_id} cx={sx(p.brecha_pct)} cy={sy(p.unidades_vendidas_30d || 0)}
-              r={r} fill={colorSemaforo(p.semaforo)} opacity="0.75" stroke={COLOR.paper} strokeWidth="1">
-              <title>{tip}</title>
+              r={r} fill={colorSemaforo(p.semaforo)} opacity="0.75" stroke={COLOR.paper} strokeWidth="1"
+              onMouseEnter={(e) => setTip({ ...posTooltip(e), text: tipText })}
+              onMouseMove={(e) => setTip({ ...posTooltip(e), text: tipText })}
+            >
+              <title>{tipText}</title>
             </circle>
           )
         })}
       </svg>
+      <SvgTooltipFlotante tip={tip} />
     </figure>
   )
 }
@@ -237,6 +271,7 @@ export function RadarGeoespacial({ ancla, competidores = [], radioMax = 2000, se
 
 /** Barras apiladas OSINT por competidor / audiencia + sentimiento. */
 export function BarrasOsintCompetidor({ barras = [] }) {
+  const [tip, setTip] = useState(null)
   const w = 520
   const rowH = 36
   const pad = { t: 8, r: 16, b: 28, l: 120 }
@@ -245,7 +280,7 @@ export function BarrasOsintCompetidor({ barras = [] }) {
   const maxT = Math.max(1, ...barras.map((b) => b.total || 0))
 
   return (
-    <figure className="ci-grafico" data-testid="barras-osint">
+    <figure className="ci-grafico" data-testid="barras-osint" onMouseLeave={() => setTip(null)}>
       <figcaption>Señales OSINT: audiencia Fadwa y competencia (semana)</figcaption>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Volumen OSINT por origen" className="ci-svg">
         {barras.length === 0 && (
@@ -267,9 +302,13 @@ export function BarrasOsintCompetidor({ barras = [] }) {
               <text x={pad.l - 8} y={y + 12} textAnchor="end" fontSize="11" fill={COLOR.brown}>{b.competidor}</text>
               {segs.map((s) => {
                 const ww = scale(s.n)
+                const etiqueta = `${b.competidor}: ${s.k} ${s.n}`
                 const node = (
-                  <rect key={s.k} x={x} y={y} width={Math.max(ww, s.n ? 2 : 0)} height={14} fill={s.c} opacity="0.85">
-                    <title>{`${b.competidor}: ${s.k} ${s.n}`}</title>
+                  <rect key={s.k} x={x} y={y} width={Math.max(ww, s.n ? 2 : 0)} height={14} fill={s.c} opacity="0.85"
+                    onMouseEnter={(e) => setTip({ ...posTooltip(e), text: etiqueta })}
+                    onMouseMove={(e) => setTip({ ...posTooltip(e), text: etiqueta })}
+                  >
+                    <title>{etiqueta}</title>
                   </rect>
                 )
                 x += ww
@@ -283,6 +322,7 @@ export function BarrasOsintCompetidor({ barras = [] }) {
           )
         })}
       </svg>
+      <SvgTooltipFlotante tip={tip} />
       <div className="ci-leyenda-mini">
         <span><i style={{ background: COLOR.teal }} /> Posts</span>
         <span><i style={{ background: COLOR.gold }} /> Comentarios</span>

@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
@@ -19,11 +20,17 @@ import {
   textoBrechaSugerida, textoImpactoSugerido, textoVariacion, ETIQUETA_OSINT_TIPO,
   ETIQUETA_OSINT_SEV, FILTROS_ALCANCE_OSINT, queryAlcanceOsint, filtrarAlertasOsint,
   resumenPulsoAudiencia, textoTemaAudiencia, textoAlcanceOsint, textoCobertura,
+  chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
 } from '../../lib/competencia.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, BarrasIndiceCategoria, BurbujasImpacto,
   RadarGeoespacial, BarrasOsintCompetidor,
 } from './competencia_graficos.js'
+
+const MapaCompetenciaLeaflet = dynamic(
+  () => import('./mapa_competencia.js').then((m) => m.MapaCompetenciaLeaflet),
+  { ssr: false, loading: () => <p className="chico">Cargando mapa…</p> },
+)
 
 const BASE = '/cafeteria/mercado'
 const SUBS = [
@@ -43,6 +50,86 @@ function BadgeSemaforo({ valor }) {
 function BadgeOsint({ sev }) {
   const clase = sev === 'alta' ? 'rojo' : sev === 'oportunidad' ? 'verde' : 'amarillo'
   return <span className={`ci-badge ${clase}`}>{textoOsintSev(sev)}</span>
+}
+
+function BadgeTendencia({ indice }) {
+  const t = etiquetaTendenciaIndice(indice)
+  if (!t) return null
+  return <span className={`ci-trend ${t.clase}`}>{t.texto}</span>
+}
+
+function BarraPenetracionSurtido({ pct }) {
+  if (pct == null || Number.isNaN(Number(pct))) return null
+  const n = Math.max(0, Math.min(100, Number(pct)))
+  return (
+    <div className="ci-penetracion" data-testid="barra-penetracion">
+      <div
+        className="ci-penetracion-track"
+        role="progressbar"
+        aria-valuenow={n}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={textoPenetracionSurtido(pct)}
+      >
+        <div className="ci-penetracion-fill" style={{ width: `${n}%` }} />
+      </div>
+      <p className="chico ci-penetracion-texto">{textoPenetracionSurtido(pct)}</p>
+    </div>
+  )
+}
+
+function ChipsCompetidoresSurtido({ lista }) {
+  const chips = chipsCompetidoresSurtido(lista)
+  if (!chips.length) return null
+  return (
+    <div className="ci-chips-competidores" data-testid="chips-competidores">
+      {chips.map((c) => (
+        <span
+          key={c.id}
+          className="ci-chip-competidor"
+          title={c.distancia_m != null ? `${Number(c.distancia_m).toLocaleString('es-CL')} m` : undefined}
+        >
+          {c.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function FilaHuecoSurtido({ hueco, puedeGestionar, ocupado, onGuardarIdea }) {
+  const comps = hueco.competidores || []
+  return (
+    <li className="ci-hueco-item">
+      <div className="ci-hueco-cuerpo">
+        <strong>{hueco.producto}</strong>
+        <span className="chico"> · {hueco.categoria}</span>
+        {hueco.etiqueta_oportunidad && (
+          <div className="ci-hueco-etiqueta"><span className="ci-badge amarillo">{hueco.etiqueta_oportunidad}</span></div>
+        )}
+        <ChipsCompetidoresSurtido lista={comps} />
+        <BarraPenetracionSurtido pct={hueco.penetracion_pct ?? hueco.penetracion_barrio} />
+        {hueco.mediana_mercado_clp != null && (
+          <p className="chico">Mediana observada: {pesos(hueco.mediana_mercado_clp)}</p>
+        )}
+      </div>
+      {puedeGestionar && onGuardarIdea && hueco.catalogo_id && (
+        <button
+          type="button"
+          className="primario"
+          disabled={ocupado}
+          onClick={() => onGuardarIdea({
+            catalogo_id: hueco.catalogo_id,
+            producto: hueco.producto,
+            categoria: hueco.categoria,
+            motivo: hueco.etiqueta_oportunidad || `Hueco de surtido con ${(hueco.competidores || []).length} competidores`,
+            precio_objetivo: { mediana_clp: hueco.mediana_mercado_clp },
+          })}
+        >
+          Guardar idea
+        </button>
+      )}
+    </li>
+  )
 }
 
 // Inteligencia comercial: recomendaciones no cambian precios solas.
@@ -108,6 +195,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [historial, setHistorial] = useState(null)
   const [actividad, setActividad] = useState(null)
   const [contacto, setContacto] = useState(null)
+  const [surtido, setSurtido] = useState(null)
+  const [mapaLeafletCaido, setMapaLeafletCaido] = useState(false)
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -134,8 +223,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       api(`${BASE}/radar/decisiones?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
       api(`${BASE}/radar/resumen?sucursal_id=${s}`).catch(() => null),
+      api(`${BASE}/radar/surtido?sucursal_id=${s}`).catch(() => null),
     ]
-    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r] = await Promise.all(peticiones)
+    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r, sur] = await Promise.all(peticiones)
     if (m && m.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
     if (m && m.estado === 200) setMatriz(m.datos)
     if (pred && pred.estado === 200) setPrediccion(pred.datos)
@@ -150,6 +240,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     if (dec && dec.estado === 200) setDecisiones(dec.datos)
     if (pm && pm.estado === 200) setPosicion(pm.datos)
     if (r && r.estado === 200) setResumen(r.datos)
+    if (sur && sur.estado === 200) setSurtido(sur.datos)
   }, [sucursal, radioM, osintFiltro, filtroAlcanceOsint])
 
   useEffect(() => { cargar() }, [cargar])
@@ -695,10 +786,25 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
 
           {kpis && (
             <div className="ci-kpis" data-testid="kpis-matriz">
-              <div className="ci-kpi"><span>Índice de precio Fadwa</span><strong>{textoIndicePrecio(kpis.indice_precio_fadwa)}</strong></div>
-              <div className="ci-kpi"><span>Pérdida potencial / mes</span><strong>{kpis.perdida_potencial_mensual_clp != null ? pesos(kpis.perdida_potencial_mensual_clp) : 'Sin ventas POS'}</strong></div>
-              <div className="ci-kpi"><span>Oportunidad de captura / mes</span><strong>{kpis.oportunidad_captura_mensual_clp != null ? pesos(kpis.oportunidad_captura_mensual_clp) : 'Sin ventas POS'}</strong></div>
-              <div className="ci-kpi"><span>Productos con cruce</span><strong>{kpis.productos_con_cruce} de {kpis.productos_carta}</strong></div>
+              <div className="ci-kpi">
+                <span>Índice de precio Fadwa</span>
+                <strong>{textoIndicePrecio(kpis.indice_precio_fadwa)}</strong>
+                <BadgeTendencia indice={kpis.indice_precio_fadwa} />
+              </div>
+              <div className="ci-kpi">
+                <span>Pérdida potencial / mes</span>
+                <strong>{kpis.perdida_potencial_mensual_clp != null ? pesos(kpis.perdida_potencial_mensual_clp) : 'Sin ventas POS'}</strong>
+                {kpis.perdida_potencial_mensual_clp > 0 && <span className="ci-trend rojo">Atención</span>}
+              </div>
+              <div className="ci-kpi">
+                <span>Oportunidad de captura / mes</span>
+                <strong>{kpis.oportunidad_captura_mensual_clp != null ? pesos(kpis.oportunidad_captura_mensual_clp) : 'Sin ventas POS'}</strong>
+                {kpis.oportunidad_captura_mensual_clp > 0 && <span className="ci-trend verde">Capturable</span>}
+              </div>
+              <div className="ci-kpi">
+                <span>Productos con cruce</span>
+                <strong>{kpis.productos_con_cruce} de {kpis.productos_carta}</strong>
+              </div>
             </div>
           )}
 
@@ -755,16 +861,24 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           {(prediccion?.lanzamientos_sugeridos || []).length === 0 && (
             <p className="chico">No hay huecos de surtido con al menos dos competidores.</p>
           )}
-          <ul className="lista" data-testid="lanzamientos">
+          <ul className="lista ci-lanzamientos" data-testid="lanzamientos">
             {(prediccion?.lanzamientos_sugeridos || []).map((l) => (
-              <li key={l.catalogo_id || l.producto}>
-                <span>
+              <li key={l.catalogo_id || l.producto} className="ci-hueco-item">
+                <div className="ci-hueco-cuerpo">
                   <strong>{l.producto}</strong>
-                  <br /><span className="chico">{l.categoria} · {l.motivo}</span>
-                  {l.precio_objetivo?.mediana_clp != null && (
-                    <><br /><span className="chico">Precio objetivo (mediana): {pesos(l.precio_objetivo.mediana_clp)}</span></>
+                  <span className="chico"> · {l.categoria}</span>
+                  {l.etiqueta_oportunidad && (
+                    <div className="ci-hueco-etiqueta">
+                      <span className="ci-badge amarillo">{l.etiqueta_oportunidad}</span>
+                    </div>
                   )}
-                </span>
+                  <p className="chico">{l.motivo}</p>
+                  <ChipsCompetidoresSurtido lista={l.competidores} />
+                  <BarraPenetracionSurtido pct={l.penetracion_pct} />
+                  {l.precio_objetivo?.mediana_clp != null && (
+                    <p className="chico">Precio objetivo (mediana): {pesos(l.precio_objetivo.mediana_clp)}</p>
+                  )}
+                </div>
                 {puedeGestionar && (
                   <button type="button" className="primario" disabled={ocupado} onClick={() => guardarIdea(l)} data-testid={`guardar-idea-${l.catalogo_id}`}>
                     Guardar idea
@@ -855,6 +969,28 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               ))}</tbody>
             </table></div>
           )}
+
+          <div className="ci-huecos-surtido panel" data-testid="huecos-surtido-matriz">
+            <h4>Huecos de surtido</h4>
+            <p className="chico">{surtido?.nota || 'Productos que venden competidores y Fadwa aún no tiene en carta.'}</p>
+            {surtido?.etiqueta_temporada && (
+              <p className="chico">Temporada actual: <strong>{surtido.etiqueta_temporada}</strong></p>
+            )}
+            {(surtido?.filas || []).length === 0 && (
+              <p className="chico">No hay huecos con precios observados en competencia.</p>
+            )}
+            <ul className="lista ci-huecos-lista">
+              {(surtido?.filas || []).slice(0, 12).map((h) => (
+                <FilaHuecoSurtido
+                  key={h.catalogo_id || h.producto}
+                  hueco={h}
+                  puedeGestionar={puedeGestionar}
+                  ocupado={ocupado}
+                  onGuardarIdea={guardarIdea}
+                />
+              ))}
+            </ul>
+          </div>
         </section>
       )}
 
@@ -877,13 +1013,26 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           {geo && (
             <p className="chico">Presión competitiva ponderada: {String(geo.presion_competitiva).replace('.', ',')} · {(geo.competidores || []).length} negocios en el radio.</p>
           )}
-          <RadarGeoespacial
-            ancla={geo?.ancla}
-            competidores={geo?.competidores || []}
-            radioMax={radioM}
-            seleccionado={fichaId}
-            onSeleccionar={(id) => abrirFicha(id)}
-          />
+          {!mapaLeafletCaido && (
+            <MapaCompetenciaLeaflet
+              ancla={geo?.ancla}
+              competidores={geo?.competidores || []}
+              radioMax={radioM}
+              seleccionado={fichaId}
+              onSeleccionar={(id) => abrirFicha(id)}
+              onTilesFallo={() => setMapaLeafletCaido(true)}
+            />
+          )}
+          <details className="ci-radar-respaldo" open={mapaLeafletCaido}>
+            <summary>Radar SVG {mapaLeafletCaido ? '(respaldo activo)' : '(opcional)'}</summary>
+            <RadarGeoespacial
+              ancla={geo?.ancla}
+              competidores={geo?.competidores || []}
+              radioMax={radioM}
+              seleccionado={fichaId}
+              onSeleccionar={(id) => abrirFicha(id)}
+            />
+          </details>
           <div className="tabla-scroll"><table className="tabla">
             <thead><tr><th>Competidor</th><th>Distancia</th><th>Semáforo</th><th>Alertas nuevas</th></tr></thead>
             <tbody>{(geo?.competidores || []).map((c) => (

@@ -509,6 +509,44 @@ export function textoTemaAudiencia(tema) {
   })[tema] || tema || '—'
 }
 
+/** Chips «Competidor $precio» ordenados por cercanía (orden del API). */
+export function chipsCompetidoresSurtido(lista = []) {
+  return (lista || [])
+    .filter((c) => c && c.nombre)
+    .map((c) => {
+      const etiqueta = c.precio_clp != null
+        ? `${c.nombre} ${pesos(c.precio_clp)}`
+        : String(c.nombre)
+      return {
+        id: c.competidor_id || c.nombre,
+        competidor_id: c.competidor_id,
+        etiqueta,
+        label: etiqueta,
+        nombre: c.nombre,
+        precio_clp: c.precio_clp,
+        distancia_m: c.distancia_m,
+      }
+    })
+}
+
+/** Texto de penetración en el barrio para huecos de surtido. */
+export function textoPenetracionSurtido(pct) {
+  if (pct === null || pct === undefined || Number.isNaN(Number(pct))) {
+    return 'Penetración en el barrio: sin dato'
+  }
+  const n = Number(pct)
+  return `Penetración en el barrio: ${n.toLocaleString('es-CL', { minimumFractionDigits: 0, maximumFractionDigits: 1 })} % de competidores activos`
+}
+
+/** Badge de tendencia derivado del índice Fadwa (100 = paridad). */
+export function etiquetaTendenciaIndice(indice) {
+  if (indice == null || Number.isNaN(Number(indice))) return null
+  const n = Number(indice)
+  if (n < 98) return { clase: 'verde', texto: 'Bajo mercado' }
+  if (n > 102) return { clase: 'rojo', texto: 'Sobre mercado' }
+  return { clase: 'neutro', texto: 'En línea' }
+}
+
 /** Resumen corto del pulso de audiencia para UI. */
 export function resumenPulsoAudiencia(pulso) {
   if (!pulso) return 'Sin señales de audiencia Fadwa aún'
@@ -518,25 +556,6 @@ export function resumenPulsoAudiencia(pulso) {
   const temas = (pulso.temas_frecuentes || []).slice(0, 3).map((t) => t.etiqueta || textoTemaAudiencia(t.tema))
   const base = `${total} señales · +${s.positivo || 0} / ≈${s.neutro || 0} / −${s.negativo || 0}`
   return temas.length ? `${base} · temas: ${temas.join(', ')}` : base
-}
-
-/** Chips de competidor + precio para huecos de surtido (nunca un conteo frío solo). */
-export function chipsCompetidoresSurtido(lista = []) {
-  return (lista || [])
-    .filter((c) => c && c.nombre && c.precio_clp != null)
-    .map((c) => ({
-      competidor_id: c.competidor_id,
-      etiqueta: `${c.nombre} ${pesos(c.precio_clp)}`,
-      nombre: c.nombre,
-      precio_clp: c.precio_clp,
-      distancia_m: c.distancia_m,
-    }))
-}
-
-export function textoPenetracionSurtido(pct) {
-  if (pct == null || Number.isNaN(Number(pct))) return 'Sin dato de penetración'
-  const n = Number(pct)
-  return `${String(n).replace('.', ',')} % del barrio lo ofrece`
 }
 
 export function textoHuecoSurtido(fila) {
