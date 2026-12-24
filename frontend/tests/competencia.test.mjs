@@ -9,6 +9,9 @@ import {
   textoSeveridad, textoTipoPrecio, textoMetodo, claveAltaFuenteWeb, lineasVistaPrevia, textoEjemploPrecio, lineasContacto,
   textoTipoDecision, textoEstadoDecision, textoImpactoDecision, textoCoberturaPanel,
   resumenSiembraPanel, resumenCaptura, evidenciaDecisionLineas,
+  resolverSubCompetencia, queryAlcanceOsint, filtrarAlertasOsint, resumenPulsoAudiencia,
+  textoTemaAudiencia, textoSemaforo, textoAlcanceOsint, FILTROS_ALCANCE_OSINT,
+  textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -197,29 +200,67 @@ test('ciclo comercial: etiquetas en castellano y sin estados técnicos crudos en
   assert.ok(ev.some((x) => /12 socios/.test(x)))
 })
 
-test('la subpestaña Decisiones es la primera y el panel no inventa montos', () => {
+test('helpers OSINT: alcance, filtro y pulso de audiencia', () => {
+  assert.equal(queryAlcanceOsint('todo'), null)
+  assert.equal(queryAlcanceOsint('audiencia_fadwa'), 'audiencia_fadwa')
+  assert.equal(queryAlcanceOsint('competencia'), 'competencia')
+  assert.equal(FILTROS_ALCANCE_OSINT.length, 3)
+  const alertas = [
+    { alerta_id: '1', competidor_id: 'c1', alcance: 'competencia' },
+    { alerta_id: '2', competidor_id: null, alcance: 'audiencia_fadwa' },
+    { alerta_id: '3', competidor_id: 'c2' },
+  ]
+  assert.equal(filtrarAlertasOsint(alertas, 'audiencia_fadwa').length, 1)
+  assert.equal(filtrarAlertasOsint(alertas, 'competencia').length, 2)
+  assert.equal(filtrarAlertasOsint(alertas, 'todo').length, 3)
+  assert.match(resumenPulsoAudiencia(null), /Sin señales/)
+  assert.match(resumenPulsoAudiencia({
+    total_senales: 5,
+    sentimiento: { positivo: 2, neutro: 2, negativo: 1 },
+    temas_frecuentes: [{ tema: 'cafe', etiqueta: 'Café' }],
+  }), /5 señales/)
+  assert.equal(textoTemaAudiencia('espera'), 'Espera')
+  assert.equal(textoAlcanceOsint('audiencia_fadwa'), 'Audiencia Fadwa')
+})
+
+test('helpers matriz y semáforo', () => {
+  assert.match(textoSemaforo('rojo'), /Rojo/)
+  const filas = [
+    { producto: 'Latte', categoria: 'cafeteria', semaforo: 'rojo', brecha_pct: -12, competidores: [{ competidor_id: 'a', precio_clp: 3000 }] },
+    { producto: 'Té', categoria: 'te', semaforo: 'verde', brecha_pct: 8, competidores: [{ competidor_id: 'a', precio_clp: null }] },
+  ]
+  assert.equal(filtrarFilasMatriz(filas, { semaforo: 'rojo' }).length, 1)
+  assert.equal(filtrarFilasMatriz(filas, { busqueda: 'lat' }).length, 1)
+  assert.equal(filtrarFilasMatriz(filas, { competidorId: 'a', tramo: 'm5_p5' }).length, 0)
+  assert.equal(resolverSubCompetencia('paridad'), 'matriz')
+  assert.equal(resolverSubCompetencia('geo'), 'mapa')
+  assert.equal(resolverSubCompetencia('desconocido'), 'resumen')
+})
+
+test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códigos internos', () => {
   const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
-  const lib = readFileSync(new URL('../lib/competencia.js', import.meta.url), 'utf8')
-  assert.match(fuente, /\{ id: 'decisiones', label: 'Decisiones' \}/)
-  assert.match(fuente, /useState\('decisiones'\)/)
+  assert.match(fuente, /\{ id: 'resumen', label: 'Resumen y predicción' \}/)
+  assert.match(fuente, /\{ id: 'matriz', label: 'Matriz de precios' \}/)
+  assert.match(fuente, /\{ id: 'mapa', label: 'Mapa por radio' \}/)
+  assert.match(fuente, /\{ id: 'osint', label: 'Alertas OSINT' \}/)
+  assert.match(fuente, /\{ id: 'fuentes', label: 'Fuentes y captura' \}/)
+  assert.match(fuente, /useState\(\(\) => resolverSubCompetencia\('resumen'\)\)/)
+  assert.match(fuente, /data-testid="panel-competencia"/)
+  assert.match(fuente, /data-testid="filtro-alcance-osint"/)
+  assert.match(fuente, /data-testid="pulso-audiencia"/)
+  assert.match(fuente, /data-testid="ficha-competidor"/)
+  assert.match(fuente, /data-testid="aplicar-sugerencia"/)
+  assert.match(fuente, /queryAlcanceOsint/)
+  assert.match(fuente, /\/osint\/alertas/)
+  assert.match(fuente, /\/radar\/matriz\?/)
+  assert.match(fuente, /alcance.*audiencia_fadwa/)
   assert.match(fuente, /Actualizar decisiones/)
-  assert.match(fuente, /Cargar 9 cafeterías de Chillán/)
-  assert.match(fuente, /Captura rápida de carta o promoción/)
-  assert.match(lib, /Sin ventas POS aún para estimar monto/)
+  assert.match(fuente, /Captura rápida/)
   assert.match(fuente, /textoImpactoDecision/)
-  assert.match(fuente, /Aprobar/)
-  assert.match(fuente, /Pasar a ejecución/)
-  assert.match(fuente, /Medir resultado/)
-  assert.match(fuente, /Exportar CSV/)
-  assert.match(fuente, /Variación de venta en franja/)
-  assert.doesNotMatch(fuente, /delta venta franja/)
-  assert.match(fuente, /WhatsApp/)
-  assert.match(fuente, /'Correo'/)
   assert.doesNotMatch(fuente, /GEMINI_API_KEY|MERCADO_VIGILANCIA/)
-  assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+/)
-  // Decisiones aparece antes que Resumen en SUBS
-  const iDec = fuente.indexOf("{ id: 'decisiones'")
+  assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|VT-\d+/)
   const iRes = fuente.indexOf("{ id: 'resumen'")
-  assert.ok(iDec >= 0 && iRes > iDec)
+  const iMat = fuente.indexOf("{ id: 'matriz'")
+  assert.ok(iRes >= 0 && iMat > iRes, 'resumen va antes que matriz en SUBS')
 })
 

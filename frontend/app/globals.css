@@ -1017,3 +1017,16 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .ci-radar-geo { text-align: center; }
 .ci-filtros { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; align-items: end; }
 .ci-filtros label { min-width: 140px; flex: 1; }
+.ci-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0; }
+.ci-filtro-alcance { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 .75rem; }
+.ci-pulso-audiencia { margin: .75rem 0; border-left: 3px solid var(--gold); }
+.ci-pulso-audiencia h4 { margin-top: 0; }
+.ci-pulso-sentimiento { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 1.15rem; font-weight: 700; margin: .35rem 0 .5rem; }
+.ci-pulso-pos { color: var(--ci-verde); }
+.ci-pulso-neu { color: var(--muted); }
+.ci-pulso-neg { color: var(--ci-rojo); }
+.ci-pulso-temas { list-style: none; padding: 0; margin: .35rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.ci-osint-lista li { align-items: flex-start; }
+.ci-link-comp { background: none; border: none; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.ci-ficha-fondo { position: fixed; inset: 0; background: rgba(54, 33, 20, .25); z-index: 35; display: flex; justify-content: flex-end; }
+.ci-decisiones-compact { margin-top: 1rem; }
