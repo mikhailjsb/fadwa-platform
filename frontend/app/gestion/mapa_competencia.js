@@ -10,6 +10,31 @@ const DEFAULT_LAT = -36.612842
 const DEFAULT_LNG = -72.097311
 const ANILLOS_M = [300, 600, 1000, 2000]
 
+/** Capas base verificadas (sin watermark ni API key). */
+const CAPAS_BASE = {
+  osm: {
+    id: 'osm',
+    label: 'Calles OSM',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '© OpenStreetMap',
+    maxZoom: 19,
+  },
+  esri_calles: {
+    id: 'esri_calles',
+    label: 'Esri Calles',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: '© Esri',
+    maxZoom: 19,
+  },
+  esri_sat: {
+    id: 'esri_sat',
+    label: 'Satélite Esri',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '© Esri',
+    maxZoom: 19,
+  },
+}
+
 const COLOR_SEMAFORO = {
   rojo: '#c8523f',
   amarillo: '#c99a2e',
@@ -39,6 +64,25 @@ function textoAmenaza(semaforo) {
   return textoSemaforo(semaforo)
 }
 
+function coordsValidas(lat, lng) {
+  const la = Number(lat)
+  const lo = Number(lng)
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return null
+  if (la < -90 || la > 90 || lo < -180 || lo > 180) return null
+  return [la, lo]
+}
+
+function htmlPinCompetidor({ color, seleccionado, osm }) {
+  const clases = [
+    'ci-pin',
+    'ci-pin-dot',
+    seleccionado ? 'ci-pin-sel' : '',
+    osm ? 'ci-pin-osm' : '',
+  ].filter(Boolean).join(' ')
+  const bg = osm && !color ? '' : `background:${color || '#9bb4d0'};`
+  return `<div class="${clases}" style="${bg}" aria-hidden="true"></div>`
+}
+
 export function MapaCompetenciaLeaflet({
   ancla,
   competidores = [],
@@ -57,12 +101,19 @@ export function MapaCompetenciaLeaflet({
   const hostRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  const leafletRef = useRef(null)
   const marcadoresRef = useRef(new Map())
   const hallazgosRef = useRef(new Map())
   const anillosRef = useRef([])
   const fadwaRef = useRef(null)
+  const onTilesFalloRef = useRef(onTilesFallo)
+  const onSeleccionarRef = useRef(onSeleccionar)
   const [avisoTiles, setAvisoTiles] = useState(false)
   const [mapaListo, setMapaListo] = useState(false)
+  const [capaId, setCapaId] = useState('osm')
+
+  onTilesFalloRef.current = onTilesFallo
+  onSeleccionarRef.current = onSeleccionar
 
   const centro = useMemo(() => ({
     lat: ancla?.latitud ?? DEFAULT_LAT,
@@ -70,10 +121,15 @@ export function MapaCompetenciaLeaflet({
   }), [ancla?.latitud, ancla?.longitud])
 
   const visibles = useMemo(() => {
-    const list = (competidores || []).filter((c) => (
-      c.latitud != null && c.longitud != null
-      && (radioMax == null || c.distancia_m == null || c.distancia_m <= radioMax)
-    ))
+    const list = (competidores || []).filter((c) => {
+      const coords = coordsValidas(c.latitud ?? c.lat, c.longitud ?? c.lng)
+      if (!coords) return false
+      if (radioMax == null || c.distancia_m == null) return true
+      return c.distancia_m <= radioMax
+    }).map((c) => {
+      const [lat, lng] = coordsValidas(c.latitud ?? c.lat, c.longitud ?? c.lng)
+      return { ...c, latitud: lat, longitud: lng }
+    })
     return [...list].sort((a, b) => (a.distancia_m ?? 1e9) - (b.distancia_m ?? 1e9))
   }, [competidores, radioMax])
 
@@ -82,15 +138,17 @@ export function MapaCompetenciaLeaflet({
     const vistos = new Set()
     const list = []
     for (const d of descubrimientos || []) {
-      if (d.latitud == null || d.longitud == null) continue
+      const coords = coordsValidas(d.latitud ?? d.lat, d.longitud ?? d.lng)
+      if (!coords) continue
       if (d.competidor_id && idsPanel.has(d.competidor_id)) continue
+      if (radioMax != null && d.distancia_m != null && d.distancia_m > radioMax) continue
       const id = d.competidor_id || d.osm_id || d.nombre
       if (!id || vistos.has(id)) continue
       vistos.add(id)
-      list.push({ ...d, _pinId: String(id) })
+      list.push({ ...d, latitud: coords[0], longitud: coords[1], _pinId: String(id) })
     }
     return list
-  }, [descubrimientos, competidores])
+  }, [descubrimientos, competidores, radioMax])
 
   const ficha = useMemo(() => (
     (competidores || []).find((c) => c.competidor_id === seleccionado)
@@ -106,6 +164,7 @@ export function MapaCompetenciaLeaflet({
     ;(async () => {
       const L = (await import('leaflet')).default
       if (cancelado || !hostRef.current) return
+      leafletRef.current = L
 
       if (mapRef.current) {
         mapRef.current.remove()
@@ -120,7 +179,6 @@ export function MapaCompetenciaLeaflet({
       })
       mapRef.current = map
 
-      // Invalidar tamaño tras pintar para evitar tiles partidos en contenedores con border-radius
       requestAnimationFrame(() => {
         try { map.invalidateSize(true) } catch { /* noop */ }
       })
@@ -128,41 +186,44 @@ export function MapaCompetenciaLeaflet({
         try { map.invalidateSize(true) } catch { /* noop */ }
       }, 120)
 
-      // CartoDB Voyager: limpio, acorde al diseño Fadwa; no bloquea con 403 por Referer.
-      const capa = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '© OpenStreetMap · © CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-      })
-      capa.on('tileerror', () => {
-        erroresTiles += 1
-        if (erroresTiles >= 8 && layerRef.current === capa) {
-          // Fallback OSM (con Referrer-Policy correcta ya no debería 403).
-          try { map.removeLayer(capa) } catch { /* noop */ }
-          const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '© OpenStreetMap',
-            maxZoom: 19,
-          })
-          osm.on('tileerror', () => {
+      const montarCapa = (def, { esFallback = false } = {}) => {
+        const capa = L.tileLayer(def.url, {
+          attribution: def.attribution,
+          maxZoom: def.maxZoom,
+          crossOrigin: true,
+        })
+        capa.on('tileerror', () => {
+          erroresTiles += 1
+          if (!esFallback && layerRef.current === capa && erroresTiles >= 6) {
+            try { map.removeLayer(capa) } catch { /* noop */ }
+            const fb = CAPAS_BASE.esri_calles
+            const esri = montarCapa(fb, { esFallback: true })
+            esri.addTo(map)
+            layerRef.current = esri
+            setCapaId(fb.id)
+          } else if (esFallback && erroresTiles >= 12) {
             setAvisoTiles(true)
-            onTilesFallo?.()
-          })
-          osm.addTo(map)
-          layerRef.current = osm
-        }
-      })
+            onTilesFalloRef.current?.()
+          }
+        })
+        return capa
+      }
+
+      const primaria = CAPAS_BASE.osm
+      const capa = montarCapa(primaria)
       capa.addTo(map)
       layerRef.current = capa
+      setCapaId(primaria.id)
 
       const fadwaIcon = L.divIcon({
-        className: 'ci-pin-wrap',
+        className: 'ci-pin-wrap leaflet-div-icon',
         html: '<div class="ci-pin ci-pin-fad" aria-hidden="true"></div>',
         iconSize: [40, 40],
         iconAnchor: [20, 40],
       })
       fadwaRef.current = L.marker([centro.lat, centro.lng], {
         icon: fadwaIcon,
-        zIndexOffset: 1000,
+        zIndexOffset: 1200,
         interactive: false,
       }).addTo(map).bindTooltip(ancla?.nombre || 'Cafetería Fadwa', {
         direction: 'right',
@@ -175,16 +236,26 @@ export function MapaCompetenciaLeaflet({
     return () => {
       cancelado = true
       setMapaListo(false)
+      for (const m of marcadoresRef.current.values()) {
+        try { m.remove() } catch { /* noop */ }
+      }
+      for (const m of hallazgosRef.current.values()) {
+        try { m.remove() } catch { /* noop */ }
+      }
       marcadoresRef.current.clear()
       hallazgosRef.current.clear()
+      anillosRef.current.forEach((x) => { try { x.remove() } catch { /* noop */ } })
       anillosRef.current = []
       fadwaRef.current = null
+      layerRef.current = null
+      leafletRef.current = null
       if (mapRef.current) {
         mapRef.current.remove()
         mapRef.current = null
       }
     }
-  }, [centro.lat, centro.lng, onTilesFallo, ancla?.nombre])
+    // Callbacks van por ref: no remontan el mapa en cada render del padre.
+  }, [centro.lat, centro.lng, ancla?.nombre])
 
   useEffect(() => {
     if (!activo) return undefined
@@ -203,117 +274,167 @@ export function MapaCompetenciaLeaflet({
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !mapaListo) return undefined
+    const L = leafletRef.current
+    if (!map || !L || !mapaListo) return
 
-    let cancelado = false
-    ;(async () => {
-      const L = (await import('leaflet')).default
-      if (cancelado || !mapRef.current) return
+    const def = CAPAS_BASE[capaId] || CAPAS_BASE.osm
+    const actualUrl = layerRef.current?.getAttribution
+      && layerRef.current?._url
+    if (actualUrl === def.url) return
 
-      anillosRef.current.forEach((x) => x.remove())
-      anillosRef.current = []
-      ANILLOS_M.forEach((r, i) => {
-        const activo = r <= (radioMax || 2000)
-        const circle = L.circle([centro.lat, centro.lng], {
-          radius: r,
-          color: '#b69143',
-          weight: activo ? 2 : 1,
-          opacity: activo ? 0.85 : 0.35,
-          dashArray: i % 2 ? '2 6' : '8 6',
-          fillColor: '#307f80',
-          fillOpacity: activo ? (0.045 + (i === 0 ? 0.05 : 0)) : 0.01,
-          interactive: false,
-        }).addTo(map)
-        const sur = L.latLng(centro.lat, centro.lng).toBounds(r * 2).getSouth()
-        const label = L.marker([sur, centro.lng], {
-          icon: L.divIcon({
-            className: '',
-            html: `<span class="ci-ringlab">${etiquetaRadio(r)}</span>`,
-            iconSize: [0, 0],
-            iconAnchor: [22, 6],
-          }),
-          interactive: false,
-        }).addTo(map)
-        anillosRef.current.push(circle, label)
+    if (layerRef.current) {
+      try { map.removeLayer(layerRef.current) } catch { /* noop */ }
+    }
+    let errores = 0
+    const capa = L.tileLayer(def.url, {
+      attribution: def.attribution,
+      maxZoom: def.maxZoom,
+      crossOrigin: true,
+    })
+    if (def.id === 'osm') {
+      capa.on('tileerror', () => {
+        errores += 1
+        if (errores >= 6 && layerRef.current === capa) {
+          try { map.removeLayer(capa) } catch { /* noop */ }
+          setCapaId('esri_calles')
+        }
       })
+    }
+    capa.addTo(map)
+    layerRef.current = capa
+  }, [capaId, mapaListo])
 
-      const vivos = new Set()
-      visibles.forEach((c) => {
-        vivos.add(c.competidor_id)
-        const sel = seleccionado === c.competidor_id
-          || (!seleccionado && ficha?.competidor_id === c.competidor_id)
-        const html = `<div class="ci-pin${sel ? ' ci-pin-sel' : ''}" style="background:${colorPin(c.semaforo)}"></div>`
-        const icon = L.divIcon({
-          className: 'ci-pin-wrap',
-          html,
-          iconSize: [30, 30],
-          iconAnchor: [15, 30],
+  useEffect(() => {
+    const map = mapRef.current
+    const L = leafletRef.current
+    if (!map || !L || !mapaListo) return undefined
+
+    anillosRef.current.forEach((x) => { try { x.remove() } catch { /* noop */ } })
+    anillosRef.current = []
+    ANILLOS_M.forEach((r, i) => {
+      const activoAnillo = r <= (radioMax || 2000)
+      const circle = L.circle([centro.lat, centro.lng], {
+        radius: r,
+        color: '#b69143',
+        weight: activoAnillo ? 2 : 1,
+        opacity: activoAnillo ? 0.85 : 0.35,
+        dashArray: i % 2 ? '2 6' : '8 6',
+        fillColor: '#307f80',
+        fillOpacity: activoAnillo ? (0.04 + (i === 0 ? 0.04 : 0)) : 0.01,
+        interactive: false,
+        pane: 'overlayPane',
+      }).addTo(map)
+      const sur = L.latLng(centro.lat, centro.lng).toBounds(r * 2).getSouth()
+      const label = L.marker([sur, centro.lng], {
+        icon: L.divIcon({
+          className: 'ci-ringlab-wrap leaflet-div-icon',
+          html: `<span class="ci-ringlab">${etiquetaRadio(r)}</span>`,
+          iconSize: [48, 18],
+          iconAnchor: [24, 9],
+        }),
+        interactive: false,
+        zIndexOffset: 50,
+      }).addTo(map)
+      anillosRef.current.push(circle, label)
+    })
+
+    const vivos = new Set()
+    visibles.forEach((c) => {
+      const id = c.competidor_id
+      if (id == null) return
+      vivos.add(id)
+      const sel = seleccionado === id
+        || (!seleccionado && ficha?.competidor_id === id)
+      const html = htmlPinCompetidor({
+        color: colorPin(c.semaforo),
+        seleccionado: sel,
+      })
+      const icon = L.divIcon({
+        className: 'ci-pin-wrap leaflet-div-icon',
+        html,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      })
+      let m = marcadoresRef.current.get(id)
+      if (!m) {
+        m = L.marker([c.latitud, c.longitud], {
+          icon,
+          zIndexOffset: sel ? 900 : 400,
+          riseOnHover: true,
         })
-        let m = marcadoresRef.current.get(c.competidor_id)
-        if (!m) {
-          m = L.marker([c.latitud, c.longitud], { icon })
-          m.on('click', () => onSeleccionar?.(c.competidor_id))
-          m.addTo(map)
-          marcadoresRef.current.set(c.competidor_id, m)
-        } else {
-          m.setLatLng([c.latitud, c.longitud])
-          m.setIcon(icon)
-        }
-        const dist = c.distancia_m != null
-          ? `${Number(c.distancia_m).toLocaleString('es-CL')} m`
-          : 'sin distancia'
-        m.bindTooltip(`${c.nombre} · ${dist}`, { direction: 'top', opacity: 0.95 })
-      })
-      for (const [id, m] of [...marcadoresRef.current.entries()]) {
-        if (!vivos.has(id)) {
-          m.remove()
-          marcadoresRef.current.delete(id)
-        }
+        m.on('click', () => onSeleccionarRef.current?.(id))
+        m.addTo(map)
+        marcadoresRef.current.set(id, m)
+      } else {
+        m.setLatLng([c.latitud, c.longitud])
+        m.setIcon(icon)
+        m.setZIndexOffset(sel ? 900 : 400)
+        if (!map.hasLayer(m)) m.addTo(map)
       }
+      const dist = c.distancia_m != null
+        ? `${Number(c.distancia_m).toLocaleString('es-CL')} m`
+        : 'sin distancia'
+      m.bindTooltip(`${c.nombre} · ${dist}`, { direction: 'top', opacity: 0.95 })
+    })
+    for (const [id, m] of [...marcadoresRef.current.entries()]) {
+      if (!vivos.has(id)) {
+        m.remove()
+        marcadoresRef.current.delete(id)
+      }
+    }
 
-      const vivosHallazgo = new Set()
-      hallazgos.forEach((d) => {
-        vivosHallazgo.add(d._pinId)
-        const monitoreado = d.estado_mapa === 'monitoreado' || d.ya_registrado
-        const html = monitoreado
-          ? `<div class="ci-pin ci-pin-mon" style="background:${colorPin(d.semaforo)}" aria-hidden="true"></div>`
-          : '<div class="ci-pin ci-pin-osm" aria-hidden="true"></div>'
-        const icon = L.divIcon({
-          className: 'ci-pin-wrap',
-          html,
-          iconSize: [28, 28],
-          iconAnchor: [14, 28],
+    const vivosHallazgo = new Set()
+    hallazgos.forEach((d) => {
+      vivosHallazgo.add(d._pinId)
+      const monitoreado = d.estado_mapa === 'monitoreado' || d.ya_registrado
+      const html = monitoreado
+        ? htmlPinCompetidor({ color: colorPin(d.semaforo), seleccionado: false })
+        : htmlPinCompetidor({ color: '#9bb4d0', seleccionado: false, osm: true })
+      const icon = L.divIcon({
+        className: 'ci-pin-wrap leaflet-div-icon',
+        html,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      })
+      let m = hallazgosRef.current.get(d._pinId)
+      if (!m) {
+        m = L.marker([d.latitud, d.longitud], {
+          icon,
+          zIndexOffset: 300,
+          riseOnHover: true,
         })
-        let m = hallazgosRef.current.get(d._pinId)
-        if (!m) {
-          m = L.marker([d.latitud, d.longitud], { icon, zIndexOffset: 200 })
-          m.on('click', () => onSeleccionar?.(d.competidor_id || d._pinId))
-          m.addTo(map)
-          hallazgosRef.current.set(d._pinId, m)
-        } else {
-          m.setLatLng([d.latitud, d.longitud])
-          m.setIcon(icon)
-        }
-        const dist = d.distancia_m != null
-          ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
-          : 'OSM'
-        const estado = monitoreado ? 'Monitoreado' : 'Hallazgo OSM'
-        m.bindTooltip(`${d.nombre} · ${dist} · ${estado}`, { direction: 'top', opacity: 0.95 })
-      })
-      for (const [id, m] of [...hallazgosRef.current.entries()]) {
-        if (!vivosHallazgo.has(id)) {
-          m.remove()
-          hallazgosRef.current.delete(id)
-        }
+        m.on('click', () => onSeleccionarRef.current?.(d.competidor_id || d._pinId))
+        m.addTo(map)
+        hallazgosRef.current.set(d._pinId, m)
+      } else {
+        m.setLatLng([d.latitud, d.longitud])
+        m.setIcon(icon)
+        if (!map.hasLayer(m)) m.addTo(map)
       }
+      const dist = d.distancia_m != null
+        ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
+        : 'OSM'
+      const estado = monitoreado ? 'Monitoreado' : 'Hallazgo OSM'
+      m.bindTooltip(`${d.nombre} · ${dist} · ${estado}`, { direction: 'top', opacity: 0.95 })
+    })
+    for (const [id, m] of [...hallazgosRef.current.entries()]) {
+      if (!vivosHallazgo.has(id)) {
+        m.remove()
+        hallazgosRef.current.delete(id)
+      }
+    }
 
-      try { map.invalidateSize(true) } catch { /* noop */ }
-    })()
+    const radioActivo = radioMax || 2000
+    try {
+      const bounds = L.latLng(centro.lat, centro.lng).toBounds(radioActivo * 2)
+      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16, animate: false })
+      map.invalidateSize(true)
+    } catch { /* noop */ }
 
-    return () => { cancelado = true }
+    return undefined
   }, [
     centro.lat, centro.lng, mapaListo, visibles, seleccionado,
-    radioMax, onSeleccionar, ficha?.competidor_id, hallazgos,
+    radioMax, ficha?.competidor_id, hallazgos,
   ])
 
   return (
@@ -321,9 +442,21 @@ export function MapaCompetenciaLeaflet({
       <div className="ci-mapa-host">
         {avisoTiles && (
           <p className="ci-mapa-aviso-tiles chico" role="status">
-            Algunas capas de OpenStreetMap tardan en cargar. El mapa sigue disponible; puedes reintentar o usar el radar SVG opcional.
+            Algunas capas del mapa tardan en cargar. El mapa sigue disponible; puedes cambiar de capa o usar el radar SVG opcional.
           </p>
         )}
+        <div className="ci-mapa-capas" role="group" aria-label="Capa del mapa" data-testid="selector-capa-mapa">
+          {Object.values(CAPAS_BASE).map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={capaId === c.id ? 'on' : ''}
+              onClick={() => setCapaId(c.id)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
         <div ref={hostRef} className="ci-mapa-leaflet" aria-label="Mapa de competencia Chillán" />
       </div>
       <aside className="ci-mapa-side" aria-live="polite">
@@ -354,7 +487,7 @@ export function MapaCompetenciaLeaflet({
               {ocupado ? 'Buscando…' : 'Descubrir en OpenStreetMap'}
             </button>
           )}
-          <div className="ci-mapa-lista">
+          <div className="ci-mapa-lista" data-testid="lista-competidores-radio">
             {visibles.length === 0 && hallazgos.length === 0 && (
               <p className="chico">No hay competidores geolocalizados en este radio.</p>
             )}
@@ -415,7 +548,6 @@ export function MapaCompetenciaLeaflet({
               competidor={ficha}
               ancla={ancla}
               onCerrar={() => onSeleccionar?.(null)}
-              onAnalisis={() => onSeleccionar?.(ficha.competidor_id)}
             />
           ) : (
             <>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Verificación mapa competencia Chillán</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --ci-brown: #362114; --ci-muted: #7a6a5a; --ci-line: #e9dfcd;
+      --ci-card: #fffdf9; --ci-teal: #307f80; --ci-gold: #b69143;
+      --ci-verde-s: #dff0e4; --sans: "Source Sans 3", system-ui, sans-serif;
+      --serif: "Source Serif 4", Georgia, serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--sans); color: var(--ci-brown);
+      background: #faf6ee; padding: 16px;
+    }
+    h1 { font-family: var(--serif); font-size: 1.4rem; margin: 0 0 12px; }
+    .layout { display: grid; grid-template-columns: 1fr 340px; gap: 1rem; }
+    .host { position: relative; min-width: 0; }
+    #mapa {
+      height: 520px; width: 100%; border-radius: 16px; border: 1px solid var(--ci-line);
+      overflow: hidden; background: #e8e4dc; z-index: 1;
+    }
+    .capas {
+      position: absolute; z-index: 500; left: 10px; top: 10px;
+      display: inline-flex; gap: 2px; padding: 3px;
+      background: rgba(255,253,249,.94); border: 1px solid var(--ci-line); border-radius: 10px;
+    }
+    .capas button {
+      padding: 5px 10px; border: 0; border-radius: 8px; font-size: 12px;
+      background: transparent; color: var(--ci-muted); cursor: pointer;
+    }
+    .capas button.on { background: #fff; color: var(--ci-brown); font-weight: 600; }
+    .side { display: flex; flex-direction: column; gap: 1rem; }
+    .card {
+      background: var(--ci-card); border: 1px solid var(--ci-line); border-radius: 16px;
+      padding: 1.15rem 1.2rem;
+    }
+    .lista {
+      display: flex; flex-direction: column; gap: 6px;
+      max-height: 360px; overflow-y: auto; padding: 4px 2px;
+    }
+    .ci-li {
+      display: flex; align-items: center; gap: 8px;
+      height: auto; min-height: 52px; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid transparent; font-size: 13px; background: transparent;
+      width: 100%; text-align: left; cursor: pointer; color: var(--ci-brown);
+    }
+    .ci-li.on { background: #fff; border-color: var(--ci-line); }
+    .ci-li > i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: block; }
+    .ci-li-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; position: static; }
+    .ci-li-txt b {
+      font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      position: static; display: block;
+    }
+    .ci-badge {
+      position: static; width: fit-content; font-size: 11px; padding: 1px 7px;
+      border-radius: 99px; font-weight: 600; background: var(--ci-verde-s); color: #2c6c45;
+    }
+    .ci-li > em { flex-shrink: 0; font-style: normal; color: var(--ci-muted); white-space: nowrap; }
+    .ci-pin-wrap { background: transparent !important; border: 0 !important; }
+    .ci-pin {
+      width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,.38); box-sizing: border-box;
+    }
+    .ci-pin-fad {
+      width: 40px; height: 40px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg);
+      background: #307f80; position: relative;
+    }
+    .ci-pin-fad::after {
+      content: "F"; position: absolute; inset: 0; display: grid; place-items: center;
+      transform: rotate(45deg); color: #fff; font: 700 17px var(--serif);
+    }
+    .ci-pin-sel { box-shadow: 0 0 0 4px rgba(182,145,67,.55), 0 3px 10px rgba(0,0,0,.4); }
+    .ci-pin-osm { background: #9bb4d0 !important; border: 3px dashed #5a7aa0; box-shadow: none; }
+    .status { margin-top: 12px; font-size: 13px; color: var(--ci-muted); }
+    .ok { color: #2c6c45; font-weight: 600; }
+    .bad { color: #a63e2d; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Verificación visual — Mapa por radio (Chillán)</h1>
+  <div class="layout">
+    <div class="host">
+      <div class="capas" id="capas">
+        <button type="button" class="on" data-capa="osm">Calles OSM</button>
+        <button type="button" data-capa="esri">Esri Calles</button>
+        <button type="button" data-capa="sat">Satélite Esri</button>
+      </div>
+      <div id="mapa"></div>
+    </div>
+    <aside class="side">
+      <div class="card">
+        <h3 style="margin:0 0 .35rem;font-family:var(--serif)">Competidores por radio</h3>
+        <div class="lista" id="lista"></div>
+      </div>
+    </aside>
+  </div>
+  <p class="status" id="status">Cargando…</p>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const FADWA = { lat: -36.612842, lng: -72.097311, nombre: 'Cafetería Fadwa' }
+    const COMPS = [
+      { id: 'm', nombre: 'Mireya', lat: -36.6110, lng: -72.0958, d: 274, color: '#3f8a5c' },
+      { id: 's', nombre: 'Starbucks', lat: -36.6102, lng: -72.0935, d: 471, color: '#c99a2e' },
+      { id: 'e', nombre: 'Café Eiffel', lat: -36.6151, lng: -72.0998, d: 552, color: '#c8523f' },
+      { id: 'u', nombre: 'Sureño Café', lat: -36.6095, lng: -72.1001, d: 680, color: '#3f8a5c' },
+      { id: 'b', nombre: 'Bocado Cafe', lat: -36.6148, lng: -72.0942, d: 710, color: '#8a7d72' },
+      { id: 'v', nombre: 'Servipando', lat: -36.6088, lng: -72.0988, d: 790, color: '#c99a2e' },
+      { id: 'w', nombre: 'Work Café Banco Santander', lat: -36.6162, lng: -72.1010, d: 920, color: '#3f8a5c' },
+      { id: 'o', nombre: 'Café del Parque', lat: -36.6170, lng: -72.0960, d: 1050, color: '#9bb4d0', osm: true },
+    ]
+    const CAPAS = {
+      osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OSM', maxZoom: 19 }),
+      esri: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: '© Esri', maxZoom: 19 }),
+      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '© Esri', maxZoom: 19 }),
+    }
+    const map = L.map('mapa', { center: [FADWA.lat, FADWA.lng], zoom: 14, scrollWheelZoom: false })
+    let capaActiva = CAPAS.osm.addTo(map)
+    let errores = 0
+    let tilesOk = 0
+    capaActiva.on('tileload', () => { tilesOk += 1; actualizarStatus() })
+    capaActiva.on('tileerror', () => {
+      errores += 1
+      if (errores >= 4) {
+        map.removeLayer(capaActiva)
+        capaActiva = CAPAS.esri.addTo(map)
+        document.querySelectorAll('#capas button').forEach((b) => b.classList.toggle('on', b.dataset.capa === 'esri'))
+      }
+      actualizarStatus()
+    })
+    document.querySelectorAll('#capas button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        map.removeLayer(capaActiva)
+        capaActiva = CAPAS[btn.dataset.capa].addTo(map)
+        document.querySelectorAll('#capas button').forEach((b) => b.classList.toggle('on', b === btn))
+        errores = 0; tilesOk = 0; actualizarStatus()
+      })
+    })
+    L.marker([FADWA.lat, FADWA.lng], {
+      icon: L.divIcon({
+        className: 'ci-pin-wrap leaflet-div-icon',
+        html: '<div class="ci-pin ci-pin-fad"></div>',
+        iconSize: [40, 40], iconAnchor: [20, 40],
+      }),
+      zIndexOffset: 1200, interactive: false,
+    }).addTo(map).bindTooltip(FADWA.nombre)
+
+    ;[300, 600, 1000, 2000].forEach((r, i) => {
+      L.circle([FADWA.lat, FADWA.lng], {
+        radius: r, color: '#b69143', weight: r <= 2000 ? 2 : 1,
+        opacity: 0.85, dashArray: i % 2 ? '2 6' : '8 6',
+        fillColor: '#307f80', fillOpacity: 0.04, interactive: false,
+      }).addTo(map)
+    })
+
+    const lista = document.getElementById('lista')
+    COMPS.forEach((c, idx) => {
+      const sel = idx === 0
+      const icon = L.divIcon({
+        className: 'ci-pin-wrap leaflet-div-icon',
+        html: `<div class="ci-pin${c.osm ? ' ci-pin-osm' : ''}${sel ? ' ci-pin-sel' : ''}" style="background:${c.color}"></div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14],
+      })
+      L.marker([c.lat, c.lng], { icon, zIndexOffset: sel ? 900 : 400 }).addTo(map)
+        .bindTooltip(`${c.nombre} · ${c.d} m`)
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'ci-li' + (sel ? ' on' : '')
+      btn.innerHTML = `<i style="background:${c.color}"></i><span class="ci-li-txt"><b>${c.nombre}</b><span class="ci-badge">${c.osm ? 'Hallazgo OSM' : 'Monitoreado'}</span></span><em>${c.d} m</em>`
+      lista.appendChild(btn)
+    })
+    map.fitBounds(L.latLng(FADWA.lat, FADWA.lng).toBounds(4000), { padding: [28, 28], maxZoom: 16 })
+
+    function actualizarStatus() {
+      const el = document.getElementById('status')
+      const pines = document.querySelectorAll('.leaflet-marker-icon .ci-pin').length
+      const watermark = document.body.innerText.includes('API KEY REQUIRED')
+      const parts = [
+        tilesOk > 0 ? `<span class="ok">Tiles cargados: ${tilesOk}</span>` : 'Esperando tiles…',
+        errores ? `<span class="bad">Errores tile: ${errores}</span>` : '<span class="ok">Sin errores tile</span>',
+        pines >= 9 ? `<span class="ok">Pines visibles: ${pines}</span>` : `<span class="bad">Pines: ${pines}</span>`,
+        watermark ? '<span class="bad">WATERMARK CARTO</span>' : '<span class="ok">Sin watermark CARTO</span>',
+      ]
+      el.innerHTML = parts.join(' · ')
+      el.dataset.ready = (tilesOk > 2 && pines >= 9 && !watermark) ? '1' : '0'
+    }
+    setTimeout(actualizarStatus, 1500)
+    setTimeout(actualizarStatus, 3500)
+  </script>
+</body>
+</html>
