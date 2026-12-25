@@ -26,6 +26,7 @@ from decimal import Decimal
 from .. import idempotencia
 from ..core.permisos import Actor, Denegado, NoEncontrado
 from . import asientos_caja, lotes, sin_conexion
+from .mesas_constantes import ORDEN_NATURAL_MESAS_SQL
 
 MEDIOS = ("efectivo", "tarjeta", "transferencia")
 
@@ -441,7 +442,8 @@ class Nucleo:
         filas = self.c.execute(
             "SELECT m.id, m.nombre, q.epoca, q.activo, q.bloqueada_hasta > clock_timestamp(), q.actualizado_en FROM mesas m "
             "LEFT JOIN mesas_qr q ON q.empresa_id = m.empresa_id AND q.sucursal_id = m.sucursal_id AND q.mesa_id = m.id "
-            "WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre", (empresa_id, sucursal_id),
+            f"WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
+            (empresa_id, sucursal_id),
         ).fetchall()
         return [{"mesa_id": i, "nombre": nom, "emitido": ep is not None, "epoca": ep, "canal": None if ep is None else ("abierto" if act else "cerrado"),
                  "bloqueada": bool(blo), "actualizado_en": en.isoformat() if en else None} for i, nom, ep, act, blo, en in filas]
@@ -1146,7 +1148,7 @@ class Nucleo:
         filas = self.c.execute(
             "SELECT m.id, m.nombre, c.id, c.total_clp - c.pagado_clp, c.version FROM mesas m "
             "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id "
-            "AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.activa ORDER BY m.nombre",
+            f"AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.activa ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
             (empresa_id, sucursal_id),
         ).fetchall()
         return [dict(zip(("mesa_id", "nombre", "cuenta_id", "saldo_clp", "version"), f)) for f in filas]

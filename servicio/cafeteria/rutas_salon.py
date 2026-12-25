@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from ..rutas import comun
+from .mesas_constantes import ORDEN_NATURAL_MESAS_SQL, exigir_cupo_mesas
 from .rutas import _nucleo
 
 router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/salon")
@@ -134,7 +135,8 @@ def _mesas(conexion, empresa, sucursal) -> list[dict]:
         "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, "
         "m.fusion_de, m.fusionada_en, m.por_limpiar, c.id, c.total_clp - c.pagado_clp FROM mesas m "
         "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id AND c.estado = 'abierta' "
-        "WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY m.nombre", (empresa, sucursal)).fetchall()
+        f"WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
+        (empresa, sucursal)).fetchall()
     return [dict(zip(COLUMNAS + EXTRA + ("cuenta_id", "saldo_clp"), f)) for f in filas]
 
 
@@ -266,6 +268,7 @@ def agregar_mesa(sucursal_id: str, datos: MesaNueva, sesion=Depends(comun.requer
             raise HTTPException(status_code=422, detail="la mesa queda fuera del local")
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
+            exigir_cupo_mesas(conexion, empresa, sucursal_id, 1)
             numero = _siguiente_id(conexion, empresa, sucursal_id)
             mesa_id, nombre = f"M{numero}", datos.nombre or f"Mesa {numero}"
             conexion.execute(
@@ -287,6 +290,7 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
         creadas = []
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
+            exigir_cupo_mesas(conexion, empresa, sucursal_id, len(datos.mesas))
             numero = _siguiente_id(conexion, empresa, sucursal_id)
             for d in datos.mesas:
                 mesa_id, nombre = f"M{numero}", d.nombre or f"Mesa {numero}"
@@ -337,6 +341,7 @@ def fusionar_mesas(sucursal_id: str, datos: FusionIn, sesion=Depends(comun.reque
             elegidas.append(m)
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
+            exigir_cupo_mesas(conexion, empresa, sucursal_id, 1)
             for m in elegidas:
                 if _con_cuenta_abierta(conexion, empresa, sucursal_id, m["mesa_id"]):
                     raise HTTPException(status_code=409, detail=f"«{m['nombre']}» tiene una cuenta abierta: ciérrala antes de juntar las mesas")

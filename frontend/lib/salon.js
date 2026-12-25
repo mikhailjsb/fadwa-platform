@@ -4,6 +4,38 @@ export const PASO_CM = 10
 
 export const FORMAS = [['cuadrada', 'Cuadrada'], ['redonda', 'Redonda'], ['rectangular', 'Rectangular']]
 
+/** Extrae el entero de `Mesa N` / primer dígito del nombre, o del id `M(\d+)`. */
+export function claveNumeroMesa(mesa) {
+  const nombre = String(mesa?.nombre ?? '')
+  const id = String(mesa?.mesa_id ?? mesa?.id ?? '')
+  const delNombre = nombre.match(/(\d+)/)
+  if (delNombre) return Number(delNombre[1])
+  const delId = id.match(/^M(\d+)$/i)
+  if (delId) return Number(delId[1])
+  return null
+}
+
+/**
+ * Orden numérico natural: Mesa 1, 2, …, 9, 10, 22…
+ * Nombres sin número (personalizados) al final, alfabético.
+ */
+export function compararMesasNatural(a, b) {
+  const na = claveNumeroMesa(a)
+  const nb = claveNumeroMesa(b)
+  if (na != null && nb != null && na !== nb) return na - nb
+  if (na != null && nb == null) return -1
+  if (na == null && nb != null) return 1
+  const porNombre = String(a?.nombre ?? '').localeCompare(String(b?.nombre ?? ''), 'es', {
+    numeric: true,
+    sensitivity: 'base',
+  })
+  if (porNombre) return porNombre
+  return String(a?.mesa_id ?? a?.id ?? '').localeCompare(String(b?.mesa_id ?? b?.id ?? ''), 'es', {
+    numeric: true,
+    sensitivity: 'base',
+  })
+}
+
 /** Redondea a la grilla para que las mesas queden alineadas aunque se arrastren con el dedo. */
 export function ajustar(valor, paso = PASO_CM) {
   return Math.round(valor / paso) * paso
@@ -384,12 +416,12 @@ export function mesasLibresDestino(mesas, origenId) {
     && m.pos_x !== null && m.pos_x !== undefined
     && !m.cuenta_id
     && estadoOperativo(m) === 'libre'
-  ))
+  )).sort(compararMesasNatural)
 }
 
 /** Mesas con cuenta abierta (candidatas a unir cuentas). */
 export function mesasConCuenta(mesas) {
-  return (mesas || []).filter((m) => m.cuenta_id && m.activa !== false)
+  return (mesas || []).filter((m) => m.cuenta_id && m.activa !== false).sort(compararMesasNatural)
 }
 
 /** True si la mesa está a cargo de ese garzón (vacío = todas). */
@@ -696,7 +728,7 @@ export function ordenarSalonFadwa(mesas, plantilla = PLANTILLA_OFICINA_14) {
   const slots = [...(plantilla.slots_mesas || [])]
   const ordenables = mesas
     .filter((m) => m.activa !== false && !m.fusionada_en)
-    .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es') || a.mesa_id.localeCompare(b.mesa_id))
+    .sort(compararMesasNatural)
 
   const ubicadas = []
   const porId = new Map()

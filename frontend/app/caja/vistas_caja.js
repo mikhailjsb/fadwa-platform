@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { pesos } from '../../lib/formato.js'
 import { estadoPedidoWebLegible } from '../../lib/pos_rapido.js'
+import { compararMesasNatural } from '../../lib/salon.js'
 import PlanoSalon from '../salon/plano.js'
 
 const AVISO_ESTADO = { pendiente: 'pendiente', enviado: 'enviado', manual: 'manual' }
@@ -13,7 +14,10 @@ export function VistaMesas({
   cuentaDeMesa, localDeMesa, onAbrirMesa, onSeleccionarCuenta, onAmpliarPlano, puedeOrdenarSalon, sinMesa,
 }) {
   const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const mesasSinUbicar = conPlano ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)) : []
+  const mesasOrdenadas = [...mesas].sort(compararMesasNatural)
+  const mesasSinUbicar = conPlano
+    ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)).sort(compararMesasNatural)
+    : []
   const mesasPlano = conPlano ? salon.mesas.map((m) => {
     const lista = mesas.find((x) => x.mesa_id === m.mesa_id)
     const cuenta = lista ? cuentaDeMesa(lista) : m.cuenta_id
@@ -81,7 +85,7 @@ export function VistaMesas({
       )}
 
       <div className="grilla" hidden={conPlano && vistaMesas === 'plano'}>
-        {mesas.map((m) => (
+        {mesasOrdenadas.map((m) => (
           <button
             key={m.cuenta_id || m.mesa_id}
             type="button"
@@ -226,7 +230,7 @@ export function MenuMas({
         <div className="fila">
           <select aria-label="Mesa del QR" value={mesaQr} onChange={(e) => setMesaQr(e.target.value)}>
             <option value="">Mesa…</option>
-            {[...new Map(mesas.map((m) => [m.mesa_id, m])).values()].map((m) => (
+            {[...new Map(mesas.map((m) => [m.mesa_id, m])).values()].sort(compararMesasNatural).map((m) => (
               <option key={m.mesa_id} value={m.mesa_id}>{m.nombre}</option>
             ))}
           </select>

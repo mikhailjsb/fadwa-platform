@@ -6,6 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { precioDeTexto, problemaPrecio, resumenImportacion, resumenPendiente, textoCanalQr } from '../../lib/carta.js'
 import { nombreEstacion, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { compararMesasNatural } from '../../lib/salon.js'
 import { fechaHoraDocumento, formatearRut, normalizarRazonSocial } from '../../lib/pos_rapido.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { CicloVida } from './ciclo_vida.js'
@@ -35,7 +36,7 @@ export default function Carta() {
       setSinRed(false)
       if (c.estado === 200) setEstado(c.datos)
       else setAviso({ tipo: 'error', texto: mensajeError(c.estado, c.datos) })
-      if (m.estado === 200) setMesas(m.datos)
+      if (m.estado === 200) setMesas([...m.datos].sort(compararMesasNatural))
     } catch (e) {
       if (e instanceof ApiCaida) setSinRed(true)
     }
