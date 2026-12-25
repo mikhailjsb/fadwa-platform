@@ -246,3 +246,38 @@ def test_migracion_0134_se_revierte_y_se_vuelve_a_aplicar():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_listar_fuentes_oculta_captura_local_y_expone_nombre_competidor(mi, c, sucursal):  # noqa: F811
+    """El catálogo de /mercado/fuentes no devuelve captura.local en blanco al UI: url=null + nombre."""
+    adm = actor(c, "u-admin")
+    vig = date.today() + timedelta(days=90)
+    nombre = f"Café Manual {sucursal}"
+    comp = mi.registrar_competidor(adm, EMP, nombre, "cafeteria", "Chillán", clave=k())
+    f_manual = mi.registrar_fuente(
+        adm, EMP, comp["competidor_id"],
+        f"https://captura.local/{EMP}/{comp['competidor_id']}/texto_libre",
+        "manual", "Captura rápida", "Captura manual",
+        uso_comercial=True, vigencia_hasta=vig, clave=k(),
+    )
+    f_web = mi.registrar_fuente(
+        adm, EMP, comp["competidor_id"],
+        f"https://rival-{sucursal}.example/carta",
+        "web_publica", "equipo-mi", "publico-comercial",
+        uso_comercial=True, vigencia_hasta=vig, clave=k(),
+    )
+    c.execute(
+        "UPDATE mi_fuentes SET canal_captura = %s WHERE id = %s",
+        ("texto_libre", f_manual["fuente_id"]),
+    )
+    cat = mi.listar_fuentes_y_competidores(adm, EMP)
+    por_id = {f["fuente_id"]: f for f in cat["fuentes"]}
+    manual = por_id[f_manual["fuente_id"]]
+    web = por_id[f_web["fuente_id"]]
+    assert manual["url"] is None and manual["url_publica"] is None
+    assert manual["es_captura_interna"] is True
+    assert manual["competidor"] == nombre
+    assert manual["zona"] == "Chillán"
+    assert web["url"] and "rival-" in web["url"]
+    assert web["competidor"] == nombre
+    assert web["es_captura_interna"] is False

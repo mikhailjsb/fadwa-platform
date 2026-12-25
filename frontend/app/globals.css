@@ -207,6 +207,11 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .tabla th { font-size: .85rem; color: var(--muted); font-weight: 500; }
 .tabla tr.elegida { background: var(--teal-light); }
 .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; align-items: end; }
+.campos-mercado { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.campos-mercado label { min-width: 0; }
+.campos-mercado select { text-overflow: ellipsis; }
+.mi-busqueda { min-width: 200px; flex: 1.2; }
+.mi-url-manual { color: var(--muted); font-style: italic; }
 .alerta { color: var(--danger); font-weight: 600; }
 .bloque { display: grid; gap: 1rem; margin-bottom: 1rem; }
 .solo-imprimir { display: none; }

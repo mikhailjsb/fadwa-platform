@@ -140,15 +140,24 @@ class InteligenciaMercado(Nucleo):
                 "WHERE empresa_id = %s ORDER BY creado_en DESC LIMIT 200", (empresa_id,),
             ).fetchall()
         ]
+        por_id = {c["competidor_id"]: c for c in comp}
         fnts = []
         for r in self.c.execute(
-            "SELECT id, competidor_id, url, metodo, estado, vigencia_hasta, registrado_por, aprobado_por, canal_captura "
-            "FROM mi_fuentes WHERE empresa_id = %s ORDER BY creado_en DESC LIMIT 200", (empresa_id,),
+            "SELECT f.id, f.competidor_id, f.url, f.metodo, f.estado, f.vigencia_hasta, f.registrado_por, "
+            "f.aprobado_por, f.canal_captura, c.nombre, c.categoria, c.zona "
+            "FROM mi_fuentes f "
+            "LEFT JOIN mi_competidores c ON c.empresa_id = f.empresa_id AND c.id = f.competidor_id "
+            "WHERE f.empresa_id = %s ORDER BY f.creado_en DESC LIMIT 200", (empresa_id,),
         ).fetchall():
             url = r[2]
             sintetica = bool(url and "captura.local" in url.lower())
+            cid = r[1]
+            cinfo = por_id.get(cid) or {}
             fnts.append({
-                "fuente_id": r[0], "competidor_id": r[1],
+                "fuente_id": r[0], "competidor_id": cid,
+                "competidor": r[9] or cinfo.get("nombre") or "Competidor",
+                "categoria": r[10] or cinfo.get("categoria"),
+                "zona": r[11] or cinfo.get("zona"),
                 "url": None if sintetica else url,
                 "url_publica": None if sintetica else url,
                 "es_captura_interna": sintetica,

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   abonoCreditoValido,
   decimalEnRango,
@@ -14,6 +15,7 @@ import {
   senalMercadoValida,
   simulacionValida,
 } from '../lib/gestion.js'
+import { etiquetaUrlFuente, hrefUrlFuente } from '../lib/competencia.js'
 
 test('enteroPositivo y decimalEnRango validan formatos chilenos sin inventar ceros', () => {
   assert.equal(enteroPositivo('12.500'), 12500)
@@ -73,4 +75,22 @@ test('validaciones de mercado autorizado: fuente api_oficial/manual/web_publica 
   assert.equal(senalMercadoValida({
     observacion_id: 'OBS-1', categoria: 'frios', producto_nombre: 'Iced Latte', precio_clp: '0', confianza: '0.8',
   }), false)
+})
+
+test('panel mercado: URL vacía de captura.local se etiqueta y la tabla no pinta f.url crudo', () => {
+  assert.equal(etiquetaUrlFuente({ url: null, es_captura_interna: true, metodo: 'manual' }), 'Registro manual en terreno')
+  assert.equal(hrefUrlFuente({ url: null, es_captura_interna: true }), null)
+  assert.equal(etiquetaUrlFuente({ url_publica: 'https://rival.cl/menu' }), 'rival.cl/menu')
+  const fuente = readFileSync(new URL('../app/gestion/mercado.js', import.meta.url), 'utf8')
+  assert.match(fuente, /etiquetaUrlFuente/)
+  assert.match(fuente, /hrefUrlFuente/)
+  assert.match(fuente, /tabla-mercado-fuentes/)
+  assert.match(fuente, /filtro-estado-\$\{f\.id\}/)
+  assert.match(fuente, /FILTROS_ESTADO/)
+  assert.match(fuente, /aprobar-pendientes-visibles/)
+  assert.match(fuente, /paginacion-mercado-fuentes/)
+  assert.match(fuente, />Competidor</)
+  assert.doesNotMatch(fuente, /\{f\.url\}/)
+  assert.doesNotMatch(fuente, /\bRF-\d+\b/)
+  assert.doesNotMatch(fuente, /api_oficial<\/code>/)
 })
