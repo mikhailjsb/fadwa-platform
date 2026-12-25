@@ -24,7 +24,7 @@ import {
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento,
-  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, resumenEficienciaCaptura,
+  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../../lib/competencia.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, PrediccionPrecioMedio, Sparkline,
@@ -1967,7 +1967,9 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                             {' '}
                             <span className="ci-badge ci-b-teal">{textoTipoFuente(f)}</span>
                             <br />
-                            {etiquetaUrlFuente(f)}
+                            {hrefUrlFuente(f)
+                              ? <a className="enlace" href={hrefUrlFuente(f)} target="_blank" rel="noopener noreferrer">{etiquetaUrlFuente(f)}</a>
+                              : etiquetaUrlFuente(f)}
                           </span>
                         </label>
                         <span className="fila" style={{ flexWrap: 'wrap' }}>
@@ -2027,7 +2029,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                         {' '}
                         <span className="ci-badge ci-b-teal">{textoTipoFuente(f)}</span>
                         <br />
-                        <span className="chico">{etiquetaUrlFuente(f)}</span>
+                        <span className="chico">
+                          {hrefUrlFuente(f)
+                            ? <a className="enlace" href={hrefUrlFuente(f)} target="_blank" rel="noopener noreferrer">{etiquetaUrlFuente(f)}</a>
+                            : etiquetaUrlFuente(f)}
+                        </span>
                       </td>
                       <td><span className={`insignia ${nivel === 'ok' ? 'ok' : 'pendiente'}`}>{ETIQUETA_NIVEL[nivel]}</span><br /><span className="chico">{textoEstadoFuente(f.estado)}</span></td>
                       <td>{f.items_hoy} de {f.cuota_diaria_items}</td>

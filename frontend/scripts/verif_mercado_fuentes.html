@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Verificación mercado · fuentes gobernadas</title>
+  <style>
+    :root {
+      --brown: #362114; --muted: #7a6a5a; --line: #e9dfcd; --paper: #fffdf9;
+      --cream: #faf6ee; --teal: #307f80; --teal-light: #e4f2f2;
+      --ci-verde-s: #dff0e4; --ci-amarillo-s: #f6ecd2; --ci-muted: #7a6a5a;
+      --sans: "Source Sans 3", "Segoe UI", sans-serif;
+      --serif: "Source Serif 4", Georgia, serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--sans); color: var(--brown); background: var(--cream); padding: 20px; }
+    h1 { font-family: var(--serif); font-size: 1.55rem; margin: 0 0 .35rem; }
+    h2 { font-size: 1.15rem; margin: 0 0 .75rem; }
+    .chico { font-size: .85rem; color: var(--muted); }
+    .aviso { background: #fff8e8; border: 1px solid #ead9a8; border-radius: 10px; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; }
+    .ci-filtros { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; align-items: end; }
+    .ci-seg { display: inline-flex; background: #f1e9d9; border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+    .ci-seg button { padding: 6px 14px; border-radius: 8px; font-weight: 500; color: var(--ci-muted); font-size: 13px; border: 0; background: transparent; cursor: pointer; }
+    .ci-seg button.on { background: #fff; color: var(--brown); font-weight: 600; }
+    .mi-busqueda { min-width: 200px; flex: 1.2; display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+    input, select, button.primario { font: inherit; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-height: 42px; }
+    button.primario { background: var(--teal); color: #fff; border-color: transparent; cursor: pointer; }
+    .tabla-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+    .tabla { width: 100%; border-collapse: collapse; background: var(--paper); }
+    .tabla th, .tabla td { text-align: left; padding: .55rem .65rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .tabla th { font-size: .85rem; color: var(--muted); font-weight: 500; background: var(--cream); position: sticky; top: 0; }
+    .ci-badge { display: inline-block; font-size: .72rem; padding: .12rem .45rem; border-radius: 6px; font-weight: 600; }
+    .ci-b-teal { background: var(--teal-light); color: var(--teal); }
+    .insignia { font-size: .75rem; padding: .15rem .6rem; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+    .insignia.ok { background: var(--teal-light); color: var(--teal); border-color: transparent; }
+    .insignia.pendiente { background: var(--ci-amarillo-s); color: #7a5b17; border-color: transparent; }
+    .mi-url-manual { color: var(--muted); font-style: italic; }
+    .enlace { color: var(--teal); }
+    .fila { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .campos-mercado { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .6rem; align-items: end; margin-bottom: .85rem; }
+    .campos-mercado label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; min-width: 0; }
+    .ci-paginacion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .75rem; }
+    #checks { margin-top: 1rem; font-size: .9rem; }
+    #checks li.ok { color: #2c6c45; }
+    #checks li.bad { color: #a63e2d; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Mercado y eventos · fuentes</h1>
+  <p class="chico">Fixture de verificación visual (manual + URL pública). Simula el contrato tras ocultar <code>captura.local</code>.</p>
+
+  <div class="aviso" role="note">
+    <strong>Gobernanza de fuentes:</strong> solo se admiten fuentes comerciales autorizadas
+    (API oficial HTTPS o carga manual curada). El scraping no autorizado de perfiles personales está bloqueado.
+  </div>
+
+  <section class="panel" data-testid="mercado-fuentes">
+    <h2>Competidores y fuentes gobernadas</h2>
+    <div class="campos-mercado">
+      <label>Método
+        <select>
+          <option>API oficial</option>
+          <option>Carga manual</option>
+          <option selected>Web pública</option>
+        </select>
+      </label>
+      <label>Licencia<input value="Uso comercial autorizado" title="Uso comercial autorizado" /></label>
+    </div>
+    <p class="chico">Competidores: <strong>59</strong> · Fuentes: <strong>31</strong> · Pendientes: <strong>12</strong></p>
+    <div class="ci-filtros">
+      <div class="ci-seg" role="group" aria-label="Filtrar por estado">
+        <button type="button" class="on">Todas (31)</button>
+        <button type="button">Pendientes (12)</button>
+        <button type="button">Aprobadas (15)</button>
+        <button type="button">Revocadas (4)</button>
+      </div>
+      <label class="mi-busqueda">Buscar<input placeholder="Competidor o URL…" value="" /></label>
+      <button type="button" class="primario">Aprobar pendientes visibles (3)</button>
+    </div>
+    <div class="tabla-scroll">
+      <table class="tabla" id="tabla" data-testid="tabla-mercado-fuentes">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Competidor</th>
+            <th>URL / registro</th>
+            <th>Método</th>
+            <th>Estado</th>
+            <th>Vigencia</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <nav class="ci-paginacion" aria-label="Paginación de fuentes">
+      <label class="chico">Por página
+        <select><option>10</option><option>25</option><option>50</option></select>
+      </label>
+      <span class="chico">1–10 de 31 · Página 1 de 4</span>
+    </nav>
+  </section>
+
+  <ul id="checks"></ul>
+
+  <script>
+    const filas = [
+      { comp: 'Café Norte', meta: 'cafeteria · Chillán', tipo: 'Texto libre', url: null, metodo: 'Carga manual', estado: 'pendiente', vig: '2028-12-23' },
+      { comp: 'Alma Ata', meta: 'cafeteria · Chillán', tipo: 'OpenStreetMap', url: null, metodo: 'Carga manual', estado: 'pendiente', vig: '2028-12-23' },
+      { comp: 'Starbucks Mall', meta: 'cafeteria · Chillán', tipo: 'Carta web', url: 'https://www.starbucks.cl/menu', etiqueta: 'starbucks.cl/menu', metodo: 'Web pública', estado: 'pendiente', vig: '2027-06-01' },
+      { comp: 'Café Plaza', meta: 'cafeteria · Chillán', tipo: 'API oficial', url: 'https://cafeplaza.example/api/menu', etiqueta: 'cafeplaza.example/api/menu', metodo: 'API oficial', estado: 'aprobada', vig: '2027-06-01' },
+      { comp: 'Juan Valdez', meta: 'cafeteria · Chillán', tipo: 'Carta web', url: 'https://juanvaldez.com/carta', etiqueta: 'juanvaldez.com/carta', metodo: 'Web pública', estado: 'aprobada', vig: '2027-08-15' },
+      { comp: 'Café del Centro', meta: 'cafeteria · Chillán', tipo: 'Foto de carta', url: null, metodo: 'Carga manual', estado: 'revocada', vig: '2026-01-01' },
+      { comp: 'Mokka', meta: 'cafeteria · Chillán', tipo: 'CSV', url: null, metodo: 'Carga manual', estado: 'aprobada', vig: '2027-12-01' },
+      { comp: 'Café Italia', meta: 'cafeteria · Chillán', tipo: 'Carta web', url: 'https://cafeitalia.cl/menu', etiqueta: 'cafeitalia.cl/menu', metodo: 'Web pública', estado: 'aprobada', vig: '2027-03-20' },
+      { comp: 'Havanna', meta: 'cafeteria · Chillán', tipo: 'Texto libre', url: null, metodo: 'Carga manual', estado: 'pendiente', vig: '2028-12-23' },
+      { comp: 'Café Sur', meta: 'cafeteria · Chillán', tipo: 'Carta web', url: 'https://cafesur.cl/', etiqueta: 'cafesur.cl', metodo: 'Web pública', estado: 'aprobada', vig: '2027-11-11' },
+    ]
+
+    const tb = document.getElementById('tbody')
+    for (const f of filas) {
+      const tr = document.createElement('tr')
+      const urlHtml = f.url
+        ? `<a class="enlace chico" href="${f.url}" target="_blank" rel="noopener noreferrer">${f.etiqueta}</a>`
+        : `<span class="chico mi-url-manual">Registro manual en terreno</span>`
+      const clase = f.estado === 'aprobada' ? 'ok' : f.estado === 'pendiente' ? 'pendiente' : ''
+      const estadoTxt = f.estado === 'aprobada' ? 'Aprobada' : f.estado === 'pendiente' ? 'Pendiente' : 'Revocada'
+      tr.innerHTML = `
+        <td>${f.estado === 'pendiente' ? '<input type="checkbox" />' : ''}</td>
+        <td><strong>${f.comp}</strong> <span class="ci-badge ci-b-teal">${f.tipo}</span><div class="chico">${f.meta}</div></td>
+        <td>${urlHtml}</td>
+        <td>${f.metodo}</td>
+        <td><span class="insignia ${clase}">${estadoTxt}</span></td>
+        <td class="chico">${f.vig}</td>
+        <td class="fila">
+          ${f.estado === 'pendiente' ? '<button type="button" class="primario">Aprobar</button>' : ''}
+          ${f.estado !== 'revocada' ? '<button type="button">Revocar</button>' : ''}
+        </td>`
+      tb.appendChild(tr)
+    }
+
+    const urls = [...document.querySelectorAll('#tabla tbody td:nth-child(3)')].map((td) => td.textContent.trim())
+    const comps = [...document.querySelectorAll('#tabla tbody td:nth-child(2) strong')].map((el) => el.textContent.trim())
+    const checks = []
+    const vacias = urls.filter((u) => !u)
+    checks.push([vacias.length === 0, `Celdas URL no vacías (${urls.length} filas)`])
+    checks.push([urls.every((u) => !/captura\.local/i.test(u)), 'Sin captura.local visible'])
+    checks.push([urls.some((u) => u === 'Registro manual en terreno'), 'Etiqueta manual presente'])
+    checks.push([urls.some((u) => u.includes('.')), 'Dominios legibles presentes'])
+    checks.push([comps.every(Boolean) && new Set(comps).size === comps.length, 'Competidor nombrado en cada fila'])
+    checks.push([!document.body.innerText.includes('RF-'), 'Sin códigos internos RF'])
+    const sel = document.querySelector('.campos-mercado select')
+    checks.push([sel && sel.options[0].text.length < 20, 'Opciones de método sin truncar'])
+
+    const ul = document.getElementById('checks')
+    for (const [ok, txt] of checks) {
+      const li = document.createElement('li')
+      li.className = ok ? 'ok' : 'bad'
+      li.textContent = (ok ? '✓ ' : '✗ ') + txt
+      ul.appendChild(li)
+    }
+    document.title = checks.every((c) => c[0]) ? 'OK mercado fuentes' : 'FAIL mercado fuentes'
+  </script>
+</body>
+</html>

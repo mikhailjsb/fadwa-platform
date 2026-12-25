@@ -15,7 +15,7 @@ import {
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento,
-  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, resumenEficienciaCaptura,
+  ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
 
@@ -265,10 +265,14 @@ test('textoTipoFuente, etiquetaUrlFuente y resumenEficienciaCaptura', () => {
   assert.equal(textoTipoFuente({ canal_captura: 'foto_carta' }), 'Foto de carta')
   assert.equal(textoTipoFuente({ metodo: 'manual', es_captura_interna: true }), 'OpenStreetMap')
   assert.equal(textoTipoFuente({ metodo: 'web_publica' }), 'Web pública')
-  assert.equal(etiquetaUrlFuente({ url: 'https://captura.local/cafe-norte' }), 'Captura manual (sin URL pública)')
-  assert.equal(etiquetaUrlFuente({ url_publica: 'https://cafenorte.cl/carta' }), 'https://cafenorte.cl/carta')
-  assert.equal(etiquetaUrlFuente({ url: null, es_captura_interna: true }), 'Captura manual (sin URL pública)')
+  assert.equal(etiquetaUrlFuente({ url: 'https://captura.local/cafe-norte' }), 'Registro manual en terreno')
+  assert.equal(etiquetaUrlFuente({ url_publica: 'https://www.cafenorte.cl/carta' }), 'cafenorte.cl/carta')
+  assert.equal(etiquetaUrlFuente({ url: null, es_captura_interna: true }), 'Registro manual en terreno')
+  assert.equal(etiquetaUrlFuente({ url: null }), 'Registro manual en terreno')
   assert.doesNotMatch(etiquetaUrlFuente({ url: 'https://captura.local/x' }), /captura\.local/)
+  assert.equal(hrefUrlFuente({ url: 'https://cafenorte.cl/carta' }), 'https://cafenorte.cl/carta')
+  assert.equal(hrefUrlFuente({ url: null, es_captura_interna: true }), null)
+  assert.equal(hrefUrlFuente({ url: 'https://captura.local/x' }), null)
   assert.equal(
     resumenEficienciaCaptura({ eficiencia: { fuentes_total: 17, desde_cache: 12, actualizadas: 5, segundos: 1.4 } }),
     '17 fuentes · 12 desde caché · 5 actualizadas en 1,4 s',

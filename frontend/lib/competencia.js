@@ -444,14 +444,30 @@ export function textoTipoFuente(f) {
   return textoMetodo(f.metodo)
 }
 
-/** URL visible de una fuente: nunca muestra captura.local. */
+/** ¿La fuente tiene un enlace HTTPS público (no captura.local)? */
+export function hrefUrlFuente(f) {
+  if (!f) return null
+  const url = f.url_publica || f.url
+  if (!url || esUrlCapturaInterna(url) || f.es_captura_interna) return null
+  if (!/^https:\/\//i.test(String(url).trim())) return null
+  return String(url).trim()
+}
+
+/** URL visible de una fuente: nunca muestra captura.local; dominio legible si hay HTTPS. */
 export function etiquetaUrlFuente(f) {
-  if (!f) return 'Captura manual (sin URL pública)'
+  if (!f) return 'Registro manual en terreno'
   const url = f.url_publica || f.url
   if (!url || esUrlCapturaInterna(url) || f.es_captura_interna) {
-    return 'Captura manual (sin URL pública)'
+    return 'Registro manual en terreno'
   }
-  return url
+  try {
+    const u = new URL(url)
+    const host = u.hostname.replace(/^www\./i, '')
+    const path = u.pathname === '/' ? '' : u.pathname.replace(/\/$/, '')
+    return `${host}${path}`
+  } catch {
+    return String(url)
+  }
 }
 
 /** «17 fuentes · 12 desde caché · 5 actualizadas en 1,4 s» */
