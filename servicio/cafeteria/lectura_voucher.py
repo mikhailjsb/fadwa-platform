@@ -7,6 +7,7 @@ antes de que entren al cierre. La foto o el PDF se guarda siempre tal cual, se l
 from __future__ import annotations
 
 import base64
+import io
 import re
 import time
 from datetime import datetime
@@ -27,25 +28,14 @@ Devuelve SOLO un JSON con esta forma exacta (todos los montos en pesos enteros, 
  "vueltos": {"cantidad": entero|null, "monto": entero|null}}
 Reglas:
 - Transcribe solo lo que se ve impreso. Si un dato no se lee con claridad, usa null. NUNCA inventes, redondees ni calcules totales.
-- «compras.total» es la línea «TOTAL VENTAS». «anulaciones.total» es la línea «TOTAL» de ANULACIONES/DEVOLUCIONES.
+- «compras.total» es la línea «TOTAL VENTAS». En «anulaciones» transcribe solo crédito, débito, efectivo y prepago; la línea «TOTAL» que se imprime debajo de ANULACIONES es el neto de la jornada y NO es un dato de anulaciones: déjala fuera.
 - «propinas» es la línea «TOTAL PROPINAS» y «vueltos» la línea «TOTAL VUELTOS».
 - Las fechas del encabezado vienen como DD/MM/AAAA HH:MM:SS; conviértelas a ISO. «CIERRE ANTERIOR» es la fecha y hora del cierre previo.
-- Un monto impreso como $ 37.760 es 37760. Si hay anotaciones a mano, ignóralas: solo lo impreso por la terminal."""
+- La foto puede incluir también una planilla manuscrita u otros objetos: ignóralos. Transcribe SOLO el papel térmico impreso de Getnet.
+- Un monto impreso como $ 37.760 es 37760."""
 
-_BLOQUE = {"type": "OBJECT", "nullable": True, "properties": {"cantidad": {"type": "NUMBER", "nullable": True}, "monto": {"type": "NUMBER", "nullable": True}}}
-_TXT = {"type": "STRING", "nullable": True}
-_MEDIOS = {m: _BLOQUE for m in ("credito", "debito", "efectivo", "prepago", "total")}
-ESQUEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "tipo": {"type": "STRING", "enum": ["cierre_terminal", "detalle", "otro"]},
-        "terminal": _TXT, "razon_social": _TXT, "fecha_cierre": _TXT, "cierre_anterior": _TXT,
-        "compras": {"type": "OBJECT", "nullable": True, "properties": _MEDIOS},
-        "anulaciones": {"type": "OBJECT", "nullable": True, "properties": _MEDIOS},
-        "propinas": _BLOQUE, "vueltos": _BLOQUE,
-    },
-    "required": ["tipo"],
-}
+
+TEXTO_PEDIDO = "Transcribe este voucher de cierre de terminal."
 
 
 def _partes(contenido: bytes, mime: str) -> tuple[list[bytes], str]:
@@ -57,15 +47,17 @@ def _partes(contenido: bytes, mime: str) -> tuple[list[bytes], str]:
     return [contenido], mime
 
 
-def extraer(proveedor, contenido: bytes, mime: str) -> dict:
+def extraer(proveedor, contenido: bytes, mime: str, pista: str | None = None) -> dict:
     """Pide al proveedor (Gemini u OpenAI compatible) la transcripción del voucher. Devuelve el JSON crudo."""
     imagenes, mime_img = _partes(contenido, mime)
     if getattr(proveedor, "nombre", "") == "gemini":
         cuerpo = {
             "systemInstruction": {"parts": [{"text": INSTRUCCIONES}]},
-            "contents": [{"role": "user", "parts": [{"text": "Transcribe este voucher de cierre de terminal."}] + [
+            "contents": [{"role": "user", "parts": [{"text": TEXTO_PEDIDO + (pista or "")}] + [
                 {"inline_data": {"mime_type": mime_img, "data": base64.b64encode(i).decode()}} for i in imagenes]}],
-            "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": ESQUEMA},
+            # Sin responseSchema a propósito: con el esquema, Gemini devolvía todo vacío sobre un voucher real (probado con la foto de Getnet);
+            # sin él lee bien. La forma del JSON la fijan las instrucciones y `normalizar` valida los tipos.
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
         }
         ultimo: Exception | None = None
         for modelo in proveedor.modelos:
@@ -87,7 +79,7 @@ def extraer(proveedor, contenido: bytes, mime: str) -> dict:
                     break
         raise ultimo if isinstance(ultimo, vision.VisionFallida) else vision.VisionFallida("respuesta inesperada del proveedor de visión")
     if getattr(proveedor, "nombre", "") == "openai":
-        partes = [{"type": "text", "text": "Transcribe este voucher de cierre de terminal."}] + [
+        partes = [{"type": "text", "text": TEXTO_PEDIDO + (pista or "")}] + [
             {"type": "image_url", "image_url": {"url": f"data:{mime_img};base64,{base64.b64encode(i).decode()}", "detail": "high"}} for i in imagenes]
         r = proveedor.post(f"{proveedor.url_base}/chat/completions", {"Authorization": f"Bearer {proveedor.clave}"}, {
             "model": proveedor.modelo, "temperature": 0, "response_format": {"type": "json_object"},
@@ -131,6 +123,12 @@ def normalizar(datos: dict) -> dict:
         "anulaciones": {k: _bloque(anul.get(k)) for k in ("credito", "debito", "efectivo", "prepago", "total")},
         "propinas": _bloque(datos.get("propinas")), "vueltos": _bloque(datos.get("vueltos")),
     }
+    # El total de anulaciones no se lee: se suma de sus partes (la línea «TOTAL» impresa debajo es el neto de la jornada).
+    partes_anul = [lectura["anulaciones"][k] for k in ("credito", "debito", "efectivo", "prepago")]
+    if any(p["monto_clp"] is not None for p in partes_anul):
+        lectura["anulaciones"]["total"] = {"cantidad": sum(p["cantidad"] or 0 for p in partes_anul), "monto_clp": sum(p["monto_clp"] or 0 for p in partes_anul)}
+    else:
+        lectura["anulaciones"]["total"] = {"cantidad": None, "monto_clp": None}
     partes = [lectura["compras"][k]["monto_clp"] for k in ("credito", "debito", "efectivo", "prepago")]
     total = lectura["compras"]["total"]["monto_clp"]
     suma = sum(p for p in partes if p is not None)
@@ -160,3 +158,57 @@ def partidas_sugeridas(lectura: dict, conceptos: list[dict]) -> list[dict]:
         for c in por_rol.get(rol, [])[:1]:
             poner(c["concepto_id"], bloque)
     return salida
+
+
+def _recorte_del_papel(proveedor, contenido: bytes, mime: str) -> bytes | None:
+    """Pide al proveedor la caja del papel térmico dentro de la foto y devuelve ese recorte ampliado (para releer dígitos pequeños).
+    Solo se usa en la relectura; la evidencia guardada sigue siendo la foto original. None si no se puede (sin Gemini, PDF, caja inválida)."""
+    if getattr(proveedor, "nombre", "") != "gemini" or mime not in ("image/jpeg", "image/png", "image/webp"):
+        return None
+    try:
+        from PIL import Image
+        cuerpo = {"contents": [{"role": "user", "parts": [
+            {"text": 'Devuelve solo JSON {"caja": [ymin, xmin, ymax, xmax]} con coordenadas 0-1000 del rectángulo que encierra SOLO el papel térmico impreso '
+                     'de la terminal (el comprobante CIERRE TERMINAL), sin planillas manuscritas ni otros objetos.'},
+            {"inline_data": {"mime_type": mime, "data": base64.b64encode(contenido).decode()}}]}],
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
+        modelo = proveedor.modelo_usado if getattr(proveedor, "modelo_usado", None) else proveedor.modelos[0]
+        r = proveedor.post(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent", {"x-goog-api-key": proveedor.clave}, cuerpo)
+        caja = vision._json_de_texto("".join(p.get("text", "") for p in r["candidates"][0]["content"]["parts"]))["caja"]
+        y0, x0, y1, x1 = (float(v) for v in caja)
+        if not (0 <= y0 < y1 <= 1000 and 0 <= x0 < x1 <= 1000) or (y1 - y0) * (x1 - x0) < 40_000:
+            return None
+        im = Image.open(io.BytesIO(contenido)).convert("RGB")
+        w, h = im.size
+        mx, my = (x1 - x0) * 0.04, (y1 - y0) * 0.04
+        recorte = im.crop((int(max(0, x0 - mx) / 1000 * w), int(max(0, y0 - my) / 1000 * h), int(min(1000, x1 + mx) / 1000 * w), int(min(1000, y1 + my) / 1000 * h)))
+        factor = max(1, min(3, 1600 // max(1, recorte.width)))
+        if factor > 1:
+            recorte = recorte.resize((recorte.width * factor, recorte.height * factor), Image.LANCZOS)
+        salida = io.BytesIO()
+        recorte.save(salida, "JPEG", quality=92)
+        return salida.getvalue()
+    except (vision.VisionFallida, KeyError, IndexError, TypeError, ValueError, OSError):
+        return None
+
+
+def leer(proveedor, contenido: bytes, mime: str) -> dict:
+    """Extrae y normaliza. Las fuentes de matriz de puntos de la terminal confunden dígitos (8/6, 0/8): si las partes no suman el total del
+    voucher, se relee UNA vez sobre un recorte ampliado del papel (si se puede ubicar) pidiendo mirar de nuevo los dígitos. La relectura solo se acepta si ahora cuadra; si no, queda la primera lectura
+    con su aviso de incoherencia para que la persona corrija mirando el papel."""
+    lectura = normalizar(extraer(proveedor, contenido, mime))
+    if lectura["coherencia"]["cuadra"] is not False:
+        return lectura
+    c = lectura["coherencia"]
+    pista = (f"\nAtención: en una primera lectura crédito+débito+efectivo+prepago sumaron {c['suma_partes_clp']} y «TOTAL VENTAS» dice {c['total_leido_clp']}; "
+             "no cuadran, así que algún dígito se leyó mal (en esta tipografía el 8, el 6 y el 0 se parecen). Vuelve a mirar los dígitos de cada monto "
+             "con mucho cuidado y transcribe exactamente lo impreso.")
+    try:
+        recorte = _recorte_del_papel(proveedor, contenido, mime)
+        segunda = normalizar(extraer(proveedor, recorte or contenido, "image/jpeg" if recorte else mime, pista))
+    except (vision.VisionFallida, vision.VisionNoConfigurada):
+        return lectura
+    if segunda["coherencia"]["cuadra"] is True:
+        segunda["relectura"] = True
+        return segunda
+    return lectura

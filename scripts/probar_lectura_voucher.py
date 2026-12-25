@@ -37,11 +37,10 @@ def main() -> int:
     contenido = ruta.read_bytes()
     print(f"Leyendo {ruta.name} ({len(contenido) / 1024:.0f} KB) con {proveedor.nombre}…")
     try:
-        bruto = lectura_voucher.extraer(proveedor, contenido, mime)
+        lectura = lectura_voucher.leer(proveedor, contenido, mime)
     except (vision.VisionFallida, vision.VisionNoConfigurada) as error:
         print(f"No se pudo leer: {error}")
         return 1
-    lectura = lectura_voucher.normalizar(bruto)
     print(json.dumps(lectura, ensure_ascii=False, indent=2))
     c = lectura["coherencia"]
     print("\nCoherencia del voucher:", "cuadra" if c["cuadra"] else f"NO cuadra (partes {c['suma_partes_clp']} contra total {c['total_leido_clp']})" if c["cuadra"] is False else "sin total para comprobar")

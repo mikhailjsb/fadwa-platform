@@ -273,7 +273,7 @@ class CierreEstructurado(TitularesVenta, Caja):
             resultado["avisos"].append("La lectura automática del voucher no está activa: la foto quedó guardada; anota los montos a mano.")
             return resultado
         try:
-            lectura = lectura_voucher.normalizar(lectura_voucher.extraer(proveedor, contenido, mime))
+            lectura = lectura_voucher.leer(proveedor, contenido, mime)
         except (vision.VisionFallida, vision.VisionNoConfigurada) as error:
             resultado["avisos"].append(f"No pude leer el voucher ({error}). La foto quedó guardada; anota los montos a mano.")
             return resultado
@@ -292,6 +292,9 @@ class CierreEstructurado(TitularesVenta, Caja):
         if lectura["coherencia"]["cuadra"] is False:
             resultado["avisos"].append(f"Ojo: en el voucher las partes suman {_pesos(lectura['coherencia']['suma_partes_clp'])} y el total dice "
                                        f"{_pesos(lectura['coherencia']['total_leido_clp'])}. Revisa la foto: puede ser una lectura errónea o un error del voucher.")
+        if lectura.get("relectura"):
+            resultado["avisos"].append("La primera lectura no cuadraba (las partes no sumaban el total), así que volví a mirar los dígitos y ahora cuadra. "
+                                       "Compara igual los montos con el papel antes de confirmar.")
         resultado.update(leido=True, lectura_id=lectura_id, lectura=lectura, partidas=lectura_voucher.partidas_sugeridas(lectura, self._conceptos(empresa_id)))
         return resultado
 

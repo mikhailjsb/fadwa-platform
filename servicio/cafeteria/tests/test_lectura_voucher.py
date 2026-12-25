@@ -71,7 +71,8 @@ def test_el_voucher_de_la_foto_se_lee_y_se_detecta_su_error_de_20_pesos(n, c, su
     assert sugeridas["tarjeta_credito"] == {"concepto_id": "tarjeta_credito", "monto_clp": 37760, "cantidad": 5}
     assert sugeridas["tarjeta_total_voucher"]["monto_clp"] == 307604 and sugeridas["propina_tarjeta"]["monto_clp"] == 9194
     # La imagen viaja tal cual al proveedor (sin recortes) y se pide solo transcribir.
-    (_, cabeceras, cuerpo), = envios
+    # Como no cuadraba, hubo una relectura (más llamadas); la primera lleva la imagen original.
+    (_, cabeceras, cuerpo) = envios[0]
     assert cabeceras == {"x-goog-api-key": "clave-de-prueba"}
     assert cuerpo["contents"][0]["parts"][1]["inline_data"]["data"] == base64.b64encode(JPG).decode()
     assert "NUNCA inventes" in cuerpo["systemInstruction"]["parts"][0]["text"]
@@ -147,3 +148,61 @@ def test_el_proveedor_compatible_con_openai_tambien_lee(n, c, sucursal):  # noqa
     p = vision.ProveedorOpenAI("k", "modelo-x", "http://127.0.0.1:9", post=post)
     r = n.leer_voucher(actor(c, "u-caja"), EMP, turno, "a.jpg", "image/jpeg", JPG, proveedor=p)
     assert r["leido"] is True and visto[0][0] == "http://127.0.0.1:9/chat/completions" and visto[0][2]["model"] == "modelo-x"
+
+
+def _secuencia(*respuestas, capturas=None):
+    """Proveedor Gemini que contesta en orden (la lectura, luego la caja del papel, luego la relectura)."""
+    cola = list(respuestas)
+
+    def post(url_, cabeceras, cuerpo):
+        if capturas is not None:
+            capturas.append(cuerpo)
+        return {"candidates": [{"content": {"parts": [{"text": json.dumps(cola.pop(0))}]}}]}
+    p = vision.ProveedorGemini("clave-de-prueba", post=post)
+    p.espera_reintento = 0
+    return p
+
+
+def test_si_no_cuadra_se_relee_una_vez_y_solo_se_acepta_si_ahora_cuadra():
+    buena = {**FOTO_23_12, "compras": {**FOTO_23_12["compras"], "credito": _bloque(5, 37780)}}
+    # Sin recorte posible (la caja no viene): la relectura va con la imagen original y la pista de que no cuadró.
+    capturas: list = []
+    lec = lectura_voucher.leer(_secuencia(FOTO_23_12, {"sin": "caja"}, buena, capturas=capturas), JPG, "image/jpeg")
+    assert lec["coherencia"]["cuadra"] is True and lec["relectura"] is True and lec["compras"]["credito"]["monto_clp"] == 37780
+    assert "no cuadran" in capturas[-1]["contents"][0]["parts"][0]["text"] and "307584" in capturas[-1]["contents"][0]["parts"][0]["text"]
+    # Si la relectura sigue sin cuadrar, se conserva la primera lectura (no se acepta lo que no suma) y no se marca como releída.
+    lec = lectura_voucher.leer(_secuencia(FOTO_23_12, {"sin": "caja"}, FOTO_23_12), JPG, "image/jpeg")
+    assert lec["coherencia"]["cuadra"] is False and "relectura" not in lec and lec["compras"]["credito"]["monto_clp"] == 37760
+    # Si cuadra a la primera, no hay segunda llamada.
+    capturas = []
+    lectura_voucher.leer(_secuencia(buena, capturas=capturas), JPG, "image/jpeg")
+    assert len(capturas) == 1
+
+
+def test_el_total_de_anulaciones_se_suma_de_sus_partes_y_no_se_lee_el_total_neto():
+    # Bajo ANULACIONES el voucher imprime un «TOTAL» que es el neto de la jornada (307.604): no es el total de anulaciones.
+    voucher = {**FOTO_23_12, "anulaciones": {**{m: _bloque(0, 0) for m in ("credito", "debito", "efectivo", "prepago")}, "total": _bloque(49, 307604)}}
+    lec = lectura_voucher.normalizar(voucher)
+    assert lec["anulaciones"]["total"] == {"cantidad": 0, "monto_clp": 0}
+    con = lectura_voucher.normalizar({**FOTO_23_12, "anulaciones": {"credito": _bloque(1, 3000), "debito": _bloque(2, 5000)}})
+    assert con["anulaciones"]["total"] == {"cantidad": 3, "monto_clp": 8000}
+    assert lectura_voucher.normalizar({"tipo": "cierre_terminal"})["anulaciones"]["total"] == {"cantidad": None, "monto_clp": None}
+
+
+def test_el_recorte_del_papel_se_amplia_y_la_relectura_lo_usa():
+    import io
+
+    from PIL import Image
+    foto = io.BytesIO()
+    Image.new("RGB", (960, 1280), "white").save(foto, "JPEG")
+    buena = {**FOTO_23_12, "compras": {**FOTO_23_12["compras"], "credito": _bloque(5, 37780)}}
+    capturas: list = []
+    lec = lectura_voucher.leer(_secuencia(FOTO_23_12, {"caja": [330, 486, 903, 1000]}, buena, capturas=capturas), foto.getvalue(), "image/jpeg")
+    assert lec["relectura"] is True
+    enviado = base64.b64decode(capturas[-1]["contents"][0]["parts"][1]["inline_data"]["data"])
+    recorte = Image.open(io.BytesIO(enviado))
+    assert recorte.width > 960 * 0.5 * 2 and recorte.size != (960, 1280), "la relectura recibe solo el papel, ampliado"
+    # Una caja absurda (casi nula o fuera de rango) se ignora y se relee con la foto entera.
+    assert lectura_voucher._recorte_del_papel(_secuencia({"caja": [10, 10, 20, 20]}), foto.getvalue(), "image/jpeg") is None
+    assert lectura_voucher._recorte_del_papel(_secuencia({"caja": [0, 0, 1500, 900]}), foto.getvalue(), "image/jpeg") is None
+    assert lectura_voucher._recorte_del_papel(_secuencia({"caja": [0, 0, 900, 900]}), JPG, "application/pdf") is None
