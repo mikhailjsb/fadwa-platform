@@ -7,6 +7,7 @@ import {
   TIPOS_OBJETO, CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
   ordenarSalonFadwa, siguientePasoCiclo, mesasLibresDestino, mesasConCuenta, resumenCargaGarzon,
   valorCalorMesa, nivelCalorMesa, fichaSocioRapida, etiquetaOperativo, estadoOperativo, textoConfirmarEliminar,
+  compararMesasNatural, claveNumeroMesa,
 } from '../lib/salon.js'
 
 const plano = { ancho_cm: 450, alto_cm: 900 }
@@ -237,6 +238,24 @@ test('la plantilla base no marca choques falsos; kilim y faroles no bloquean mes
   assert.equal(mesasEnChoque([enSalon, enSalon2, enSalon3], PLANTILLA_OFICINA_14.elementos).size, 0)
   // Kilim bajo mesa baja: la alfombra no genera choque; la mesa baja sí es mobiliario duro.
   assert.equal(mesasEnChoque([mesa({ pos_x: 350, pos_y: 90 })], [{ tipo: 'alfombra_kilim', x: 340, y: 80, ancho: 200, alto: 160 }]).size, 0)
+})
+
+test('compararMesasNatural ordena Mesa 1, 2, 10, 22 y deja personalizadas al final', () => {
+  const desorden = [
+    { mesa_id: 'M22', nombre: 'Mesa 22' },
+    { mesa_id: 'TX', nombre: 'Terraza VIP' },
+    { mesa_id: 'M10', nombre: 'Mesa 10' },
+    { mesa_id: 'M1', nombre: 'Mesa 1' },
+    { mesa_id: 'BAR', nombre: 'Barra' },
+    { mesa_id: 'M2', nombre: 'Mesa 2' },
+  ]
+  assert.deepEqual(
+    [...desorden].sort(compararMesasNatural).map((m) => m.nombre),
+    ['Mesa 1', 'Mesa 2', 'Mesa 10', 'Mesa 22', 'Barra', 'Terraza VIP'],
+  )
+  assert.equal(claveNumeroMesa({ mesa_id: 'M10', nombre: 'Mesa 10' }), 10)
+  assert.equal(claveNumeroMesa({ mesa_id: 'M7', nombre: 'Sin número propio' }), 7)
+  assert.equal(claveNumeroMesa({ mesa_id: 'BAR', nombre: 'Barra' }), null)
 })
 
 test('ordenar salón Fadwa ubica mesas reales sin colisiones y conserva id/nombre', () => {

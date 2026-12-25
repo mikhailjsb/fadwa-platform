@@ -1,0 +1,229 @@
+"""Orden numérico natural de mesas y tope acumulado seguro por diseño (MAX_MESAS_POR_SUCURSAL)."""
+from __future__ import annotations
+
+import os
+import uuid
+from urllib.parse import urlsplit, urlunsplit
+
+import psycopg
+import pytest
+
+from servicio.cafeteria.mesas_constantes import MAX_MESAS_POR_SUCURSAL
+
+URL_SERVIDOR = os.environ.get("DATABASE_URL_TEST")
+pytestmark = [
+    pytest.mark.postgres,
+    pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)"),
+]
+
+EMP = "EMP-FADWA-MESAS-ORDEN"
+CLAVE = "clave-de-prueba-larga-2"
+S = "/cafeteria/sucursales/A/salon"
+
+
+def _url(nombre):
+    p = urlsplit(URL_SERVIDOR)
+    return urlunsplit((p.scheme, p.netloc, "/" + nombre, "", ""))
+
+
+@pytest.fixture(scope="module")
+def clientes():
+    from fastapi.testclient import TestClient
+
+    from servicio import seguridad
+    from servicio.aplicacion import crear_app
+    from servicio.configuracion import cargar_desde_entorno
+    from servicio.core.permisos import cargar_actor
+    from servicio.cafeteria.operacion import Nucleo
+
+    nombre = f"fadwa_mesas_orden_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
+    claves = ("DATABASE_URL", "ADMIN_USUARIO", "ADMIN_CLAVE", "EMPRESA_ID", "EMPRESA_NOMBRE", "EMPRESA_ES_SINTETICA")
+    previo = {k: os.environ.get(k) for k in claves}
+    os.environ.update(
+        DATABASE_URL=_url(nombre),
+        ADMIN_USUARIO="admin",
+        ADMIN_CLAVE="clave-de-prueba-larga-1",
+        EMPRESA_ID=EMP,
+        EMPRESA_NOMBRE="Fadwa mesas orden",
+        EMPRESA_ES_SINTETICA="1",
+    )
+    try:
+        app = crear_app(configuracion=cargar_desde_entorno())
+        TestClient(app).get("/salud")
+        with psycopg.connect(_url(nombre), autocommit=True) as c:
+            c.execute(
+                "INSERT INTO empresas VALUES (%s, '76000029-7', 'Herencia SpA (sintética)') ON CONFLICT DO NOTHING",
+                (EMP,),
+            )
+            c.execute(
+                "INSERT INTO unidades_negocio VALUES (%s, 'CAFETERIA', 'Cafetería Fadwa') ON CONFLICT DO NOTHING",
+                (EMP,),
+            )
+            c.execute(
+                "INSERT INTO sucursales (empresa_id, id, unidad_id, nombre, pos_habilitado) VALUES "
+                "(%s, 'A', 'CAFETERIA', 'Local A', true) ON CONFLICT DO NOTHING",
+                (EMP,),
+            )
+            c.execute("INSERT INTO insumos VALUES (%s, 'cafe', 'Café', 'g', 30)", (EMP,))
+            ids = {}
+            for usuario, sucursal, rol in (("cajera-a", "A", "caja"), ("gerente", None, "gerencia")):
+                ids[usuario] = seguridad.crear_usuario(c, EMP, usuario, "caja", CLAVE)
+                c.execute(
+                    "INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES (%s, %s, %s, %s)",
+                    (ids[usuario], EMP, sucursal, rol),
+                )
+            Nucleo(c).publicar_producto(
+                cargar_actor(c, ids["gerente"]), EMP, "cafe", "Café", 4000, "barra", {"cafe": 18}, ["A"],
+            )
+        sesiones = {"url": _url(nombre), "ids": ids}
+        for usuario in ("cajera-a", "gerente"):
+            cliente = TestClient(app)
+            r = cliente.post("/sesion", json={"usuario": usuario, "clave": CLAVE})
+            assert r.status_code == 200, r.text
+            sesiones[usuario] = cliente
+        with psycopg.connect(_url(nombre), autocommit=True) as c:
+            c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (ids["gerente"],))
+        yield sesiones
+    finally:
+        for k, v in previo.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def _llenar_hasta(clientes, total: int) -> int:
+    """Deja exactamente `total` mesas en sucursal A (borra el resto). Devuelve el total."""
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        for i in range(1, total + 1):
+            c.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) VALUES (%s, 'A', %s, %s)",
+                (EMP, f"M{i}", f"Mesa {i}"),
+            )
+        return c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
+        ).fetchone()[0]
+
+
+def _plano(gerente):
+    r = gerente.put(f"{S}/plano", json={"ancho_cm": 2000, "alto_cm": 2000})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.rf("RF-050")
+def test_orden_numerico_natural_de_mesas(clientes):
+    """Mesa 1, 2, 10, 22 en ese orden (no lexicográfico 1, 10, 2, 22)."""
+    gerente, caja = clientes["gerente"], clientes["cajera-a"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        for mid, nom in (("M22", "Mesa 22"), ("M10", "Mesa 10"), ("M2", "Mesa 2"), ("M1", "Mesa 1")):
+            c.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) VALUES (%s, 'A', %s, %s)",
+                (EMP, mid, nom),
+            )
+    salon = gerente.get(S)
+    assert salon.status_code == 200, salon.text
+    nombres = [m["nombre"] for m in salon.json()["mesas"]]
+    assert nombres == ["Mesa 1", "Mesa 2", "Mesa 10", "Mesa 22"]
+    caja_lista = caja.get("/cafeteria/sucursales/A/mesas")
+    assert caja_lista.status_code == 200, caja_lista.text
+    assert [m["nombre"] for m in caja_lista.json()] == ["Mesa 1", "Mesa 2", "Mesa 10", "Mesa 22"]
+
+
+@pytest.mark.rf("RF-050")
+def test_tope_rechaza_agregar_mesa_con_409(clientes):
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    assert _llenar_hasta(clientes, MAX_MESAS_POR_SUCURSAL) == MAX_MESAS_POR_SUCURSAL
+    r = gerente.post(f"{S}/mesas", json={"pos_x": 100, "pos_y": 100})
+    assert r.status_code == 409, r.text
+    assert "máximo" in r.json()["detail"].lower() or "maximo" in r.json()["detail"].lower()
+    assert "No se agregó ninguna" in r.json()["detail"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
+        ).fetchone()[0] == MAX_MESAS_POR_SUCURSAL
+
+
+@pytest.mark.rf("RF-050")
+def test_tope_rechaza_lote_con_409(clientes):
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    assert _llenar_hasta(clientes, MAX_MESAS_POR_SUCURSAL - 1) == MAX_MESAS_POR_SUCURSAL - 1
+    r = gerente.post(
+        f"{S}/mesas/lote",
+        json={"mesas": [{"pos_x": 100, "pos_y": 100}, {"pos_x": 200, "pos_y": 100}]},
+    )
+    assert r.status_code == 409, r.text
+    assert "No se agregó ninguna" in r.json()["detail"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
+        ).fetchone()[0] == MAX_MESAS_POR_SUCURSAL - 1
+
+
+@pytest.mark.rf("RF-050")
+def test_tope_rechaza_fusionar_con_409(clientes):
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    assert _llenar_hasta(clientes, MAX_MESAS_POR_SUCURSAL) == MAX_MESAS_POR_SUCURSAL
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE mesas SET pos_x = 100, pos_y = 100, ancho_cm = 80, alto_cm = 80, activa = true "
+            "WHERE empresa_id = %s AND sucursal_id = 'A' AND id IN ('M1', 'M2')",
+            (EMP,),
+        )
+    r = gerente.post(f"{S}/mesas/fusionar", json={"mesa_ids": ["M1", "M2"]})
+    assert r.status_code == 409, r.text
+    assert "No se agregó ninguna" in r.json()["detail"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
+        ).fetchone()[0] == MAX_MESAS_POR_SUCURSAL
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND cardinality(fusion_de) > 0",
+            (EMP,),
+        ).fetchone()[0] == 0
+
+
+@pytest.mark.rf("RF-050")
+def test_tope_rechaza_asegurar_con_409(clientes):
+    gerente = clientes["gerente"]
+    # 100 mesas con ids que no son M1..M100 → asegurar intentaría crear M1..Mn y superar el tope
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        for i in range(1, MAX_MESAS_POR_SUCURSAL + 1):
+            c.execute(
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) VALUES (%s, 'A', %s, %s)",
+                (EMP, f"X{i}", f"Extra {i}"),
+            )
+    r = gerente.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 3})
+    assert r.status_code == 409, r.text
+    assert "No se agregó ninguna" in r.json()["detail"]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
+        ).fetchone()[0] == MAX_MESAS_POR_SUCURSAL
+        assert c.execute(
+            "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND id LIKE 'M%%'",
+            (EMP,),
+        ).fetchone()[0] == 0
+
+
+@pytest.mark.rf("RF-050")
+def test_sin_configurar_estructura_responde_403(clientes):
+    caja = clientes["cajera-a"]
+    _plano(clientes["gerente"])
+    _llenar_hasta(clientes, 2)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute(
+            "UPDATE mesas SET pos_x = 100, pos_y = 100, ancho_cm = 80, alto_cm = 80, activa = true "
+            "WHERE empresa_id = %s AND sucursal_id = 'A' AND id IN ('M1', 'M2')",
+            (EMP,),
+        )
+    assert caja.post(f"{S}/mesas", json={"pos_x": 50, "pos_y": 50}).status_code == 403
+    assert caja.post(f"{S}/mesas/lote", json={"mesas": [{"pos_x": 50, "pos_y": 50}]}).status_code == 403
+    assert caja.post(f"{S}/mesas/fusionar", json={"mesa_ids": ["M1", "M2"]}).status_code == 403
+    assert caja.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 3}).status_code == 403

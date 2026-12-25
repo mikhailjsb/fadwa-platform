@@ -6,7 +6,7 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, ESTADOS_MANUALES_CUENTA, FORMAS, MEDIDA_OBJETO, MODOS_PLANO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
+  cambios, colorAmbiente, compararMesasNatural, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
   lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, numerarMesas, ordenarSalonFadwa, quitarElemento, textoConfirmarEliminar,
   resumenCargaGarzon, siguientePasoCiclo, textoMinutos,
 } from '../../lib/salon.js'
@@ -324,7 +324,9 @@ export default function Salon() {
 
   const enChoque = mesasEnChoque(mesas, elementos)
   const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const fuera = mesas.filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined) && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
+  const fuera = mesas
+    .filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined) && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
+    .sort(compararMesasNatural)
   const fijo = selFijo !== null ? elementos[selFijo] : null
   const zonas = elementos.filter((e) => esZona(e.tipo))
 

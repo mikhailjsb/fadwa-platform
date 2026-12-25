@@ -5,7 +5,7 @@ import { api, ApiCaida } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
+  cambios, colorAmbiente, compararMesasNatural, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
   lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
@@ -69,8 +69,10 @@ export default function AmpliarPlano({
   const union = elegidas.length >= 2 ? cuadroUnion(elegidas) : null
   const enChoque = mesasEnChoque(mesas, elementos)
   const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const fuera = mesas.filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined)
-    && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
+  const fuera = mesas
+    .filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined)
+      && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
+    .sort(compararMesasNatural)
 
   const cambiar = (id, parche) => setMesas((ms) => ms.map((m) => (m.mesa_id === id ? { ...m, ...parche } : m)))
   const tocar = (id, junta) => {
