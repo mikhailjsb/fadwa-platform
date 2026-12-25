@@ -15,6 +15,15 @@ test('Permissions-Policy del front permite cámara propia y deniega el resto', a
   assert.equal(pp.value, 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()')
 })
 
+test('Referrer-Policy permite origen en peticiones cross-origin (tiles OSM/Carto)', async () => {
+  const archivo = pathToFileURL(path.resolve('next.config.mjs')).href
+  const conf = (await import(archivo)).default
+  const rutas = await conf.headers()
+  const globales = rutas.find((r) => r.source === '/(.*)')
+  const rp = globales.headers.find((h) => h.key === 'Referrer-Policy')
+  assert.equal(rp.value, 'strict-origin-when-cross-origin')
+})
+
 test('el front no emite X-Powered-By (poweredByHeader desactivado)', async () => {
   const archivo = pathToFileURL(path.resolve('next.config.mjs')).href
   const conf = (await import(archivo)).default

@@ -1539,9 +1539,18 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .ci-pin-osm {
   background: transparent; border: 3px dashed #b69143; box-shadow: none;
 }
+.ci-pin-mon {
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(48, 40, 28, .28);
+}
 .ci-li-osm-pin {
   background: transparent !important; border: 2px dashed #b69143; box-sizing: border-box;
 }
+.ci-li-txt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1;
+}
+.ci-li-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ci-li-badge { font-size: 10px; padding: 1px 6px; font-weight: 600; }
 .ci-paginacion {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: .5rem 1rem; margin-top: .75rem;

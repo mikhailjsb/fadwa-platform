@@ -8,7 +8,8 @@ const seguridad = [
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'Referrer-Policy', value: 'no-referrer' },
+  // strict-origin-when-cross-origin: los tiles OSM/Carto exigen Referer; no-referrer provoca 403.
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // camera=(self): retiro por cámara QR en /caja (ADR-0024). El resto sigue denegado.
   { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
@@ -21,7 +22,7 @@ if (esProduccion) {
   seguridad.push({ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' })
   seguridad.push({
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'",
+    value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://*.basemaps.cartocdn.com; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'",
   })
 }
 
