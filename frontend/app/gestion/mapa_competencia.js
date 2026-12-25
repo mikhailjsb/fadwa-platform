@@ -128,15 +128,27 @@ export function MapaCompetenciaLeaflet({
         try { map.invalidateSize(true) } catch { /* noop */ }
       }, 120)
 
-      const capa = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19,
+      // CartoDB Voyager: limpio, acorde al diseño Fadwa; no bloquea con 403 por Referer.
+      const capa = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '© OpenStreetMap · © CARTO',
+        subdomains: 'abcd',
+        maxZoom: 20,
       })
       capa.on('tileerror', () => {
         erroresTiles += 1
-        if (erroresTiles >= 12) {
-          setAvisoTiles(true)
-          onTilesFallo?.()
+        if (erroresTiles >= 8 && layerRef.current === capa) {
+          // Fallback OSM (con Referrer-Policy correcta ya no debería 403).
+          try { map.removeLayer(capa) } catch { /* noop */ }
+          const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap',
+            maxZoom: 19,
+          })
+          osm.on('tileerror', () => {
+            setAvisoTiles(true)
+            onTilesFallo?.()
+          })
+          osm.addTo(map)
+          layerRef.current = osm
         }
       })
       capa.addTo(map)
@@ -178,11 +190,16 @@ export function MapaCompetenciaLeaflet({
     if (!activo) return undefined
     const map = mapRef.current
     if (!map) return undefined
-    const t = window.setTimeout(() => {
+    const invalidar = () => {
       try { map.invalidateSize(true) } catch { /* noop */ }
-    }, 80)
-    return () => window.clearTimeout(t)
-  }, [activo, mapaListo])
+    }
+    const t1 = window.setTimeout(invalidar, 80)
+    const t2 = window.setTimeout(invalidar, 320)
+    return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+    }
+  }, [activo, mapaListo, radioMax])
 
   useEffect(() => {
     const map = mapRef.current
@@ -257,7 +274,10 @@ export function MapaCompetenciaLeaflet({
       const vivosHallazgo = new Set()
       hallazgos.forEach((d) => {
         vivosHallazgo.add(d._pinId)
-        const html = '<div class="ci-pin ci-pin-osm" aria-hidden="true"></div>'
+        const monitoreado = d.estado_mapa === 'monitoreado' || d.ya_registrado
+        const html = monitoreado
+          ? `<div class="ci-pin ci-pin-mon" style="background:${colorPin(d.semaforo)}" aria-hidden="true"></div>`
+          : '<div class="ci-pin ci-pin-osm" aria-hidden="true"></div>'
         const icon = L.divIcon({
           className: 'ci-pin-wrap',
           html,
@@ -276,8 +296,9 @@ export function MapaCompetenciaLeaflet({
         }
         const dist = d.distancia_m != null
           ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
-          : 'hallazgo OSM'
-        m.bindTooltip(`${d.nombre} · ${dist} · pendiente`, { direction: 'top', opacity: 0.95 })
+          : 'OSM'
+        const estado = monitoreado ? 'Monitoreado' : 'Hallazgo OSM'
+        m.bindTooltip(`${d.nombre} · ${dist} · ${estado}`, { direction: 'top', opacity: 0.95 })
       })
       for (const [id, m] of [...hallazgosRef.current.entries()]) {
         if (!vivosHallazgo.has(id)) {
@@ -334,7 +355,7 @@ export function MapaCompetenciaLeaflet({
             </button>
           )}
           <div className="ci-mapa-lista">
-            {visibles.length === 0 && (
+            {visibles.length === 0 && hallazgos.length === 0 && (
               <p className="chico">No hay competidores geolocalizados en este radio.</p>
             )}
             {visibles.map((c) => {
@@ -347,7 +368,10 @@ export function MapaCompetenciaLeaflet({
                   onClick={() => onSeleccionar?.(c.competidor_id)}
                 >
                   <i style={{ background: colorPin(c.semaforo) }} aria-hidden="true" />
-                  <b>{c.nombre}</b>
+                  <span className="ci-li-txt">
+                    <b>{c.nombre}</b>
+                    <span className="ci-badge ci-b-up ci-li-badge">Monitoreado</span>
+                  </span>
                   <em>
                     {c.distancia_m != null
                       ? `${Number(c.distancia_m).toLocaleString('es-CL')} m`
@@ -356,22 +380,32 @@ export function MapaCompetenciaLeaflet({
                 </button>
               )
             })}
-            {hallazgos.map((d) => (
-              <button
-                key={`osm-${d._pinId}`}
-                type="button"
-                className="ci-li ci-li-osm"
-                onClick={() => onSeleccionar?.(d.competidor_id || d._pinId)}
-              >
-                <i className="ci-li-osm-pin" aria-hidden="true" />
-                <b>{d.nombre}</b>
-                <em>
-                  {d.distancia_m != null
-                    ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
-                    : 'OSM'}
-                </em>
-              </button>
-            ))}
+            {hallazgos.map((d) => {
+              const monitoreado = d.estado_mapa === 'monitoreado' || d.ya_registrado
+              return (
+                <button
+                  key={`osm-${d._pinId}`}
+                  type="button"
+                  className={`ci-li${monitoreado ? '' : ' ci-li-osm'}`}
+                  onClick={() => onSeleccionar?.(d.competidor_id || d._pinId)}
+                >
+                  {monitoreado
+                    ? <i style={{ background: colorPin(d.semaforo) }} aria-hidden="true" />
+                    : <i className="ci-li-osm-pin" aria-hidden="true" />}
+                  <span className="ci-li-txt">
+                    <b>{d.nombre}</b>
+                    <span className={`ci-badge ${monitoreado ? 'ci-b-up' : 'ci-b-flat'} ci-li-badge`}>
+                      {monitoreado ? 'Monitoreado' : 'Hallazgo OSM'}
+                    </span>
+                  </span>
+                  <em>
+                    {d.distancia_m != null
+                      ? `${Number(d.distancia_m).toLocaleString('es-CL')} m`
+                      : 'OSM'}
+                  </em>
+                </button>
+              )
+            })}
           </div>
         </div>
 

@@ -518,6 +518,14 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     }
   }
 
+  async function refrescarGeo() {
+    const s = encodeURIComponent(sucursal)
+    const radioQ = radioM ? `&radio_m=${encodeURIComponent(radioM)}` : ''
+    const g = await api(`${BASE}/radar/geo?sucursal_id=${s}${radioQ}`).catch(() => null)
+    if (g && g.estado === 200) setGeo(g.datos)
+    return g
+  }
+
   async function descubrirRadio() {
     setOcupado(true)
     setResultado('')
@@ -525,14 +533,32 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       const r = await api(`${BASE}/osint/descubrir-radio`, {
         metodo: 'POST',
         cuerpo: { sucursal_id: sucursal, radio_m: radioM },
-      })
+      }).catch(() => null)
+      if (!r) {
+        setResultado('No hay conexión con el sistema.')
+        return
+      }
       if (r.estado === 200) {
         setDescubiertos(r.datos)
+        const nYa = (r.datos.ya_en_panel || []).length
+        const nNuevos = (r.datos.nuevos || []).length
+        const nGuardados = (r.datos.agregados || []).filter((a) => a.guardado).length
+        const nEnRadio = (r.datos.en_radio || []).length
+        const nCoords = r.datos.coords_actualizadas || 0
         setResultado(r.datos.error
           ? r.datos.error
-          : `OpenStreetMap: ${r.datos.encontrados} negocios en ${r.datos.radio_m} m (${(r.datos.nuevos || []).length} nuevos).`)
-        await cargar()
-      } else setResultado(mensajeError(r.estado, r.datos))
+          : `OpenStreetMap: ${r.datos.encontrados} negocios en ${r.datos.radio_m} m `
+            + `(${nEnRadio} en mapa · ${nYa} monitoreados · ${nGuardados || nNuevos} nuevos`
+            + (nCoords ? ` · ${nCoords} coords completadas` : '') + ').')
+        // Liberar el botón antes del refresco completo: cargar() puede tardar y no debe dejar «Buscando…».
+        setOcupado(false)
+        await refrescarGeo().catch(() => null)
+        cargar().catch(() => null)
+        return
+      }
+      setResultado(mensajeError(r.estado, r.datos))
+    } catch {
+      setResultado('No hay conexión con el sistema.')
     } finally {
       setOcupado(false)
     }
@@ -548,12 +574,41 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
           direccion: n.direccion || null, osm_id: n.osm_id || null,
           sitio_web: n.sitio_web || null, zona: 'Chillán',
         },
-      })
-      setResultado(r.estado === 200 ? `${n.nombre} quedó en el panel.` : mensajeError(r.estado, r.datos))
-      if (r.estado === 200) {
-        setDescubiertos((d) => d ? { ...d, nuevos: (d.nuevos || []).filter((x) => x.osm_id !== n.osm_id && x.nombre !== n.nombre) } : d)
-        await cargar()
+      }).catch(() => null)
+      if (!r) {
+        setResultado('No hay conexión con el sistema.')
+        return
       }
+      setResultado(r.estado === 200 ? `${n.nombre} quedó monitoreado en el panel.` : mensajeError(r.estado, r.datos))
+      if (r.estado === 200) {
+        const monitoreado = {
+          ...n,
+          competidor_id: r.datos?.competidor_id || n.competidor_id,
+          ya_registrado: true,
+          guardado: true,
+          estado_mapa: 'monitoreado',
+        }
+        setDescubiertos((d) => {
+          if (!d) return d
+          const mismo = (x) => (n.osm_id && x.osm_id === n.osm_id) || x.nombre === n.nombre
+          return {
+            ...d,
+            nuevos: (d.nuevos || []).filter((x) => !mismo(x)),
+            ya_en_panel: [...(d.ya_en_panel || []).filter((x) => !mismo(x)), monitoreado],
+            agregados: [...(d.agregados || []).filter((x) => !mismo(x)), monitoreado],
+            en_radio: [
+              ...(d.en_radio || []).filter((x) => !mismo(x)),
+              { ...monitoreado, semaforo: 'sin_dato' },
+            ],
+          }
+        })
+        setOcupado(false)
+        await refrescarGeo().catch(() => null)
+        cargar().catch(() => null)
+        return
+      }
+    } catch {
+      setResultado('No hay conexión con el sistema.')
     } finally {
       setOcupado(false)
     }
@@ -1079,17 +1134,29 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     [fuentes, paginaFuentes],
   )
   const descubrimientosMapa = useMemo(() => {
+    const idsGeo = new Set((geo?.competidores || []).map((c) => c.competidor_id).filter(Boolean))
     const vistos = new Set()
     const out = []
-    for (const n of [...(descubiertos?.nuevos || []), ...(descubiertos?.agregados || [])]) {
+    const fuentes = [
+      ...(descubiertos?.en_radio || []),
+      ...(descubiertos?.ya_en_panel || []),
+      ...(descubiertos?.agregados || []),
+      ...(descubiertos?.nuevos || []),
+    ]
+    for (const n of fuentes) {
       const id = n.competidor_id || n.osm_id || n.nombre
       if (!id || vistos.has(id)) continue
       if (n.latitud == null || n.longitud == null) continue
+      // Si ya está en el radar geo, el pin monitoreado lo pinta geo.competidores.
+      if (n.competidor_id && idsGeo.has(n.competidor_id)) continue
       vistos.add(id)
-      out.push(n)
+      out.push({
+        ...n,
+        estado_mapa: n.estado_mapa || (n.ya_registrado || n.guardado ? 'monitoreado' : 'hallazgo'),
+      })
     }
     return out
-  }, [descubiertos])
+  }, [descubiertos, geo])
   const competidoresMatriz = matriz?.competidores || []
   const radios = geo?.radios_disponibles_m || RADIOS_M
   const precioNum = Number(precioAplicar)
@@ -1580,15 +1647,68 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <div className="ci-card" data-testid="descubiertos-osm" style={{ marginTop: 16 }}>
               <h3>Hallazgos de OpenStreetMap</h3>
               <p className="ci-hint">{descubiertos.nota}</p>
-              {(descubiertos.nuevos || []).length === 0 && <p className="chico">No hay negocios nuevos en este radio.</p>}
-              <ul className="lista">{(descubiertos.nuevos || []).map((n) => (
-                <li key={n.osm_id || n.nombre}>
-                  <span>{n.nombre}<br /><span className="chico">{n.direccion || 'Sin dirección'} · {textoDistanciaCompetidor(n)}</span></span>
-                  {puedeGestionar && (
-                    <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => agregarDescubierto(n)}>Agregar</button>
-                  )}
-                </li>
-              ))}</ul>
+              {(descubiertos.en_radio || []).length === 0
+                && (descubiertos.ya_en_panel || []).length === 0
+                && (descubiertos.nuevos || []).length === 0 && (
+                <p className="chico">No hay negocios con coordenadas en este radio.</p>
+              )}
+              {(descubiertos.ya_en_panel || []).length > 0 && (
+                <>
+                  <h4 style={{ margin: '12px 0 6px', fontSize: '0.95rem' }}>Ya monitoreados en este radio</h4>
+                  <ul className="lista">
+                    {(descubiertos.ya_en_panel || []).map((n) => (
+                      <li key={`ya-${n.competidor_id || n.osm_id || n.nombre}`}>
+                        <span>
+                          {n.nombre}
+                          {' '}
+                          <span className="ci-badge ci-b-up">Monitoreado</span>
+                          <br />
+                          <span className="chico">{n.direccion || 'Sin dirección'} · {textoDistanciaCompetidor(n)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {((descubiertos.nuevos || []).length > 0 || (descubiertos.agregados || []).some((a) => a.guardado)) && (
+                <>
+                  <h4 style={{ margin: '12px 0 6px', fontSize: '0.95rem' }}>Nuevos / por monitorear</h4>
+                  <ul className="lista">
+                    {[
+                      ...(descubiertos.agregados || []).filter((a) => a.guardado),
+                      ...(descubiertos.nuevos || []),
+                    ].map((n) => {
+                      const id = n.competidor_id || n.osm_id || n.nombre
+                      const monitoreado = n.guardado || n.estado_mapa === 'monitoreado'
+                      return (
+                        <li key={`nuevo-${id}`}>
+                          <span>
+                            {n.nombre}
+                            {' '}
+                            <span className={`ci-badge ${monitoreado ? 'ci-b-up' : 'ci-b-flat'}`}>
+                              {monitoreado ? 'Monitoreado' : 'Hallazgo OSM'}
+                            </span>
+                            <br />
+                            <span className="chico">{n.direccion || 'Sin dirección'} · {textoDistanciaCompetidor(n)}</span>
+                          </span>
+                          {puedeGestionar && !monitoreado && (
+                            <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => agregarDescubierto(n)}>
+                              Monitorear
+                            </button>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
+              )}
+              {(descubiertos.ya_en_panel || []).length > 0
+                && (descubiertos.nuevos || []).length === 0
+                && !(descubiertos.agregados || []).some((a) => a.guardado) && (
+                <p className="chico" style={{ marginTop: 8 }}>
+                  No hay negocios nuevos: los {(descubiertos.ya_en_panel || []).length} del radio ya están en el panel.
+                </p>
+              )}
             </div>
           )}
 
