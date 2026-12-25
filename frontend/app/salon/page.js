@@ -59,6 +59,8 @@ export default function Salon() {
   const [trasladoDestino, setTrasladoDestino] = useState('')
   const [unirCuentas, setUnirCuentas] = useState(false)
   const [unirDestino, setUnirDestino] = useState('')
+  const [pestanaInspector, setPestanaInspector] = useState('mobiliario')
+  const [filtroMobiliario, setFiltroMobiliario] = useState('tradicion')
   const puedeEditar = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeOperar = !!ambito && ['caja', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
   const puedeVerInteligencia = !!ambito && ['administracion', 'gerencia', 'finanzas'].some((r) => ambito.roles.includes(r))
@@ -531,10 +533,17 @@ export default function Salon() {
     setSelFijo(null)
   }
 
+  const categoriasMobiliario = filtroMobiliario === 'tradicion'
+    ? ['tradicion']
+    : filtroMobiliario === 'zonas'
+      ? ['espacios']
+      : ['operacion', 'arquitectura']
+  const sinUbicar = fuera.filter((m) => !m.cuenta_id)
+
   return (
     <>
       <Barra titulo="Salón" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
-      <main className="pagina">
+      <main className="pagina pagina-salon">
         <h1 className="titulo-pantalla">Salón</h1>
         {(errorAmbito) && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {aviso && <div className={`aviso ${aviso.tipo === 'error' ? 'error' : ''}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
@@ -693,7 +702,7 @@ export default function Salon() {
                   {unirCuentas && <p className="chico">Toca dos o más mesas con cuenta y elige dónde queda el cobro.</p>}
                 </section>
               )}
-              <section className="panel" data-testid="panel-mesa">
+              <section className={`panel${(elegida || elegidas.length > 1 || (editar && fijo && detalleAbierto)) ? ' salon-panel-mesa-compacto' : ''}`} data-testid="panel-mesa">
                 <h3>{elegida ? elegida.nombre : elegidas.length > 1 ? `${elegidas.length} mesas elegidas` : 'Mesa'}</h3>
                 {!elegida && elegidas.length < 2 && !fijo && <p className="chico">{editar ? 'Toca una mesa, ambiente u objeto del plano. Aparecerán el lápiz y el basurero.' : (unirCuentas ? 'Toca las mesas cuyas cuentas quieres unir.' : 'Toca una mesa para ver su estado.')}</p>}
                 {editar && elegidas.length > 1 && (
@@ -1146,7 +1155,7 @@ export default function Salon() {
               </section>
 
               {editar && fijo && detalleAbierto && (
-                <section className="panel salon-editor" data-testid="panel-fijo">
+                <section className="panel salon-editor salon-panel-mesa-compacto" data-testid="panel-fijo">
                   <h3>{esZona(fijo.tipo) ? 'Ambiente' : 'Objeto'}: {fijo.nombre}</h3>
                   <label>Nombre<input value={fijo.nombre} maxLength={60} onChange={(e) => cambiarFijo(selFijo, { nombre: e.target.value })} /></label>
                   <div className="colores-ambiente" role="group" aria-label="Color">
@@ -1184,71 +1193,177 @@ export default function Salon() {
                 </section>
               )}
 
-              {editar && (
-                <section className="panel" data-testid="panel-agregar">
-                  <h3>Agregar</h3>
-                  <p className="chico">Mesas, zonas, tradición y cultura, operación y arquitectura 2D.</p>
-                  <GaleriaAgregar onElegir={agregarDesdeGaleria} disabled={ocupado} />
-                  <label className="casilla"><input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} /> Arrastrar ambientes y objetos</label>
-                </section>
-              )}
-
-              {editar && (
-                <section className="panel" data-testid="panel-local">
-                  <h3>Local</h3>
-                  <div className="fila">
-                    <label>Ancho (m)<input type="number" min={2} max={50} step={0.5} value={medidas.ancho_cm / 100} onChange={(e) => setMedidas({ ...medidas, ancho_cm: Math.round(Math.min(Math.max(Number(e.target.value) || 2, 2), 50) * 100) })} /></label>
-                    <label>Largo (m)<input type="number" min={2} max={50} step={0.5} value={medidas.alto_cm / 100} onChange={(e) => setMedidas({ ...medidas, alto_cm: Math.round(Math.min(Math.max(Number(e.target.value) || 2, 2), 50) * 100) })} /></label>
+              {editar ? (
+                <section className="panel salon-inspector" data-testid="salon-inspector">
+                  <div className="salon-inspector-pestanas" role="tablist" aria-label="Herramientas del salón">
+                    <button type="button" role="tab" aria-selected={pestanaInspector === 'mobiliario'}
+                      className={pestanaInspector === 'mobiliario' ? 'activo' : ''}
+                      data-testid="pestana-mobiliario"
+                      onClick={() => setPestanaInspector('mobiliario')}>Mobiliario</button>
+                    <button type="button" role="tab" aria-selected={pestanaInspector === 'mesas'}
+                      className={pestanaInspector === 'mesas' ? 'activo' : ''}
+                      data-testid="pestana-mesas"
+                      onClick={() => setPestanaInspector('mesas')}>
+                      Mesas
+                      {fuera.length > 0 && <span className="salon-badge" aria-label={`${fuera.length} sin ubicar`}>{fuera.length}</span>}
+                    </button>
+                    <button type="button" role="tab" aria-selected={pestanaInspector === 'local'}
+                      className={pestanaInspector === 'local' ? 'activo' : ''}
+                      data-testid="pestana-local"
+                      onClick={() => setPestanaInspector('local')}>Local</button>
                   </div>
-                  <div className="fila">
-                    <label>Agregar varias mesas<input type="number" min={1} max={20} value={cuantas} onChange={(e) => setCuantas(e.target.value)} /></label>
-                    <button onClick={agregarVarias} disabled={ocupado || !datos.plano} data-testid="agregar-varias">Agregar {Math.min(Math.max(Number(cuantas) || 1, 1), 20)}</button>
-                  </div>
-                  <label className="casilla"><input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} data-testid="elegir-varias" /> Elegir varias mesas al tocar (para juntarlas)</label>
-                  <button type="button" className="primario" onClick={() => ordenarSalon(PLANTILLA_OFICINA_14)} data-testid="ordenar-salon-fadwa">Ordenar salón Fadwa</button>
-                  <button type="button" onClick={() => usarPlantilla(PLANTILLA_OFICINA_14)} data-testid="cargar-oficina-14">Cargar plano Oficina 14 (solo mobiliario)</button>
-                  <button type="button" onClick={() => usarPlantilla(PLANTILLA_EXPANSION)} data-testid="cargar-expansion">Proyección expansión (Of. 13 + 14 / Patio)</button>
-                  <p className="chico">«Ordenar salón Fadwa» coloca zonas, tradición, barra y las mesas reales sin perder sus nombres. La expansión proyecta patio con toldos y quitasoles.</p>
-                </section>
-              )}
 
-              {fuera.length > 0 && (
-                <section className="panel" data-testid="mesas-sin-ubicar">
-                  <h3>Mesas sin ubicar</h3>
-                  <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano. Si una la creaste por error, elimínala.</p>
-                  {editar && fuera.length > 1 && <button type="button" className="peligro" onClick={() => eliminarMesas(fuera.filter((m) => !m.cuenta_id))} disabled={ocupado} data-testid="eliminar-todas-sin-ubicar">Eliminar las {fuera.filter((m) => !m.cuenta_id).length} sin ubicar</button>}
-                  <ul className="lista">
-                    {fuera.map((m) => (
-                      <li key={m.mesa_id}><span>{m.nombre}</span>
-                        {editar && <button onClick={() => { const p = lugarLibre(puestas, elementos, plano, m.ancho_cm, m.alto_cm); cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y }); setSel(m.mesa_id) }}>Poner en el salón</button>}
-                        {editar && <button type="button" className="peligro" onClick={() => eliminarMesas([m])} disabled={ocupado || !!m.cuenta_id} data-testid={`eliminar-sin-ubicar-${m.mesa_id}`}>Eliminar</button>}
-                      </li>))}
-                  </ul>
-                </section>
-              )}
+                  <div className="salon-inspector-cuerpo" role="tabpanel">
+                    {pestanaInspector === 'mobiliario' && (
+                      <div data-testid="panel-agregar">
+                        <label className="casilla">
+                          <input type="checkbox" checked={moverFijos} onChange={(e) => setMoverFijos(e.target.checked)} />
+                          Arrastrar ambientes y objetos
+                        </label>
+                        <div className="salon-subfiltros" role="group" aria-label="Tipo de mobiliario" data-testid="filtro-mobiliario">
+                          <button type="button" className={filtroMobiliario === 'tradicion' ? 'activo' : ''}
+                            onClick={() => setFiltroMobiliario('tradicion')}>Tradición</button>
+                          <button type="button" className={filtroMobiliario === 'operacion' ? 'activo' : ''}
+                            onClick={() => setFiltroMobiliario('operacion')}>Operación</button>
+                          <button type="button" className={filtroMobiliario === 'zonas' ? 'activo' : ''}
+                            onClick={() => setFiltroMobiliario('zonas')}>Zonas</button>
+                        </div>
+                        <GaleriaAgregar
+                          onElegir={agregarDesdeGaleria}
+                          disabled={ocupado}
+                          categorias={categoriasMobiliario}
+                          ocultarTitulos
+                          compacto
+                        />
+                      </div>
+                    )}
 
-              <section className="panel" data-testid="distribuciones">
-                <h3>Distribuciones</h3>
-                <p className="chico">Guarda cómo está el salón hoy («Normal», «Evento»…) y vuelve a él con un clic.</p>
-                {datos.distribuciones.length === 0 && <p className="chico">Aún no hay distribuciones guardadas.</p>}
-                {datos.distribuciones.length > 0 && (
-                  <div className="fila">
-                    <select aria-label="Distribución" value={distElegida} onChange={(e) => setDistElegida(e.target.value)}>
-                      <option value="">Elegir…</option>{datos.distribuciones.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-                    </select>
-                    {puedeEditar && <>
-                      <button className="primario" onClick={aplicarDistribucion} disabled={ocupado || !distElegida || sucio}>Aplicar</button>
-                      <button onClick={borrarDistribucion} disabled={ocupado || !distElegida}>Borrar</button></>}
+                    {pestanaInspector === 'mesas' && (
+                      <div data-testid="panel-mesas-inspector">
+                        <button type="button" onClick={agregarMesa} disabled={ocupado || !datos.plano}
+                          title={datos.plano ? '' : 'Guarda el plano primero'} data-testid="agregar-mesa-panel">+ Agregar mesa</button>
+                        <div className="fila">
+                          <label>Agregar varias<input type="number" min={1} max={20} value={cuantas} onChange={(e) => setCuantas(e.target.value)} /></label>
+                          <button type="button" onClick={agregarVarias} disabled={ocupado || !datos.plano} data-testid="agregar-varias">
+                            Agregar {Math.min(Math.max(Number(cuantas) || 1, 1), 20)}
+                          </button>
+                        </div>
+                        <GaleriaAgregar
+                          onElegir={agregarDesdeGaleria}
+                          disabled={ocupado}
+                          categorias={['mesas']}
+                          ocultarTitulos
+                          compacto
+                        />
+                        <label className="casilla">
+                          <input type="checkbox" checked={variasAlTocar} onChange={(e) => setVariasAlTocar(e.target.checked)} data-testid="elegir-varias" />
+                          Elegir varias mesas al tocar (para juntarlas)
+                        </label>
+                        <div data-testid="mesas-sin-ubicar">
+                          <h3>Mesas sin ubicar {fuera.length > 0 ? `(${fuera.length})` : ''}</h3>
+                          {fuera.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
+                          {fuera.length > 0 && (
+                            <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano.</p>
+                          )}
+                          {fuera.length > 1 && sinUbicar.length > 0 && (
+                            <button type="button" className="peligro"
+                              onClick={() => eliminarMesas(sinUbicar)} disabled={ocupado}
+                              data-testid="eliminar-todas-sin-ubicar">
+                              Eliminar las {sinUbicar.length} sin ubicar
+                            </button>
+                          )}
+                          {fuera.length > 0 && (
+                            <ul className="salon-lista-fuera">
+                              {fuera.map((m) => (
+                                <li key={m.mesa_id}>
+                                  <span>{m.nombre}</span>
+                                  <button type="button" onClick={() => {
+                                    const p = lugarLibre(puestas, elementos, plano, m.ancho_cm, m.alto_cm)
+                                    cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y })
+                                    setSel(m.mesa_id)
+                                  }}>Poner</button>
+                                  <button type="button" className="peligro" onClick={() => eliminarMesas([m])}
+                                    disabled={ocupado || !!m.cuenta_id} data-testid={`eliminar-sin-ubicar-${m.mesa_id}`}>Eliminar</button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {pestanaInspector === 'local' && (
+                      <div data-testid="panel-local">
+                        <div className="fila">
+                          <label>Ancho (m)<input type="number" min={2} max={50} step={0.5} value={medidas.ancho_cm / 100} onChange={(e) => setMedidas({ ...medidas, ancho_cm: Math.round(Math.min(Math.max(Number(e.target.value) || 2, 2), 50) * 100) })} /></label>
+                          <label>Largo (m)<input type="number" min={2} max={50} step={0.5} value={medidas.alto_cm / 100} onChange={(e) => setMedidas({ ...medidas, alto_cm: Math.round(Math.min(Math.max(Number(e.target.value) || 2, 2), 50) * 100) })} /></label>
+                        </div>
+                        <button type="button" className="primario" onClick={() => ordenarSalon(PLANTILLA_OFICINA_14)} data-testid="ordenar-salon-fadwa">Ordenar salón Fadwa</button>
+                        <button type="button" onClick={() => usarPlantilla(PLANTILLA_OFICINA_14)} data-testid="cargar-oficina-14">Cargar plano Oficina 14 (solo mobiliario)</button>
+                        <button type="button" onClick={() => usarPlantilla(PLANTILLA_EXPANSION)} data-testid="cargar-expansion">Proyección expansión (Of. 13 + 14 / Patio)</button>
+                        <p className="chico">«Ordenar salón Fadwa» coloca zonas, tradición, barra y las mesas reales sin perder sus nombres. La expansión proyecta patio con toldos y quitasoles.</p>
+                        <div data-testid="distribuciones">
+                          <h3>Distribuciones</h3>
+                          <p className="chico">Guarda cómo está el salón hoy («Normal», «Evento»…) y vuelve a él con un clic.</p>
+                          {datos.distribuciones.length === 0 && <p className="chico">Aún no hay distribuciones guardadas.</p>}
+                          {datos.distribuciones.length > 0 && (
+                            <div className="fila">
+                              <select aria-label="Distribución" value={distElegida} onChange={(e) => setDistElegida(e.target.value)}>
+                                <option value="">Elegir…</option>{datos.distribuciones.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+                              </select>
+                              <>
+                                <button type="button" className="primario" onClick={aplicarDistribucion} disabled={ocupado || !distElegida || sucio}>Aplicar</button>
+                                <button type="button" onClick={borrarDistribucion} disabled={ocupado || !distElegida}>Borrar</button>
+                              </>
+                            </div>
+                          )}
+                          <form className="fila" onSubmit={(e) => { e.preventDefault(); guardarDistribucion() }}>
+                            <label>Guardar el salón actual como<input value={nombreDist} maxLength={60} placeholder="Ej.: Evento" onChange={(e) => setNombreDist(e.target.value)} /></label>
+                            <button type="submit" disabled={ocupado || !nombreDist.trim() || sucio || planoCambiado}>Guardar</button>
+                          </form>
+                          {(sucio || planoCambiado) && <p className="chico">Guarda los cambios del plano antes de guardar o aplicar una distribución.</p>}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-                {puedeEditar && (
-                  <form className="fila" onSubmit={(e) => { e.preventDefault(); guardarDistribucion() }}>
-                    <label>Guardar el salón actual como<input value={nombreDist} maxLength={60} placeholder="Ej.: Evento" onChange={(e) => setNombreDist(e.target.value)} /></label>
-                    <button disabled={ocupado || !nombreDist.trim() || sucio || planoCambiado}>Guardar</button>
-                  </form>
-                )}
-                {puedeEditar && (sucio || planoCambiado) && <p className="chico">Guarda los cambios del plano antes de guardar o aplicar una distribución.</p>}
-              </section>
+                </section>
+              ) : (
+                <>
+                  {fuera.length > 0 && (
+                    <section className="panel salon-panel-mesa-compacto" data-testid="mesas-sin-ubicar">
+                      <h3>Mesas sin ubicar</h3>
+                      <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano.</p>
+                      <ul className="salon-lista-fuera">
+                        {fuera.map((m) => (
+                          <li key={m.mesa_id}><span>{m.nombre}</span></li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  <section className="panel salon-panel-mesa-compacto" data-testid="distribuciones">
+                    <h3>Distribuciones</h3>
+                    <p className="chico">Guarda cómo está el salón hoy («Normal», «Evento»…) y vuelve a él con un clic.</p>
+                    {datos.distribuciones.length === 0 && <p className="chico">Aún no hay distribuciones guardadas.</p>}
+                    {datos.distribuciones.length > 0 && (
+                      <div className="fila">
+                        <select aria-label="Distribución" value={distElegida} onChange={(e) => setDistElegida(e.target.value)}>
+                          <option value="">Elegir…</option>{datos.distribuciones.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+                        </select>
+                        {puedeEditar && <>
+                          <button className="primario" onClick={aplicarDistribucion} disabled={ocupado || !distElegida || sucio}>Aplicar</button>
+                          <button onClick={borrarDistribucion} disabled={ocupado || !distElegida}>Borrar</button></>}
+                      </div>
+                    )}
+                    {puedeEditar && (
+                      <form className="fila" onSubmit={(e) => { e.preventDefault(); guardarDistribucion() }}>
+                        <label>Guardar el salón actual como<input value={nombreDist} maxLength={60} placeholder="Ej.: Evento" onChange={(e) => setNombreDist(e.target.value)} /></label>
+                        <button disabled={ocupado || !nombreDist.trim() || sucio || planoCambiado}>Guardar</button>
+                      </form>
+                    )}
+                    {puedeEditar && (sucio || planoCambiado) && <p className="chico">Guarda los cambios del plano antes de guardar o aplicar una distribución.</p>}
+                  </section>
+                </>
+              )}
             </aside>
           </div>
         )}
