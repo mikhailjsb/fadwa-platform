@@ -254,6 +254,99 @@ def test_latte_no_se_sugiere_como_te(c, sucursal):  # noqa: F811
     assert buenos
 
 
+def test_matriz_no_cruza_te_envasado_ni_sandwich_generico(c, sucursal):  # noqa: F811
+    """Cajas Para Llevar ≠ taza de té; Sándwich avocado ≠ Sándwich pizza."""
+    from servicio.cafeteria.radar_comercial import _cruce_comparable
+
+    mi = InteligenciaMercado(c)
+    radar = RadarComercial(c)
+    admin, ger = actor(c, "u-admin"), actor(c, "u-ger")
+
+    existente = c.execute(
+        "SELECT id FROM carta_categorias WHERE empresa_id = %s AND title = %s",
+        (EMP, "Para Llevar"),
+    ).fetchone()
+    if existente:
+        cat_para_llevar = existente[0]
+    else:
+        cat_para_llevar = f"CAT-{uuid.uuid4().hex[:6]}"
+        c.execute(
+            "INSERT INTO carta_categorias (empresa_id, id, title, position) VALUES (%s, %s, %s, 90)",
+            (EMP, cat_para_llevar, "Para Llevar"),
+        )
+
+    cajas = []
+    for nom, precio in (
+        ("Caja Té Dogus de Cereza", 4250),
+        ("Caja Akbar Té Verde", 6000),
+        ("Caja de Té akbar de Limón y Lima", 6000),
+    ):
+        pid = _carta_fadwa(c, sucursal, nombre=nom, precio=precio)
+        c.execute(
+            "UPDATE productos_venta SET categoria_comercial_id = %s WHERE empresa_id = %s AND id = %s",
+            (cat_para_llevar, EMP, pid),
+        )
+        cajas.append(pid)
+
+    pid_avo = _carta_fadwa(c, sucursal, nombre="Sándwich avocado", precio=3500)
+    pid_cap = _carta_fadwa(c, sucursal, nombre="Capuccino", precio=3200)
+    pid_emp = _carta_fadwa(c, sucursal, nombre="Empanada árabe", precio=2200)
+    pid_cafe = _carta_fadwa(c, sucursal, nombre="Café en grano 250g", precio=8900)
+
+    cid, fid = _fuente_aprobada(mi, admin, ger, nombre="Rival Matriz")
+    for texto, nombre, precio in (
+        ("Té · $2490", "Té", 2490),
+        ("Té / infusión · $2700", "Té / infusión", 2700),
+        ("Sándwich pizza · $4500", "Sándwich pizza", 4500),
+        ("Sándwich avocado · $3800", "Sándwich avocado", 3800),
+        ("Cappuccino · $3100", "Cappuccino", 3100),
+        ("Empanada árabe · $2100", "Empanada árabe", 2100),
+        ("Café en grano 250g · $8700", "Café en grano 250g", 8700),
+    ):
+        rec = mi.ejecutar_recoleccion(admin, EMP, fid, items=[
+            {"referencia_externa": f"{nombre}-{precio}", "texto": texto,
+             "fecha_publicacion": "2026-12-20T10:00:00+00:00"},
+        ])
+        radar.registrar_precio_observado(
+            EMP, competidor_id=cid, fuente_id=fid, recoleccion_id=rec["recoleccion_id"],
+            observacion_id=rec["observaciones"][0], producto_nombre=nombre, precio_clp=precio,
+            tipo_precio="regular", confianza=0.9,
+            categoria="Otras bebidas" if "Té" in nombre or "infusión" in nombre else "",
+        )
+
+    # Defensa en profundidad: el helper de cruce ya debe rechazar los pares sucios.
+    for caja in ("Caja Té Dogus de Cereza", "Caja Akbar Té Verde", "Caja de Té akbar de Limón y Lima"):
+        assert not _cruce_comparable(caja, "Té", categoria_a="Para Llevar")
+        assert not _cruce_comparable(caja, "Té / infusión", categoria_a="Para Llevar")
+    assert not _cruce_comparable("Sándwich avocado", "Sándwich pizza")
+
+    par = radar.paridad(admin, EMP, sucursal)
+    por_id = {f["producto_id"]: f for f in par["filas"]}
+
+    for pid in cajas:
+        fila = por_id[pid]
+        assert fila["mediana_mercado_clp"] is None, (
+            f"{fila['producto']} no debe cruzar con tazas de té ({fila.get('competidores')})"
+        )
+        assert fila.get("diferencia_vs_mercado_pct") is None
+
+    fila_avo = por_id[pid_avo]
+    assert all(x["precio_clp"] != 4500 for x in fila_avo["competidores"])
+    if fila_avo["mediana_mercado_clp"] is not None:
+        assert fila_avo["mediana_mercado_clp"] == 3800
+
+    assert por_id[pid_cap]["mediana_mercado_clp"] == 3100
+    assert por_id[pid_emp]["mediana_mercado_clp"] == 2100
+    assert por_id[pid_cafe]["mediana_mercado_clp"] == 8700
+
+    malos_emp = [
+        e for e in radar.listar_emparejamientos(admin, EMP)["emparejamientos"]
+        if e["producto_id"] == pid_avo and e["catalogo"] in ("Sándwich", "Sándwich pizza")
+        and e["estado"] in ("sugerido", "confirmado")
+    ]
+    assert malos_emp == [], "Sándwich avocado no debe emparejarse al genérico ni a pizza"
+
+
 def test_parsear_csv_exige_producto_y_precio():
     with pytest.raises(TransicionInvalida):
         _parsear_csv_carta("foo,bar\n1,2")

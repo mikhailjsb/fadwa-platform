@@ -55,6 +55,21 @@ def test_americano_y_chocolate_no_se_comen_desayunos_ni_pasteleria(nombre, canon
     assert ex.clasificar(nombre)[0] == canon
 
 
+@pytest.mark.parametrize("nombre,canon,categoria", [
+    ("Caja Té Dogus de Cereza", "Té envasado", "Para Llevar"),
+    ("Caja Akbar Té Verde", "Té envasado", "Para Llevar"),
+    ("Caja de Té akbar de Limón y Lima", "Té envasado", "Para Llevar"),
+    ("Café en grano 250g", "Café en grano (bolsa)", "Venta de café"),
+    ("Café molido 500 gr", "Café en grano (bolsa)", "Venta de café"),
+    ("Té", "Té / infusión", "Otras bebidas"),
+    ("Capuccino", "Capuccino", "Cafés"),
+])
+def test_te_y_cafe_envasado_no_colapsan_a_bebida_de_carta(nombre, canon, categoria):
+    assert ex.clasificar(nombre)[:2] == (canon, categoria)
+    if categoria in ("Para Llevar", "Venta de café"):
+        assert ex.es_envasado(nombre, categoria)
+
+
 def test_torta_de_chocolate_no_cae_en_chocolate_caliente():
     """Orden de patrones: pastelería antes de bebida «chocolate» genérica."""
     items = ex.extraer_items("<h2>Pastelería</h2><li>Torta de chocolate $4.500</li><li>Chocolate caliente $2.800</li>", URL)
