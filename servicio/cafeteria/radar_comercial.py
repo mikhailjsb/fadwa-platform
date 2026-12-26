@@ -91,8 +91,40 @@ def _tramo_histograma(brecha_pct: float) -> str:
     return "m5_p5"
 
 
+# Palabras de familia demasiado genéricas para cruzar solas (té en caja ≠ taza de té).
+_GENERICOS_CRUCE = frozenset({
+    "te", "cafe", "sandwich", "sanguche", "empanada", "kuchen", "torta", "tarta",
+    "queque", "pie", "chocolate", "jugo", "limonada", "infusion", "chai", "matcha",
+    "mate", "muffin", "galleta", "alfajor", "croissant", "wrap", "ensalada", "quiche",
+    "brownie", "donut", "dona", "berlin",
+})
+# Stopwords y marcas de formato al extraer el tipo/sabor distintivo.
+_STOP_TIPO = _GENERICOS_CRUCE | {
+    "de", "del", "la", "el", "los", "las", "y", "con", "en", "a", "un", "una", "unos",
+    "unas", "al", "para", "por", "o", "u", "the", "of", "and", "caja", "bolsa", "paquete",
+    "frasco", "tarro", "lata", "pack", "grano", "molido", "capsulas", "capsula", "envasado",
+    "envasada", "llevar", "retail", "gr", "grs", "gramos", "kg", "ml", "cc", "oz", "onz",
+    "porciones", "personas", "pers", "chico", "chica", "mediano", "mediana", "grande",
+    "doble", "entera", "entero", "completa", "completo", "familiar", "small", "medium",
+    "large", "xl", "jumbo",
+}
+# Equivalencias de tipo para no perder cruces legítimos (palta↔avocado, arabe↔arabe).
+_ALIAS_TIPO: dict[str, str] = {
+    "palta": "avocado", "avocado": "avocado", "aguacate": "avocado",
+    "arabe": "arabe", "arabes": "arabe",
+    "pino": "pino", "queso": "queso", "pollo": "pollo", "vacuno": "vacuno",
+    "pizza": "pizza", "jamon": "jamon", "tomate": "tomate",
+    "manzana": "manzana", "frambuesa": "frambuesa", "nuez": "nuez",
+    "limon": "limon", "lima": "limon", "cereza": "cereza", "verde": "verde",
+    "dogus": "dogus", "akbar": "akbar",
+}
+
+
 def _coincide_clave(clave_p: str, clave_c: str) -> bool:
-    """Coincidencia exacta o por palabra completa: «te» no debe caer dentro de «latte»."""
+    """Coincidencia exacta o por palabra completa: «te» no debe caer dentro de «latte».
+
+    No basta para un cruce de precios: usar `_cruce_comparable` (formato + tipo).
+    """
     if not clave_p or not clave_c:
         return False
     if clave_p == clave_c:
@@ -101,6 +133,101 @@ def _coincide_clave(clave_p: str, clave_c: str) -> bool:
         re.search(rf"(?:^|\s){re.escape(clave_c)}(?:\s|$)", clave_p)
         or re.search(rf"(?:^|\s){re.escape(clave_p)}(?:\s|$)", clave_c)
     )
+
+
+def _tokens_tipo(plano: str) -> set[str]:
+    """Calificadores de sabor/variedad (sin familia genérica ni marcas de envase)."""
+    out: set[str] = set()
+    for raw in re.split(r"[^\w]+", plano or ""):
+        t = raw.strip("_")
+        if not t or len(t) < 2 or t in _STOP_TIPO or t.isdigit():
+            continue
+        if re.fullmatch(r"x?\d+[a-z]*", t):
+            continue
+        out.add(_ALIAS_TIPO.get(t, t))
+    return out
+
+
+def _familia_generica(plano: str) -> str | None:
+    """Familia de producto si el nombre incluye una palabra genérica de cruce."""
+    for g in sorted(_GENERICOS_CRUCE, key=len, reverse=True):
+        if re.search(rf"(?:^|\s){re.escape(g)}(?:\s|$)", plano or ""):
+            if g in ("sanguche",):
+                return "sandwich"
+            if g in ("dona", "donut", "berlin"):
+                return "berlin"
+            return g
+    return None
+
+
+def _tipos_compatibles(pa: str, pb: str) -> bool:
+    """Misma variedad/sabor cuando ambos declaran tipo; genérico vs específico no cruza."""
+    ta, tb = _tokens_tipo(pa), _tokens_tipo(pb)
+    if ta and tb:
+        return not ta.isdisjoint(tb)
+    if ta or tb:
+        return False
+    return True
+
+
+def _cruce_comparable(
+    nombre_a: str,
+    nombre_b: str,
+    *,
+    categoria_a: str = "",
+    categoria_b: str = "",
+) -> bool:
+    """True solo si A y B son el mismo ítem comparable (formato + tipo, no genérico suelto)."""
+    pa, pb = _plano(nombre_a or ""), _plano(nombre_b or "")
+    if not pa or not pb:
+        return False
+    if pa == pb:
+        return True
+
+    env_a = extractor_cafeteria.es_envasado(pa, categoria_a)
+    env_b = extractor_cafeteria.es_envasado(pb, categoria_b)
+    if env_a != env_b:
+        return False
+
+    # Una sola palabra genérica nunca cruza con un nombre más específico.
+    if (pa in _GENERICOS_CRUCE or pb in _GENERICOS_CRUCE) and pa != pb:
+        return False
+
+    fam_a, fam_b = _familia_generica(pa), _familia_generica(pb)
+    if fam_a and fam_b:
+        if fam_a != fam_b:
+            return False
+        return _tipos_compatibles(pa, pb)
+
+    # Mismo canónico del extractor (Capuccino↔Cappuccino) o sinónimo conocido
+    # (Latte↔Café con leche), sin colapsar familias genéricas con calificadores.
+    canon_a, _ = extractor_cafeteria._producto(pa)
+    canon_b, _ = extractor_cafeteria._producto(pb)
+    if canon_a and canon_a == canon_b:
+        fam_canon = _familia_generica(_plano(canon_a))
+        if fam_canon and fam_canon in _GENERICOS_CRUCE:
+            return _tipos_compatibles(pa, pb)
+        return True
+
+    aliases = _alias_planos(pa) & _alias_planos(pb)
+    if aliases:
+        especificos = aliases - _GENERICOS_CRUCE
+        # Cruce solo por «sandwich»/«te»/… sueltos: no comparable.
+        if not especificos:
+            return False
+        # Misma familia genérica con calificadores (avocado≠pizza): exigir tipo.
+        if fam_a and fam_b and fam_a == fam_b:
+            return _tipos_compatibles(pa, pb)
+        # Alias propio (Latte↔Café con leche, Capuccino↔Cappuccino).
+        return True
+
+    if fam_a or fam_b:
+        # Una punta con familia genérica y la otra sin ella (o canónicos distintos).
+        return False
+
+    if not _coincide_clave(pa, pb):
+        return False
+    return _tipos_compatibles(pa, pb)
 
 
 def _entero(valor: Decimal | float | int | None) -> int | None:
@@ -168,12 +295,22 @@ class RadarComercial(Nucleo):
                 )
                 creados += 1
             sinonimos = {nombre, *_sinonimos_de(nombre)}
-            # También alias canónicos del extractor si el nombre real encaja (p. ej. Capuccino).
+            # Alias del extractor (Capuccino↔Cappuccino) solo si el ítem no es retail/envasado
+            # y no tiene calificador de tipo sobre una familia genérica («Sándwich avocado»).
             plano = _plano(nombre)
-            for canon, _cat, patron in extractor_cafeteria._CATALOGO_RE:
-                if patron.search(plano):
-                    sinonimos.add(canon)
-                    sinonimos.update(_sinonimos_de(canon))
+            if not extractor_cafeteria.es_envasado(plano, categoria):
+                canon_ex, _cat_ex = extractor_cafeteria._producto(plano)
+                if canon_ex:
+                    tipos = _tokens_tipo(plano)
+                    fam_canon = _familia_generica(_plano(canon_ex))
+                    if tipos and fam_canon and fam_canon in _GENERICOS_CRUCE:
+                        pass  # específico: no heredar «Sándwich» / «Té» / «Empanada» sueltos
+                    else:
+                        sinonimos.add(canon_ex)
+                        for alt in _sinonimos_de(canon_ex):
+                            if _plano(alt) in _GENERICOS_CRUCE and tipos:
+                                continue
+                            sinonimos.add(alt)
             for sin in sinonimos:
                 if not (sin or "").strip():
                     continue
@@ -464,24 +601,34 @@ class RadarComercial(Nucleo):
 
     def _precios_para_cruce(
         self, empresa_id: str, mercado: dict[str, list[dict]], cats: dict[str, dict],
-        *, catalogo_id: str | None, clave_producto: str,
+        *, catalogo_id: str | None, clave_producto: str, categoria_producto: str = "",
     ) -> list[dict]:
-        """Precios de mercado afines al producto (catálogo, sinónimo o nombre observado)."""
+        """Precios de mercado afines al producto (catálogo, sinónimo o nombre observado).
+
+        Exige compatibilidad de formato (envasado vs preparado) y de tipo/sabor; una
+        palabra genérica suelta nunca arrastra precios de otra variedad.
+        """
         ids: list[str] = []
         if catalogo_id:
             ids.append(catalogo_id)
         clave = _plano(clave_producto)
+        cat_p = categoria_producto or ""
         for cid, info in cats.items():
-            nom = _plano(info["nombre"])
-            if nom == clave or _coincide_clave(clave, nom):
+            nom = info["nombre"]
+            if _cruce_comparable(clave_producto, nom, categoria_a=cat_p, categoria_b=info.get("categoria") or ""):
                 if cid not in ids:
                     ids.append(cid)
         for cid, texto in self.c.execute(
             "SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s",
             (empresa_id,),
         ).fetchall():
-            t = _plano(texto)
-            if t and (t == clave or _coincide_clave(clave, t)):
+            if not (texto or "").strip():
+                continue
+            info = cats.get(cid) or {}
+            if _cruce_comparable(
+                clave_producto, texto,
+                categoria_a=cat_p, categoria_b=info.get("categoria") or "",
+            ):
                 if cid not in ids:
                     ids.append(cid)
         vistos: set[str] = set()
@@ -490,6 +637,12 @@ class RadarComercial(Nucleo):
             for fila in mercado.get(k, []):
                 pid = str(fila.get("precio_id") or "")
                 if pid and pid in vistos:
+                    continue
+                observado = fila.get("producto_nombre") or ""
+                if observado and not _cruce_comparable(
+                    clave_producto, observado,
+                    categoria_a=cat_p, categoria_b=fila.get("categoria") or "",
+                ):
                     continue
                 if pid:
                     vistos.add(pid)
@@ -583,7 +736,8 @@ class RadarComercial(Nucleo):
                         cid = c_id
                         break
             precios = self._precios_para_cruce(
-                empresa_id, mercado, cats, catalogo_id=cid, clave_producto=p["clave"],
+                empresa_id, mercado, cats, catalogo_id=cid,
+                clave_producto=p["nombre"], categoria_producto=p.get("categoria") or "",
             )
             valores = [x["precio_clp"] for x in precios]
             est = _resumen_mercado(valores)
@@ -1284,7 +1438,10 @@ class RadarComercial(Nucleo):
                 clave_p = _plano(etiqueta)
                 if not clave_p:
                     continue
-                if any(_coincide_clave(clave_p, c) for c in claves if c):
+                if any(
+                    _cruce_comparable(etiqueta, c) or (c and clave_p == c)
+                    for c in claves if c
+                ):
                     llave = (cid, pid, vid or "")
                     if llave in ya:
                         continue
@@ -2029,20 +2186,36 @@ class RadarComercial(Nucleo):
         }
 
 
+_SINONIMOS_CANONICOS: dict[str, list[str]] = {
+    "Capuccino": ["Cappuccino", "Capuchino", "Capucino"],
+    "Latte": ["Café con leche", "Cafe con leche"],
+    "Mocaccino": ["Mocha", "Moka", "Mocaccino"],
+    "Sándwich": ["Sandwich", "Sánguche", "Sanguche"],
+    "Té / infusión": ["Té", "Te", "Infusión", "Infusion"],
+    "Chocolate caliente": ["Chocolate", "Chocolate con leche"],
+    "Jugo / limonada": ["Jugo", "Limonada", "Smoothie"],
+    "Empanada / salado": ["Empanada", "Quiche"],
+    "Desayuno / combo": ["Desayuno", "Once", "Brunch", "Combo"],
+    "Café helado": ["Cafe helado", "Iced coffee", "Frappé", "Frappe"],
+}
+
+
 def _sinonimos_de(nombre: str) -> list[str]:
-    extra = {
-        "Capuccino": ["Cappuccino", "Capuchino", "Capucino"],
-        "Latte": ["Café con leche", "Cafe con leche"],
-        "Mocaccino": ["Mocha", "Moka", "Mocaccino"],
-        "Sándwich": ["Sandwich", "Sánguche", "Sanguche"],
-        "Té / infusión": ["Té", "Te", "Infusión", "Infusion"],
-        "Chocolate caliente": ["Chocolate", "Chocolate con leche"],
-        "Jugo / limonada": ["Jugo", "Limonada", "Smoothie"],
-        "Empanada / salado": ["Empanada", "Quiche"],
-        "Desayuno / combo": ["Desayuno", "Once", "Brunch", "Combo"],
-        "Café helado": ["Cafe helado", "Iced coffee", "Frappé", "Frappe"],
-    }
-    return extra.get(nombre, [])
+    return list(_SINONIMOS_CANONICOS.get(nombre, []))
+
+
+def _alias_planos(plano: str) -> set[str]:
+    """Nombre plano + canónico del extractor + sinónimos ortográficos conocidos."""
+    out = {plano}
+    canon, _ = extractor_cafeteria._producto(plano)
+    if canon:
+        out.add(_plano(canon))
+        out.update(_plano(s) for s in _sinonimos_de(canon))
+    for canon_nom, alts in _SINONIMOS_CANONICOS.items():
+        claves = {_plano(canon_nom), *(_plano(a) for a in alts)}
+        if plano in claves:
+            out |= claves
+    return out
 
 
 def _parsear_csv_carta(texto: str) -> list[dict]:

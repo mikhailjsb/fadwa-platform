@@ -116,16 +116,39 @@ def _tamano(plano: str) -> str | None:
     return None
 
 
-_BOLSA = re.compile(r"\b\d{2,4}\s?(?:gr?|grs|gramos|kg)\b|\bbolsa\b|\bgrano\b|\bmolido\b|\bcapsulas?\b")
+# Retail / envasado: no comparable con taza, porción o plato preparado de cafetería.
+_BOLSA = re.compile(
+    r"\b\d{2,4}\s?(?:gr?|grs|gramos)\b"
+    r"|\b\d+(?:[.,]\d+)?\s?kg\b"
+    r"|\b(?:caja|bolsa|paquete|frasco|tarro|lata|pack)\b"
+    r"|\b(?:x\s?\d{1,3}|\d{1,3}\s?u(?:nidades?)?)\b"
+    r"|\bgrano\b|\bmolido\b|\bcapsulas?\b"
+)
+_CATEGORIA_ENVASADO = re.compile(
+    r"para\s+llevar|venta\s+de\s+cafe|retail|almacen|envasad|abarrotes|despensa",
+    re.I,
+)
 # «Desayuno americano» / «Sándwich americano» no son el café Americano.
 _NO_AMERICANO = re.compile(r"\b(?:desayuno|once|brunch|breakfast|sandwich|sanguche)\b")
 # Pastelería o brunch con chocolate: no es la bebida.
 _NO_CHOCOLATE = re.compile(r"\b(?:queques?|tartas?|panqueques?|waffles?|tortas?|brownies?|galletas?|muffins?)\b")
 
 
+def es_envasado(plano_o_nombre: str, categoria: str = "") -> bool:
+    """True si el ítem es retail/envasado (caja, bolsa, gramaje, categoría Para Llevar, etc.)."""
+    if categoria and _CATEGORIA_ENVASADO.search(_plano(categoria)):
+        return True
+    plano = _plano(plano_o_nombre or "")
+    return bool(plano and _BOLSA.search(plano))
+
+
 def _producto(plano: str) -> tuple[str | None, str | None]:
-    if re.search(r"\bcafe\b", plano) and _BOLSA.search(plano):
-        return "Café en grano (bolsa)", "Venta de café"  # retail: no se compara con el café de la carta
+    # Retail primero: té en caja / café en bolsa o gramaje no son la bebida de carta.
+    if es_envasado(plano):
+        if re.search(r"\bte\b|\bmatcha\b|\binfusion(?:es)?\b|\bchai\b", plano):
+            return "Té envasado", "Para Llevar"
+        if re.search(r"\bcafe\b", plano):
+            return "Café en grano (bolsa)", "Venta de café"  # retail: no se compara con el café de la carta
     for nombre, categoria, patron in _CATALOGO_RE:
         if nombre == "Americano" and _NO_AMERICANO.search(plano):
             continue
