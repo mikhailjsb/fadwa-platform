@@ -719,6 +719,61 @@ export function etiquetaEstadoInsumo(estado) {
   return 'Sin dato'
 }
 
+/** Badge corto para filas de tabla (~48 px). */
+export function etiquetaEstadoInsumoCorta(estado) {
+  if (estado === 'sin_conteo') return 'Sin conteo'
+  if (estado === 'agotado') return 'Agotado'
+  if (estado === 'bajo_minimo') return 'Bajo mín.'
+  if (estado === 'ok') return 'OK'
+  return '—'
+}
+
+/** Chips compactos de cabecera (sin párrafo largo). */
+export function chipsResumenListaCompra(panel) {
+  if (!panel) return []
+  const r = panel.resumen || {}
+  const insumos = r.insumos_a_comprar || 0
+  const conProv = r.con_proveedor ?? r.con_mejor_proveedor ?? 0
+  const sinProv = r.sin_proveedor ?? Math.max(0, insumos - conProv)
+  const total = panel.costo_total_estimado_clp ?? r.total_estimado_clp
+  const parcial = panel.costo_parcial || r.total_parcial || r.total_estimado_parcial
+  const chips = [
+    { id: 'insumos', label: `${insumos} insumos` },
+    { id: 'con', label: `${conProv} con proveedor` },
+    { id: 'sin', label: `${sinProv} sin proveedor` },
+  ]
+  if (total != null) {
+    chips.push({
+      id: 'total',
+      label: `Est. ${pesos(total)}${parcial ? ' (parcial)' : ''}`,
+      destacado: true,
+    })
+  }
+  return chips
+}
+
+export function filtrarItemsListaCompra(items = [], { filtro = 'todos', busqueda = '' } = {}) {
+  const q = (busqueda || '').trim().toLocaleLowerCase('es-CL')
+  return (items || []).filter((it) => {
+    const conProv = Boolean(it?.mejor_proveedor)
+    if (filtro === 'con_proveedor' && !conProv) return false
+    if (filtro === 'sin_proveedor' && conProv) return false
+    if (!q) return true
+    const hay = [it.nombre, ...(it.desbloquea || []).map((d) => d.producto)]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('es-CL')
+    return hay.includes(q)
+  })
+}
+
+export function textoDesbloqueaCorto(lista = [], max = 2) {
+  const nombres = (lista || []).map((x) => x.producto).filter(Boolean)
+  if (!nombres.length) return '—'
+  if (nombres.length <= max) return nombres.join(', ')
+  return `${nombres.slice(0, max).join(', ')} +${nombres.length - max}`
+}
+
 /** Chip de proveedor con precio y marca de mejor oferta. */
 export function textoChipProveedor(comp) {
   if (!comp) return ''

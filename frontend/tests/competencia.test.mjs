@@ -15,7 +15,8 @@ import {
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
-  chipsDondeComprar, etiquetaEstadoInsumo,
+  chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
+  chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
@@ -429,20 +430,42 @@ test('helpers stock/receta y mejor proveedor', () => {
   })
   assert.ok(chips.some((c) => c.label.includes('Jumbo')))
   assert.ok(chips.some((c) => c.label.includes('Alvi')))
+  assert.equal(etiquetaEstadoInsumoCorta('sin_conteo'), 'Sin conteo')
+  assert.equal(etiquetaEstadoInsumoCorta('bajo_minimo'), 'Bajo mín.')
+  assert.equal(etiquetaEstadoInsumoCorta('agotado'), 'Agotado')
+  assert.equal(textoDesbloqueaCorto([{ producto: 'Capuccino' }, { producto: 'Espresso' }, { producto: 'Latte' }]), 'Capuccino, Espresso +1')
+  const chipsCab = chipsResumenListaCompra({
+    resumen: { insumos_a_comprar: 9, con_proveedor: 1, sin_proveedor: 8 },
+    costo_total_estimado_clp: 288540,
+  })
+  assert.deepEqual(chipsCab.map((c) => c.label), [
+    '9 insumos', '1 con proveedor', '8 sin proveedor', 'Est. $288.540',
+  ])
+  const items = [
+    { insumo_id: 1, nombre: 'Café', mejor_proveedor: { proveedor: 'Sur' }, desbloquea: [{ producto: 'Espresso' }] },
+    { insumo_id: 2, nombre: 'Leche avena', mejor_proveedor: null, desbloquea: [{ producto: 'Latte' }] },
+  ]
+  assert.equal(filtrarItemsListaCompra(items, { filtro: 'sin_proveedor' }).length, 1)
+  assert.equal(filtrarItemsListaCompra(items, { filtro: 'con_proveedor' }).length, 1)
+  assert.equal(filtrarItemsListaCompra(items, { busqueda: 'avena' })[0].insumo_id, 2)
 })
 
 test('UI stock/recetas y panel qué comprar en competencia', () => {
   const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
   assert.match(fuente, /data-testid="panel-abastecimiento"/)
   assert.match(fuente, /data-testid="badge-stock"/)
+  assert.match(fuente, /data-testid="maestro-detalle-compra"/)
+  assert.match(fuente, /data-testid="tabla-lista-compra"/)
+  assert.match(fuente, /data-testid="filtros-lista-compra"/)
   assert.match(fuente, /Qué comprar y mejor proveedor/)
   assert.match(fuente, /Preparar orden/)
-  assert.match(fuente, /Copiar lista para WhatsApp/)
-  assert.match(fuente, /Imprimir \/ PDF lista de compra/)
-  assert.match(fuente, /Generar borradores por proveedor/)
+  assert.match(fuente, /WhatsApp/)
+  assert.match(fuente, /PDF \/ Imprimir/)
+  assert.match(fuente, /Borradores/)
   assert.match(fuente, /Buscar en Chillán \(OSM\)/)
   assert.match(fuente, /Registrar proveedor/)
   assert.match(fuente, /Sin proveedor registrado/)
+  assert.match(fuente, /DetalleInsumoCompra/)
   assert.match(fuente, /\/radar\/abastecimiento/)
   assert.match(fuente, /preparar-orden/)
   assert.match(fuente, /preparar-ordenes-lote/)
@@ -451,8 +474,14 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /PanelAbastecimiento/)
   assert.match(fuente, /BadgeStock/)
   assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
+  assert.doesNotMatch(fuente, /ci-compra-lista/)
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
   assert.match(css, /\.ci-abastecimiento/)
+  assert.match(css, /\.ci-compra-maestro/)
+  assert.match(css, /minmax\(0,\s*1\.35fr\)\s+minmax\(300px,\s*0\.9fr\)/)
+  assert.match(css, /\.ci-compra-tabla/)
+  assert.match(css, /max-height:\s*440px/)
+  assert.match(css, /max-height:\s*620px/)
   assert.match(css, /\.ci-barra-proveedores/)
   assert.match(css, /\.ci-chip-mejor/)
   assert.match(css, /\.ci-lista-acciones/)
