@@ -1948,57 +1948,69 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </div>
             {filasFiltradas.length === 0 && <p className="chico">No hay filas con estos filtros. Captura cartas o confirma emparejamientos.</p>}
             {filasFiltradas.length > 0 && (
-              <div className="ci-matriz-scroll"><table className="ci-mx">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Producto</th>
-                    <th className="ci-fa">Fadwa</th>
-                    {competidoresMatriz.map((c) => (
-                      <th key={c.competidor_id}>
-                        <button type="button" className="ci-link-comp" onClick={() => abrirFicha(c.competidor_id)}>{c.nombre}</button>
-                      </th>
-                    ))}
-                    <th>Mediana</th>
-                    <th>Impacto</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>{paginaMatrizInfo.items.map((f) => (
-                  <tr key={f.producto_id}>
-                    <td className="pn">
-                      <strong>{f.producto}</strong>
-                      <div className="chico">{f.categoria}</div>
-                      <div><BadgeStock stock={f.stock} onClick={() => irACompraDesdeStock(f.stock)} /></div>
-                      <div style={{ marginTop: 4 }}><BadgeSemaforo valor={f.semaforo} /></div>
-                    </td>
-                    <td className="ci-fa"><b>{pesos(f.precio_fadwa_clp)}</b></td>
-                    {competidoresMatriz.map((c) => {
-                      const col = (f.competidores || []).find((x) => x.competidor_id === c.competidor_id)
-                      const pct = pctCompetidorVsFadwa(f.precio_fadwa_clp, col?.precio_clp)
-                      const hm = claseHeatmapVsFadwa(pct)
-                      return (
-                        <td key={c.competidor_id} className={hm || undefined}>
-                          {col?.precio_clp != null ? (
-                            <>
-                              <b>{pesos(col.precio_clp)}</b>
-                              <span>{textoPctHeatmap(pct)}</span>
-                            </>
-                          ) : '—'}
-                        </td>
-                      )
-                    })}
-                    <td>{f.mediana_mercado_clp != null ? pesos(f.mediana_mercado_clp) : '—'}</td>
-                    <td className="chico">{textoImpactoMatriz(f)}</td>
-                    <td>
-                      {puedeGestionar && f.precio_sugerido_clp != null && (
-                        <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => abrirSugerencia(f)} data-testid={`aplicar-${f.producto_id}`}>
-                          Aplicar
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
+              <div className="ci-mtx-wrap" data-testid="matriz-precios-tabla">
+                <table className="ci-mtx">
+                  <thead>
+                    <tr>
+                      <th className="ci-mtx-th-prod">Producto</th>
+                      <th className="ci-mtx-div ci-mtx-th-fadwa">Fadwa</th>
+                      {competidoresMatriz.map((c, i) => (
+                        <th key={c.competidor_id} className={i === 0 ? 'ci-mtx-div' : undefined}>
+                          <button type="button" className="ci-link-comp" onClick={() => abrirFicha(c.competidor_id)}>{c.nombre}</button>
+                        </th>
+                      ))}
+                      <th className="ci-mtx-div">Mediana</th>
+                      <th className="ci-mtx-div">Impacto</th>
+                      <th className="ci-mtx-div ci-mtx-th-accion" aria-label="Acciones" />
+                    </tr>
+                  </thead>
+                  <tbody>{paginaMatrizInfo.items.map((f) => (
+                    <tr key={f.producto_id}>
+                      <td className="ci-mtx-prod">
+                        <div className="ci-mtx-prod-l1">
+                          <strong>{f.producto}</strong>
+                          {f.categoria ? <span className="ci-mtx-cat">{f.categoria}</span> : null}
+                        </div>
+                        <div className="ci-mtx-prod-l2">
+                          <BadgeSemaforo valor={f.semaforo} />
+                          <BadgeStock stock={f.stock} onClick={() => irACompraDesdeStock(f.stock)} />
+                        </div>
+                      </td>
+                      <td className="ci-mtx-div ci-mtx-fadwa">
+                        <b>{pesos(f.precio_fadwa_clp)}</b>
+                      </td>
+                      {competidoresMatriz.map((c, i) => {
+                        const col = (f.competidores || []).find((x) => x.competidor_id === c.competidor_id)
+                        const pct = pctCompetidorVsFadwa(f.precio_fadwa_clp, col?.precio_clp)
+                        const hm = claseHeatmapVsFadwa(pct)
+                        return (
+                          <td key={c.competidor_id} className={`ci-mtx-comp${i === 0 ? ' ci-mtx-div' : ''}`}>
+                            {col?.precio_clp != null ? (
+                              <div className={hm || 'ci-hm'}>
+                                <b>{pesos(col.precio_clp)}</b>
+                                <span>{textoPctHeatmap(pct)}</span>
+                              </div>
+                            ) : (
+                              <span className="ci-mtx-empty">—</span>
+                            )}
+                          </td>
+                        )
+                      })}
+                      <td className="ci-mtx-div ci-mtx-mediana">
+                        {f.mediana_mercado_clp != null ? pesos(f.mediana_mercado_clp) : <span className="ci-mtx-empty">—</span>}
+                      </td>
+                      <td className="ci-mtx-div ci-mtx-impacto">{textoImpactoMatriz(f)}</td>
+                      <td className="ci-mtx-div ci-mtx-accion">
+                        {puedeGestionar && f.precio_sugerido_clp != null && (
+                          <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => abrirSugerencia(f)} data-testid={`aplicar-${f.producto_id}`}>
+                            Aplicar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
             )}
             <PaginacionCi
               info={paginaMatrizInfo}

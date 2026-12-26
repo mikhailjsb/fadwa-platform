@@ -1372,14 +1372,119 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .semaforo-amarillo { background: color-mix(in srgb, var(--ci-amarillo) 8%, var(--ci-card)); }
 .semaforo-verde { background: color-mix(in srgb, var(--ci-verde) 8%, var(--ci-card)); }
 .semaforo-sin-dato { color: var(--ci-muted); }
-.ci-hm { text-align: center; padding: 10px 6px; border-radius: 10px; }
-.ci-hm b { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ci-hm span { font-size: 11.5px; font-weight: 500; opacity: .85; }
+.ci-hm {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 96px; padding: 6px 8px; border-radius: 8px; text-align: center;
+  font-variant-numeric: tabular-nums; box-sizing: border-box;
+}
+.ci-hm b { display: block; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.ci-hm span { font-size: 11px; font-weight: 500; opacity: .88; line-height: 1.2; }
 .ci-hm.g, .ci-celda-verde { background: var(--ci-verde-s); color: #245a3a; }
 .ci-hm.a, .ci-celda-amarillo { background: var(--ci-amarillo-s); color: #7a5c0e; }
 .ci-hm.r, .ci-celda-rojo { background: var(--ci-rojo-s); color: #9a3524; }
-.ci-fa { background: var(--ci-teal-s); color: var(--ci-teal-d); border-radius: 10px; text-align: center; padding: 10px 6px; }
-.ci-fa b { font-size: 14px; font-weight: 600; }
+.ci-fa { background: var(--ci-teal-s); color: var(--ci-teal-d); text-align: right; }
+.ci-fa b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Matriz de precios vs. competencia — grilla ejecutiva (sin celdas flotantes) */
+.ci-mtx-wrap {
+  background: #ffffff;
+  border: 1px solid #e2ddd0;
+  border-radius: 12px;
+  overflow-x: auto;
+  box-shadow: 0 1px 3px rgba(15, 36, 33, .04);
+  max-width: 100%;
+}
+table.ci-mtx {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+table.ci-mtx thead th {
+  background: #f6f3eb;
+  border-bottom: 2px solid #dfd8c8;
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #4f5f5c;
+  font-weight: 600;
+  padding: 10px 12px;
+  vertical-align: bottom;
+  white-space: nowrap;
+  text-align: center;
+}
+table.ci-mtx thead th.ci-mtx-th-prod { text-align: left; min-width: 200px; }
+table.ci-mtx thead th.ci-mtx-th-fadwa { color: var(--ci-teal-d); text-align: right; }
+table.ci-mtx thead th.ci-mtx-th-accion { width: 1%; }
+table.ci-mtx thead th .ci-link-comp {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ci-teal-d);
+}
+table.ci-mtx tbody td {
+  padding: 10px 12px;
+  vertical-align: middle;
+  border-bottom: 1px solid #ebe6da;
+  background: #ffffff;
+}
+table.ci-mtx tbody tr:nth-child(even) td { background: #fbfaf6; }
+table.ci-mtx tbody tr:hover td { background: rgba(13, 110, 110, 0.055); }
+table.ci-mtx th.ci-mtx-div,
+table.ci-mtx td.ci-mtx-div { border-left: 1px solid #ebe6da; }
+table.ci-mtx .ci-mtx-prod { text-align: left; max-width: 280px; }
+table.ci-mtx .ci-mtx-prod-l1 {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px;
+}
+table.ci-mtx .ci-mtx-prod-l1 strong {
+  font-weight: 600; color: var(--ci-brown); font-size: 13.5px; line-height: 1.3;
+}
+table.ci-mtx .ci-mtx-cat {
+  display: inline-block; font-size: 11px; font-weight: 500; color: #5a6a67;
+  background: #f0ebe2; border: 1px solid #e2ddd0; border-radius: 99px;
+  padding: 1px 8px; line-height: 1.45; white-space: nowrap;
+}
+table.ci-mtx .ci-mtx-prod-l2 {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+table.ci-mtx .ci-mtx-prod-l2 .ci-badge {
+  font-size: 11px; padding: 2px 8px; line-height: 1.35;
+}
+table.ci-mtx .ci-mtx-fadwa {
+  text-align: right;
+  background: color-mix(in srgb, var(--ci-teal-s) 55%, #ffffff);
+  color: var(--ci-teal-d);
+  white-space: nowrap;
+}
+table.ci-mtx tbody tr:nth-child(even) td.ci-mtx-fadwa {
+  background: color-mix(in srgb, var(--ci-teal-s) 70%, #fbfaf6);
+}
+table.ci-mtx tbody tr:hover td.ci-mtx-fadwa {
+  background: color-mix(in srgb, var(--ci-teal-s) 75%, rgba(13, 110, 110, 0.08));
+}
+table.ci-mtx .ci-mtx-fadwa b {
+  font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+table.ci-mtx .ci-mtx-comp { text-align: center; }
+table.ci-mtx .ci-mtx-comp .ci-hm { margin: 0 auto; }
+table.ci-mtx .ci-mtx-empty {
+  color: #b4bcb9; font-weight: 500; font-size: 14px; display: inline-block;
+}
+table.ci-mtx .ci-mtx-mediana {
+  text-align: right; white-space: nowrap; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--ci-brown);
+}
+table.ci-mtx .ci-mtx-impacto {
+  text-align: left; font-size: 12.5px; color: var(--ci-muted);
+  max-width: 160px; line-height: 1.35;
+}
+table.ci-mtx .ci-mtx-accion { text-align: center; white-space: nowrap; }
+table.ci-mtx .ci-mtx-accion .ci-btn-teal {
+  padding: 6px 12px; font-size: 12.5px; border-radius: 8px; min-height: 0;
+}
+/* Compat: scroll legacy apunta al wrap estructurado */
+.ci-matriz-scroll { overflow: auto; max-width: 100%; }
+.ci-matriz-scroll .ci-mx { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 
 .ci-modal-fondo { position: fixed; inset: 0; background: rgba(54, 33, 20, .35); z-index: 40; display: flex; align-items: flex-end; justify-content: center; padding: 1rem; }
 @media (min-width: 720px) { .ci-modal-fondo { align-items: center; } }
@@ -1390,16 +1495,6 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .ci-ficha { width: min(420px, 100%); margin-left: auto; border-left: 4px solid var(--ci-gold); }
 .ci-ficha h3 { margin-top: 0; }
 .ci-ficha h4 { margin: .85rem 0 .35rem; font-size: 1rem; }
-.ci-matriz-scroll { overflow: auto; max-width: 100%; }
-.ci-matriz-scroll .ci-mx {
-  width: 100%; border-collapse: separate; border-spacing: 5px; font-variant-numeric: tabular-nums;
-}
-.ci-matriz-scroll .ci-mx th {
-  font-size: 12px; color: var(--ci-muted); font-weight: 600;
-  letter-spacing: .04em; text-transform: uppercase; padding: 4px 6px;
-}
-.ci-matriz-scroll .ci-mx th.ci-fa { color: var(--ci-teal-d); }
-.ci-matriz-scroll .ci-mx td.pn { text-align: left; font-weight: 500; padding-left: 4px; }
 .ci-radar-geo { text-align: center; }
 .ci-filtros { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 .75rem; align-items: end; }
 .ci-filtros label { min-width: 140px; flex: 1; }
