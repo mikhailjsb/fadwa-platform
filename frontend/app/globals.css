@@ -1694,6 +1694,60 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
 .ci-barra-prov-fill.mejor {
   background: linear-gradient(90deg, var(--ci-verde), color-mix(in srgb, var(--ci-teal) 70%, var(--ci-verde)));
 }
+.ci-badge.gris {
+  background: color-mix(in srgb, #8a8478 18%, #fff);
+  color: #5c564c;
+  border: 1px solid color-mix(in srgb, #8a8478 35%, var(--ci-line));
+}
+.ci-lista-acciones {
+  display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem;
+}
+.ci-compra-cab {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .25rem;
+}
+.ci-donde-comprar { margin-top: .55rem; }
+.ci-donde-titulo { margin: 0 0 .35rem; font-weight: 600; color: var(--ci-teal, #245f60); }
+.ci-chip-busqueda, .ci-chip-osm {
+  text-decoration: none;
+  cursor: pointer;
+}
+.ci-chip-osm {
+  border-color: color-mix(in srgb, var(--ci-teal) 40%, var(--ci-line));
+  background: color-mix(in srgb, var(--ci-teal) 10%, #fff);
+}
+.ci-alta-proveedor {
+  margin-top: .6rem; padding: .65rem .75rem;
+  border: 1px dashed var(--ci-line); border-radius: 10px; background: #faf8f4;
+}
+.ci-alta-prov-campos {
+  display: grid; gap: .45rem; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  align-items: end;
+}
+.ci-alta-prov-campos label {
+  display: grid; gap: .2rem; font-size: .85rem; color: var(--ci-muted, #5c564c);
+}
+.ci-alta-prov-campos input {
+  padding: .4rem .55rem; border: 1px solid var(--ci-line); border-radius: 8px; font: inherit;
+}
+.lista-compra-imprimible { display: none; }
+.lista-compra-membrete {
+  display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;
+  border-bottom: 2px solid #c9a227; padding-bottom: .75rem;
+}
+.lista-compra-marca {
+  font-family: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+  font-size: 1.6rem; margin: 0; color: #1a3a3b; letter-spacing: .02em;
+}
+body.imprime-lista-compra .solo-imprimir.lista-compra-imprimible,
+body.imprime-lista-compra .lista-compra-imprimible { display: block !important; }
+body.imprime-lista-compra .no-imprimir,
+body.imprime-lista-compra .ci-lista-acciones,
+body.imprime-lista-compra nav,
+body.imprime-lista-compra .ci-tabs { display: none !important; }
+@media print {
+  body.imprime-lista-compra .lista-compra-imprimible { display: block !important; }
+  body.imprime-lista-compra .ci-compra-lista { display: none !important; }
+}
 @media (max-width: 560px) {
   .ci-barra-prov-fila { grid-template-columns: 1fr; }
 }

@@ -14,7 +14,8 @@ import {
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
-  textoDesbloqueaProductos, resumenPanelAbastecimiento,
+  textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
+  chipsDondeComprar, etiquetaEstadoInsumo,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
@@ -382,13 +383,16 @@ test('panel de inteligencia comercial: 5 pestañas, OSINT audiencia y sin códig
 test('helpers stock/receta y mejor proveedor', () => {
   assert.match(textoBadgeStock({ estado: 'ok', etiqueta: 'Stock OK · 45 porciones' }), /🟢.*Stock OK · 45 porciones/)
   assert.match(textoBadgeStock({
-    estado: 'stock_bajo', insumos_faltantes: ['Leche de avena'], porciones_disponibles: 2,
-  }), /🟡.*Stock bajo/)
+    estado: 'bajo_minimo', insumos_faltantes: ['Leche de avena'], porciones_disponibles: 2,
+  }), /🟡.*Bajo mínimo/)
   assert.match(textoBadgeStock({
-    estado: 'sin_stock', insumos_faltantes: ['Leche', 'Azúcar'],
+    estado: 'agotado', insumos_faltantes: ['Leche', 'Azúcar'],
   }), /🔴.*faltan 2 insumos/)
-  assert.equal(claseBadgeStock({ estado: 'sin_stock' }), 'rojo')
+  assert.match(textoBadgeStock({ estado: 'sin_conteo' }), /Sin conteo inicial/)
+  assert.equal(claseBadgeStock({ estado: 'agotado' }), 'rojo')
+  assert.equal(claseBadgeStock({ estado: 'sin_conteo' }), 'gris')
   assert.equal(claseBadgeStock({ estado: 'ok' }), 'verde')
+  assert.equal(etiquetaEstadoInsumo('sin_conteo'), 'Sin conteo inicial')
   assert.match(textoChipProveedor({
     proveedor: 'Lácteos Sur', precio_unitario_clp: 1850, es_mejor: true,
     etiqueta: 'Lácteos Sur $1.850 · Mejor precio (−14%)',
@@ -397,10 +401,34 @@ test('helpers stock/receta y mejor proveedor', () => {
   assert.equal(textoCantidadCompra({ cantidad_sugerida: 5600, unidad: 'ml' }), '5.600 ml')
   assert.match(textoDesbloqueaProductos([{ producto: 'Latte avena' }]), /Desbloquea: Latte avena/)
   assert.match(resumenPanelAbastecimiento({
-    resumen: { insumos_a_comprar: 2, productos_en_alerta: 1 },
+    resumen: { insumos_a_comprar: 2, productos_en_alerta: 1, con_proveedor: 1, sin_proveedor: 1 },
     costo_total_estimado_clp: 12000,
-  }), /2 insumo/)
+    costo_parcial: true,
+  }), /2 insumos a comprar · 1 con proveedor · 1 sin proveedor/)
+  assert.match(resumenPanelAbastecimiento({
+    resumen: { insumos_a_comprar: 2, con_proveedor: 1, sin_proveedor: 1 },
+    costo_total_estimado_clp: 12000,
+    costo_parcial: true,
+  }), /parcial/)
   assert.match(resumenPanelAbastecimiento({ resumen: { insumos_a_comprar: 0, productos_en_alerta: 0 } }), /nada urgente/)
+  const wa = textoListaCompraWhatsApp({
+    items: [{
+      nombre: 'Leche avena', cantidad_sugerida: 10, unidad: 'u', estado_stock: 'agotado',
+      mejor_proveedor: { proveedor: 'Lácteos Sur' },
+    }],
+    costo_total_estimado_clp: 5000,
+  })
+  assert.match(wa, /Cafetería Fadwa/)
+  assert.match(wa, /Leche avena/)
+  assert.match(wa, /Lácteos Sur/)
+  const chips = chipsDondeComprar({
+    nivel2_canales_externos: [
+      { fuente: 'busqueda_comercial', nombre: 'Jumbo', enlace: 'https://jumbo.cl/x' },
+    ],
+    tiendas_chillan_osm: [{ nombre: 'Alvi Centro', distancia_m: 400, enlace: 'https://osm.org/1' }],
+  })
+  assert.ok(chips.some((c) => c.label.includes('Jumbo')))
+  assert.ok(chips.some((c) => c.label.includes('Alvi')))
 })
 
 test('UI stock/recetas y panel qué comprar en competencia', () => {
@@ -408,9 +436,18 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /data-testid="panel-abastecimiento"/)
   assert.match(fuente, /data-testid="badge-stock"/)
   assert.match(fuente, /Qué comprar y mejor proveedor/)
-  assert.match(fuente, /Preparar orden de compra/)
+  assert.match(fuente, /Preparar orden/)
+  assert.match(fuente, /Copiar lista para WhatsApp/)
+  assert.match(fuente, /Imprimir \/ PDF lista de compra/)
+  assert.match(fuente, /Generar borradores por proveedor/)
+  assert.match(fuente, /Buscar en Chillán \(OSM\)/)
+  assert.match(fuente, /Registrar proveedor/)
+  assert.match(fuente, /Sin proveedor registrado/)
   assert.match(fuente, /\/radar\/abastecimiento/)
   assert.match(fuente, /preparar-orden/)
+  assert.match(fuente, /preparar-ordenes-lote/)
+  assert.match(fuente, /donde-comprar/)
+  assert.match(fuente, /logo-fadwa\.png/)
   assert.match(fuente, /PanelAbastecimiento/)
   assert.match(fuente, /BadgeStock/)
   assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
@@ -418,5 +455,7 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(css, /\.ci-abastecimiento/)
   assert.match(css, /\.ci-barra-proveedores/)
   assert.match(css, /\.ci-chip-mejor/)
+  assert.match(css, /\.ci-lista-acciones/)
+  assert.match(css, /\.lista-compra-imprimible/)
 })
 

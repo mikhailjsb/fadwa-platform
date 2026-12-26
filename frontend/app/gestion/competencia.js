@@ -23,9 +23,11 @@ import {
   resumenPulsoAudiencia, textoTemaAudiencia, textoAlcanceOsint, textoCobertura,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
-  textoDesbloqueaProductos, resumenPanelAbastecimiento,
+  textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
+  chipsDondeComprar, etiquetaEstadoInsumo,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../../lib/competencia.js'
+import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, PrediccionPrecioMedio, Sparkline,
   RadarGeoespacial, BarrasOsintCompetidor, COLOR,
@@ -202,16 +204,135 @@ function BarraPreciosProveedor({ barra }) {
   )
 }
 
-function PanelAbastecimiento({ panel, puedeGestionar, ocupado, onPrepararOrden }) {
+function BadgeEstadoInsumo({ item }) {
+  const estado = item?.estado_stock
+  const texto = item?.etiqueta_estado || etiquetaEstadoInsumo(estado)
+  const clase = claseBadgeStock({ estado })
+  return <span className={`ci-badge ${clase} ci-badge-stock`} data-testid="badge-estado-insumo">{texto}</span>
+}
+
+function ChipsDondeComprar({ item, osm, ocupado, onBuscarOsm }) {
+  const donde = item.donde_comprar
+  const chips = chipsDondeComprar({
+    ...(donde || {}),
+    tiendas_chillan_osm: osm?.[item.insumo_id] || donde?.tiendas_chillan_osm || [],
+  })
+  return (
+    <div className="ci-donde-comprar" data-testid={`donde-comprar-${item.insumo_id}`}>
+      <p className="chico ci-donde-titulo">Dónde comprar en Chillán</p>
+      <div className="ci-chips-competidores">
+        {chips.map((c) => (
+          c.href ? (
+            <a
+              key={c.id}
+              className={`ci-chip-competidor ${c.clase || ''}`}
+              href={c.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {c.label}
+            </a>
+          ) : (
+            <span key={c.id} className={`ci-chip-competidor ${c.clase || ''}`}>{c.label}</span>
+          )
+        ))}
+      </div>
+      <button
+        type="button"
+        className="ci-btn-teal"
+        disabled={ocupado}
+        data-testid={`buscar-osm-${item.insumo_id}`}
+        onClick={() => onBuscarOsm(item)}
+      >
+        Buscar en Chillán (OSM)
+      </button>
+      {donde?.osm_error && <p className="chico ci-hint">{donde.osm_error}</p>}
+    </div>
+  )
+}
+
+function FormRegistrarProveedor({ item, ocupado, onRegistrar }) {
+  const [rut, setRut] = useState('')
+  const [razon, setRazon] = useState('')
+  return (
+    <form
+      className="ci-alta-proveedor"
+      data-testid={`alta-proveedor-${item.insumo_id}`}
+      onSubmit={(ev) => {
+        ev.preventDefault()
+        onRegistrar(item, { rut: rut.trim(), razon_social: razon.trim() })
+      }}
+    >
+      <p className="chico"><strong>Registrar proveedor</strong></p>
+      <div className="ci-alta-prov-campos">
+        <label>
+          RUT
+          <input value={rut} onChange={(e) => setRut(e.target.value)} placeholder="12.345.678-9" required disabled={ocupado} />
+        </label>
+        <label>
+          Razón social
+          <input value={razon} onChange={(e) => setRazon(e.target.value)} placeholder="Distribuidora…" required disabled={ocupado} />
+        </label>
+        <button type="submit" className="primario" disabled={ocupado || !rut.trim() || !razon.trim()}>
+          Guardar y cotizar
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function PanelAbastecimiento({
+  panel, puedeGestionar, ocupado, onPrepararOrden, onPrepararLote,
+  onBuscarOsm, osmPorInsumo, onRegistrarProveedor, localNombre,
+}) {
+  const [mostrarAlta, setMostrarAlta] = useState(null)
   if (!panel) return null
   const items = panel.items || []
+  const conProv = (panel.resumen?.con_proveedor ?? panel.resumen?.con_mejor_proveedor) || 0
+  const resumenTxt = resumenPanelAbastecimiento(panel)
+
+  function copiarWhatsApp() {
+    const txt = textoListaCompraWhatsApp(panel, { local: localNombre || 'Chillán' })
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => {})
+    }
+  }
+
   return (
     <div className="ci-abastecimiento" data-testid="panel-abastecimiento">
       <h4>Qué comprar y mejor proveedor</h4>
-      <p className="chico">{resumenPanelAbastecimiento(panel)}</p>
-      <p className="chico">{panel.nota}</p>
+      <p className="chico" data-testid="resumen-lista-compra">{resumenTxt}</p>
+      <p className="chico no-imprimir">{panel.nota}</p>
+
+      {items.length > 0 && (
+        <div className="ci-lista-acciones no-imprimir" data-testid="acciones-lista-compra">
+          <button type="button" className="ci-btn-teal" onClick={copiarWhatsApp} data-testid="copiar-lista-whatsapp">
+            Copiar lista para WhatsApp
+          </button>
+          <button
+            type="button"
+            className="ci-btn-teal"
+            onClick={() => imprimirConClase('imprime-lista-compra')}
+            data-testid="imprimir-lista-compra"
+          >
+            Imprimir / PDF lista de compra
+          </button>
+          {puedeGestionar && conProv > 0 && (
+            <button
+              type="button"
+              className="primario"
+              disabled={ocupado}
+              onClick={onPrepararLote}
+              data-testid="generar-borradores-lote"
+            >
+              Generar borradores por proveedor
+            </button>
+          )}
+        </div>
+      )}
+
       {(panel.productos_en_alerta || []).length > 0 && (
-        <ul className="ci-chips-competidores" data-testid="alertas-stock-productos">
+        <ul className="ci-chips-competidores no-imprimir" data-testid="alertas-stock-productos">
           {(panel.productos_en_alerta || []).slice(0, 8).map((p) => (
             <li key={p.producto_id} className="ci-chip-competidor">
               <BadgeStock stock={p} />
@@ -220,50 +341,135 @@ function PanelAbastecimiento({ panel, puedeGestionar, ocupado, onPrepararOrden }
           ))}
         </ul>
       )}
+
       {items.length === 0 && (
         <p className="chico">No hay insumos con quiebre o cobertura corta para el horizonte de {panel.dias_cobertura} días.</p>
       )}
+
+      {/* Bloque imprimible corporativo */}
+      <div className="lista-compra-imprimible solo-imprimir" aria-hidden="true" data-testid="lista-compra-pdf">
+        <header className="lista-compra-membrete">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-fadwa.png" alt="" width={72} height={80} />
+          <div>
+            <p className="lista-compra-marca">Cafetería Fadwa</p>
+            <p className="chico">Café Cultura · Arturo Prat 430, Loc 14, Chillán</p>
+            <p className="chico">Lista de compra · {new Date().toLocaleDateString('es-CL')}</p>
+          </div>
+        </header>
+        <ol>
+          {items.map((it) => (
+            <li key={`print-${it.insumo_id}`}>
+              <strong>{it.nombre}</strong> — {textoCantidadCompra(it)}
+              {' · '}{it.etiqueta_estado || etiquetaEstadoInsumo(it.estado_stock)}
+              {it.mejor_proveedor?.proveedor
+                ? ` · ${it.mejor_proveedor.proveedor}`
+                : ' · Sin proveedor registrado'}
+            </li>
+          ))}
+        </ol>
+        {panel.costo_total_estimado_clp != null && (
+          <p>Total estimado{panel.costo_parcial ? ' (parcial)' : ''}: {pesos(panel.costo_total_estimado_clp)}</p>
+        )}
+      </div>
+
       <ul className="lista ci-compra-lista">
-        {items.map((item) => (
-          <li key={item.insumo_id} className="ci-compra-item" data-testid={`compra-item-${item.insumo_id}`}>
-            <div className="ci-compra-cuerpo">
-              <strong>{item.nombre}</strong>
-              <p className="chico">
-                Pedir {textoCantidadCompra(item)}
-                {item.stock_actual != null && ` · stock actual ${Number(item.stock_actual).toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${item.unidad || ''}`}
-              </p>
-              <p className="chico">{textoDesbloqueaProductos(item.desbloquea)}</p>
-              <div className="ci-chips-competidores" data-testid={`chips-proveedor-${item.insumo_id}`}>
-                {(item.comparativa || []).map((c) => (
-                  <span
-                    key={c.proveedor_id || c.proveedor}
-                    className={`ci-chip-competidor${c.es_mejor ? ' ci-chip-mejor' : ''}`}
-                  >
-                    {textoChipProveedor(c)}
-                  </span>
-                ))}
+        {items.map((item) => {
+          const sinProv = !item.mejor_proveedor
+          return (
+            <li key={item.insumo_id} className="ci-compra-item" data-testid={`compra-item-${item.insumo_id}`}>
+              <div className="ci-compra-cuerpo">
+                <div className="ci-compra-cab">
+                  <strong>{item.nombre}</strong>
+                  <BadgeEstadoInsumo item={item} />
+                </div>
+                <p className="chico">
+                  Pedir {textoCantidadCompra(item)}
+                  {item.stock_actual != null && ` · stock actual ${Number(item.stock_actual).toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${item.unidad || ''}`}
+                </p>
+                <p className="chico">{textoDesbloqueaProductos(item.desbloquea)}</p>
+                {item.estado_stock === 'sin_conteo' && (
+                  <p className="chico ci-hint">Aviso: nunca hubo conteo ni movimiento; la cantidad es proyección operativa.</p>
+                )}
+
+                {!sinProv && (
+                  <>
+                    <div className="ci-chips-competidores" data-testid={`chips-proveedor-${item.insumo_id}`}>
+                      {(item.comparativa || []).map((c) => (
+                        <span
+                          key={c.proveedor_id || c.proveedor}
+                          className={`ci-chip-competidor${c.es_mejor ? ' ci-chip-mejor' : ''}`}
+                        >
+                          {textoChipProveedor(c)}
+                        </span>
+                      ))}
+                    </div>
+                    <BarraPreciosProveedor barra={item.barra_precios} />
+                    {item.ahorro_vs_segundo_clp != null && item.ahorro_vs_segundo_clp > 0 && (
+                      <p className="chico">Ahorro vs 2.º proveedor: {pesos(Math.round(item.ahorro_vs_segundo_clp))} / u</p>
+                    )}
+                    {item.costo_reposicion_estimado_clp != null && (
+                      <p className="chico">Costo estimado al mejor precio: {pesos(item.costo_reposicion_estimado_clp)}</p>
+                    )}
+                  </>
+                )}
+
+                {sinProv && (
+                  <>
+                    <span className="ci-badge amarillo" data-testid={`sin-proveedor-${item.insumo_id}`}>
+                      Sin proveedor registrado
+                    </span>
+                    <ChipsDondeComprar
+                      item={item}
+                      osm={osmPorInsumo}
+                      ocupado={ocupado}
+                      onBuscarOsm={onBuscarOsm}
+                    />
+                    {puedeGestionar && (
+                      mostrarAlta === item.insumo_id ? (
+                        <FormRegistrarProveedor
+                          item={item}
+                          ocupado={ocupado}
+                          onRegistrar={(it, datos) => {
+                            onRegistrarProveedor(it, datos)
+                            setMostrarAlta(null)
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="ci-btn-teal"
+                          disabled={ocupado}
+                          data-testid={`registrar-proveedor-${item.insumo_id}`}
+                          onClick={() => setMostrarAlta(item.insumo_id)}
+                        >
+                          Registrar proveedor
+                        </button>
+                      )
+                    )}
+                  </>
+                )}
               </div>
-              <BarraPreciosProveedor barra={item.barra_precios} />
-              {item.costo_reposicion_estimado_clp != null && (
-                <p className="chico">Costo estimado al mejor precio: {pesos(item.costo_reposicion_estimado_clp)}</p>
+              {puedeGestionar && item.puede_preparar_orden && item.mejor_proveedor && (
+                <button
+                  type="button"
+                  className="primario"
+                  disabled={ocupado}
+                  data-testid={`preparar-oc-${item.insumo_id}`}
+                  onClick={() => onPrepararOrden(item)}
+                >
+                  Preparar orden
+                </button>
               )}
-            </div>
-            {puedeGestionar && item.puede_preparar_orden && item.mejor_proveedor && (
-              <button
-                type="button"
-                className="primario"
-                disabled={ocupado}
-                data-testid={`preparar-oc-${item.insumo_id}`}
-                onClick={() => onPrepararOrden(item)}
-              >
-                Preparar orden de compra
-              </button>
-            )}
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
       {panel.costo_total_estimado_clp != null && items.length > 0 && (
-        <p className="chico"><strong>Total estimado al mejor precio:</strong> {pesos(panel.costo_total_estimado_clp)}</p>
+        <p className="chico">
+          <strong>Total estimado{panel.costo_parcial ? ' (parcial)' : ''}:</strong>{' '}
+          {pesos(panel.costo_total_estimado_clp)}
+        </p>
       )}
     </div>
   )
@@ -434,6 +640,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [surtido, setSurtido] = useState(null)
   const [abastecimiento, setAbastecimiento] = useState(null)
   const [focoCompra, setFocoCompra] = useState(null)
+  const [osmPorInsumo, setOsmPorInsumo] = useState({})
 
   const cargar = useCallback(async () => {
     const s = encodeURIComponent(sucursal)
@@ -694,6 +901,78 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         if (r.datos.redirigir && typeof window !== 'undefined') {
           window.open(r.datos.redirigir, '_blank', 'noopener,noreferrer')
         }
+        await cargar()
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function prepararOrdenesLote() {
+    setOcupado(true)
+    setResultado('')
+    setAviso('')
+    try {
+      const r = await api(
+        `${BASE}/radar/abastecimiento/preparar-ordenes-lote?sucursal_id=${encodeURIComponent(sucursal)}`,
+        {
+          metodo: 'POST',
+          cuerpo: { dias_cobertura: 14 },
+          clave: typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `oc-lote-${crypto.randomUUID()}`
+            : `oc-lote-${Date.now()}`,
+        },
+      )
+      if (r.estado === 200) {
+        setResultado(r.datos.mensaje || `Se crearon ${r.datos.creadas} borrador(es).`)
+        await cargar()
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function buscarOsmInsumo(item) {
+    if (!item?.nombre && !item?.insumo_id) return
+    setOcupado(true)
+    setAviso('')
+    try {
+      const q = encodeURIComponent(item.insumo_id || item.nombre)
+      const r = await api(
+        `${BASE}/radar/abastecimiento/donde-comprar?sucursal_id=${encodeURIComponent(sucursal)}&q=${q}&incluir_osm=true`,
+      )
+      if (r.estado === 200) {
+        setOsmPorInsumo((prev) => ({
+          ...prev,
+          [item.insumo_id]: r.datos.tiendas_chillan_osm || [],
+        }))
+        if (r.datos.osm_error) setAviso(r.datos.osm_error)
+        else setResultado(`Tiendas cerca de Fadwa para «${item.nombre}»: ${(r.datos.tiendas_chillan_osm || []).length}`)
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function registrarProveedorRapido(item, { rut, razon_social }) {
+    setOcupado(true)
+    setAviso('')
+    setResultado('')
+    try {
+      const r = await api('/cafeteria/abastecimiento/proveedores', {
+        metodo: 'POST',
+        cuerpo: { rut, razon_social },
+      })
+      if (r.estado === 200) {
+        setResultado(
+          `Proveedor «${razon_social}» registrado. Ya puedes cotizar «${item.nombre}» y preparar una orden.`,
+        )
         await cargar()
       } else {
         setAviso(mensajeError(r.estado, r.datos))
@@ -1345,6 +1624,11 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             puedeGestionar={puedeGestionar}
             ocupado={ocupado}
             onPrepararOrden={prepararOrdenCompra}
+            onPrepararLote={prepararOrdenesLote}
+            onBuscarOsm={buscarOsmInsumo}
+            osmPorInsumo={osmPorInsumo}
+            onRegistrarProveedor={registrarProveedorRapido}
+            localNombre="Arturo Prat 430, Chillán"
           />
           {focoCompra && (
             <p className="chico" data-testid="foco-compra">Filtrado desde alerta de stock del producto seleccionado.</p>
