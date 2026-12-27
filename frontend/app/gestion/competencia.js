@@ -114,12 +114,12 @@ function pctCompetidorVsFadwa(precioFadwa, precioComp) {
   return Math.round(((Number(precioComp) - Number(precioFadwa)) * 1000) / Number(precioFadwa)) / 10
 }
 
-/** Heatmap suave alineado a la referencia visual (no al semáforo fila de impacto). */
-function claseHeatmapVsFadwa(pct) {
-  if (pct == null || Number.isNaN(Number(pct))) return ''
-  if (Math.abs(pct) <= 3) return 'ci-hm a'
-  if (pct > 3) return 'ci-hm g'
-  return 'ci-hm r'
+/** Semáforo de posicionamiento en la celda Fadwa (única palanca controlable). */
+function claseSemaforoFadwa(semaforo) {
+  if (semaforo === 'verde') return 'ci-mtx-fadwa-ok'
+  if (semaforo === 'amarillo') return 'ci-mtx-fadwa-opp'
+  if (semaforo === 'rojo') return 'ci-mtx-fadwa-alerta'
+  return 'ci-mtx-fadwa-nd'
 }
 
 function textoPctHeatmap(pct) {
@@ -1898,12 +1898,12 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
               <div>
                 <h3>Matriz de precios vs. competencia</h3>
-                <p className="ci-hint" style={{ margin: 0 }}>Diferencia porcentual frente al precio de Fadwa</p>
+                <p className="ci-hint" style={{ margin: 0 }}>Semáforo en Fadwa · competencia como referencia de mercado</p>
               </div>
-              <div className="ci-leg">
-                <span><i style={{ background: '#dff0e4' }} />Competidor más caro (ventaja Fadwa)</span>
-                <span><i style={{ background: '#faefcf' }} />Paridad ±3%</span>
-                <span><i style={{ background: '#f8e3de' }} />Competidor más barato (riesgo)</span>
+              <div className="ci-leg" data-testid="leyenda-semaforo-fadwa">
+                <span><i style={{ background: '#e6f4ee', border: '1px solid #b7dccb' }} />Fadwa en rango óptimo</span>
+                <span><i style={{ background: '#fdf3dc', border: '1px solid #e8d4a0' }} />Oportunidad de margen</span>
+                <span><i style={{ background: '#fce8e6', border: '1px solid #efc4bf' }} />Alerta de precio</span>
               </div>
             </div>
             <div className="ci-filtros">
@@ -1976,17 +1976,19 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                           <BadgeStock stock={f.stock} onClick={() => irACompraDesdeStock(f.stock)} />
                         </div>
                       </td>
-                      <td className="ci-mtx-div ci-mtx-fadwa">
+                      <td className={`ci-mtx-div ci-mtx-fadwa ${claseSemaforoFadwa(f.semaforo)}`}>
                         <b>{pesos(f.precio_fadwa_clp)}</b>
+                        {f.precio_sugerido_clp != null && (
+                          <span className="ci-mtx-sug">Sug. {pesos(f.precio_sugerido_clp)}</span>
+                        )}
                       </td>
                       {competidoresMatriz.map((c, i) => {
                         const col = (f.competidores || []).find((x) => x.competidor_id === c.competidor_id)
                         const pct = pctCompetidorVsFadwa(f.precio_fadwa_clp, col?.precio_clp)
-                        const hm = claseHeatmapVsFadwa(pct)
                         return (
                           <td key={c.competidor_id} className={`ci-mtx-comp${i === 0 ? ' ci-mtx-div' : ''}`}>
                             {col?.precio_clp != null ? (
-                              <div className={hm || 'ci-hm'}>
+                              <div className="ci-mtx-ref">
                                 <b>{pesos(col.precio_clp)}</b>
                                 <span>{textoPctHeatmap(pct)}</span>
                               </div>
