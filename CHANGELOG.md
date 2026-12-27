@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.15.0] - 2026-12-26
+
 ### Agregado
 - **Inteligencia comercial (competencia): arquitectura escalable.** Jobs asíncronos (`202` + `GET /jobs/{id}`) para «Revisar ahora» y «Escanear OSINT»; sincronización concurrente por lotes con caché HTTP (`ETag` / `Last-Modified` / SHA-256 + TTL, migración `0167` reversible); recolector OSINT público real (RSS Google News / La Discusión / OpenGraph) con circuit-breaker; descubrimiento OSM que persiste coordenadas al instante; predicción con serie de ingresos reales y simulador estacional Chillán cuando no hay POS; matriz con filtro «solo cruce», orden por oportunidad y paginación; Leaflet con CSP que permite tiles OSM, `invalidateSize` y pines en vivo; fuentes sin URLs `captura.local`.
 - `scripts/probar_lectura_voucher.py`: prueba la lectura del voucher de Getnet con tu propia clave del proveedor de visión sobre un archivo local (sin base de datos, sin guardar la imagen), para validar la lectura con un voucher real antes de activarla en un entorno.
