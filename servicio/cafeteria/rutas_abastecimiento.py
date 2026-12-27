@@ -502,8 +502,13 @@ def preparar_lista_semanal(sucursal_id: str, sesion=Depends(comun.requerir_sesio
         return a.preparar(actor, empresa, sucursal_id)
 
 
-ESTADO_LISTA = {"agotado": "Agotado", "bajo_minimo": "En su mínimo o menos", "justo": "Justo con las cuentas abiertas",
-                "semana": "No alcanza para la semana"}
+ESTADO_LISTA = {
+    "sin_conteo": "Sin conteo inicial",
+    "agotado": "Agotado",
+    "bajo_minimo": "En su mínimo o menos",
+    "justo": "Justo con las cuentas abiertas",
+    "semana": "No alcanza para la semana",
+}
 
 
 @router.get("/{sucursal_id}/lista-compras.csv")

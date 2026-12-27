@@ -659,31 +659,42 @@ export function textoHuecoSurtido(fila) {
   return n ? `Lo ofrecen ${n} competidores (sin detalle de precio aún)` : 'Sin competidores con precio'
 }
 
-const EMOJI_STOCK = { ok: '🟢', stock_bajo: '🟡', sin_stock: '🔴', sin_dato: '⚪' }
+const EMOJI_STOCK = {
+  ok: '🟢',
+  stock_bajo: '🟡',
+  bajo_minimo: '🟡',
+  sin_stock: '🔴',
+  agotado: '🔴',
+  sin_conteo: '⚪',
+  sin_dato: '⚪',
+}
 
 /** Badge legible de stock/receta (sin códigos internos). */
 export function textoBadgeStock(stock) {
   if (!stock) return null
   if (stock.etiqueta) {
     const emoji = EMOJI_STOCK[stock.estado] || '⚪'
-    // Evitar duplicar emoji si el backend ya lo incluyera.
     return stock.etiqueta.startsWith('🟢') || stock.etiqueta.startsWith('🟡')
       || stock.etiqueta.startsWith('🔴') || stock.etiqueta.startsWith('⚪')
       ? stock.etiqueta
       : `${emoji} ${stock.etiqueta}`
   }
   const emoji = EMOJI_STOCK[stock.estado] || '⚪'
-  if (stock.estado === 'sin_stock') {
+  const estado = stock.estado_stock || stock.estado
+  if (estado === 'sin_conteo') {
+    return `${emoji} Sin conteo inicial`
+  }
+  if (estado === 'agotado' || estado === 'sin_stock') {
     const f = stock.insumos_faltantes || []
-    if (f.length === 1) return `${emoji} Sin stock · falta ${f[0]}`
-    if (f.length > 1) return `${emoji} Sin stock · faltan ${f.length} insumos`
-    return `${emoji} Sin stock`
+    if (f.length === 1) return `${emoji} Agotado · falta ${f[0]}`
+    if (f.length > 1) return `${emoji} Agotado · faltan ${f.length} insumos`
+    return `${emoji} Agotado`
   }
-  if (stock.estado === 'stock_bajo') {
+  if (estado === 'bajo_minimo' || estado === 'stock_bajo') {
     const p = stock.porciones_disponibles
-    return p != null ? `${emoji} Stock bajo · ${p} porciones` : `${emoji} Stock bajo`
+    return p != null ? `${emoji} Bajo mínimo · ${p} porciones` : `${emoji} Bajo mínimo`
   }
-  if (stock.estado === 'ok') {
+  if (estado === 'ok') {
     const p = stock.porciones_disponibles
     return p != null ? `${emoji} Stock OK · ${p} porciones` : `${emoji} Stock OK`
   }
@@ -692,10 +703,75 @@ export function textoBadgeStock(stock) {
 
 export function claseBadgeStock(stock) {
   if (!stock) return ''
-  if (stock.estado === 'sin_stock') return 'rojo'
-  if (stock.estado === 'stock_bajo') return 'amarillo'
-  if (stock.estado === 'ok') return 'verde'
+  const estado = stock.estado_stock || stock.estado
+  if (estado === 'agotado' || estado === 'sin_stock') return 'rojo'
+  if (estado === 'bajo_minimo' || estado === 'stock_bajo') return 'amarillo'
+  if (estado === 'sin_conteo') return 'gris'
+  if (estado === 'ok') return 'verde'
   return ''
+}
+
+export function etiquetaEstadoInsumo(estado) {
+  if (estado === 'sin_conteo') return 'Sin conteo inicial'
+  if (estado === 'agotado') return 'Agotado'
+  if (estado === 'bajo_minimo') return 'Bajo mínimo'
+  if (estado === 'ok') return 'Stock OK'
+  return 'Sin dato'
+}
+
+/** Badge corto para filas de tabla (~48 px). */
+export function etiquetaEstadoInsumoCorta(estado) {
+  if (estado === 'sin_conteo') return 'Sin conteo'
+  if (estado === 'agotado') return 'Agotado'
+  if (estado === 'bajo_minimo') return 'Bajo mín.'
+  if (estado === 'ok') return 'OK'
+  return '—'
+}
+
+/** Chips compactos de cabecera (sin párrafo largo). */
+export function chipsResumenListaCompra(panel) {
+  if (!panel) return []
+  const r = panel.resumen || {}
+  const insumos = r.insumos_a_comprar || 0
+  const conProv = r.con_proveedor ?? r.con_mejor_proveedor ?? 0
+  const sinProv = r.sin_proveedor ?? Math.max(0, insumos - conProv)
+  const total = panel.costo_total_estimado_clp ?? r.total_estimado_clp
+  const parcial = panel.costo_parcial || r.total_parcial || r.total_estimado_parcial
+  const chips = [
+    { id: 'insumos', label: `${insumos} insumos` },
+    { id: 'con', label: `${conProv} con proveedor` },
+    { id: 'sin', label: `${sinProv} sin proveedor` },
+  ]
+  if (total != null) {
+    chips.push({
+      id: 'total',
+      label: `Est. ${pesos(total)}${parcial ? ' (parcial)' : ''}`,
+      destacado: true,
+    })
+  }
+  return chips
+}
+
+export function filtrarItemsListaCompra(items = [], { filtro = 'todos', busqueda = '' } = {}) {
+  const q = (busqueda || '').trim().toLocaleLowerCase('es-CL')
+  return (items || []).filter((it) => {
+    const conProv = Boolean(it?.mejor_proveedor)
+    if (filtro === 'con_proveedor' && !conProv) return false
+    if (filtro === 'sin_proveedor' && conProv) return false
+    if (!q) return true
+    const hay = [it.nombre, ...(it.desbloquea || []).map((d) => d.producto)]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('es-CL')
+    return hay.includes(q)
+  })
+}
+
+export function textoDesbloqueaCorto(lista = [], max = 2) {
+  const nombres = (lista || []).map((x) => x.producto).filter(Boolean)
+  if (!nombres.length) return '—'
+  if (nombres.length <= max) return nombres.join(', ')
+  return `${nombres.slice(0, max).join(', ')} +${nombres.length - max}`
 }
 
 /** Chip de proveedor con precio y marca de mejor oferta. */
@@ -728,10 +804,88 @@ export function resumenPanelAbastecimiento(panel) {
   const r = panel.resumen || {}
   const insumos = r.insumos_a_comprar || 0
   const alertas = r.productos_en_alerta || 0
+  const conProv = r.con_proveedor ?? r.con_mejor_proveedor ?? 0
+  const sinProv = r.sin_proveedor ?? Math.max(0, insumos - conProv)
   if (!insumos && !alertas) return 'Stock alineado con la demanda proyectada: nada urgente que comprar.'
-  const costo = panel.costo_total_estimado_clp != null
-    ? ` · reposición al mejor precio ≈ ${pesos(panel.costo_total_estimado_clp)}`
-    : ''
-  return `${insumos} insumo(s) a comprar · ${alertas} producto(s) en alerta de stock${costo}`
+  const total = panel.costo_total_estimado_clp ?? r.total_estimado_clp
+  const parcial = panel.costo_parcial || r.total_parcial || r.total_estimado_parcial
+  let costo = ''
+  if (total != null) {
+    costo = ` · Total estimado ${pesos(total)}${parcial ? ' (parcial)' : ''}`
+  } else if (insumos > 0) {
+    costo = ' · Total estimado no disponible'
+  }
+  return (
+    `${insumos} insumos a comprar · ${conProv} con proveedor · ${sinProv} sin proveedor${costo}`
+  )
+}
+
+/** Texto limpio para pegar en WhatsApp (marca Cafetería Fadwa). */
+export function textoListaCompraWhatsApp(panel, { local = 'Chillán' } = {}) {
+  const items = panel?.items || []
+  const lineas = [
+    '*Cafetería Fadwa — Lista de compra*',
+    `Local: ${local}`,
+    '',
+  ]
+  if (!items.length) {
+    lineas.push('Sin insumos urgentes por ahora.')
+    return lineas.join('\n')
+  }
+  items.forEach((it, i) => {
+    const cant = textoCantidadCompra(it)
+    const est = it.etiqueta_estado || etiquetaEstadoInsumo(it.estado_stock)
+    const prov = it.mejor_proveedor?.proveedor
+      ? `Proveedor: ${it.mejor_proveedor.proveedor}`
+      : 'Sin proveedor registrado'
+    let donde = ''
+    const enlaces = (it.donde_comprar?.nivel2_canales_externos || [])
+      .filter((x) => x.enlace && x.fuente === 'busqueda_comercial')
+      .slice(0, 3)
+    if (!prov && enlaces.length) {
+      donde = `\n   Dónde buscar: ${enlaces.map((e) => e.nombre).join(', ')}`
+    }
+    lineas.push(`${i + 1}. ${it.nombre} — pedir ${cant} (${est})`)
+    lineas.push(`   ${prov}${donde}`)
+  })
+  const total = panel.costo_total_estimado_clp
+  if (total != null) {
+    lineas.push('')
+    lineas.push(`Total estimado${panel.costo_parcial ? ' (parcial)' : ''}: ${pesos(total)}`)
+  }
+  lineas.push('')
+  lineas.push('_Lista generada desde Inteligencia Comercial · no es una orden enviada_')
+  return lineas.join('\n')
+}
+
+export function chipsDondeComprar(donde) {
+  if (!donde) return []
+  const out = []
+  for (const n1 of donde.nivel1_proveedor_interno || []) {
+    out.push({
+      id: `p-${n1.proveedor_id || n1.nombre}`,
+      label: n1.etiqueta || `${n1.nombre}${n1.precio_unitario_clp != null ? ` ${pesos(Math.round(n1.precio_unitario_clp))}` : ''}`,
+      href: n1.enlace || null,
+      clase: 'ci-chip-mejor',
+    })
+  }
+  for (const t of donde.tiendas_chillan_osm || []) {
+    out.push({
+      id: `osm-${t.nombre}-${t.distancia_m}`,
+      label: `${t.nombre}${t.distancia_m != null ? ` · ${t.distancia_m} m` : ''}`,
+      href: t.enlace || null,
+      clase: 'ci-chip-osm',
+    })
+  }
+  for (const c of donde.nivel2_canales_externos || []) {
+    if (c.fuente !== 'busqueda_comercial' || !c.enlace) continue
+    out.push({
+      id: `busq-${c.nombre}`,
+      label: c.nombre,
+      href: c.enlace,
+      clase: 'ci-chip-busqueda',
+    })
+  }
+  return out
 }
 

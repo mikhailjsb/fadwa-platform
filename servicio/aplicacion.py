@@ -126,6 +126,7 @@ from .cafeteria import rutas_ciclo_vida  # noqa: E402
 from .cafeteria import rutas_inteligencia_interna  # noqa: E402
 from .cafeteria import rutas_inteligencia_salon  # noqa: E402
 from .cafeteria import rutas_inteligencia_mercado  # noqa: E402
+from .cafeteria import rutas_mercado  # noqa: E402
 from .cafeteria import rutas_correcciones  # noqa: E402
 from .cafeteria import rutas_financiamiento  # noqa: E402
 from .cafeteria import rutas_fidelizacion_ledger  # noqa: E402
@@ -372,6 +373,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_inteligencia_interna.router)
     app.include_router(rutas_inteligencia_salon.router)
     app.include_router(rutas_inteligencia_mercado.router)
+    app.include_router(rutas_mercado.router)
     app.include_router(rutas_correcciones.router)
     app.include_router(rutas_financiamiento.router)
     app.include_router(rutas_fidelizacion_ledger.router)

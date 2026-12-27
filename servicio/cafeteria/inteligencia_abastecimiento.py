@@ -1,8 +1,11 @@
 """Inteligencia de stock, recetas (preparados) y mejor proveedor para el panel comercial.
 
 Cruza carta/recomendaciones con kardex real, BOM (`receta_lineas` / `receta_variante_lineas`)
-e historial de `precios_compra` + proveedores. Solo lectura analítica salvo «Preparar orden
-de compra», que crea un borrador vía Abastecimiento (nunca emite sola).
+e historial de `precios_compra` + cotizaciones + proveedores. Solo lectura analítica salvo
+«Preparar orden de compra», que crea un borrador vía Abastecimiento (nunca emite sola).
+
+Estados de stock de insumo: `sin_conteo` | `agotado` | `bajo_minimo` | `ok`.
+Productos sin receta se evalúan por insumo homónimo (`origen_evaluacion: producto_directo`).
 
 Textos de interfaz sin códigos internos.
 """
@@ -12,14 +15,19 @@ from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
+
 from ..core.permisos import Actor, Denegado, NoEncontrado
 from .abastecimiento import Abastecimiento
+from .descubrimiento_mercado import normalizar_texto
 from .operacion import Nucleo, TransicionInvalida
 
 ZONA = ZoneInfo("America/Santiago")
 DIAS_COBERTURA_DEFAULT = 14
 DIAS_COBERTURA_MAX = 30
 UMBRAL_STOCK_BAJO_DIAS = 7
+# Tope acumulado de borradores creados desde el radar (empresa/sucursal/día, TZ Santiago).
+MAX_BORRADORES_RADAR_DIA = 25
 
 
 def _q(valor: Decimal, places: str = "0.01") -> Decimal:
@@ -38,6 +46,11 @@ def _dec(valor) -> Decimal:
     return Decimal(str(valor or 0))
 
 
+def _fmt_clp(valor) -> str:
+    n = int(Decimal(str(valor)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return f"{n:,}".replace(",", ".")
+
+
 class InteligenciaAbastecimiento(Nucleo):
     """Stock + explosión de receta + ranking de proveedores para Inteligencia Comercial."""
 
@@ -48,10 +61,9 @@ class InteligenciaAbastecimiento(Nucleo):
         ).fetchone() is None:
             raise NoEncontrado("recurso no encontrado")
 
-    # ------------------------------------------------------------------ stock / recetas
+    # ------------------------------------------------------------------ stock / historial
     def stock_por_insumo(self, empresa_id: str, sucursal_id: str) -> dict[str, Decimal]:
-        """Saldo físico reconocido por kardex (bodega + cocina), sin filtrar cuarentena aquí:
-        el cuello de botella operativo se marca aparte si hace falta."""
+        """Saldo físico reconocido por kardex (bodega + cocina)."""
         return {
             ins: Decimal(saldo)
             for ins, saldo in self.c.execute(
@@ -61,6 +73,77 @@ class InteligenciaAbastecimiento(Nucleo):
             ).fetchall()
         }
 
+    def _conteo_movimientos(self, empresa_id: str, sucursal_id: str) -> dict[str, int]:
+        return {
+            iid: int(n)
+            for iid, n in self.c.execute(
+                "SELECT insumo_id, count(*) FROM movimientos_kardex "
+                "WHERE empresa_id = %s AND sucursal_id = %s GROUP BY insumo_id",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+
+    def _conteo_fisicos(self, empresa_id: str, sucursal_id: str) -> dict[str, int]:
+        return {
+            iid: int(n)
+            for iid, n in self.c.execute(
+                "SELECT insumo_id, count(*) FROM conteos_inventario "
+                "WHERE empresa_id = %s AND sucursal_id = %s GROUP BY insumo_id",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+
+    def _minimos_reposicion(self, empresa_id: str, sucursal_id: str) -> dict[str, Decimal]:
+        return {
+            iid: Decimal(mn)
+            for iid, mn in self.c.execute(
+                "SELECT insumo_id, minimo FROM cafeteria_reposicion "
+                "WHERE empresa_id = %s AND sucursal_id = %s",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+
+    def estado_stock_insumo(
+        self,
+        empresa_id: str,
+        sucursal_id: str,
+        insumo_id: str,
+        *,
+        saldo: Decimal | None = None,
+        n_mov: int | None = None,
+        n_conteo: int | None = None,
+        minimo: Decimal | None = None,
+        cobertura_dias: float | None = None,
+        stock: dict[str, Decimal] | None = None,
+        movimientos: dict[str, int] | None = None,
+        conteos: dict[str, int] | None = None,
+        minimos: dict[str, Decimal] | None = None,
+    ) -> str:
+        """`sin_conteo` | `agotado` | `bajo_minimo` | `ok`."""
+        if stock is None and saldo is None:
+            stock = self.stock_por_insumo(empresa_id, sucursal_id)
+        if movimientos is None and n_mov is None:
+            movimientos = self._conteo_movimientos(empresa_id, sucursal_id)
+        if conteos is None and n_conteo is None:
+            conteos = self._conteo_fisicos(empresa_id, sucursal_id)
+        if minimos is None and minimo is None:
+            minimos = self._minimos_reposicion(empresa_id, sucursal_id)
+
+        saldo = _dec(saldo if saldo is not None else (stock or {}).get(insumo_id, 0))
+        n_mov = int(n_mov if n_mov is not None else (movimientos or {}).get(insumo_id, 0))
+        n_conteo = int(n_conteo if n_conteo is not None else (conteos or {}).get(insumo_id, 0))
+        minimo = minimo if minimo is not None else (minimos or {}).get(insumo_id)
+
+        if n_mov == 0 and n_conteo == 0:
+            return "sin_conteo"
+        if saldo <= 0:
+            return "agotado"
+        if minimo is not None and saldo <= minimo:
+            return "bajo_minimo"
+        if cobertura_dias is not None and cobertura_dias < UMBRAL_STOCK_BAJO_DIAS:
+            return "bajo_minimo"
+        return "ok"
+
     def _nombres_insumos(self, empresa_id: str, ids: set[str]) -> dict[str, dict]:
         if not ids:
             return {}
@@ -69,6 +152,37 @@ class InteligenciaAbastecimiento(Nucleo):
             (empresa_id, list(ids)),
         ).fetchall()
         return {i: {"insumo_id": i, "nombre": n, "unidad": u} for i, n, u in filas}
+
+    def _insumo_homonimo(
+        self, empresa_id: str, nombre_producto: str | None, producto_id: str | None = None,
+    ) -> dict | None:
+        """Busca insumo con nombre normalizado igual al del producto (Para Llevar / envasados)."""
+        candidatos: list[tuple[str, str, str]] = []
+        if nombre_producto:
+            nq = normalizar_texto(nombre_producto)
+            if nq:
+                for iid, nom, uni in self.c.execute(
+                    "SELECT id, nombre, unidad FROM insumos "
+                    "WHERE empresa_id = %s AND COALESCE(activo, true)",
+                    (empresa_id,),
+                ).fetchall():
+                    if normalizar_texto(nom) == nq:
+                        return {"insumo_id": iid, "nombre": nom, "unidad": uni}
+                    candidatos.append((iid, nom, uni))
+                # Contiene mutuo (p. ej. producto más largo)
+                for iid, nom, uni in candidatos:
+                    nn = normalizar_texto(nom)
+                    if nn and (nn in nq or nq in nn) and abs(len(nn) - len(nq)) <= 8:
+                        return {"insumo_id": iid, "nombre": nom, "unidad": uni}
+        if producto_id:
+            fila = self.c.execute(
+                "SELECT id, nombre, unidad FROM insumos "
+                "WHERE empresa_id = %s AND id = %s AND COALESCE(activo, true)",
+                (empresa_id, producto_id),
+            ).fetchone()
+            if fila:
+                return {"insumo_id": fila[0], "nombre": fila[1], "unidad": fila[2]}
+        return None
 
     def _receta_base(self, empresa_id: str, producto_id: str, version: int) -> list[tuple[str, Decimal]]:
         return [
@@ -107,7 +221,7 @@ class InteligenciaAbastecimiento(Nucleo):
     def _porciones_y_cuellos(
         self, receta: list[tuple[str, Decimal]], stock: dict[str, Decimal],
     ) -> tuple[int | None, list[dict], str]:
-        """Devuelve (porciones_disponibles, insumos_detalle, estado)."""
+        """Devuelve (porciones_disponibles, insumos_detalle, estado_base legado)."""
         if not receta:
             return None, [], "sin_dato"
         detalles = []
@@ -149,36 +263,87 @@ class InteligenciaAbastecimiento(Nucleo):
         dias_cobertura: int = DIAS_COBERTURA_DEFAULT,
         stock: dict[str, Decimal] | None = None,
         variante_id: str | None = None,
+        movimientos: dict[str, int] | None = None,
+        conteos: dict[str, int] | None = None,
+        minimos: dict[str, Decimal] | None = None,
     ) -> dict:
-        """Estado de stock para un producto de carta (directo o preparado)."""
+        """Estado de stock para un producto de carta (directo, preparado o sin receta → homónimo)."""
         dias = max(1, min(int(dias_cobertura or DIAS_COBERTURA_DEFAULT), DIAS_COBERTURA_MAX))
         stock = stock if stock is not None else self.stock_por_insumo(empresa_id, sucursal_id)
-        receta = self._receta_efectiva(empresa_id, producto_id, version, variante_id)
-        meta = self._nombres_insumos(empresa_id, {i for i, _ in receta})
+        movimientos = movimientos if movimientos is not None else self._conteo_movimientos(empresa_id, sucursal_id)
+        conteos = conteos if conteos is not None else self._conteo_fisicos(empresa_id, sucursal_id)
+        minimos = minimos if minimos is not None else self._minimos_reposicion(empresa_id, sucursal_id)
 
+        receta = self._receta_efectiva(empresa_id, producto_id, version, variante_id)
+        origen_evaluacion = "receta"
         tipo = "sin_receta"
-        if len(receta) == 1:
+        if not receta:
+            hom = self._insumo_homonimo(empresa_id, nombre, producto_id)
+            if hom:
+                receta = [(hom["insumo_id"], Decimal(1))]
+                origen_evaluacion = "producto_directo"
+                tipo = "directo"
+        elif len(receta) == 1:
             tipo = "directo"
         elif len(receta) >= 2:
             tipo = "preparado"
 
+        meta = self._nombres_insumos(empresa_id, {i for i, _ in receta})
         porciones, detalles_raw, estado_base = self._porciones_y_cuellos(receta, stock)
+
+        # Estados limpios por insumo cuello / agregado del producto
+        estados_insumo = []
+        for d in detalles_raw:
+            est = self.estado_stock_insumo(
+                empresa_id, sucursal_id, d["insumo_id"],
+                saldo=d["stock_actual"],
+                n_mov=movimientos.get(d["insumo_id"], 0),
+                n_conteo=conteos.get(d["insumo_id"], 0),
+                minimo=minimos.get(d["insumo_id"]),
+                stock=stock, movimientos=movimientos, conteos=conteos, minimos=minimos,
+            )
+            d["estado_stock"] = est
+            estados_insumo.append(est)
+
         demanda_ref = demanda_proyectada_30d if demanda_proyectada_30d is not None else unidades_30d
         demanda_diaria = None
         if demanda_ref is not None and demanda_ref > 0:
-            # Unidades 30d → diaria; proyección 30d también se normaliza a diaria.
             demanda_diaria = Decimal(demanda_ref) / Decimal(30)
 
         cobertura_dias = None
         if porciones is not None and demanda_diaria and demanda_diaria > 0:
             cobertura_dias = float(_q(Decimal(porciones) / demanda_diaria, "0.1"))
 
-        estado = estado_base
-        if estado == "ok" and cobertura_dias is not None and cobertura_dias < UMBRAL_STOCK_BAJO_DIAS:
-            estado = "stock_bajo"
-        elif estado == "ok" and porciones is not None and porciones > 0 and demanda_diaria is None:
-            # Sin demanda conocida: stock positivo = ok; si es muy bajo en absoluto no inventamos.
+        # Estado de producto (prioridad: cuello sin_conteo > agotado > bajo_minimo > ok)
+        if not detalles_raw:
+            estado = "sin_dato"
+        elif any(d["es_cuello"] and d["estado_stock"] == "sin_conteo" for d in detalles_raw):
+            estado = "sin_conteo"
+        elif any(d["es_cuello"] and d["estado_stock"] == "agotado" for d in detalles_raw) or (
+            estado_base == "sin_stock" and any(e == "agotado" for e in estados_insumo)
+        ):
+            estado = "agotado"
+        elif estado_base == "sin_stock" and any(e == "sin_conteo" for e in estados_insumo):
+            estado = "sin_conteo"
+        elif estado_base == "sin_stock":
+            estado = "agotado"
+        elif estado_base == "ok" and cobertura_dias is not None and cobertura_dias < UMBRAL_STOCK_BAJO_DIAS:
+            estado = "bajo_minimo"
+        elif any(e == "bajo_minimo" for e in estados_insumo):
+            estado = "bajo_minimo"
+        elif estado_base == "ok":
             estado = "ok"
+        else:
+            estado = "sin_dato"
+
+        # Alias legado para badges existentes
+        estado_legado = {
+            "sin_conteo": "sin_stock",
+            "agotado": "sin_stock",
+            "bajo_minimo": "stock_bajo",
+            "ok": "ok",
+            "sin_dato": "sin_dato",
+        }.get(estado, estado)
 
         insumos = []
         cuellos = []
@@ -190,9 +355,7 @@ class InteligenciaAbastecimiento(Nucleo):
             porciones_objetivo = int(
                 (demanda_diaria * Decimal(dias)).to_integral_value(rounding=ROUND_CEILING)
             )
-        elif estado in ("sin_stock", "stock_bajo"):
-            # Sin histórico POS no se inventa demanda de marketing: piso operativo
-            # de 1 porción/día × horizonte para salir del quiebre y poder operar.
+        elif estado in ("agotado", "bajo_minimo", "sin_conteo", "sin_stock", "stock_bajo"):
             porciones_objetivo = max(dias, 1)
             base_demanda = "piso_operativo"
 
@@ -200,46 +363,58 @@ class InteligenciaAbastecimiento(Nucleo):
             info = meta.get(d["insumo_id"]) or {
                 "insumo_id": d["insumo_id"], "nombre": d["insumo_id"], "unidad": "u",
             }
+            # Recalcular bajo_minimo con cobertura si aplica
+            est_i = d["estado_stock"]
+            if est_i == "ok" and cobertura_dias is not None and cobertura_dias < UMBRAL_STOCK_BAJO_DIAS and d["es_cuello"]:
+                est_i = "bajo_minimo"
             fila = {
                 **info,
                 "cantidad_por_porcion": float(d["cantidad_por_porcion"]),
                 "stock_actual": float(d["stock_actual"]),
                 "porciones_con_este": d["porciones_con_este"],
                 "es_cuello": bool(d["es_cuello"]),
+                "estado_stock": est_i,
             }
             insumos.append(fila)
-            if d["porciones_con_este"] <= 0:
+            if d["porciones_con_este"] <= 0 or est_i in ("sin_conteo", "agotado"):
                 faltantes.append(info["nombre"])
-            if d["es_cuello"] and (estado in ("sin_stock", "stock_bajo") or d["porciones_con_este"] == 0):
+            if d["es_cuello"] and (
+                estado in ("agotado", "bajo_minimo", "sin_conteo") or d["porciones_con_este"] == 0
+            ):
                 cuellos.append(info["nombre"])
 
             if porciones_objetivo is not None:
                 necesario = Decimal(porciones_objetivo) * d["cantidad_por_porcion"]
                 falta = necesario - d["stock_actual"]
-                if falta > 0:
+                if falta > 0 or est_i == "sin_conteo":
+                    falta_eff = falta if falta > 0 else necesario
                     comprar_para_demanda.append({
                         "insumo_id": info["insumo_id"],
                         "nombre": info["nombre"],
                         "unidad": info["unidad"],
                         "cantidad_sugerida": float(
-                            falta.to_integral_value(rounding=ROUND_CEILING)
+                            falta_eff.to_integral_value(rounding=ROUND_CEILING)
                             if info["unidad"] in ("u", "porcion")
-                            else _q(falta, "0.01")
+                            else _q(falta_eff, "0.01")
                         ),
                         "stock_actual": float(d["stock_actual"]),
                         "necesario_para_demanda": float(_q(necesario, "0.01")),
                         "base_calculo": base_demanda,
+                        "estado_stock": est_i,
                     })
 
         etiqueta = self._etiqueta_stock(
             estado=estado, tipo=tipo, porciones=porciones,
             faltantes=faltantes, cuellos=cuellos, cobertura_dias=cobertura_dias,
+            origen_evaluacion=origen_evaluacion,
         )
         return {
             "producto_id": producto_id,
             "producto": nombre,
             "tipo": tipo,
+            "origen_evaluacion": origen_evaluacion,
             "estado": estado,
+            "estado_legado": estado_legado,
             "porciones_disponibles": porciones,
             "cobertura_dias": cobertura_dias,
             "demanda_diaria": float(_q(demanda_diaria, "0.01")) if demanda_diaria else None,
@@ -251,34 +426,40 @@ class InteligenciaAbastecimiento(Nucleo):
             "compra_sugerida": comprar_para_demanda,
             "base_demanda": base_demanda if porciones_objetivo is not None else None,
             "etiqueta": etiqueta,
-            "tiene_alerta": estado in ("sin_stock", "stock_bajo"),
+            "tiene_alerta": estado in ("agotado", "bajo_minimo", "sin_conteo", "sin_stock", "stock_bajo"),
         }
 
     @staticmethod
     def _etiqueta_stock(
         *, estado: str, tipo: str, porciones: int | None,
         faltantes: list[str], cuellos: list[str], cobertura_dias: float | None,
+        origen_evaluacion: str = "receta",
     ) -> str:
-        if estado == "sin_dato" or tipo == "sin_receta":
+        if estado == "sin_dato" or (tipo == "sin_receta" and origen_evaluacion != "producto_directo"):
             return "Sin receta · stock no evaluable"
-        if estado == "sin_stock":
+        if estado == "sin_conteo":
             if faltantes:
                 if len(faltantes) == 1:
-                    return f"Sin stock · falta {faltantes[0]}"
-                return f"Sin stock · faltan {len(faltantes)} insumos"
-            return "Sin stock"
-        if estado == "stock_bajo":
+                    return f"Sin conteo inicial · {faltantes[0]}"
+                return f"Sin conteo inicial · {len(faltantes)} insumos"
+            return "Sin conteo inicial"
+        if estado in ("agotado", "sin_stock"):
+            if faltantes:
+                if len(faltantes) == 1:
+                    return f"Agotado · falta {faltantes[0]}"
+                return f"Agotado · faltan {len(faltantes)} insumos"
+            return "Agotado"
+        if estado in ("bajo_minimo", "stock_bajo"):
             detalle = ""
             if cuellos:
                 detalle = f" · falta {cuellos[0]}" if len(cuellos) == 1 else f" · cuello: {cuellos[0]}"
             elif cobertura_dias is not None:
                 detalle = f" · {cobertura_dias:g} días"
             if tipo == "directo" and porciones is not None:
-                return f"Stock bajo · {porciones} u{detalle}"
+                return f"Bajo mínimo · {porciones} u{detalle}"
             if porciones is not None:
-                return f"Stock bajo · {porciones} porciones{detalle}"
-            return f"Stock bajo{detalle}"
-        # ok
+                return f"Bajo mínimo · {porciones} porciones{detalle}"
+            return f"Bajo mínimo{detalle}"
         if tipo == "directo" and porciones is not None:
             extra = f" · {cobertura_dias:g} días" if cobertura_dias is not None else ""
             return f"Stock OK · {porciones} u{extra}"
@@ -296,6 +477,9 @@ class InteligenciaAbastecimiento(Nucleo):
     ) -> dict[str, dict]:
         """Mapa producto_id → evaluación de stock para una lista de filas de carta/radar."""
         stock = self.stock_por_insumo(empresa_id, sucursal_id)
+        movimientos = self._conteo_movimientos(empresa_id, sucursal_id)
+        conteos = self._conteo_fisicos(empresa_id, sucursal_id)
+        minimos = self._minimos_reposicion(empresa_id, sucursal_id)
         out: dict[str, dict] = {}
         for p in productos:
             pid = p.get("producto_id")
@@ -312,13 +496,17 @@ class InteligenciaAbastecimiento(Nucleo):
                 dias_cobertura=dias_cobertura,
                 stock=stock,
                 variante_id=p.get("variante_id"),
+                movimientos=movimientos,
+                conteos=conteos,
+                minimos=minimos,
             )
         return out
 
     # ------------------------------------------------------------------ proveedores
     def ranking_proveedores(self, empresa_id: str, insumo_id: str) -> dict:
-        """Ranking del menor al mayor precio unitario histórico por proveedor."""
-        filas = self.c.execute(
+        """Ranking: precios_compra + cotizaciones vigentes; referencia interna aparte."""
+        # Último precio de compra por proveedor
+        filas_pc = self.c.execute(
             "SELECT DISTINCT ON (pc.proveedor_id) "
             "pc.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
             "pc.costo_unitario_clp, pc.vigente_desde, pc.origen, pc.referencia "
@@ -328,18 +516,63 @@ class InteligenciaAbastecimiento(Nucleo):
             "ORDER BY pc.proveedor_id, pc.vigente_desde DESC, pc.id DESC",
             (empresa_id, insumo_id),
         ).fetchall()
-        # También precios sin proveedor (referencia interna): no entran al ranking competitivo.
-        comparativa = []
-        for pid, nombre, costo, vigente, origen, ref in filas:
-            comparativa.append({
+        por_prov: dict[str, dict] = {}
+        for pid, nombre, costo, vigente, origen, ref in filas_pc:
+            por_prov[pid] = {
                 "proveedor_id": pid,
                 "proveedor": nombre,
                 "precio_unitario_clp": float(costo),
                 "fecha_ultimo_precio": vigente.isoformat() if vigente else None,
-                "origen": origen,
+                "origen": origen or "precios_compra",
                 "referencia": ref,
-            })
+                "fuente_precio": "precios_compra",
+            }
+
+        hoy = datetime.now(ZONA).date()
+        filas_cot = self.c.execute(
+            "SELECT DISTINCT ON (c.proveedor_id) "
+            "c.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
+            "c.precio_clp, c.contenido, c.fecha, c.vigente_hasta "
+            "FROM cotizaciones_proveedor c "
+            "LEFT JOIN proveedores p ON p.empresa_id = c.empresa_id AND p.id = c.proveedor_id "
+            "WHERE c.empresa_id = %s AND c.insumo_id = %s "
+            "AND (c.vigente_hasta IS NULL OR c.vigente_hasta >= %s) "
+            "ORDER BY c.proveedor_id, c.fecha DESC, c.creado_en DESC",
+            (empresa_id, insumo_id, hoy),
+        ).fetchall()
+        for pid, nombre, precio, contenido, fecha, _vh in filas_cot:
+            # Precio unitario = precio / contenido (contenido en unidad del insumo)
+            cont = Decimal(str(contenido or 1))
+            if cont <= 0:
+                continue
+            unitario = float(_q(Decimal(str(precio)) / cont, "0.01"))
+            actual = por_prov.get(pid)
+            if actual is None or unitario < float(actual["precio_unitario_clp"]):
+                por_prov[pid] = {
+                    "proveedor_id": pid,
+                    "proveedor": nombre,
+                    "precio_unitario_clp": unitario,
+                    "fecha_ultimo_precio": fecha.isoformat() if fecha else None,
+                    "origen": "cotizacion",
+                    "referencia": None,
+                    "fuente_precio": "cotizaciones_proveedor",
+                }
+
+        comparativa = list(por_prov.values())
         comparativa.sort(key=lambda x: (x["precio_unitario_clp"], x["proveedor"].casefold()))
+
+        ref_interna = None
+        fila_ref = self.c.execute(
+            "SELECT costo_referencia_clp FROM insumos WHERE empresa_id = %s AND id = %s",
+            (empresa_id, insumo_id),
+        ).fetchone()
+        if fila_ref and fila_ref[0] is not None:
+            ref_interna = {
+                "precio_unitario_clp": float(fila_ref[0]),
+                "fuente": "referencia_interna",
+                "nota": "Costo de referencia interno; no es un proveedor.",
+            }
+
         if not comparativa:
             return {
                 "insumo_id": insumo_id,
@@ -350,8 +583,11 @@ class InteligenciaAbastecimiento(Nucleo):
                 "precio_promedio_clp": None,
                 "ahorro_clp": None,
                 "ahorro_pct_vs_promedio": None,
+                "ahorro_vs_segundo_clp": None,
                 "etiqueta_mejor": None,
+                "referencia_interna": ref_interna,
             }
+
         precios = [Decimal(str(x["precio_unitario_clp"])) for x in comparativa]
         promedio = sum(precios) / Decimal(len(precios))
         mejor = comparativa[0]
@@ -360,11 +596,18 @@ class InteligenciaAbastecimiento(Nucleo):
         ahorro_pct = None
         if promedio > 0:
             ahorro_pct = float(_q(ahorro * 100 / promedio, "0.1"))
+        ahorro_vs_segundo = None
+        if len(comparativa) > 1:
+            delta = Decimal(str(comparativa[1]["precio_unitario_clp"])) - mejor_precio
+            if delta > 0:
+                ahorro_vs_segundo = float(_q(delta, "0.01"))
         for i, c in enumerate(comparativa):
             c["es_mejor"] = i == 0
             if promedio > 0 and i > 0:
                 delta = Decimal(str(c["precio_unitario_clp"])) - mejor_precio
-                c["pct_mas_caro_vs_mejor"] = float(_q(delta * 100 / mejor_precio, "0.1")) if mejor_precio else None
+                c["pct_mas_caro_vs_mejor"] = (
+                    float(_q(delta * 100 / mejor_precio, "0.1")) if mejor_precio else None
+                )
             else:
                 c["pct_mas_caro_vs_mejor"] = 0.0 if i == 0 else None
             if i == 0 and ahorro_pct is not None and ahorro_pct > 0:
@@ -386,38 +629,43 @@ class InteligenciaAbastecimiento(Nucleo):
             "precio_promedio_clp": float(_q(promedio, "0.01")),
             "ahorro_clp": float(_q(ahorro, "0.01")) if ahorro > 0 else 0.0,
             "ahorro_pct_vs_promedio": ahorro_pct if (ahorro_pct or 0) > 0 else 0.0,
+            "ahorro_vs_segundo_clp": ahorro_vs_segundo,
             "etiqueta_mejor": etiqueta_mejor,
+            "referencia_interna": ref_interna,
         }
 
-    # ------------------------------------------------------------------ panel compra
-    def panel_compra(
+    # ------------------------------------------------------------------ panel / lista compra
+    def _armar_items_compra(
         self,
-        actor: Actor,
         empresa_id: str,
         sucursal_id: str,
         *,
-        dias_cobertura: int = DIAS_COBERTURA_DEFAULT,
-        productos_contexto: list[dict] | None = None,
-    ) -> dict:
-        """Bloque «Qué comprar y mejor proveedor»: insumos en alerta con ranking y OC estimada."""
-        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
-        self._verificar_sucursal(empresa_id, sucursal_id)
+        dias_cobertura: int,
+        productos_contexto: list[dict] | None,
+        incluir_donde_comprar: bool = True,
+        incluir_osm: bool = False,
+    ) -> tuple[list[dict], list[dict], dict]:
         dias = max(1, min(int(dias_cobertura or DIAS_COBERTURA_DEFAULT), DIAS_COBERTURA_MAX))
-
         if productos_contexto is None:
             productos_contexto = self._carta_con_ventas(empresa_id, sucursal_id)
 
         evaluaciones = self.enriquecer_productos(
             empresa_id, sucursal_id, productos_contexto, dias_cobertura=dias,
         )
+        ventas_por_producto = {
+            p["producto_id"]: int(p.get("unidades_vendidas_30d") or p.get("unidades_vendidas") or 0)
+            for p in productos_contexto if p.get("producto_id")
+        }
 
-        # Agregar demanda de insumos desde todos los productos con alerta o con compra sugerida.
         demanda_insumo: dict[str, dict] = {}
         desbloquea: dict[str, list[dict]] = {}
+        ventas_insumo: dict[str, int] = {}
         alertas_producto = []
 
         for pid, ev in evaluaciones.items():
-            if ev.get("tiene_alerta") or ev.get("estado") in ("sin_stock", "stock_bajo"):
+            if ev.get("tiene_alerta") or ev.get("estado") in (
+                "agotado", "bajo_minimo", "sin_conteo", "sin_stock", "stock_bajo",
+            ):
                 alertas_producto.append(ev)
             for compra in ev.get("compra_sugerida") or []:
                 iid = compra["insumo_id"]
@@ -427,19 +675,29 @@ class InteligenciaAbastecimiento(Nucleo):
                     "unidad": compra["unidad"],
                     "cantidad_sugerida": Decimal(0),
                     "stock_actual": Decimal(str(compra["stock_actual"])),
+                    "estado_stock": compra.get("estado_stock") or "agotado",
                 })
                 slot["cantidad_sugerida"] += Decimal(str(compra["cantidad_sugerida"]))
+                # Severidad: conservar el peor estado
+                prioridad = {"sin_conteo": 0, "agotado": 1, "bajo_minimo": 2, "ok": 3}
+                if prioridad.get(compra.get("estado_stock"), 9) < prioridad.get(slot["estado_stock"], 9):
+                    slot["estado_stock"] = compra["estado_stock"]
                 desbloquea.setdefault(iid, []).append({
                     "producto_id": pid,
                     "producto": ev.get("producto"),
                     "estado": ev.get("estado"),
                     "tipo": ev.get("tipo"),
+                    "origen_evaluacion": ev.get("origen_evaluacion"),
+                    "unidades_30d": ventas_por_producto.get(pid, 0),
                 })
+                ventas_insumo[iid] = ventas_insumo.get(iid, 0) + ventas_por_producto.get(pid, 0)
 
         items = []
         costo_total_mejor = Decimal(0)
         tiene_precio_completo = True
-        for iid, base in sorted(demanda_insumo.items(), key=lambda kv: kv[1]["nombre"].casefold()):
+        con_proveedor = 0
+        sin_proveedor = 0
+        for iid, base in demanda_insumo.items():
             ranking = self.ranking_proveedores(empresa_id, iid)
             cant = base["cantidad_sugerida"]
             mejor_precio = ranking.get("mejor_precio_unitario_clp")
@@ -448,8 +706,13 @@ class InteligenciaAbastecimiento(Nucleo):
                 costo_linea = _q(cant * Decimal(str(mejor_precio)), "1")
                 costo_total_mejor += costo_linea
             else:
+                # Referencia interna solo para estimar, marcada como parcial
+                ref = ranking.get("referencia_interna")
+                if ref and ref.get("precio_unitario_clp") is not None:
+                    costo_linea = _q(cant * Decimal(str(ref["precio_unitario_clp"])), "1")
+                    costo_total_mejor += costo_linea
                 tiene_precio_completo = False
-            # Escala visual 0–100 relativa al más caro de la comparativa.
+
             barra = []
             comps = ranking.get("comparativa") or []
             max_p = max((c["precio_unitario_clp"] for c in comps), default=0) or 1
@@ -462,66 +725,268 @@ class InteligenciaAbastecimiento(Nucleo):
                     "es_mejor": c.get("es_mejor"),
                     "etiqueta": c.get("etiqueta"),
                 })
+
+            donde = None
+            if incluir_donde_comprar:
+                donde = self._donde_comprar_sin_actor(
+                    empresa_id, sucursal_id, iid, base["nombre"], ranking,
+                    incluir_osm=incluir_osm and not bool(ranking.get("mejor_proveedor")),
+                )
+
+            if ranking.get("mejor_proveedor"):
+                con_proveedor += 1
+            else:
+                sin_proveedor += 1
+
+            severidad = {"sin_conteo": 0, "agotado": 1, "bajo_minimo": 2}.get(base["estado_stock"], 3)
             items.append({
                 "insumo_id": iid,
                 "nombre": base["nombre"],
                 "unidad": base["unidad"],
                 "stock_actual": float(base["stock_actual"]),
+                "estado_stock": base["estado_stock"],
+                "etiqueta_estado": etiqueta_estado_insumo(base["estado_stock"]),
                 "cantidad_sugerida": float(
                     cant.to_integral_value(rounding=ROUND_CEILING)
                     if base["unidad"] in ("u", "porcion")
                     else _q(cant, "0.01")
                 ),
                 "desbloquea": desbloquea.get(iid) or [],
+                "productos_desbloqueados": len(desbloquea.get(iid) or []),
+                "ventas_pos_30d": ventas_insumo.get(iid, 0),
+                "severidad": severidad,
                 "mejor_proveedor": ranking.get("mejor_proveedor"),
                 "mejor_precio_unitario_clp": mejor_precio,
                 "fecha_ultimo_precio": ranking.get("fecha_ultimo_precio"),
                 "ahorro_clp": ranking.get("ahorro_clp"),
                 "ahorro_pct_vs_promedio": ranking.get("ahorro_pct_vs_promedio"),
+                "ahorro_vs_segundo_clp": ranking.get("ahorro_vs_segundo_clp"),
                 "etiqueta_mejor": ranking.get("etiqueta_mejor"),
                 "comparativa": ranking.get("comparativa") or [],
                 "barra_precios": barra,
+                "referencia_interna": ranking.get("referencia_interna"),
                 "costo_reposicion_estimado_clp": _entero_clp(costo_linea),
+                "precio_parcial": mejor_precio is None,
                 "puede_preparar_orden": bool(ranking.get("mejor_proveedor")),
+                "donde_comprar": donde,
             })
 
+        # Priorizar: más productos desbloqueados, más ventas POS, peor severidad
         items.sort(key=lambda x: (
+            -x["productos_desbloqueados"],
+            -x["ventas_pos_30d"],
+            x["severidad"],
             0 if x.get("mejor_proveedor") else 1,
-            -(x.get("ahorro_pct_vs_promedio") or 0),
             x["nombre"].casefold(),
         ))
 
+        meta = {
+            "dias_cobertura": dias,
+            "costo_total_estimado_clp": (
+                _entero_clp(costo_total_mejor) if items and (tiene_precio_completo or costo_total_mejor > 0) else None
+            ),
+            "costo_parcial": (not tiene_precio_completo) and bool(items),
+            "con_proveedor": con_proveedor,
+            "sin_proveedor": sin_proveedor,
+            "insumos_a_comprar": len(items),
+            "productos_en_alerta": len(alertas_producto),
+        }
+        return items, alertas_producto, meta
+
+    def _donde_comprar_sin_actor(
+        self, empresa_id, sucursal_id, insumo_id, nombre, ranking, *, incluir_osm=False,
+    ) -> dict:
+        from .donde_comprar import DondeComprar, consultar_tiendas_chillan, enlaces_comerciales
+        dc = DondeComprar(self.c)
+        nivel1 = []
+        mejor = ranking.get("mejor_proveedor")
+        comps = ranking.get("comparativa") or []
+        if mejor and comps:
+            nivel1.append({
+                "nivel": 1,
+                "fuente": comps[0].get("origen") or "proveedor_interno",
+                "proveedor_id": mejor.get("proveedor_id"),
+                "nombre": mejor.get("proveedor"),
+                "precio_unitario_clp": ranking.get("mejor_precio_unitario_clp"),
+                "fecha": ranking.get("fecha_ultimo_precio"),
+                "enlace": None,
+                "ahorro_vs_segundo_clp": ranking.get("ahorro_vs_segundo_clp"),
+                "etiqueta": ranking.get("etiqueta_mejor"),
+                "comparativa": comps,
+            })
+        nivel2 = dc.precios_mercado_locales(empresa_id, insumo_id)
+        nivel2.extend(enlaces_comerciales(nombre))
+        osm = []
+        osm_error = None
+        # OSM solo bajo demanda (lista-compra?incluir_osm=1 o endpoint donde-comprar).
+        if incluir_osm:
+            try:
+                osm = consultar_tiendas_chillan()
+                nivel2.extend(osm[:12])
+            except TransicionInvalida as e:
+                osm_error = str(e)
+            except Exception as e:  # red caída: no tumba el panel
+                osm_error = f"OpenStreetMap no disponible ({e})"
+        ref = ranking.get("referencia_interna")
+        ref_bloque = None
+        if ref and not mejor:
+            ref_bloque = {
+                "nivel": 1,
+                "fuente": "referencia_interna",
+                "nombre": "Costo de referencia interno",
+                "precio_unitario_clp": ref.get("precio_unitario_clp"),
+                "fecha": None,
+                "enlace": None,
+                "nota": ref.get("nota"),
+            }
+        return {
+            "insumo_id": insumo_id,
+            "nombre": nombre,
+            "tiene_proveedor_interno": bool(mejor),
+            "nivel1_proveedor_interno": nivel1,
+            "referencia_interna": ref_bloque,
+            "nivel2_canales_externos": nivel2,
+            "tiendas_chillan_osm": osm,
+            "osm_error": osm_error,
+            "nivel3_accion": {
+                "nivel": 3,
+                "fuente": "accion",
+                "puede_preparar_orden": bool(mejor),
+                "puede_registrar_proveedor": not bool(mejor),
+                "accion": "preparar_orden" if mejor else "registrar_proveedor_o_buscar_local",
+                "fecha": datetime.now(ZONA).date().isoformat(),
+                "enlace": None,
+            },
+        }
+
+    def panel_compra(
+        self,
+        actor: Actor,
+        empresa_id: str,
+        sucursal_id: str,
+        *,
+        dias_cobertura: int = DIAS_COBERTURA_DEFAULT,
+        productos_contexto: list[dict] | None = None,
+    ) -> dict:
+        """Bloque «Qué comprar y mejor proveedor»."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self._verificar_sucursal(empresa_id, sucursal_id)
+        items, alertas_producto, meta = self._armar_items_compra(
+            empresa_id, sucursal_id,
+            dias_cobertura=dias_cobertura,
+            productos_contexto=productos_contexto,
+            incluir_donde_comprar=True,
+            incluir_osm=False,
+        )
         return {
             "sucursal_id": sucursal_id,
-            "dias_cobertura": dias,
+            "dias_cobertura": meta["dias_cobertura"],
             "productos_en_alerta": [
                 {
                     "producto_id": e["producto_id"],
                     "producto": e.get("producto"),
                     "estado": e["estado"],
                     "tipo": e["tipo"],
+                    "origen_evaluacion": e.get("origen_evaluacion"),
                     "etiqueta": e["etiqueta"],
                     "porciones_disponibles": e.get("porciones_disponibles"),
                     "insumos_faltantes": e.get("insumos_faltantes") or [],
                 }
                 for e in sorted(
                     alertas_producto,
-                    key=lambda x: (0 if x["estado"] == "sin_stock" else 1, (x.get("producto") or "").casefold()),
+                    key=lambda x: (
+                        {"sin_conteo": 0, "agotado": 1, "bajo_minimo": 2}.get(x["estado"], 3),
+                        (x.get("producto") or "").casefold(),
+                    ),
                 )
             ],
             "items": items,
-            "costo_total_estimado_clp": (
-                _entero_clp(costo_total_mejor) if items and tiene_precio_completo else None
-            ),
+            "costo_total_estimado_clp": meta["costo_total_estimado_clp"],
+            "costo_parcial": meta["costo_parcial"],
             "resumen": {
-                "insumos_a_comprar": len(items),
-                "productos_en_alerta": len(alertas_producto),
-                "con_mejor_proveedor": sum(1 for i in items if i.get("mejor_proveedor")),
+                "insumos_a_comprar": meta["insumos_a_comprar"],
+                "productos_en_alerta": meta["productos_en_alerta"],
+                "con_mejor_proveedor": meta["con_proveedor"],
+                "con_proveedor": meta["con_proveedor"],
+                "sin_proveedor": meta["sin_proveedor"],
+                "total_estimado_parcial": meta["costo_parcial"],
             },
             "nota": (
                 "Cantidades para cubrir la demanda proyectada del horizonte indicado. "
+                "«Sin conteo inicial» no es agotado real: nunca hubo movimiento ni conteo físico; "
+                "igual se puede proyectar compra con aviso. "
                 "Sin ventas POS se usa un piso operativo (1 porción/día × horizonte) solo en quiebres. "
                 "«Preparar orden de compra» crea un borrador; no envía ni aprueba sola."
+            ),
+            "modifica_stock": False,
+            "emite_orden_sola": False,
+        }
+
+    def lista_compra_consolidada(
+        self,
+        actor: Actor,
+        empresa_id: str,
+        sucursal_id: str,
+        *,
+        dias_cobertura: int = DIAS_COBERTURA_DEFAULT,
+        incluir_osm: bool = False,
+    ) -> dict:
+        """Una sola lista consolidada y priorizada, agrupada por proveedor."""
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self._verificar_sucursal(empresa_id, sucursal_id)
+        items, _alertas, meta = self._armar_items_compra(
+            empresa_id, sucursal_id,
+            dias_cobertura=dias_cobertura,
+            productos_contexto=None,
+            incluir_donde_comprar=True,
+            incluir_osm=incluir_osm,
+        )
+        grupos_map: dict[str, dict] = {}
+        for it in items:
+            mp = it.get("mejor_proveedor")
+            if mp and mp.get("proveedor_id"):
+                clave = mp["proveedor_id"]
+                titulo = mp.get("proveedor") or "Proveedor"
+                sin_prov = False
+            else:
+                clave = "__sin_proveedor__"
+                titulo = "Sin proveedor registrado"
+                sin_prov = True
+            g = grupos_map.setdefault(clave, {
+                "proveedor_id": None if sin_prov else clave,
+                "proveedor": titulo,
+                "sin_proveedor_registrado": sin_prov,
+                "items": [],
+                "costo_estimado_clp": 0,
+            })
+            g["items"].append(it)
+            if it.get("costo_reposicion_estimado_clp"):
+                g["costo_estimado_clp"] += int(it["costo_reposicion_estimado_clp"])
+
+        grupos = sorted(
+            grupos_map.values(),
+            key=lambda g: (1 if g["sin_proveedor_registrado"] else 0, -len(g["items"]), g["proveedor"].casefold()),
+        )
+        for g in grupos:
+            g["insumos"] = len(g["items"])
+            if g["costo_estimado_clp"] == 0:
+                g["costo_estimado_clp"] = None
+
+        return {
+            "sucursal_id": sucursal_id,
+            "dias_cobertura": meta["dias_cobertura"],
+            "items": items,
+            "grupos": grupos,
+            "resumen": {
+                "insumos_a_comprar": meta["insumos_a_comprar"],
+                "con_proveedor": meta["con_proveedor"],
+                "sin_proveedor": meta["sin_proveedor"],
+                "total_estimado_clp": meta["costo_total_estimado_clp"],
+                "total_parcial": meta["costo_parcial"],
+            },
+            "nota": (
+                "Lista consolidada priorizada por productos desbloqueados, ventas POS 30d "
+                "y severidad de quiebre. Agrupada por proveedor cuando existe."
             ),
             "modifica_stock": False,
             "emite_orden_sola": False,
@@ -563,6 +1028,9 @@ class InteligenciaAbastecimiento(Nucleo):
         self._verificar_sucursal(empresa_id, sucursal_id)
         carta = {p["producto_id"]: p for p in self._carta_con_ventas(empresa_id, sucursal_id)}
         stock = self.stock_por_insumo(empresa_id, sucursal_id)
+        movimientos = self._conteo_movimientos(empresa_id, sucursal_id)
+        conteos = self._conteo_fisicos(empresa_id, sucursal_id)
+        minimos = self._minimos_reposicion(empresa_id, sucursal_id)
         out = []
         for s in sugerencias:
             pid = s.get("producto_id")
@@ -579,9 +1047,37 @@ class InteligenciaAbastecimiento(Nucleo):
                 unidades_30d=base["unidades_vendidas_30d"],
                 dias_cobertura=dias_cobertura,
                 stock=stock,
+                movimientos=movimientos,
+                conteos=conteos,
+                minimos=minimos,
             )
             out.append({**s, "stock": ev})
         return out
+
+    # ------------------------------------------------------------------ borradores (tope seguro)
+    def _borradores_radar_hoy(self, empresa_id: str, sucursal_id: str) -> int:
+        """Cuenta órdenes origen=sugerida creadas hoy (America/Santiago) en la sucursal."""
+        return int(self.c.execute(
+            "SELECT count(*) FROM ordenes_compra "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND origen = 'sugerida' "
+            "AND (creado_en AT TIME ZONE 'America/Santiago')::date "
+            "= (clock_timestamp() AT TIME ZONE 'America/Santiago')::date",
+            (empresa_id, sucursal_id),
+        ).fetchone()[0])
+
+    def _exigir_cupo_borradores(self, empresa_id: str, sucursal_id: str, nuevas: int = 1) -> None:
+        """Tras advisory lock / dentro de transacción. 409 si se supera el tope del día."""
+        if nuevas <= 0:
+            return
+        total = self._borradores_radar_hoy(empresa_id, sucursal_id)
+        if total + nuevas > MAX_BORRADORES_RADAR_DIA:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Este local ya tiene {total} borrador(es) de compra del radar hoy "
+                    f"y el máximo permitido es {MAX_BORRADORES_RADAR_DIA}. No se creó ninguno."
+                ),
+            )
 
     def preparar_orden_compra(
         self,
@@ -594,8 +1090,6 @@ class InteligenciaAbastecimiento(Nucleo):
         clave: str | None = None,
     ) -> dict:
         """Crea orden en borrador con proveedor e ítems prellenados. No aprueba ni envía."""
-        # Administración crea órdenes; gerencia (aprueba y ve inteligencia) también puede
-        # dejar un borrador desde este panel, sin emitir ni aprobar sola.
         try:
             actor.exigir("crear_orden", empresa_id, sucursal_id)
         except Denegado:
@@ -605,9 +1099,14 @@ class InteligenciaAbastecimiento(Nucleo):
         if not lineas:
             raise TransicionInvalida("la orden necesita al menos una línea")
         abast = Abastecimiento(self.c)
-        # Inserta borrador directo (origen sugerida): gerencia puede dejar borrador
-        # sin el permiso crear_orden de Administración; jamás aprueba ni envía sola.
         with self.c.transaction():
+            # Candado por empresa+sucursal+día para el tope acumulado
+            self.c.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (f"radar-oc:{empresa_id}", sucursal_id),
+            )
+            self._exigir_cupo_borradores(empresa_id, sucursal_id, 1)
+
             def operacion():
                 orden_id = abast._insertar_orden(
                     actor, empresa_id, sucursal_id, proveedor_id, lineas,
@@ -633,17 +1132,111 @@ class InteligenciaAbastecimiento(Nucleo):
             ),
         }
 
+    def preparar_ordenes_lote(
+        self,
+        actor: Actor,
+        empresa_id: str,
+        sucursal_id: str,
+        *,
+        clave: str | None = None,
+        dias_cobertura: int = DIAS_COBERTURA_DEFAULT,
+    ) -> dict:
+        """Genera un borrador por proveedor con los ítems que tienen proveedor interno."""
+        try:
+            actor.exigir("crear_orden", empresa_id, sucursal_id)
+        except Denegado:
+            actor.exigir("aprobar_orden", empresa_id, sucursal_id)
+            actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        self._verificar_sucursal(empresa_id, sucursal_id)
 
-def _fmt_clp(valor) -> str:
-    n = int(Decimal(str(valor)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    return f"{n:,}".replace(",", ".")
+        items, _, _meta = self._armar_items_compra(
+            empresa_id, sucursal_id,
+            dias_cobertura=dias_cobertura,
+            productos_contexto=None,
+            incluir_donde_comprar=False,
+        )
+        por_prov: dict[str, list[dict]] = {}
+        nombres: dict[str, str] = {}
+        for it in items:
+            mp = it.get("mejor_proveedor")
+            if not mp or not mp.get("proveedor_id"):
+                continue
+            pid = mp["proveedor_id"]
+            nombres[pid] = mp.get("proveedor") or pid
+            por_prov.setdefault(pid, []).append({
+                "insumo_id": it["insumo_id"],
+                "cantidad": it["cantidad_sugerida"],
+                "precio_unitario_clp": it.get("mejor_precio_unitario_clp"),
+            })
+        if not por_prov:
+            raise TransicionInvalida("no hay insumos con proveedor registrado para generar borradores")
+
+        n_nuevas = len(por_prov)
+        abast = Abastecimiento(self.c)
+        creadas = []
+        with self.c.transaction():
+            self.c.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (f"radar-oc:{empresa_id}", sucursal_id),
+            )
+            self._exigir_cupo_borradores(empresa_id, sucursal_id, n_nuevas)
+
+            def operacion():
+                out = []
+                for i, (pid, lineas) in enumerate(por_prov.items()):
+                    orden_id = abast._insertar_orden(
+                        actor, empresa_id, sucursal_id, pid, lineas,
+                        canal="directo", origen="sugerida",
+                    )
+                    out.append({
+                        "orden_id": orden_id,
+                        "estado": "borrador",
+                        "proveedor_id": pid,
+                        "proveedor": nombres[pid],
+                        "lineas": len(lineas),
+                    })
+                return {"ordenes": out}
+
+            # Idempotencia a nivel lote
+            resultado = abast._ejecutar(
+                actor, empresa_id, clave, "crear_ordenes_lote_radar",
+                {"sucursal": sucursal_id, "proveedores": list(por_prov.keys()),
+                 "desde": "inteligencia_comercial_lote"},
+                operacion,
+            )
+            creadas = resultado.get("ordenes") or []
+
+        return {
+            **resultado,
+            "creadas": len(creadas),
+            "omitidos_sin_proveedor": sum(1 for it in items if not it.get("mejor_proveedor")),
+            "mensaje": (
+                f"Se crearon {len(creadas)} borrador(es) agrupados por proveedor. "
+                "Revísalos en Bodega / Compras; no se enviaron."
+            ),
+            "tope_diario": MAX_BORRADORES_RADAR_DIA,
+        }
+
+
+def etiqueta_estado_insumo(estado: str | None) -> str:
+    if estado == "sin_conteo":
+        return "Sin conteo inicial"
+    if estado == "agotado":
+        return "Agotado"
+    if estado == "bajo_minimo":
+        return "Bajo mínimo"
+    if estado == "ok":
+        return "Stock OK"
+    return "Sin dato"
 
 
 def semaforo_emoji(estado: str | None) -> str:
     if estado == "ok":
         return "🟢"
-    if estado == "stock_bajo":
+    if estado in ("bajo_minimo", "stock_bajo"):
         return "🟡"
-    if estado == "sin_stock":
+    if estado in ("agotado", "sin_stock"):
         return "🔴"
+    if estado == "sin_conteo":
+        return "⚪"
     return "⚪"

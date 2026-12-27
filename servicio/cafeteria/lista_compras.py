@@ -46,12 +46,55 @@ class ListaCompras(Abastecimiento):
         envase = dict(self.c.execute(
             "SELECT DISTINCT ON (insumo_id) insumo_id, factor_conversion FROM lotes WHERE empresa_id = %s AND sucursal_id = %s "
             "ORDER BY insumo_id, creado_en DESC", (empresa_id, sucursal_id)).fetchall())
+        # Insumos requeridos por carta (receta o producto directo homónimo): no excluir
+        # quiebres solo por falta de movimientos previos.
+        requeridos = {
+            iid for (iid,) in self.c.execute(
+                "SELECT DISTINCT r.insumo_id FROM receta_lineas r "
+                "JOIN carta_sucursal cs ON cs.empresa_id = r.empresa_id AND cs.producto_id = r.producto_id "
+                "AND cs.version = r.version "
+                "WHERE r.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+        # Productos de carta sin líneas de receta → insumo homónimo (Para Llevar / envasados)
+        from .descubrimiento_mercado import normalizar_texto
+        sin_receta = self.c.execute(
+            "SELECT p.id, p.nombre FROM carta_sucursal cs "
+            "JOIN productos_venta p ON p.empresa_id = cs.empresa_id AND p.id = cs.producto_id "
+            "WHERE cs.empresa_id = %s AND cs.sucursal_id = %s AND cs.disponible "
+            "AND NOT EXISTS (SELECT 1 FROM receta_lineas r WHERE r.empresa_id = cs.empresa_id "
+            "AND r.producto_id = cs.producto_id AND r.version = cs.version)",
+            (empresa_id, sucursal_id),
+        ).fetchall()
+        if sin_receta:
+            insumos_nom = {
+                normalizar_texto(n): iid
+                for iid, n in self.c.execute(
+                    "SELECT id, nombre FROM insumos WHERE empresa_id = %s AND COALESCE(activo, true)",
+                    (empresa_id,),
+                ).fetchall()
+            }
+            for _pid, pnombre in sin_receta:
+                iid = insumos_nom.get(normalizar_texto(pnombre))
+                if iid:
+                    requeridos.add(iid)
+
+        conteados = {
+            iid for (iid,) in self.c.execute(
+                "SELECT DISTINCT insumo_id FROM conteos_inventario "
+                "WHERE empresa_id = %s AND sucursal_id = %s",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+
         lineas, traslados = [], []
         for e in self.existencias(actor, empresa_id, sucursal_id):
             i = e["insumo_id"]
             r = config.get(i)
-            if r is None and i not in usados:
-                continue  # nunca se ha tenido en este local
+            sin_historial = i not in usados and i not in conteados
+            if r is None and i not in usados and i not in requeridos:
+                continue  # nunca se ha tenido ni es requerido por carta
             disponible = Decimal(e["saldo"]) - Decimal(e["no_apto"])
             reservado = Decimal(en_cuentas.get(i) or 0)
             semana = consumo.get(i, Decimal(0))
@@ -63,7 +106,9 @@ class ListaCompras(Abastecimiento):
                 envases = max((max(piso - queda, Decimal(0)) / trae).to_integral_value(rounding=ROUND_CEILING), 1)
                 traslados.append({"insumo_id": i, "nombre": e["nombre"], "unidad": e["unidad"], "en_bodega": lugar["almacen"],
                                   "en_cocina": lugar["operativa"], "cantidad": min(envases * trae, lugar["almacen"])})
-            if disponible <= 0:
+            if sin_historial and disponible <= 0:
+                estado = "sin_conteo"
+            elif disponible <= 0:
                 estado = "agotado"
             elif r and disponible <= r["minimo"]:
                 estado = "bajo_minimo"
@@ -77,14 +122,20 @@ class ListaCompras(Abastecimiento):
                            "en_bodega": lugar["almacen"], "en_cocina": lugar["operativa"], "consumo_semanal": round(semana, 2),
                            "en_cuentas_abiertas": reservado, "minimo": r and r["minimo"], "objetivo": r and r["objetivo"],
                            "en_camino": Decimal(en_camino.get(i) or 0), "sugerido": sugerido.get(i),
-                           "canal": r and r["canal"], "proveedor": r and r["proveedor"]})
+                           "canal": r and r["canal"], "proveedor": r and r["proveedor"],
+                           "etiqueta_estado": (
+                               "Sin conteo inicial" if estado == "sin_conteo"
+                               else "Agotado" if estado == "agotado"
+                               else "Bajo mínimo" if estado == "bajo_minimo"
+                               else None
+                           )})
         # RF-075: junto a lo que hay que comprar, el precio más bajo de la localidad y si hay que actualizarlo antes de comprar.
         from .precios import Precios
         mercado = Precios(self.c)._comparar(empresa_id, sucursal_id)
         for l in lineas:
             m = (mercado.get(l["insumo_id"]) or {}).get("mercado")
             l["mercado"] = m and {k: m[k] for k in ("neto_por_unidad", "comercio", "producto", "fecha_consulta", "por_actualizar")}
-        orden = ("agotado", "bajo_minimo", "justo", "semana")
+        orden = ("sin_conteo", "agotado", "bajo_minimo", "justo", "semana")
         lineas.sort(key=lambda l: (orden.index(l["estado"]), l["nombre"]))
         return {"lineas": lineas, "traslados": traslados, "cuentas_abiertas": cuentas}
 
