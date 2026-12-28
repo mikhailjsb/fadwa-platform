@@ -737,19 +737,35 @@ function PanelAbastecimiento({
             <p className="chico">Lista de compra · {new Date().toLocaleDateString('es-CL')}</p>
           </div>
         </header>
-        <ol>
-          {items.map((it) => (
-            <li key={`print-${it.insumo_id}`}>
-              <strong>{it.nombre}</strong> — {textoCantidadCompra(it)}
-              {' · '}{it.etiqueta_estado || etiquetaEstadoInsumo(it.estado_stock)}
-              {it.parada?.nombre
-                ? ` · ${it.parada.nombre}`
-                : (it.mejor_proveedor?.proveedor
-                  ? ` · ${it.mejor_proveedor.proveedor}`
-                  : ' · Sin proveedor registrado')}
-            </li>
-          ))}
-        </ol>
+        {(paradas.length ? paradas : [{ parada_id: 'todos', nombre: 'Lista', items, etiqueta_rubro: null }]).map((parada, idx) => {
+          const lista = parada.items || []
+          if (!lista.length) return null
+          const todosSin = lista.every((it) => !it.mejor_proveedor)
+          return (
+            <section key={`print-g-${parada.parada_id}`} className="lista-compra-grupo">
+              <h3>
+                {idx + 1}. {parada.etiqueta_rubro || parada.nombre}
+                {parada.nombre && parada.etiqueta_rubro ? ` · ${parada.nombre}` : ''}
+              </h3>
+              {todosSin && !parada.es_proveedor_registrado ? (
+                <p className="chico lista-compra-sin-prov">Sin proveedor registrado (grupo)</p>
+              ) : null}
+              <ul>
+                {lista.map((it) => (
+                  <li key={`print-${it.insumo_id}`}>
+                    <strong>{it.nombre}</strong> — {textoCantidadCompra(it)}
+                    {it.mejor_proveedor?.proveedor && !todosSin
+                      ? ` · ${it.mejor_proveedor.proveedor}`
+                      : ''}
+                    {it.mejor_precio_unitario_clp != null
+                      ? ` · ${pesos(Math.round(Number(it.mejor_precio_unitario_clp)))}/u`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
         {panel.costo_total_estimado_clp != null && (
           <p>Total estimado{panel.costo_parcial ? ' (parcial)' : ''}: {pesos(panel.costo_total_estimado_clp)}</p>
         )}

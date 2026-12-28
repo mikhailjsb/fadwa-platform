@@ -827,8 +827,45 @@ export function textoChipProveedor(comp) {
   return `${comp.proveedor} ${precio}`
 }
 
+/**
+ * Texto comercial de compra. Preferir `cantidad_compra_texto` del backend;
+ * si falta, convierte unidades de receta absurdas (2 g, 10 ml) a packs reales.
+ */
+export function presentacionCompraLocal(item) {
+  if (!item) return null
+  if (item.cantidad_compra_texto) return String(item.cantidad_compra_texto)
+  const nombre = String(item.nombre || '')
+  const u = String(item.unidad || item.unidad_base || '').toLowerCase()
+  const n = Number(item.cantidad_sugerida ?? item.cantidad_base)
+  if (!Number.isFinite(n)) return null
+  const nom = nombre.toLocaleLowerCase('es-CL')
+  if (/\bhuevos?\b/i.test(nombre) && (u === 'u' || u === 'unidad' || u === 'porcion' || u === 'porción')) {
+    return '1 bandeja (30 u)'
+  }
+  if (u === 'g' || u === 'gr' || u === 'gramo' || u === 'gramos') {
+    if (n < 500) {
+      if (/\b(palta|harina|az[uú]car|arroz|papa|cebolla|tomate|menta)\b/i.test(nom)
+        || item.rubro_compra === 'frescos_vega') {
+        return '1 kg'
+      }
+      return '1 frasco (500 g)'
+    }
+    if (n < 1000) return '1 frasco (500 g)'
+    const kg = Math.max(1, Math.ceil(n / 1000))
+    return kg === 1 ? '1 kg' : `${kg} kg`
+  }
+  if (u === 'ml' || u === 'cc') {
+    if (n < 1000) return '1 botella (1 L)'
+    const L = Math.max(1, Math.ceil(n / 1000))
+    return L === 1 ? '1 botella (1 L)' : `${L} botellas (1 L)`
+  }
+  return `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${item.unidad || u}`.trim()
+}
+
 export function textoCantidadCompra(item) {
   if (!item) return '—'
+  const comercial = presentacionCompraLocal(item)
+  if (comercial) return comercial
   const n = Number(item.cantidad_sugerida)
   if (!Number.isFinite(n)) return '—'
   const u = item.unidad || ''
@@ -864,42 +901,97 @@ export function resumenPanelAbastecimiento(panel) {
   )
 }
 
-/** Texto limpio para pegar en WhatsApp (marca Cafetería Fadwa). */
+/** Título de grupo WhatsApp: parada + rubro, sin repetir «Sin proveedor» por ítem. */
+export function tituloGrupoListaCompra(parada, idx = 0) {
+  const n = idx + 1
+  const rubro = parada?.etiqueta_rubro || parada?.rubro || ''
+  const nombre = parada?.nombre || 'Parada'
+  const sinProv = !parada?.es_proveedor_registrado
+    && /especialidad|pendiente|sin parada|proveedor especialidad/i.test(nombre)
+  const sinReg = parada?.sin_proveedor_registrado
+    || (sinProv && !parada?.es_tienda_verificada)
+
+  if (rubro && /especialidad/i.test(String(rubro))) {
+    return `*${n}. Especialidad Árabe (${sinReg || sinProv ? 'pendiente asignar proveedor' : nombre})*`
+  }
+  if (rubro && /fresco|vega/i.test(String(rubro))) {
+    return `*${n}. Vega / Frescos (${nombre})*`
+  }
+  if (rubro && /super/i.test(String(rubro))) {
+    // Agrupar rótulo amable cuando hay varias tiendas curadas
+    const etiqueta = /santa|cugat|tottus|lider|jumbo|acuenta/i.test(nombre)
+      ? `${nombre}`
+      : nombre
+    return `*${n}. Supermercado (${etiqueta})*`
+  }
+  if (rubro && /empaque|aseo/i.test(String(rubro))) {
+    return `*${n}. Empaques y aseo (${nombre})*`
+  }
+  if (sinReg) {
+    return `*${n}. ${nombre} (pendiente asignar proveedor)*`
+  }
+  return `*${n}. ${nombre}*`
+}
+
+/**
+ * Texto limpio para pegar en WhatsApp, agrupado por parada/rubro.
+ * Una sola mención de proveedor pendiente en el encabezado del grupo.
+ */
 export function textoListaCompraWhatsApp(panel, { local = 'Chillán' } = {}) {
   const items = panel?.items || []
+  const direccion = local.includes('Arturo Prat')
+    ? local
+    : `Arturo Prat 430, Local 14, ${local}`
   const lineas = [
     '*Cafetería Fadwa — Lista de compra*',
-    `Local: ${local}`,
+    `Local: ${direccion}`,
     '',
   ]
   if (!items.length) {
     lineas.push('Sin insumos urgentes por ahora.')
     return lineas.join('\n')
   }
-  items.forEach((it, i) => {
-    const cant = textoCantidadCompra(it)
-    const est = it.etiqueta_estado || etiquetaEstadoInsumo(it.estado_stock)
-    const prov = it.mejor_proveedor?.proveedor
-      ? `Proveedor: ${it.mejor_proveedor.proveedor}`
-      : 'Sin proveedor registrado'
-    let donde = ''
-    const enlaces = (it.donde_comprar?.nivel2_canales_externos || [])
-      .filter((x) => x.enlace && x.fuente === 'busqueda_comercial')
-      .slice(0, 3)
-    if (!prov && enlaces.length) {
-      donde = `\n   Dónde buscar: ${enlaces.map((e) => e.nombre).join(', ')}`
+
+  const paradas = paradasRutaCompra(panel)
+  const grupos = paradas.length
+    ? paradas
+    : [{
+      parada_id: 'todos',
+      nombre: 'Lista',
+      items,
+      es_proveedor_registrado: items.some((it) => it.mejor_proveedor),
+      etiqueta_rubro: null,
+    }]
+
+  grupos.forEach((parada, idx) => {
+    const lista = parada.items || []
+    if (!lista.length) return
+    lineas.push(tituloGrupoListaCompra(parada, idx))
+    const todosSinProv = lista.every((it) => !it.mejor_proveedor)
+    if (todosSinProv && !parada.es_proveedor_registrado) {
+      // Una sola vez por grupo — no 31 repeticiones.
+      lineas.push('_Sin proveedor registrado · asignar o comprar en tienda sugerida_')
     }
-    lineas.push(`${i + 1}. ${it.nombre} — pedir ${cant} (${est})`)
-    lineas.push(`   ${prov}${donde}`)
-  })
-  const total = panel.costo_total_estimado_clp
-  if (total != null) {
+    lista.forEach((it) => {
+      const cant = textoCantidadCompra(it)
+      const precio = it.mejor_precio_unitario_clp != null
+        ? ` · ${pesos(Math.round(Number(it.mejor_precio_unitario_clp)))}/u`
+        : ''
+      const prov = it.mejor_proveedor?.proveedor && !todosSinProv
+        ? ` · ${it.mejor_proveedor.proveedor}${precio}`
+        : (it.mejor_proveedor?.proveedor ? ` · ${it.mejor_proveedor.proveedor}${precio}` : '')
+      lineas.push(`• ${it.nombre} — ${cant}${prov}`)
+    })
     lineas.push('')
-    lineas.push(`Total estimado${panel.costo_parcial ? ' (parcial)' : ''}: ${pesos(total)}`)
+  })
+
+  const total = panel.costo_total_estimado_clp ?? panel.resumen?.total_estimado_clp
+  if (total != null) {
+    lineas.push(`Total estimado${panel.costo_parcial || panel.resumen?.total_parcial ? ' (parcial)' : ''}: ${pesos(total)}`)
+    lineas.push('')
   }
-  lineas.push('')
   lineas.push('_Lista generada desde Inteligencia Comercial · no es una orden enviada_')
-  return lineas.join('\n')
+  return lineas.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
 }
 
 export function chipsDondeComprar(donde) {

@@ -260,6 +260,8 @@ def test_lista_compra_incluye_ruta_y_maps(c, sucursal):  # noqa: F811
     assert tahini["rubro_compra"] == "especialidad_arabe"
     assert "verduler" not in (tahini.get("parada") or {}).get("nombre", "").casefold()
     assert (tahini.get("parada") or {}).get("en_ruta") is False
+    assert tahini.get("cantidad_compra_texto")
+    assert "2 g" not in str(tahini.get("cantidad_compra_texto"))
     menta = next(x for x in lista["items"] if x["insumo_id"] == "menta-x")
     assert (menta.get("parada") or {}).get("en_ruta") is True
     url_maps = lista["google_maps_url"]

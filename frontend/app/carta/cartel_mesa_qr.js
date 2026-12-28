@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatearRut, normalizarRazonSocial, repararTextoEmpresa } from '../../lib/pos_rapido.js'
+import { resolverFormatoPapel } from '../../lib/exportar_atril_png.js'
 import { fusionarPlantilla, temaAtril } from '../../lib/plantilla_atril.js'
 
 export function Arabesco({ color = '#3b8b87', gold = '#c5a255' }) {
@@ -554,16 +555,19 @@ export function CartelMesaQr({
     localLinea || '',
   ].filter(Boolean).join(' · ')
 
-  const verFrente = modoVista !== 'reverso'
-  const verReverso = plantilla.incluir_reverso && modoVista !== 'frente'
+  const formato = resolverFormatoPapel(plantilla.formato_papel)
+  const vistaEfectiva = formato.id === 'a6_frente' ? 'frente' : modoVista
+  const verFrente = vistaEfectiva !== 'reverso'
+  const verReverso = plantilla.incluir_reverso && vistaEfectiva !== 'frente' && formato.id !== 'a6_frente'
   const editar = preview ? onEditarBloque : null
 
   const tarjetas = (
     <div
       ref={hojaRef}
-      className={`atril-hoja${lote ? ' atril-hoja-lote' : ''}${preview ? ' atril-hoja-preview' : ''}${!verReverso ? ' atril-solo-frente' : ''}${!verFrente ? ' atril-solo-reverso' : ''}`}
+      className={`atril-hoja ${formato.claseHoja}${lote ? ' atril-hoja-lote' : ''}${preview ? ' atril-hoja-preview' : ''}${!verReverso ? ' atril-solo-frente' : ''}${!verFrente ? ' atril-solo-reverso' : ''}`}
       data-testid="cartel-mesa-qr"
-      data-modo={modoVista}
+      data-modo={vistaEfectiva}
+      data-papel={formato.id}
       aria-hidden={preview ? undefined : 'true'}
     >
       {verFrente ? (
