@@ -445,9 +445,11 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
 /* Estudio Canva del atril (compacto 1440×900, sin scroll infinito). */
 .atril-editor { margin-top: .75rem; }
 .atril-editor-cab { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; margin-bottom: .4rem; }
-.atril-editor-toggle {
+.atril-editor-toggle,
+.atril-editor-titulo {
   font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 1.05rem;
   border: none; background: transparent; padding: .2rem 0; min-height: 0; color: var(--teal);
+  margin: 0;
 }
 .atril-toast-ok {
   font-size: .78rem; font-weight: 600; color: #1f6b4a;

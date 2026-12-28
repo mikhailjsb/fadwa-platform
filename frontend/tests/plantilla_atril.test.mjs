@@ -117,6 +117,7 @@ test('CartelMesaQr y EditorAtrilQr: estudio Canva sin emojis de ornamento', () =
   assert.doesNotMatch(cartel, /☕/)
   assert.doesNotMatch(cartel, /📍/)
   assert.match(editor, /EditorAtrilQr/)
+  assert.match(editor, /siempreAbierto/)
   assert.match(editor, /Estudio de impresión|Estudio del atril QR/)
   assert.match(editor, /\/carta\/plantilla-atril/)
   assert.match(editor, /generar-arte/)

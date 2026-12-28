@@ -51,9 +51,10 @@ export function EditorAtrilQr({
   sucursal,
   qrEmitido,
   abierto: abiertoProp,
+  siempreAbierto = false,
   onAviso,
 }) {
-  const [abierto, setAbierto] = useState(!!abiertoProp)
+  const [abierto, setAbierto] = useState(!!abiertoProp || !!siempreAbierto)
   const [rail, setRail] = useState('plantillas')
   const [modoVista, setModoVista] = useState('ambas')
   const [plantilla, setPlantilla] = useState(() => fusionarPlantilla(DEFAULTS_PLANTILLA))
@@ -325,18 +326,24 @@ export function EditorAtrilQr({
     ['ambas', 'Ambas caras'],
   ]
 
+  const mostrarEstudio = siempreAbierto || abierto
+
   return (
     <div className="atril-editor atril-estudio no-imprimir" data-testid="editor-atril-qr">
       <div className="atril-editor-cab">
-        <button type="button" className="atril-editor-toggle" aria-expanded={abierto}
-          onClick={() => setAbierto((v) => !v)} data-testid="toggle-editor-atril">
-          {abierto ? '▾' : '▸'} Estudio de impresión
-        </button>
+        {siempreAbierto ? (
+          <h2 className="atril-editor-titulo">Estudio de impresión</h2>
+        ) : (
+          <button type="button" className="atril-editor-toggle" aria-expanded={abierto}
+            onClick={() => setAbierto((v) => !v)} data-testid="toggle-editor-atril">
+            {abierto ? '▾' : '▸'} Estudio de impresión
+          </button>
+        )}
         {cargado ? <span className="chico">Diseño vivo · se aplica al local al guardar</span> : null}
         {toastGuardado ? <span className="atril-toast-ok" data-testid="toast-guardado">Guardado</span> : null}
       </div>
 
-      {abierto && (
+      {mostrarEstudio && (
         <div className="atril-estudio-shell" data-testid="atril-editor-canvas">
           <div className="atril-action-bar" role="toolbar" aria-label="Acciones del estudio">
             <div className="atril-action-izq">
