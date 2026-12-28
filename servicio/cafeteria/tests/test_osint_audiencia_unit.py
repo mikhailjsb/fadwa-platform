@@ -51,3 +51,14 @@ def test_severidad_competencia_queja_sigue_oportunidad():
 def test_sentimiento_basico_espanol():
     assert sentimiento_de("Excelente café, amable y delicioso") == "positivo"
     assert sentimiento_de("Horrible demora y caro") == "negativo"
+
+
+def test_sentimiento_con_negacion_palabra_completa_y_emojis():
+    assert sentimiento_de("No es nada malo, rico") == "positivo"
+    assert sentimiento_de("No es caro y es rico") == "positivo"
+    assert sentimiento_de("Sin demora, nada de espera") != "negativo"
+    assert sentimiento_de("Nunca más vuelvo, pésimo") == "negativo"
+    assert sentimiento_de("Los cafés americanos") == "neutro"        # «rica» ya no se detecta dentro de «americanos»
+    assert sentimiento_de("Ricos los dulces") == "positivo"           # plural
+    assert sentimiento_de("😍🤎") == "positivo" and sentimiento_de("🤢") == "negativo"
+    assert sentimiento_de("") == "neutro" and sentimiento_de(None) == "neutro"

@@ -7,6 +7,7 @@ Una recomendación no cambia precios ni carta. Textos de interfaz sin códigos i
 from __future__ import annotations
 
 import re
+import statistics
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -45,6 +46,8 @@ __all__ = [
 
 ZONA = ZoneInfo("America/Santiago")
 MINIMO_PUBLICACIONES = 20
+MINIMO_PUBLICACIONES_RENDIMIENTO = 8
+ETIQUETA_TEMA = {"atencion": "Atención", "cafe": "Café", "espera": "Espera", "productos": "Productos", "ambiente": "Ambiente", "precio": "Precio"}
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 METODOS_CON_FECHA_REAL = ("api_oficial", "osintgram_experimental")
 
@@ -111,11 +114,55 @@ class ActividadCompetencia(Nucleo):
         ranking = [{"observacion_id": o, "texto": (t or "")[:140], "interaccion": int(i), "fecha": f.astimezone(ZONA).date().isoformat(), "enlace": e}
                    for o, t, i, f, e in sorted(con_dato, key=lambda p: (-p[2], p[0]))[:10]]
         interaccion = {"total": sum(int(p[2]) for p in con_dato), "publicaciones_con_dato": len(con_dato),
-                       "ranking": ranking, "temas_comentarios": None,
-                       "nota_temas": "No se guardan perfiles personales de quienes comentan: solo el total de interacción pública, que es un indicador y no ventas."}
+                       "ranking": ranking, "temas_comentarios": self._temas_comentarios(empresa_id, competidor_id, ini, fin),
+                       "nota_temas": "No se guardan perfiles personales de quienes comentan: solo conteos y temas agregados; la interacción pública es un indicador y no ventas."}
         return {"competidor_id": competidor_id, "competidor": comp[0], "desde": desde.isoformat(), "hasta": hasta.isoformat(),
-                "frecuencia": frecuencia, "hashtags": hashtags, "interaccion": interaccion, "informativo": True, "modifica_precios": False,
+                "frecuencia": frecuencia, "hashtags": hashtags, "interaccion": interaccion,
+                "rendimiento": self._rendimiento(empresa_id, competidor_id, ini, fin), "informativo": True, "modifica_precios": False,
                 "nota": "Solo fuentes aprobadas con fecha de publicación real (API oficial u OSINT); la web pública no entra a estos análisis."}
+
+    def _temas_comentarios(self, empresa_id: str, competidor_id: str, ini: datetime, fin: datetime) -> dict | None:
+        """Temas y sentimiento de comentarios y reseñas sobre un competidor: solo conteos, nunca quién escribió."""
+        filas = self.c.execute(
+            "SELECT texto, sentimiento FROM mi_osint_senales WHERE empresa_id = %s AND competidor_id = %s "
+            "AND tipo IN ('comentario', 'resena') AND capturado_en >= %s AND capturado_en < %s LIMIT 1000",
+            (empresa_id, competidor_id, ini, fin)).fetchall()
+        if not filas:
+            return None
+        temas, sent = Counter(), Counter()
+        for texto, sentimiento in filas:
+            sent[sentimiento or sentimiento_de(texto or "")] += 1
+            for t in temas_audiencia_de(texto or ""):
+                temas[t] += 1
+        return {"total": len(filas), "sentimiento": {k: sent.get(k, 0) for k in ("positivo", "neutro", "negativo")},
+                "temas": [{"tema": t, "etiqueta": ETIQUETA_TEMA.get(t, t), "conteo": n} for t, n in sorted(temas.items(), key=lambda kv: (-kv[1], kv[0]))]}
+
+    def _rendimiento(self, empresa_id: str, competidor_id: str, ini: datetime, fin: datetime) -> dict:
+        """Vistas y compartidos frente a lo habitual de la propia cuenta (mediana): una cuenta grande siempre tiene más vistas."""
+        filas = self.c.execute(
+            "SELECT o.id, o.texto_minimo, o.vistas, o.compartidos, o.guardados, o.duracion_s, o.es_reel, o.es_colaboracion, o.fecha_publicacion, o.enlace "
+            "FROM mi_observaciones o JOIN mi_fuentes f ON f.empresa_id = o.empresa_id AND f.id = o.fuente_id "
+            "WHERE o.empresa_id = %s AND f.competidor_id = %s AND f.estado = 'aprobada' AND f.metodo = ANY(%s) "
+            "AND NOT o.purgado_por_revocacion AND NOT o.sospechoso_inyeccion AND o.vistas IS NOT NULL AND o.vistas > 0 "
+            "AND o.fecha_publicacion >= %s AND o.fecha_publicacion < %s",
+            (empresa_id, competidor_id, list(METODOS_CON_FECHA_REAL), ini, fin)).fetchall()
+        if len(filas) < MINIMO_PUBLICACIONES_RENDIMIENTO:
+            return {"muestra_insuficiente": True, "publicaciones_con_vistas": len(filas), "minimo": MINIMO_PUBLICACIONES_RENDIMIENTO,
+                    "nota": "Faltan publicaciones con vistas (solo las entrega una API oficial) para comparar contra lo habitual de la cuenta."}
+        habitual = statistics.median(f[2] for f in filas)
+        def fila(f):
+            return {"observacion_id": f[0], "texto": (f[1] or "")[:140], "vistas": f[2], "veces_lo_habitual": round(f[2] / habitual, 1),
+                    "compartidos": f[3], "compartidos_por_100_vistas": None if f[3] is None else round(f[3] * 100 / f[2], 1),
+                    "guardados": f[4], "duracion_s": f[5], "es_reel": f[6], "es_colaboracion": f[7],
+                    "fecha": f[8].astimezone(ZONA).date().isoformat(), "enlace": f[9]}
+        todas = sorted((fila(f) for f in filas), key=lambda r: (-r["veces_lo_habitual"], r["observacion_id"]))
+        def mediana(sel):
+            v = [f[2] for f in filas if sel(f)]
+            return {"publicaciones": len(v), "vistas_mediana": int(statistics.median(v)) if v else None}
+        return {"muestra_insuficiente": False, "publicaciones_con_vistas": len(filas), "vistas_habituales": int(habitual),
+                "mejores": todas[:5], "reels": mediana(lambda f: f[6]), "otras": mediana(lambda f: not f[6]),
+                "con_colaboracion": mediana(lambda f: f[7]), "sin_colaboracion": mediana(lambda f: not f[7]),
+                "nota": "«Veces lo habitual» compara cada publicación con la mediana de vistas de su propia cuenta. Indicador, no ventas."}
 
     # ------------------------------------------------------------------ OSINT
     def _nombres_carta_real(self, empresa_id: str) -> list[str]:

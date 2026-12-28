@@ -328,6 +328,7 @@ export const ALIAS_SUB_COMPETENCIA = {
   mapa: 'mapa',
   geo: 'mapa',
   osint: 'osint',
+  reputacion: 'reputacion',
 }
 
 export function resolverSubCompetencia(id) {

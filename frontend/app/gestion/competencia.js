@@ -6,6 +6,7 @@ import { api, urlApi } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { paginar } from '../../lib/paginar.js'
+import { PanelReputacion } from './valoracion.js'
 import {
   ETIQUETA_NIVEL, nivelMasAlto, resumenDescubrimiento,
   resumenVigilancia, resumenAprobacion, fuentesPorAprobar, lineasEstadoVigilancia,
@@ -45,6 +46,7 @@ const SUBS = [
   { id: 'matriz', label: 'Matriz de precios' },
   { id: 'mapa', label: 'Mapa por radio' },
   { id: 'osint', label: 'Alertas OSINT' },
+  { id: 'reputacion', label: 'Reputación' },
   { id: 'fuentes', label: 'Fuentes y captura' },
 ]
 const RADIOS_M = [300, 600, 1000, 2000]
@@ -2387,6 +2389,10 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </form>
           )}
         </section>
+      )}
+
+      {sub === 'reputacion' && (
+        <PanelReputacion competidores={catalogo.competidores || []} puedeGestionar={puedeGestionar} />
       )}
 
       {sub === 'fuentes' && (

@@ -83,13 +83,50 @@ def hashtags_de(texto: str) -> list[str]:
     return list(dict.fromkeys(plano_texto(m) for m in _HASHTAG.findall(texto or "")))
 
 
+_NEGADORES = frozenset({"no", "nunca", "ni", "jamas", "sin", "tampoco", "nada", "not", "never"})
+_NEG_PLANO = tuple(dict.fromkeys(plano_texto(w) for w in _NEGATIVO))
+_POS_PLANO = tuple(dict.fromkeys(plano_texto(w) for w in _POSITIVO))
+_EMOJI_POS = ("😍", "❤", "🤎", "👏", "😋", "🔥", "👌", "⭐")
+_EMOJI_NEG = ("😡", "🤢", "👎", "😤", "💩")
+
+
+def _singular(ficha: str) -> str:
+    return ficha[:-1] if len(ficha) > 4 and ficha.endswith("s") else ficha
+
+
+def _cuenta_polaridad(plano: str, palabras: tuple[str, ...]) -> tuple[int, int]:
+    """(coincidencias directas, coincidencias negadas): «no es caro» invierte la polaridad de «caro»."""
+    fichas = [_singular(f) for f in re.sub(r"[,.;!?]+", " | ", plano).split()]
+    directas = negadas = 0
+    for w in palabras:
+        partes = [_singular(p) for p in w.split()]
+        n = len(partes)
+        for i in range(len(fichas) - n + 1):
+            if fichas[i:i + n] != partes:
+                continue
+            previas = fichas[max(0, i - 3):i]
+            if "|" in previas:                       # la negación no cruza una coma o un punto
+                previas = previas[len(previas) - previas[::-1].index("|"):]
+            if any(f in _NEGADORES for f in previas):
+                negadas += 1
+            else:
+                directas += 1
+    return directas, negadas
+
+
 def sentimiento_de(texto: str) -> str:
-    """Sentimiento liviano en español chileno / inglés básico sobre reseñas y comentarios."""
-    plano = plano_texto(texto or "")
-    if not plano.strip():
+    """Sentimiento liviano (español chileno / inglés básico): palabra completa, negación de 3 palabras y emojis.
+
+    Sigue siendo una lista de reglas: sirve para alertar y agrupar, no para medir con precisión.
+    """
+    bruto = texto or ""
+    plano = " ".join(re.sub(r"[^a-z0-9/ ,.;!?]+", " ", plano_texto(bruto)).split())
+    if not plano and not bruto.strip():
         return "neutro"
-    neg = sum(1 for w in _NEGATIVO if w in plano)
-    pos = sum(1 for w in _POSITIVO if w in plano)
+    neg_d, neg_n = _cuenta_polaridad(plano, _NEG_PLANO)
+    pos_d, pos_n = _cuenta_polaridad(plano, _POS_PLANO)
+    neg = neg_d + pos_n + sum(bruto.count(e) for e in _EMOJI_NEG)
+    pos = pos_d + neg_n + sum(bruto.count(e) for e in _EMOJI_POS)
     if neg > pos and neg > 0:
         return "negativo"
     if pos > neg and pos > 0:

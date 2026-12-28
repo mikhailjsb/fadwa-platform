@@ -502,6 +502,11 @@ class InteligenciaMercado(Nucleo):
                 ).fetchone()
                 if existe is not None:
                     duplicados += 1
+                    if it.get("vistas") is not None or it.get("compartidos") is not None:   # las métricas crecen: se refrescan
+                        self.c.execute(
+                            "UPDATE mi_observaciones SET interacciones_proxy = COALESCE(%s, interacciones_proxy), vistas = COALESCE(%s, vistas), "
+                            "compartidos = COALESCE(%s, compartidos), guardados = COALESCE(%s, guardados) WHERE empresa_id = %s AND id = %s",
+                            (it.get("interacciones_proxy"), it.get("vistas"), it.get("compartidos"), it.get("guardados"), empresa_id, existe[0]))
                     continue
                 if usados_hoy + nuevos + 1 > cuota_diaria:
                     raise TransicionInvalida("cuota diaria de ítems excedida para la fuente")
@@ -513,10 +518,13 @@ class InteligenciaMercado(Nucleo):
                 self.c.execute(
                     "INSERT INTO mi_observaciones "
                     "(empresa_id, id, fuente_id, recoleccion_id, referencia_externa, contenido_sha256, texto_minimo, "
-                    "enlace, fecha_publicacion, interacciones_proxy, sospechoso_inyeccion) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "enlace, fecha_publicacion, interacciones_proxy, sospechoso_inyeccion, "
+                    "vistas, compartidos, guardados, duracion_s, es_reel, es_colaboracion) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (empresa_id, oid, fuente_id, rec_id, str(it.get("referencia_externa", "")), sha, texto[:2000],
-                     it.get("enlace"), fecha_pub, it.get("interacciones_proxy"), sosp),
+                     it.get("enlace"), fecha_pub, it.get("interacciones_proxy"), sosp,
+                     it.get("vistas"), it.get("compartidos"), it.get("guardados"), it.get("duracion_s"),
+                     bool(it.get("es_reel")), bool(it.get("es_colaboracion"))),
                 )
                 nuevos += 1
                 obs_ids.append(oid)

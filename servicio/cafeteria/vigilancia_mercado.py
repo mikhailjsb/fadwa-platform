@@ -309,6 +309,12 @@ def ejecutar_ciclo(
         resumen["eficiencia"]["desde_cache"] = cache_n
         resumen["eficiencia"]["actualizadas"] = act_n
 
+    if os.environ.get("GOOGLE_PLACES_API_KEY"):
+        try:                                       # valoración pública agregada; un fallo no tumba el ciclo
+            from .valoracion_competencia import ValoracionCompetencia
+            resumen["valoraciones"] = ValoracionCompetencia(mi.c).sincronizar(actor, empresa_id)
+        except Exception as e:  # noqa: BLE001
+            resumen["errores"].append(f"valoraciones: {e}")
     resumen["fuentes_sincronizadas"] = len(resumen["fuentes"])
     resumen["eficiencia"]["segundos"] = round(time.monotonic() - t0, 2)
     try:

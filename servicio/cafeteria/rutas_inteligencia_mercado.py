@@ -18,6 +18,7 @@ from .geo_competencia import GeoCompetencia
 from .inteligencia_abastecimiento import InteligenciaAbastecimiento
 from .inteligencia_mercado import InteligenciaMercado
 from .radar_comercial import RadarComercial
+from .valoracion_competencia import ValoracionCompetencia
 from .rutas import _nucleo
 from .vistas_mercado import VistasMercado, informe_a_csv
 
@@ -915,3 +916,16 @@ def audiencia_decision(
                 },
             )
         return cc.audiencia(actor, empresa, decision_id)
+
+
+# ------------------------------------------------------------------ Valoración pública (puntaje y reseñas agregadas)
+@router.post("/valoraciones/sincronizar")
+def valoraciones_sincronizar(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, ValoracionCompetencia) as (vc, actor, empresa):
+        return vc.sincronizar(actor, empresa)
+
+
+@router.get("/valoraciones")
+def valoraciones(dias: int = Query(default=30, ge=1, le=90), sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, ValoracionCompetencia) as (vc, actor, empresa):
+        return vc.valoraciones(actor, empresa, dias=dias)

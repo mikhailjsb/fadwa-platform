@@ -73,8 +73,8 @@ def test_matriz_hashtags_e_interaccion(c, sucursal):  # noqa: F811
     assert i["ranking"][0]["interaccion"] == 33 and i["publicaciones_con_dato"] == 24
     assert i["total"] == sum(10 + n for n in range(24)) and i["temas_comentarios"] is None
     assert i["nota_temas"] == (
-        "No se guardan perfiles personales de quienes comentan: solo el total de interacción pública, "
-        "que es un indicador y no ventas."
+        "No se guardan perfiles personales de quienes comentan: solo conteos y temas agregados; "
+        "la interacción pública es un indicador y no ventas."
     )
     assert "RF-" not in i["nota_temas"]
     assert r["modifica_precios"] is False
@@ -118,3 +118,31 @@ def test_permiso_y_competidor_inexistente(c, sucursal):  # noqa: F811
         ac.actividad(actor(c, "u-caja"), EMP, cid)
     with pytest.raises(NoEncontrado):
         ac.actividad(actor(c, "u-ger"), EMP, "COMP-NO-EXISTE")
+
+
+@pytest.mark.postgres
+@pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)")
+def test_rendimiento_contra_lo_habitual_de_la_cuenta_y_temas_de_comentarios(c, sucursal):  # noqa: F811
+    mi, ac = InteligenciaMercado(c), ActividadCompetencia(c)
+    cid, fid = _fuente(c, mi)
+    hoy = datetime.now(Z)
+    items = [{"referencia_externa": f"r{i}", "texto": f"Reel {i}", "interacciones_proxy": 5, "vistas": 1000, "compartidos": 10,
+              "es_reel": True, "fecha_publicacion": hoy - timedelta(days=i + 1)} for i in range(9)]
+    items.append({"referencia_externa": "viral", "texto": "Reel viral", "interacciones_proxy": 900, "vistas": 27000, "compartidos": 900,
+                  "es_reel": True, "es_colaboracion": True, "duracion_s": 60, "fecha_publicacion": hoy - timedelta(days=1)})
+    _publicar(mi, c, fid, items)
+    admin = actor(c, "u-admin")
+    ac.registrar_senal_osint(admin, EMP, competidor_id=cid, texto="Muy rico el café pero la espera es larga", tipo="resena", canal="manual")
+    ac.registrar_senal_osint(admin, EMP, competidor_id=cid, texto="No es caro y la atención es excelente", tipo="comentario", canal="manual")
+    r = ac.actividad(actor(c, "u-ger"), EMP, cid, desde=hoy.date() - timedelta(days=29), hasta=hoy.date())
+    rend = r["rendimiento"]
+    assert not rend["muestra_insuficiente"] and rend["vistas_habituales"] == 1000
+    mejor = rend["mejores"][0]
+    assert mejor["veces_lo_habitual"] == 27.0 and mejor["compartidos_por_100_vistas"] == 3.3 and mejor["es_colaboracion"]
+    assert rend["con_colaboracion"]["vistas_mediana"] == 27000 and rend["reels"]["publicaciones"] == 10
+    tc = r["interaccion"]["temas_comentarios"]
+    assert tc["total"] == 2 and {t["tema"] for t in tc["temas"]} >= {"espera", "atencion", "precio"}
+    assert "autor" not in str(tc).lower()
+    # las métricas se refrescan sin duplicar la publicación
+    _publicar(mi, c, fid, [{**items[-1], "vistas": 30000}])
+    assert ac.actividad(actor(c, "u-ger"), EMP, cid, desde=hoy.date() - timedelta(days=29), hasta=hoy.date())["rendimiento"]["mejores"][0]["vistas"] == 30000

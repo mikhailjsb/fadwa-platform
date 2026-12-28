@@ -119,6 +119,36 @@ def validar_url_publica_https(url: str, *, resolver_dns: bool = True) -> str:
     return limpia
 
 
+def _entero_o_none(valor: Any) -> int | None:
+    if isinstance(valor, bool) or valor is None:
+        return None
+    try:
+        n = int(valor)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _metricas_publicacion(entry: dict) -> dict[str, Any]:
+    """Vistas, compartidos, guardados y duración de un reel/post oficial. Solo agregados; sin nombres de personas."""
+    def primero(*claves):
+        for k in claves:
+            n = _entero_o_none(entry.get(k))
+            if n is not None:
+                return n
+        return None
+    tipo = str(entry.get("media_product_type") or entry.get("media_type") or "").upper()
+    colab = entry.get("collaborators") or entry.get("coauthor_producers") or entry.get("is_collab")
+    return {
+        "vistas": primero("views", "play_count", "video_view_count", "plays"),
+        "compartidos": primero("shares", "share_count"),
+        "guardados": primero("saved", "saves", "save_count"),
+        "duracion_s": primero("video_duration", "duration"),
+        "es_reel": tipo in ("REELS", "REEL") or bool(entry.get("is_reel")),
+        "es_colaboracion": bool(colab),
+    }
+
+
 def parsear_payload_oficial(url_base: str, payload: Any) -> list[dict[str, Any]]:
     """Convierte respuestas JSON de APIs oficiales comerciales al formato de ítems de `ejecutar_recoleccion`."""
     items: list[dict[str, Any]] = []
@@ -144,6 +174,7 @@ def parsear_payload_oficial(url_base: str, payload: Any) -> list[dict[str, Any]]
                 "texto": (texto or f"publicación comercial {entry.get('id')}")[:500],
                 "interacciones_proxy": max(0, likes + comments),
                 "fecha_publicacion": entry.get("timestamp") or entry.get("created_time"),
+                **_metricas_publicacion(entry),
             })
         return items
 

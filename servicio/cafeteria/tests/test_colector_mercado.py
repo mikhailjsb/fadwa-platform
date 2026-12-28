@@ -267,3 +267,16 @@ def test_sincronizar_web_publica_guarda_precios_y_ofertas(c, sucursal):  # noqa:
     assert r["adaptador_ejecutado"] == "web_publica" and r["items_nuevos"] == 2
     r2 = sincronizar_fuente_oficial(mi, admin, EMP, f["fuente_id"], fetcher=lambda u, b: (200, html))
     assert r2["items_nuevos"] == 0 and r2["items_duplicados"] == 2
+
+
+def test_payload_oficial_trae_metricas_de_reels_sin_identidades():
+    from servicio.cafeteria.colector_mercado import parsear_payload_oficial
+    items = parsear_payload_oficial("https://instagram.example/x", {"data": [
+        {"id": "1", "caption": "Café en la arena", "permalink": "https://i/p/1", "like_count": 10, "comments_count": 2,
+         "media_product_type": "REELS", "views": 108000, "shares": 3524, "saved": 400, "video_duration": 60,
+         "collaborators": [{"username": "alguien"}]},
+        {"id": "2", "caption": "Post", "like_count": 1, "views": "-5", "shares": True}]})
+    a, b = items
+    assert (a["vistas"], a["compartidos"], a["guardados"], a["duracion_s"], a["es_reel"], a["es_colaboracion"]) == (108000, 3524, 400, 60, True, True)
+    assert "alguien" not in str(a)                         # solo si hubo colaboración, nunca con quién
+    assert b["vistas"] is None and b["compartidos"] is None and not b["es_reel"] and not b["es_colaboracion"]
