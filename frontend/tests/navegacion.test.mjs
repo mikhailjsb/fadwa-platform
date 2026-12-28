@@ -39,7 +39,7 @@ test('gestión separa productivos y simulación por sección', () => {
   assert.ok(SECCIONES_GESTION.length <= 5)
   const todas = [
     'inteligencia', 'inteligencia_salon', 'fidelizacion', 'financiamiento', 'mercado', 'competencia',
-    'pasarelas', 'tesoreria', 'credito', 'contabilidad', 'operabilidad',
+    'pasarelas', 'tesoreria', 'credito', 'contabilidad', 'operabilidad', 'seguridad',
   ]
   const secciones = seccionesGestionVisibles(todas)
   assert.deepEqual(secciones.map((s) => s.id), ['finanzas', 'clientes', 'sistema'])

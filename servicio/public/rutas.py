@@ -1,5 +1,8 @@
-"""Rutas GET /api/v1/public/catalog|categories|availability."""
+"""Rutas GET /api/v1/public/catalog|categories|availability y POST orders."""
 from __future__ import annotations
+
+import hmac
+import os
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request, Response
 
@@ -7,12 +10,9 @@ from .. import idempotencia
 from ..cafeteria.operacion import TransicionInvalida
 from ..core.permisos import NoEncontrado
 from ..rutas import comun
-from . import limite, mesa_qr, pedidos, proyeccion
+from . import eventos_seguridad, limite, mesa_qr, pedidos, proyeccion
 from .auth import exigir_bearer_publico
 from .pedidos import PagoPendiente
-
-router = APIRouter(prefix="/api/v1/public", dependencies=[Depends(exigir_bearer_publico)])
-
 
 def _limitador(request: Request) -> limite.LimitadorPublico:
     lim = getattr(request.app.state, "limite_publico", None)
@@ -30,11 +30,52 @@ def _monitor_abuso(request: Request) -> limite.MonitorAbusoPublico:
     return mon
 
 
-def _limitar_lectura(request: Request) -> None:
-    ip = comun.ip_visible(request)
-    permitido, espera = _limitador(request).permitir_lectura(ip)
+def _ctx(request: Request) -> dict:
+    return comun.contexto_cliente_publico(request)
+
+
+def _ua(request: Request) -> str | None:
+    return (request.headers.get("user-agent") or None)
+
+
+def exigir_edge_shared(request: Request, conexion=Depends(comun.conexion)) -> None:
+    """Si EDGE_SHARED_SECRET está definido, exige cabecera X-Fadwa-Edge coincidente."""
+    secreto = (os.environ.get("EDGE_SHARED_SECRET") or "").strip()
+    if not secreto:
+        return
+    recibido = (request.headers.get("x-fadwa-edge") or "").strip()
+    ctx = _ctx(request)
+    valido = bool(recibido) and len(recibido) == len(secreto) and hmac.compare_digest(recibido, secreto)
+    if not valido:
+        _monitor_abuso(request).registrar(
+            ctx["ip"], "origen_invalido",
+            ruta=request.url.path, conexion=conexion,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+            bloqueado=True, user_agent=_ua(request),
+            detalle="cabecera de borde ausente o inválida",
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={"codigo": "origen_invalido", "detalle": "origen no autorizado"},
+        )
+
+
+router = APIRouter(
+    prefix="/api/v1/public",
+    dependencies=[Depends(exigir_bearer_publico), Depends(exigir_edge_shared)],
+)
+
+
+def _limitar_lectura(request: Request, conexion=Depends(comun.conexion)) -> None:
+    ctx = _ctx(request)
+    ip = ctx["ip"]
+    permitido, espera = _limitador(request).permitir_lectura(ip, conexion=conexion)
     if not permitido:
-        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        _monitor_abuso(request).registrar(
+            ip, "limite_tasa", ruta=request.url.path, conexion=conexion,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+            bloqueado=True, user_agent=_ua(request),
+        )
         raise HTTPException(
             status_code=429,
             detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},
@@ -42,11 +83,31 @@ def _limitar_lectura(request: Request) -> None:
         )
 
 
-def _limitar_pedido(request: Request) -> None:
-    ip = comun.ip_visible(request)
-    permitido, espera = _limitador(request).permitir_pedido(ip)
+def _exigir_ip_no_bloqueada(request: Request, conexion=Depends(comun.conexion)) -> dict:
+    ctx = _ctx(request)
+    if eventos_seguridad.ip_esta_bloqueada(conexion, ctx["ip"]):
+        _monitor_abuso(request).registrar(
+            ctx["ip"], "ip_bloqueada", ruta=request.url.path, conexion=conexion,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+            bloqueado=True, user_agent=_ua(request),
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={"codigo": "ip_bloqueada", "detalle": "acceso bloqueado temporalmente"},
+        )
+    return ctx
+
+
+def _limitar_pedido(request: Request, conexion=Depends(comun.conexion)) -> None:
+    ctx = _exigir_ip_no_bloqueada(request, conexion)
+    ip = ctx["ip"]
+    permitido, espera = _limitador(request).permitir_pedido(ip, conexion=conexion)
     if not permitido:
-        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        _monitor_abuso(request).registrar(
+            ip, "limite_tasa", ruta=request.url.path, conexion=conexion,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+            bloqueado=True, user_agent=_ua(request),
+        )
         raise HTTPException(
             status_code=429,
             detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},
@@ -123,24 +184,34 @@ def crear_pedido(request: Request, datos: dict = Body(...), branch: str | None =
     if len(clave) > 128:
         raise HTTPException(status_code=400, detail="Idempotency-Key demasiado larga")
     empresa_id, sucursal_id = _ambito(request, conexion, branch)
+    ctx = _ctx(request)
     try:
         secreto = getattr(request.app.state.configuracion, "mesa_qr_secret", None)
-        return _servicio_pedidos(conexion).recibir(empresa_id, sucursal_id, datos, clave, secreto)
+        return _servicio_pedidos(conexion).recibir(
+            empresa_id, sucursal_id, datos, clave, secreto, contexto=ctx,
+        )
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail={"codigo": "clave_reutilizada", "detalle": str(error)})
     except mesa_qr.ErrorPublico as error:
         _monitor_abuso(request).registrar(
-            comun.ip_visible(request),
+            ctx["ip"],
             error.codigo,
             sucursal=sucursal_id,
             ruta=request.url.path,
+            conexion=conexion,
+            pais=ctx.get("pais"),
+            region=ctx.get("region"),
+            ciudad=ctx.get("ciudad"),
+            bloqueado=error.estado in (403, 429),
+            user_agent=_ua(request),
+            detalle=error.mensaje,
         )
         raise HTTPException(status_code=error.estado, detail={"codigo": error.codigo, "detalle": error.mensaje})
     except TransicionInvalida as error:
         raise HTTPException(status_code=422, detail={"codigo": "pedido_invalido", "detalle": str(error)})
 
 
-@router.get("/orders/{token}", dependencies=[Depends(_limitar_lectura)])
+@router.get("/orders/{token}", dependencies=[Depends(_limitar_lectura), Depends(_exigir_ip_no_bloqueada)])
 def ver_pedido(token: str, request: Request, conexion=Depends(comun.conexion)) -> dict:
     empresa_id, _ = _ambito(request)
     try:
@@ -149,7 +220,7 @@ def ver_pedido(token: str, request: Request, conexion=Depends(comun.conexion)) -
         raise HTTPException(status_code=404, detail="no_encontrado")
 
 
-@router.get("/orders/{token}/pickup-qr", dependencies=[Depends(_limitar_lectura)])
+@router.get("/orders/{token}/pickup-qr", dependencies=[Depends(_limitar_lectura), Depends(_exigir_ip_no_bloqueada)])
 def qr_de_retiro(token: str, request: Request, conexion=Depends(comun.conexion)) -> Response:
     """QR (SVG) del código de retiro. Solo tras pago confirmado; con pago pendiente responde 409."""
     from ..totp_qr import uri_a_svg

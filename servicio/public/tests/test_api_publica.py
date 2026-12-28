@@ -50,8 +50,12 @@ def clientes():
     claves = (
         "DATABASE_URL", "ADMIN_USUARIO", "ADMIN_CLAVE", "EMPRESA_ID", "EMPRESA_NOMBRE",
         "EMPRESA_ES_SINTETICA", "PUBLIC_API_TOKEN", "PUBLIC_SUCURSAL_ID", "TAREAS_DE_FONDO", "MESA_QR_SECRET",
+        "PUBLIC_ORDERS_RATE_MAX", "PUBLIC_READ_RATE_MAX", "PUBLIC_ORDERS_IP_MAX",
+        "PUBLIC_ORDERS_IP_HORA", "PUBLIC_ORDERS_MESA_MAX", "PUBLIC_ORDERS_PHONE_MAX",
+        "EDGE_SHARED_SECRET",
     )
     previo = {k: os.environ.get(k) for k in claves}
+    os.environ.pop("EDGE_SHARED_SECRET", None)
     os.environ.update(
         DATABASE_URL=_url(nombre),
         ADMIN_USUARIO="admin",
@@ -63,6 +67,13 @@ def clientes():
         PUBLIC_SUCURSAL_ID="CENTRO",
         MESA_QR_SECRET="secreto-de-prueba-del-qr-de-mesa-0123456789",
         TAREAS_DE_FONDO="0",
+        # Presupuestos holgados: los tests de contrato/QR no miden tasa (salvo test_limite_publico).
+        PUBLIC_ORDERS_RATE_MAX="10000",
+        PUBLIC_READ_RATE_MAX="10000",
+        PUBLIC_ORDERS_IP_MAX="10000",
+        PUBLIC_ORDERS_IP_HORA="10000",
+        PUBLIC_ORDERS_MESA_MAX="10000",
+        PUBLIC_ORDERS_PHONE_MAX="10000",
     )
     try:
         app = crear_app(configuracion=cargar_desde_entorno())

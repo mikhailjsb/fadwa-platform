@@ -146,6 +146,16 @@ _PASARELAS = {
 for _rol, _acciones in _PASARELAS.items():
     PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
 
+# Observabilidad y bloqueo del canal público: lectura admin/gerencia/auditoría;
+# mutaciones (bloquear/desbloquear IP) solo administración y gerencia.
+_SEGURIDAD_PUBLICA = {
+    "administracion": {"ver_seguridad_publica", "gestionar_seguridad_publica"},
+    "gerencia": {"ver_seguridad_publica", "gestionar_seguridad_publica"},
+    "auditoria": {"ver_seguridad_publica"},
+}
+for _rol, _acciones in _SEGURIDAD_PUBLICA.items():
+    PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
+
 
 # RF-060: cuentas privilegiadas con autenticación reforzada (segundo factor TOTP de Herencia).
 ROLES_CON_DOBLE_FACTOR = frozenset({"administracion", "finanzas", "gerencia", "compras", "supervisor"})

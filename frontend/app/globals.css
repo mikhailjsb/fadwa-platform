@@ -2165,3 +2165,46 @@ body.imprime-lista-compra .ci-tabs { display: none !important; }
   .ci-barra-prov-fila { grid-template-columns: 1fr; }
   .ci-compra-insumo-nombre { max-width: 9rem; }
 }
+
+/* /gestion › Sistema › Seguridad */
+.seg-panel { display: flex; flex-direction: column; gap: .75rem; }
+.seg-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.seg-cabecera h2 { margin: 0 0 .2rem; }
+.seg-banner { margin-bottom: 0; }
+.seg-kpis .ci-kpi {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1rem;
+}
+.seg-workspace {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(16rem, .9fr); gap: 1rem; align-items: start;
+}
+@media (max-width: 1100px) { .seg-workspace { grid-template-columns: 1fr; } }
+.seg-main { min-width: 0; }
+.seg-subtitulo { margin: .4rem 0 .5rem; font-size: 1rem; }
+.seg-filtros { margin-bottom: .5rem; }
+.seg-tabla tbody tr:nth-child(even) { background: color-mix(in srgb, var(--cream) 55%, transparent); }
+.seg-tabla tbody tr:hover { background: color-mix(in srgb, var(--teal-light) 45%, transparent); }
+.seg-tabla td, .seg-tabla th { border-bottom: 1px solid var(--line); vertical-align: middle; }
+.seg-ip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .82rem; letter-spacing: .01em;
+}
+.seg-geo {
+  display: inline-block; font-size: .78rem; padding: .15rem .45rem; border-radius: 6px;
+  background: var(--cream); border: 1px solid var(--line); color: var(--muted);
+}
+.seg-badge {
+  display: inline-flex; align-items: center; font-size: .72rem; font-weight: 600;
+  padding: .15rem .5rem; border-radius: 6px; border: 1px solid transparent;
+}
+.seg-baja { background: #eef4f2; color: var(--teal); }
+.seg-media { background: #f7efd8; color: #8a6a20; }
+.seg-alta { background: #f8e8e5; color: var(--danger); }
+.seg-critica { background: #f0d4cf; color: #8a2a1a; }
+.seg-paginacion { justify-content: center; margin-top: .6rem; gap: 1rem; }
+.seg-rail { min-width: 0; display: flex; flex-direction: column; gap: .6rem; }
+.seg-rail-tabs { margin-bottom: .2rem; }
+.seg-card {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1rem;
+}
+.seg-card h3 { margin: 0 0 .55rem; font-size: 1rem; }
+.seg-bloqueo-manual { display: grid; gap: .45rem; margin-bottom: .75rem; }

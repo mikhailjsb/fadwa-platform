@@ -48,10 +48,14 @@ def _monitor_abuso(request: Request) -> limite_publico.MonitorAbusoPublico:
 
 
 def _limitar_lectura(request: Request) -> None:
-    ip = comun.ip_visible(request)
+    ctx = comun.contexto_cliente_publico(request)
+    ip = ctx["ip"]
     permitido, espera = _limitador(request).permitir_lectura(ip)
     if not permitido:
-        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        _monitor_abuso(request).registrar(
+            ip, "limite_tasa", ruta=request.url.path,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+        )
         raise HTTPException(
             status_code=429,
             detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},
@@ -60,10 +64,14 @@ def _limitar_lectura(request: Request) -> None:
 
 
 def _limitar_escritura(request: Request) -> None:
-    ip = comun.ip_visible(request)
+    ctx = comun.contexto_cliente_publico(request)
+    ip = ctx["ip"]
     permitido, espera = _limitador(request).permitir_pedido(ip)
     if not permitido:
-        _monitor_abuso(request).registrar(ip, "limite_tasa", ruta=request.url.path)
+        _monitor_abuso(request).registrar(
+            ip, "limite_tasa", ruta=request.url.path,
+            pais=ctx.get("pais"), region=ctx.get("region"), ciudad=ctx.get("ciudad"),
+        )
         raise HTTPException(
             status_code=429,
             detail={"codigo": "limite_tasa", "detalle": "demasiadas solicitudes"},

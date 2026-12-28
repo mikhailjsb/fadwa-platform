@@ -46,6 +46,9 @@ def _liberar_mesa(clientes, mesa="M1"):
     with psycopg.connect(clientes["url"], autocommit=True) as c:
         c.execute("UPDATE cuentas SET estado = 'anulada' WHERE mesa_id = %s AND estado = 'abierta'", (mesa,))
         c.execute("UPDATE mesas_qr SET fallos = 0, bloqueada_hasta = NULL WHERE mesa_id = %s", (mesa,))
+        c.execute("DELETE FROM limites_tasa_publico WHERE clave LIKE 'pinfail:%' OR clave LIKE 'orders:%'")
+        c.execute("UPDATE mesas SET activa = true WHERE id = %s", (mesa,))
+        c.execute("UPDATE ips_bloqueadas_publico SET activa = FALSE WHERE activa")
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -188,6 +191,8 @@ def test_qr_inventado_ajeno_o_vencido_se_rechaza_por_http(clientes):
 @pytest.mark.rf("RF-050", "SDD-17")
 def test_pin_obligatorio_incorrecto_y_bloqueo_por_intentos(clientes):
     _liberar_mesa(clientes)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM limites_tasa_publico WHERE clave LIKE 'pinfail:%'")
     qr = _emitir(clientes)
     assert _pedido(clientes, qr["token"]).status_code == 422                      # sin PIN
     assert _pedido(clientes, pin="1234").status_code == 422                       # PIN sin token
@@ -195,12 +200,13 @@ def test_pin_obligatorio_incorrecto_y_bloqueo_por_intentos(clientes):
     for _ in range(mesa_qr.MAX_FALLOS - 1):
         r = _pedido(clientes, qr["token"], malo)
         assert r.status_code == 422 and _codigo(r) == "pin_incorrecto"
-    ultimo = _pedido(clientes, qr["token"], malo)                                  # el 5.º fallo bloquea
-    assert ultimo.status_code == 429 and _codigo(ultimo) == "mesa_bloqueada"
-    bloqueada = _pedido(clientes, qr["token"], qr["pin"])                           # ni con el PIN correcto
-    assert bloqueada.status_code == 429 and _codigo(bloqueada) == "mesa_bloqueada"
-    with psycopg.connect(clientes["url"], autocommit=True) as c:                    # vence el bloqueo
-        c.execute("UPDATE mesas_qr SET bloqueada_hasta = clock_timestamp() - interval '1 second' WHERE mesa_id = 'M1'")
+    ultimo = _pedido(clientes, qr["token"], malo)                                  # el 5.º fallo bloquea la IP, no la mesa
+    assert ultimo.status_code == 429 and _codigo(ultimo) == "pin_bloqueado_ip"
+    bloqueada = _pedido(clientes, qr["token"], qr["pin"])                           # ni con el PIN correcto desde la misma IP
+    assert bloqueada.status_code == 429 and _codigo(bloqueada) == "pin_bloqueado_ip"
+    with psycopg.connect(clientes["url"], autocommit=True) as c:                    # limpia contador IP
+        c.execute("DELETE FROM limites_tasa_publico WHERE clave LIKE 'pinfail:%'")
+        c.execute("UPDATE mesas_qr SET fallos = 0, bloqueada_hasta = NULL WHERE mesa_id = 'M1'")
     assert _pedido(clientes, qr["token"], qr["pin"]).status_code == 202
     _liberar_mesa(clientes)
 
@@ -208,6 +214,8 @@ def test_pin_obligatorio_incorrecto_y_bloqueo_por_intentos(clientes):
 @pytest.mark.rf("RF-050", "SDD-17")
 def test_un_acierto_reinicia_el_contador_de_fallos(clientes):
     _liberar_mesa(clientes)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM limites_tasa_publico WHERE clave LIKE 'pinfail:%'")
     qr = _emitir(clientes)
     malo = "0000" if qr["pin"] != "0000" else "1111"
     for _ in range(mesa_qr.MAX_FALLOS - 1):
@@ -217,6 +225,8 @@ def test_un_acierto_reinicia_el_contador_de_fallos(clientes):
     for _ in range(mesa_qr.MAX_FALLOS - 1):                                        # vuelve a tener sus 4 intentos
         assert _pedido(clientes, qr["token"], malo).status_code == 422
     _liberar_mesa(clientes)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM limites_tasa_publico WHERE clave LIKE 'pinfail:%'")
 
 
 @pytest.mark.rf("RF-050", "SDD-17")
