@@ -128,6 +128,30 @@ def cambiar_precio(sucursal_id: str, producto_id: str, datos: dict = Body(...), 
         return n.cambiar_precio(actor, empresa, sucursal_id, producto_id, precio, str(datos.get("motivo", "")), clave=clave)
 
 
+@router.post("/sucursales/{sucursal_id}/productos/{producto_id}/ficha")
+def actualizar_ficha_producto(
+    sucursal_id: str,
+    producto_id: str,
+    datos: dict = Body(...),
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Gerencia actualiza descripción y nota comercial del producto (borrador hasta publicar)."""
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    if set(datos) - {"descripcion", "nota"}:
+        raise HTTPException(status_code=422, detail='el cuerpo admite solo "descripcion" y/o "nota"')
+    if "descripcion" not in datos and "nota" not in datos:
+        raise HTTPException(status_code=422, detail='indica "descripcion" y/o "nota"')
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.actualizar_ficha_producto(
+            actor, empresa, sucursal_id, producto_id,
+            descripcion=None if "descripcion" not in datos else str(datos.get("descripcion") or ""),
+            nota=None if "nota" not in datos else str(datos.get("nota") or ""),
+            clave=clave,
+        )
+
+
 @router.get("/sucursales/{sucursal_id}/carta-publica")
 def estado_carta_publica(sucursal_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion) as (n, actor, empresa):

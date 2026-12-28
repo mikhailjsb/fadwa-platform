@@ -42,6 +42,8 @@ RX_ROL = re.compile(
 # Escriben con sesión sin chequeo de rol a propósito (se justifica cada una).
 SIN_ROL_A_PROPOSITO = {
     ("POST", "/cuenta/2fa"), ("POST", "/cuenta/2fa/activar"), ("DELETE", "/cuenta/2fa"),  # su propia cuenta
+    ("GET", "/cuenta/2fa/estado"), ("POST", "/cuenta/2fa/codigos-respaldo"), ("POST", "/cuenta/clave"),
+    ("GET", "/cuenta/2fa/qr"),
 }
 PUBLICAS = {
     ("POST", "/sesion"), ("DELETE", "/sesion"), ("POST", "/auth/google/totp"),

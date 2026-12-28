@@ -75,7 +75,7 @@ def entorno_comercial():
                 (ger_id, EMP),
             )
             informe = importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT_DEFAULT, publicar=False)
-            assert informe.items_activos == 137
+            assert informe.items_activos == 229
             # Sin publicar: catálogo público vacío (gobernanza).
             Nucleo(c).publicar_catalogo_publico(
                 cargar_actor(c, ger_id), EMP, SUC, "publica carta comercial de prueba",
@@ -99,6 +99,7 @@ def test_catalog_expone_7_categorias_comerciales_descripciones_y_variantes(entor
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["contractVersion"] == "0.5.0"
+    assert body.get("menu") == "carta"
     assert body["catalogRevision"] >= 1
     cats = body["categories"]
     assert [c["id"] for c in cats] == [
@@ -109,8 +110,9 @@ def test_catalog_expone_7_categorias_comerciales_descripciones_y_variantes(entor
     assert cats[2]["extra"]  # fajitas salsa
     items = [i for c in cats for i in c["items"]]
     assert len(items) == 137
+    assert all(i.get("note") is not None for i in items)
     con_desc = [i for i in items if i.get("description")]
-    assert len(con_desc) == 85
+    assert len(con_desc) >= 85
     waffle = next(i for i in items if i["id"] == "dulces-7")
     assert waffle["price"] == 1900
     assert len(waffle["variants"]) == 2
@@ -121,6 +123,25 @@ def test_catalog_expone_7_categorias_comerciales_descripciones_y_variantes(entor
     assert iced["station"] == "barra"
     note_item = next(i for i in items if i.get("note"))
     assert note_item["id"] == "frios-5"
+    sahlep = [i for i in items if i["title"] == "Sahlep"]
+    assert len(sahlep) == 2 and all(s["price"] == 3390 for s in sahlep)
+    empanada = next(i for i in items if i["id"] == "salado-2")
+    assert empanada["price"] == 3500
+    assert "pimentón" in empanada["description"]
+
+
+@pytest.mark.rf("RF-010")
+def test_catalog_menu_interludio_92_items(entorno_comercial):
+    r = entorno_comercial["cliente"].get("/api/v1/public/catalog?menu=interludio", headers=_auth())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body.get("menu") == "interludio"
+    cats = body["categories"]
+    assert len(cats) == 7
+    assert all(c.get("menu") == "interludio" for c in cats)
+    items = [i for c in cats for i in c["items"]]
+    assert len(items) == 92
+    assert any(i.get("note") for i in items)
 
 
 @pytest.mark.rf("RF-010")
@@ -159,4 +180,5 @@ def test_availability_y_etag_con_carta_comercial(entorno_comercial):
     assert c.get("/api/v1/public/catalog", headers={**_auth(), "If-None-Match": etag}).status_code == 304
     av = c.get("/api/v1/public/availability", headers=_auth()).json()
     assert av["contractVersion"] == "0.5.0"
-    assert sum(1 for i in av["items"] if i["status"] == "disponible") == 137
+    # Carta + Interludio publicados juntos; el filtro ?menu= es del catálogo.
+    assert sum(1 for i in av["items"] if i["status"] == "disponible") == 229

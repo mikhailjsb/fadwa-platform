@@ -21,7 +21,15 @@ from ..core.permisos import cargar_actor
 from .. import cambios_rol, google_oidc, idempotencia, observabilidad, seguridad, totp, totp_qr
 from . import comun
 from .comun import ip_visible
-from .modelos import ClaveActualIn, ClaveIn, CodigoTotpIn, Credenciales, EmailUsuarioIn, UsuarioIn
+from .modelos import (
+    ClaveActualIn,
+    ClaveIn,
+    ClavePropiaIn,
+    CodigoTotpIn,
+    Credenciales,
+    EmailUsuarioIn,
+    UsuarioIn,
+)
 
 router = APIRouter()
 
@@ -339,9 +347,49 @@ def activar_2fa(
         conexion.commit()
         raise HTTPException(status_code=400, detail="código 2FA inválido")
     seguridad.activar_totp(conexion, sesion.usuario_id, paso)
+    codigos = seguridad.emitir_codigos_respaldo(conexion, sesion.usuario_id)
     seguridad.auditar(conexion, sesion.nombre, "2fa", "/cuenta/2fa/activar", "activado")
     conexion.commit()
-    return {"estado": "activado"}
+    return {"estado": "activado", "codigos_respaldo": codigos}
+
+
+@router.get("/cuenta/2fa/estado")
+def estado_2fa(
+    sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    (activo,) = conexion.execute(
+        "SELECT totp_activado FROM usuarios WHERE id = %s", (sesion.usuario_id,)
+    ).fetchone()
+    obligatorio = roles.exige_doble_factor(sesion.rol) or cargar_actor(conexion, sesion.usuario_id).privilegiado
+    restantes = seguridad.contar_codigos_respaldo_restantes(conexion, sesion.usuario_id) if activo else 0
+    return {
+        "activo": bool(activo),
+        "obligatorio": bool(obligatorio),
+        "codigos_respaldo_restantes": int(restantes),
+    }
+
+
+@router.post("/cuenta/2fa/codigos-respaldo")
+def rotar_codigos_respaldo(
+    sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+    cuerpo: ClaveActualIn | None = Body(default=None),
+) -> dict:
+    """Regenera 8 códigos de respaldo. Exige clave actual. Se muestran una sola vez."""
+    (activo,) = conexion.execute(
+        "SELECT totp_activado FROM usuarios WHERE id = %s", (sesion.usuario_id,)
+    ).fetchone()
+    if not activo:
+        raise HTTPException(status_code=400, detail="la verificación en dos pasos no está activa")
+    if cuerpo is None or not seguridad.reautenticar_clave(conexion, sesion.usuario_id, cuerpo.clave):
+        seguridad.auditar(conexion, sesion.nombre, "2fa", "/cuenta/2fa/codigos-respaldo", "reauth rechazada")
+        conexion.commit()
+        raise HTTPException(status_code=401, detail="clave de confirmación inválida")
+    codigos = seguridad.emitir_codigos_respaldo(conexion, sesion.usuario_id)
+    seguridad.auditar(conexion, sesion.nombre, "2fa", "/cuenta/2fa/codigos-respaldo", "rotados")
+    conexion.commit()
+    return {"codigos_respaldo": codigos}
 
 
 @router.get("/cuenta/2fa/qr")
@@ -372,10 +420,39 @@ def desactivar_2fa(
         seguridad.auditar(conexion, sesion.nombre, "2fa", "/cuenta/2fa", "reauth rechazada")
         conexion.commit()
         raise HTTPException(status_code=401, detail="clave de confirmación inválida")
+    if roles.exige_doble_factor(sesion.rol) or cargar_actor(conexion, sesion.usuario_id).privilegiado:
+        raise HTTPException(
+            status_code=403,
+            detail="tu rol exige verificación en dos pasos; rota el dispositivo en lugar de desactivarla",
+        )
     seguridad.desactivar_totp(conexion, sesion.usuario_id)
     seguridad.auditar(conexion, sesion.nombre, "2fa", "/cuenta/2fa", "desactivado")
     conexion.commit()
     return {"estado": "desactivado"}
+
+
+@router.post("/cuenta/clave")
+def cambiar_clave_propia(
+    cuerpo: ClavePropiaIn,
+    sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Self-service: cambia la propia clave y revoca el resto de sesiones."""
+    if not seguridad.reautenticar_clave(conexion, sesion.usuario_id, cuerpo.clave_actual):
+        seguridad.auditar(conexion, sesion.nombre, "cuenta-clave", sesion.usuario_id, "reauth rechazada")
+        conexion.commit()
+        raise HTTPException(status_code=401, detail="clave actual inválida")
+    if cuerpo.clave_nueva == cuerpo.clave_actual:
+        raise HTTPException(status_code=422, detail="la clave nueva debe ser distinta de la actual")
+    seguridad.cambiar_clave(conexion, sesion.usuario_id, cuerpo.clave_nueva)
+    revocadas = seguridad.revocar_sesiones_de_usuario(
+        conexion, sesion.usuario_id, conservar_sid=sesion.sid
+    )
+    seguridad.auditar(
+        conexion, sesion.nombre, "cuenta-clave", sesion.usuario_id, f"cambiada; {revocadas} sesiones"
+    )
+    conexion.commit()
+    return {"estado": "clave actualizada", "sesiones_revocadas": revocadas}
 
 
 @router.get("/roles")

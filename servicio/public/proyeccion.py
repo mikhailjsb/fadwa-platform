@@ -20,7 +20,7 @@ SELECT p.id, p.nombre, v.version, v.precio_clp, v.estacion, COALESCE(c.disponibl
        COALESCE(p.descripcion, ''), COALESCE(p.nota, ''), COALESCE(p.orden, 0),
        COALESCE(p.categoria_comercial_id, v.estacion),
        cat.title, COALESCE(cat.subtitle, ''), COALESCE(cat.note, ''), COALESCE(cat.extra, ''),
-       COALESCE(cat.position, 2147483647)
+       COALESCE(cat.position, 2147483647), COALESCE(cat.menu, 'carta')
 FROM catalogo_revision_items i
 JOIN productos_venta p ON p.empresa_id = i.empresa_id AND p.id = i.producto_id
 JOIN producto_versiones v
@@ -30,8 +30,17 @@ LEFT JOIN carta_sucursal c
 LEFT JOIN carta_categorias cat
   ON cat.empresa_id = p.empresa_id AND cat.id = p.categoria_comercial_id
 WHERE i.empresa_id = %s AND i.sucursal_id = %s AND i.revision = %s
+  AND (%s::text IS NULL OR COALESCE(cat.menu, 'carta') = %s)
 ORDER BY COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0), p.nombre
 """
+
+MENUS_PUBLICOS = frozenset({"carta", "interludio"})
+
+
+def normalizar_menu(menu: str | None) -> str:
+    """Query param ?menu=carta|interludio; por defecto carta."""
+    valor = (menu or "carta").strip().lower()
+    return valor if valor in MENUS_PUBLICOS else "carta"
 
 _SQL_VARIANTES = """
 SELECT producto_id, variante_id, name, precio_clp, orden
@@ -66,10 +75,20 @@ def revision_vigente(conexion, empresa_id: str, sucursal_id: str) -> int:
     return int(conexion.execute(_SQL_REVISION, (empresa_id, sucursal_id)).fetchone()[0])
 
 
-def leer_filas_carta(conexion, empresa_id: str, sucursal_id: str, revision: int) -> list[tuple]:
+def leer_filas_carta(
+    conexion, empresa_id: str, sucursal_id: str, revision: int, menu: str | None = "carta"
+) -> list[tuple]:
+    """Lee la revisión publicada. `menu=None` no filtra (p. ej. availability)."""
     if revision == 0:
         return []
-    return list(conexion.execute(_SQL_CARTA, (empresa_id, sucursal_id, revision)).fetchall())
+    if menu is None:
+        return list(conexion.execute(
+            _SQL_CARTA, (empresa_id, sucursal_id, revision, None, None)
+        ).fetchall())
+    menu_norm = normalizar_menu(menu)
+    return list(conexion.execute(
+        _SQL_CARTA, (empresa_id, sucursal_id, revision, menu_norm, menu_norm)
+    ).fetchall())
 
 
 def leer_variantes(conexion, empresa_id: str, sucursal_id: str, revision: int) -> dict[str, list[dict]]:
@@ -111,7 +130,7 @@ def _item_publico(fila: tuple, variantes: list[dict]) -> dict:
     (
         producto_id, nombre, version, precio_clp, estacion, disponible,
         descripcion, nota, _orden, categoria_id,
-        _cat_title, _cat_sub, _cat_note, _cat_extra, _cat_pos,
+        _cat_title, _cat_sub, _cat_note, _cat_extra, _cat_pos, _cat_menu,
     ) = fila
     item = {
         "id": producto_id,
@@ -130,7 +149,7 @@ def _item_publico(fila: tuple, variantes: list[dict]) -> dict:
 
 
 def catalogo(filas: list[tuple], sucursal_id: str, revision: int = 0,
-             variantes: dict[str, list[dict]] | None = None) -> dict:
+             variantes: dict[str, list[dict]] | None = None, menu: str = "carta") -> dict:
     variantes = variantes or {}
     grupos: OrderedDict[str, dict] = OrderedDict()
     for fila in filas:
@@ -144,6 +163,7 @@ def catalogo(filas: list[tuple], sucursal_id: str, revision: int = 0,
                 "note": fila[12] or "",
                 "extra": fila[13] or "",
                 "position": int(fila[14]) if fila[14] is not None else 0,
+                "menu": fila[15] if len(fila) > 15 else menu,
                 "items": [],
             }
         grupos[categoria_id]["items"].append(_item_publico(fila, variantes.get(fila[0], [])))
@@ -151,11 +171,12 @@ def catalogo(filas: list[tuple], sucursal_id: str, revision: int = 0,
         "categories": list(grupos.values()),
         "sucursalId": sucursal_id,
         "catalogRevision": revision,
+        "menu": normalizar_menu(menu),
         "contractVersion": "0.5.0",
     }
 
 
-def categorias(filas: list[tuple]) -> dict:
+def categorias(filas: list[tuple], menu: str = "carta") -> dict:
     vistas: OrderedDict[str, dict] = OrderedDict()
     for fila in filas:
         categoria_id = fila[9]
@@ -168,13 +189,18 @@ def categorias(filas: list[tuple]) -> dict:
             "note": fila[12] or "",
             "extra": fila[13] or "",
             "position": int(fila[14]) if fila[14] is not None else 0,
+            "menu": fila[15] if len(fila) > 15 else menu,
         }
-    return {"categories": list(vistas.values()), "contractVersion": "0.5.0"}
+    return {
+        "categories": list(vistas.values()),
+        "menu": normalizar_menu(menu),
+        "contractVersion": "0.5.0",
+    }
 
 
 def disponibilidad(conexion, empresa_id: str, sucursal_id: str, revision: int, filas: list[tuple] | None = None) -> dict:
     if filas is None:
-        filas = leer_filas_carta(conexion, empresa_id, sucursal_id, revision)
+        filas = leer_filas_carta(conexion, empresa_id, sucursal_id, revision, menu=None)
     items = []
     for fila in filas:
         producto_id, disponible = fila[0], fila[5]

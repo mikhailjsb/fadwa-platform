@@ -141,32 +141,41 @@ def catalog(
     request: Request,
     response: Response,
     branch: str | None = None,
+    menu: str | None = None,
     conexion=Depends(comun.conexion),
     if_none_match: str | None = Header(default=None),
 ):
     empresa_id, sucursal_id = _ambito(request, conexion, branch)
+    menu_norm = proyeccion.normalizar_menu(menu)
     revision = proyeccion.revision_vigente(conexion, empresa_id, sucursal_id)
-    filas = proyeccion.leer_filas_carta(conexion, empresa_id, sucursal_id, revision)
+    filas = proyeccion.leer_filas_carta(conexion, empresa_id, sucursal_id, revision, menu=menu_norm)
     variantes = proyeccion.leer_variantes(conexion, empresa_id, sucursal_id, revision)
-    etag = f'"{proyeccion.etag_de_filas(revision, filas, variantes)}"'
+    etag = f'"{proyeccion.etag_de_filas(revision, filas, variantes)}-{menu_norm}"'
     if proyeccion.coincide_etag(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
-    return proyeccion.catalogo(filas, sucursal_id, revision, variantes)
+    return proyeccion.catalogo(filas, sucursal_id, revision, variantes, menu=menu_norm)
 
 
 @router.get("/categories", dependencies=[Depends(_limitar_lectura)])
-def categories(request: Request, branch: str | None = None, conexion=Depends(comun.conexion)) -> dict:
+def categories(
+    request: Request,
+    branch: str | None = None,
+    menu: str | None = None,
+    conexion=Depends(comun.conexion),
+) -> dict:
     empresa_id, sucursal_id = _ambito(request, conexion, branch)
+    menu_norm = proyeccion.normalizar_menu(menu)
     revision = proyeccion.revision_vigente(conexion, empresa_id, sucursal_id)
-    filas = proyeccion.leer_filas_carta(conexion, empresa_id, sucursal_id, revision)
-    return proyeccion.categorias(filas)
+    filas = proyeccion.leer_filas_carta(conexion, empresa_id, sucursal_id, revision, menu=menu_norm)
+    return proyeccion.categorias(filas, menu=menu_norm)
 
 
 @router.get("/availability", dependencies=[Depends(_limitar_lectura)])
 def availability(request: Request, branch: str | None = None, conexion=Depends(comun.conexion)) -> dict:
     empresa_id, sucursal_id = _ambito(request, conexion, branch)
     revision = proyeccion.revision_vigente(conexion, empresa_id, sucursal_id)
+    # Sin filtro de menú: cubre carta + interludio de la revisión publicada.
     return proyeccion.disponibilidad(conexion, empresa_id, sucursal_id, revision)
 
 

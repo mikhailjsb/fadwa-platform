@@ -1116,7 +1116,8 @@ class Nucleo:
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
             "SELECT p.id, p.nombre, v.version, v.precio_clp, v.estacion, c.disponible, "
-            "p.categoria_comercial_id, COALESCE(cat.title, ''), COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0) "
+            "p.categoria_comercial_id, COALESCE(cat.title, ''), COALESCE(cat.position, 2147483647), COALESCE(p.orden, 0), "
+            "COALESCE(cat.menu, 'carta'), COALESCE(p.descripcion, ''), COALESCE(p.nota, ''), COALESCE(p.activo, true) "
             "FROM carta_sucursal c "
             "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
             "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id AND v.version = c.version "
@@ -1126,7 +1127,8 @@ class Nucleo:
             (empresa_id, sucursal_id),
         ).fetchall()
         claves = ("producto_id", "nombre", "version", "precio_clp", "estacion", "disponible",
-                  "categoria_id", "categoria", "categoria_orden", "orden")
+                  "categoria_id", "categoria", "categoria_orden", "orden",
+                  "menu", "descripcion", "nota", "activo")
         variantes: dict[str, list[dict]] = {}
         for pid, vid, nombre, precio in self.c.execute(
             "SELECT v.producto_id, v.id, v.name, v.precio_clp FROM producto_variantes v "
@@ -1141,6 +1143,45 @@ class Nucleo:
             "WHERE pm.empresa_id = %s AND m.activo ORDER BY pm.producto_id, m.orden, m.nombre", (sucursal_id, empresa_id)).fetchall():
             extras.setdefault(pid, []).append({"modificador_id": mid, "nombre": nombre, "precio_extra_clp": precio})
         return [{**dict(zip(claves, f)), "variantes": variantes.get(f[0], []), "modificadores": extras.get(f[0], [])} for f in filas]
+
+    def actualizar_ficha_producto(
+        self, actor: Actor, empresa_id: str, sucursal_id: str, producto_id: str,
+        *, descripcion: str | None = None, nota: str | None = None, clave: str | None = None,
+    ) -> dict:
+        """Actualiza descripción y/o nota comercial del producto (borrador; se publica con la carta)."""
+        actor.exigir("publicar_producto", empresa_id, sucursal_id)
+
+        def operacion():
+            fila = self.c.execute(
+                "SELECT descripcion, nota FROM productos_venta WHERE empresa_id = %s AND id = %s",
+                (empresa_id, producto_id),
+            ).fetchone()
+            if fila is None:
+                raise NoEncontrado("recurso no encontrado")
+            nueva_desc = fila[0] if descripcion is None else str(descripcion)
+            nueva_nota = fila[1] if nota is None else str(nota)
+            if nueva_desc == fila[0] and nueva_nota == fila[1]:
+                return {
+                    "producto_id": producto_id, "descripcion": nueva_desc, "nota": nueva_nota, "cambio": False,
+                }
+            self.c.execute(
+                "UPDATE productos_venta SET descripcion = %s, nota = %s WHERE empresa_id = %s AND id = %s",
+                (nueva_desc, nueva_nota, empresa_id, producto_id),
+            )
+            self._auditar(
+                actor, empresa_id, sucursal_id, "actualizar_ficha_producto", "producto", producto_id,
+                motivo="ficha comercial", datos={"descripcion": nueva_desc, "nota": nueva_nota},
+            )
+            return {
+                "producto_id": producto_id, "descripcion": nueva_desc, "nota": nueva_nota, "cambio": True,
+            }
+
+        with self.c.transaction():
+            return self._ejecutar(
+                actor, empresa_id, clave, "actualizar_ficha_producto",
+                {"sucursal": sucursal_id, "producto": producto_id, "descripcion": descripcion, "nota": nota},
+                operacion,
+            )
 
     def mesas(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         """Mesas con su cuenta abierta, si tiene. Las cuentas abiertas quedan visibles al cierre (RF-012)."""
