@@ -8,6 +8,7 @@ import { hrefDeItem, pilarActivo, pilaresPara } from './roles.js'
 import { Avisos } from './avisos.js'
 import { contadores, contadorWeb, descripcionContador } from './estaciones.js'
 import { nombreEstacion } from './formato.js'
+import { Lateral, SHELL_V2 } from './shell.js'
 
 /** Usuario, roles y sucursales que puede operar. Sin sesión, vuelve al ingreso. */
 export function useAmbito() {
@@ -143,6 +144,13 @@ function MenuPilares({ pilares, pathname, search }) {
 }
 
 export function Barra({ titulo, ambito, sucursal, setSucursal, salir, children }) {
+  if (SHELL_V2) {
+    return <Lateral titulo={titulo} ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} estaciones={<ResumenEstaciones sucursal={sucursal} />}>{children}</Lateral>
+  }
+  return <BarraHorizontal titulo={titulo} ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir}>{children}</BarraHorizontal>
+}
+
+function BarraHorizontal({ titulo, ambito, sucursal, setSucursal, salir, children }) {
   const pathname = usePathname() || ''
   const [search, setSearch] = useState('')
   useEffect(() => { setSearch(window.location.search || '') }, [pathname])

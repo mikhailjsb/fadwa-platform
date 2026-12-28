@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
+import { SHELL_V2 } from '../../lib/shell.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGestionVisibles } from '../../lib/navegacion.js'
 import { PanelInteligencia } from './inteligencia.js'
@@ -147,7 +148,8 @@ export default function Gestion() {
         {ambito && !accede && <div className="aviso error" role="alert">Esta pantalla es para administración, finanzas, gerencia o auditoría.</div>}
         {accede && (
           <div className="bloque">
-            {secciones.length > 1 && (
+            {/* Con el shell v2 el menú lateral ya lista cada módulo (y las simulaciones van al Laboratorio): se quitan las 3 filas de pestañas. */}
+            {!SHELL_V2 && secciones.length > 1 && (
               <div className="nav-grupos" role="tablist" aria-label="Áreas de gestión">
                 {secciones.map((s) => (
                   <button key={s.id} type="button" role="tab"
@@ -158,7 +160,7 @@ export default function Gestion() {
               </div>
             )}
 
-            {productivas.length > 0 && (
+            {!SHELL_V2 && productivas.length > 0 && (
               <div className="grupo-pestanas">
                 <div className="pestanas pestanas-sub" role="tablist" aria-label="Módulos productivos">
                   {BotonesPestana(productivas)}
@@ -166,7 +168,7 @@ export default function Gestion() {
               </div>
             )}
 
-            {simuladas.length > 0 && (
+            {!SHELL_V2 && simuladas.length > 0 && (
               <div className="grupo-pestanas grupo-simulacion">
                 <p className="chico titulo-grupo-sim">
                   <span className="etiqueta-simulacion">Simulación</span>

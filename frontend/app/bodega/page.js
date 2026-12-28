@@ -10,6 +10,7 @@ import {
 } from '../../lib/bodega.js'
 import { fechaChile } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { SHELL_V2 } from '../../lib/shell.js'
 import { AYUDA_BODEGA, grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
 import { paginar } from '../../lib/paginar.js'
 import { Paginacion } from '../../lib/Paginacion.js'
@@ -166,13 +167,13 @@ export default function Bodega() {
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
-        <div className="nav-grupos" role="tablist" aria-label="Grupos de bodega">
+        {!SHELL_V2 && <div className="nav-grupos" role="tablist" aria-label="Grupos de bodega">
           {grupos.map((g) => (
             <button key={g.id} type="button" role="tab" aria-selected={grupoActivo && grupoActivo.id === g.id}
               className={grupoActivo && grupoActivo.id === g.id ? 'primario' : ''}
               onClick={() => elegirGrupo(g.id)}>{g.nombre}</button>
           ))}
-        </div>
+        </div>}
         {subPestanas.length > 1 && (
           <div className="pestanas pestanas-sub" role="tablist" aria-label="Vistas del grupo">
             {subPestanas.map(([id, nombre, meta]) => (
