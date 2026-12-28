@@ -1,34 +1,46 @@
-"""Control de tasa directo por IP y monitoreo de abuso para /api/v1/public (ADR-0020).
+"""Control de tasa por IP y monitoreo de abuso para /api/v1/public.
 
 Defensa propia de platform independiente del borde de la landing:
-- Limita ráfagas de lectura (catálogo/disponibilidad/estado) y de envío de pedidos por IP.
-- Registra eventos de abuso de QR/tasa (qr_invalido, pin_incorrecto, mesa_bloqueada,
-  mesa_ocupada, qr_cerrado, limite_tasa) sin exponer nunca tokens, PINs ni secretos.
-- Emite alerta estructurada (`alerta_abuso_publico`, nivel ERROR) cuando una IP supera
-  el umbral configurado dentro de la ventana deslizante.
+- Limita ráfagas de lectura y de envío de pedidos por IP (memoria + PostgreSQL).
+- Registra eventos de abuso (qr_invalido, pin_invalido, mesa_bloqueada, limite_tasa, …).
+- Emite alerta estructurada al cruzar el umbral y persiste en eventos_seguridad_publica.
 """
 from __future__ import annotations
 
 import logging
 import math
+import os
 import threading
 import time
 from collections import defaultdict, deque
 
 from .. import observabilidad
+from . import eventos_seguridad
 
 DEFAULT_ORDERS_RATE_MAX = 60
 DEFAULT_READ_RATE_MAX = 180
+DEFAULT_ORDERS_IP_MAX = 10
+DEFAULT_ORDERS_IP_HORA = 30
+DEFAULT_ORDERS_MESA_HORA = 15
+DEFAULT_ORDERS_PHONE_HORA = 10
 DEFAULT_ABUSE_ALERT_UMBRAL = 10
 DEFAULT_ABUSE_ALERT_VENTANA_S = 300.0
 
 _PESO_EVENTO = {
     "mesa_bloqueada": 3,
     "limite_tasa": 3,
+    "pin_bloqueado_ip": 2,
+    "ip_bloqueada": 3,
+    "origen_invalido": 3,
+    "monto_excedido": 2,
+    "mesa_inactiva": 1,
     "qr_invalido": 1,
     "pin_incorrecto": 1,
+    "pin_invalido": 1,
     "mesa_ocupada": 1,
     "qr_cerrado": 1,
+    "geo_fuera_zona": 0,
+    "alerta_umbral": 3,
 }
 
 
@@ -68,21 +80,87 @@ class LimitadorPublico:
         self,
         max_pedidos_min: int = DEFAULT_ORDERS_RATE_MAX,
         max_lecturas_min: int = DEFAULT_READ_RATE_MAX,
+        max_pedidos_ip_min: int | None = None,
+        max_pedidos_ip_hora: int | None = None,
         ventana_s: float = 60.0,
         reloj=time.monotonic,
     ) -> None:
+        self.max_pedidos_min = max_pedidos_min
+        self.max_lecturas_min = max_lecturas_min
+        if max_pedidos_ip_min is None:
+            try:
+                max_pedidos_ip_min = int(os.environ.get("PUBLIC_ORDERS_IP_MAX") or DEFAULT_ORDERS_IP_MAX)
+            except ValueError:
+                max_pedidos_ip_min = DEFAULT_ORDERS_IP_MAX
+        if max_pedidos_ip_hora is None:
+            try:
+                max_pedidos_ip_hora = int(os.environ.get("PUBLIC_ORDERS_IP_HORA") or DEFAULT_ORDERS_IP_HORA)
+            except ValueError:
+                max_pedidos_ip_hora = DEFAULT_ORDERS_IP_HORA
+        self.max_pedidos_ip_min = max_pedidos_ip_min
+        self.max_pedidos_ip_hora = max_pedidos_ip_hora
+        self.ventana_s = float(ventana_s)
+        self.reloj = reloj
         self.pedidos = VentanaTasa(max_pedidos_min, ventana_s, reloj=reloj)
         self.lecturas = VentanaTasa(max_lecturas_min, ventana_s, reloj=reloj)
+        self.pedidos_ip = VentanaTasa(self.max_pedidos_ip_min, ventana_s, reloj=reloj)
 
-    def permitir_pedido(self, ip: str) -> tuple[bool, int]:
-        return self.pedidos.permitir(ip)
+    def _persistente(self, conexion, clave: str, maximo: int, ventana_s: int) -> tuple[bool, int]:
+        return eventos_seguridad.incrementar_tasa(
+            conexion, clave, ventana_s=ventana_s, maximo=maximo,
+            ahora=time.time(),
+        )
 
-    def permitir_lectura(self, ip: str) -> tuple[bool, int]:
-        return self.lecturas.permitir(ip)
+    def permitir_pedido(self, ip: str, conexion=None) -> tuple[bool, int]:
+        ok, espera = self.pedidos.permitir(ip)
+        if not ok:
+            return ok, espera
+        ok, espera = self.pedidos_ip.permitir(f"ip-min:{ip}")
+        if not ok:
+            return ok, espera
+        if conexion is not None:
+            ok, espera = self._persistente(
+                conexion, f"orders:ip:{ip}", self.max_pedidos_min, int(self.ventana_s),
+            )
+            if not ok:
+                return ok, espera
+            ok, espera = self._persistente(
+                conexion, f"orders:ip-strict:{ip}", self.max_pedidos_ip_min, 60,
+            )
+            if not ok:
+                return ok, espera
+            ok, espera = self._persistente(
+                conexion, f"orders:ip-hora:{ip}", self.max_pedidos_ip_hora, 3600,
+            )
+            if not ok:
+                return ok, espera
+        return True, 0
+
+    def permitir_lectura(self, ip: str, conexion=None) -> tuple[bool, int]:
+        ok, espera = self.lecturas.permitir(ip)
+        if not ok:
+            return ok, espera
+        if conexion is not None:
+            return self._persistente(
+                conexion, f"read:ip:{ip}", self.max_lecturas_min, int(self.ventana_s),
+            )
+        return True, 0
+
+    def permitir_pedido_mesa(self, mesa_id: str, conexion=None) -> tuple[bool, int]:
+        maximo = int(os.environ.get("PUBLIC_ORDERS_MESA_MAX") or DEFAULT_ORDERS_MESA_HORA)
+        if conexion is None:
+            return True, 0
+        return self._persistente(conexion, f"orders:mesa:{mesa_id}", maximo, 3600)
+
+    def permitir_pedido_telefono(self, telefono: str, conexion=None) -> tuple[bool, int]:
+        maximo = int(os.environ.get("PUBLIC_ORDERS_PHONE_MAX") or DEFAULT_ORDERS_PHONE_HORA)
+        if conexion is None or not telefono:
+            return True, 0
+        return self._persistente(conexion, f"orders:tel:{telefono}", maximo, 3600)
 
 
 class MonitorAbusoPublico:
-    """Registra rechazos de QR/tasa por IP y emite una alerta al cruzar el umbral."""
+    """Registra rechazos de QR/tasa por IP, persiste eventos y emite alerta al cruzar el umbral."""
 
     def __init__(
         self,
@@ -98,9 +176,27 @@ class MonitorAbusoPublico:
         self._totales: dict[str, int] = defaultdict(int)
         self._lock = threading.Lock()
 
-    def registrar(self, ip: str, codigo: str, sucursal: str = "-", ruta: str = "/api/v1/public/orders") -> dict:
+    def registrar(
+        self,
+        ip: str,
+        codigo: str,
+        sucursal: str = "-",
+        ruta: str = "/api/v1/public/orders",
+        *,
+        conexion=None,
+        pais: str | None = None,
+        region: str | None = None,
+        ciudad: str | None = None,
+        mesa_id: str | None = None,
+        mesa_etiqueta: str | None = None,
+        detalle: str | None = None,
+        user_agent: str | None = None,
+        bloqueado: bool = False,
+        severidad: str | None = None,
+    ) -> dict:
         ahora = self.reloj()
         peso = _PESO_EVENTO.get(codigo, 1)
+        tipo_evento = "pin_invalido" if codigo == "pin_incorrecto" else codigo
         observabilidad.evento_seguridad(
             "abuso_publico",
             nivel=logging.WARNING,
@@ -110,6 +206,7 @@ class MonitorAbusoPublico:
             ruta=ruta[:120],
         )
         alertado = False
+        puntaje = peso
         with self._lock:
             self._totales[codigo] += 1
             if len(self._marcas) > 4096:
@@ -120,12 +217,23 @@ class MonitorAbusoPublico:
                 self._marcas = {k: v for k, v in self._marcas.items() if v}
                 self._alertado_hasta = {k: t for k, t in self._alertado_hasta.items() if t > ahora}
             marcas = [t for t in self._marcas.get(ip, []) if ahora - t < self.ventana_s]
-            marcas.extend([ahora] * peso)
+            marcas.extend([ahora] * max(1, peso))
             self._marcas[ip] = marcas
             puntaje = len(marcas)
             if puntaje >= self.umbral and self._alertado_hasta.get(ip, 0.0) <= ahora:
                 self._alertado_hasta[ip] = ahora + self.ventana_s
                 alertado = True
+        if conexion is not None and peso > 0:
+            eventos_seguridad.registrar_evento(
+                conexion,
+                tipo=tipo_evento,
+                ip=ip,
+                sucursal_id=None if sucursal in ("-", "", None) else sucursal,
+                pais=pais, region=region, ciudad=ciudad,
+                ruta=ruta, mesa_id=mesa_id, mesa_etiqueta=mesa_etiqueta,
+                detalle=detalle, puntaje=peso, bloqueado=bloqueado or alertado,
+                user_agent=user_agent, severidad=severidad,
+            )
         if alertado:
             observabilidad.evento_seguridad(
                 "alerta_abuso_publico",
@@ -138,6 +246,18 @@ class MonitorAbusoPublico:
                 umbral=self.umbral,
                 ventana_s=int(self.ventana_s),
             )
+            if conexion is not None:
+                eventos_seguridad.registrar_evento(
+                    conexion,
+                    tipo="alerta_umbral",
+                    ip=ip,
+                    sucursal_id=None if sucursal in ("-", "", None) else sucursal,
+                    pais=pais, region=region, ciudad=ciudad,
+                    ruta=ruta, mesa_id=mesa_id,
+                    detalle=f"umbral {self.umbral} cruzado (puntaje {puntaje})",
+                    puntaje=puntaje, bloqueado=True, severidad="alta",
+                    user_agent=user_agent,
+                )
         return {"ip": ip, "codigo": codigo, "puntaje": puntaje, "alertado": alertado}
 
     def resumen(self) -> dict[str, int]:

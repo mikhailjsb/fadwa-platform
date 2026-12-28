@@ -70,6 +70,7 @@ test('href y sección activa de /gestion respetan query de pilares', () => {
   assert.equal(seccionDePestanaGestion('tesoreria'), 'finanzas')
   assert.equal(seccionDePestanaGestion('fidelizacion'), 'clientes')
   assert.equal(seccionDePestanaGestion('operabilidad'), 'sistema')
+  assert.equal(seccionDePestanaGestion('seguridad'), 'sistema')
 
   const pilares = pilaresPara(['administracion'])
   const finanzas = pilares.find((p) => p.id === 'finanzas')

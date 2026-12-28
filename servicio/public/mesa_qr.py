@@ -1,8 +1,12 @@
-"""QR de mesa con token opaco y PIN de presencia (ADR-0020, SDD-17 / RF-050).
+"""QR de mesa con token opaco y PIN de presencia.
 
 El QR no lleva el id de la mesa ni nada legible: lleva un token aleatorio de 256 bits. Platform guarda solo su HMAC y
 resuelve la mesa por esa huella. Además cada mesa tiene un PIN de 4 dígitos (guardado solo como HMAC). Un pedido con
 mesa exige las dos cosas. Nada de este módulo imprime ni registra el token, el PIN ni el secreto.
+
+Bloqueo anti-abuso (defensa en profundidad):
+- 5 fallos de PIN desde la misma IP sobre una mesa → bloquea esa IP para esa mesa 10 min (no la mesa entera).
+- ≥3 IPs distintas con ≥12 fallos acumulados en 10 min sobre la misma mesa → bloquea la mesa 10 min.
 """
 from __future__ import annotations
 
@@ -13,9 +17,12 @@ import secrets
 import time
 
 from ..core.permisos import NoEncontrado
+from . import eventos_seguridad
 
 VIGENCIA_DIAS = 180
-MAX_FALLOS = 5
+MAX_FALLOS_IP = 5
+MAX_FALLOS_MESA_DISTRIBUIDO = 12
+MIN_IPS_DISTINTAS = 3
 BLOQUEO_SEGUNDOS = 600
 SECRETO_MIN = 32
 _PIN = re.compile(r"^\d{4}$")
@@ -44,12 +51,24 @@ class PinIncorrecto(ErrorPublico):
     estado, codigo = 422, "pin_incorrecto"
 
 
+class PinBloqueadoIp(ErrorPublico):
+    estado, codigo = 429, "pin_bloqueado_ip"
+
+
 class MesaBloqueada(ErrorPublico):
     estado, codigo = 429, "mesa_bloqueada"
 
 
 class MesaOcupada(ErrorPublico):
     estado, codigo = 409, "mesa_ocupada"
+
+
+class MesaInactiva(ErrorPublico):
+    estado, codigo = 409, "mesa_inactiva"
+
+
+class MontoExcedido(ErrorPublico):
+    estado, codigo = 422, "monto_excedido"
 
 
 class QrNoConfigurado(ErrorPublico):
@@ -127,8 +146,100 @@ def gestionar(n, secreto, actor, empresa: str, sucursal: str, mesa: str, accion:
     raise TransicionInvalida("acción desconocida: usa emitir, cerrar o abrir")
 
 
-def verificar(conexion, secreto, empresa: str, sucursal_publica: str, token: str, pin: str) -> str:
-    """Comprueba token + PIN de un pedido con mesa y devuelve el id de mesa. Los fallos de PIN se cuentan y persisten."""
+# Compatibilidad con tests antiguos que referencian MAX_FALLOS
+MAX_FALLOS = MAX_FALLOS_IP
+
+
+def _clave_pin_ip(empresa: str, sucursal: str, mesa: str, ip: str) -> str:
+    return f"pinfail:ip:{empresa}:{sucursal}:{mesa}:{ip}"
+
+
+def _clave_pin_mesa(empresa: str, sucursal: str, mesa: str) -> str:
+    return f"pinfail:mesa:{empresa}:{sucursal}:{mesa}"
+
+
+def _clave_pin_ips_mesa(empresa: str, sucursal: str, mesa: str, ip: str) -> str:
+    return f"pinfail:ips:{empresa}:{sucursal}:{mesa}:{ip}"
+
+
+def _ip_bloqueada_para_mesa(conexion, empresa: str, sucursal: str, mesa: str, ip: str) -> bool:
+    """True si esta IP ya acumuló MAX_FALLOS_IP fallos en la ventana de 10 min."""
+    clave = _clave_pin_ip(empresa, sucursal, mesa, ip or "desconocida")
+    conteo = eventos_seguridad.leer_conteo_tasa(conexion, clave, ventana_s=BLOQUEO_SEGUNDOS)
+    return conteo >= MAX_FALLOS_IP
+
+
+def _registrar_fallo_pin(conexion, empresa: str, sucursal: str, mesa: str, ip: str) -> str:
+    """Registra fallo y decide: pin_bloqueado_ip | mesa_bloqueada | pin_incorrecto."""
+    ip_k = ip or "desconocida"
+    # Contador por (IP, mesa)
+    ok, _ = eventos_seguridad.incrementar_tasa(
+        conexion, _clave_pin_ip(empresa, sucursal, mesa, ip_k),
+        ventana_s=BLOQUEO_SEGUNDOS, maximo=10_000,
+    )
+    # Contador global de la mesa
+    eventos_seguridad.incrementar_tasa(
+        conexion, _clave_pin_mesa(empresa, sucursal, mesa),
+        ventana_s=BLOQUEO_SEGUNDOS, maximo=10_000,
+    )
+    # Marca de IP distinta (conteo 1 por IP en la ventana)
+    eventos_seguridad.incrementar_tasa(
+        conexion, _clave_pin_ips_mesa(empresa, sucursal, mesa, ip_k),
+        ventana_s=BLOQUEO_SEGUNDOS, maximo=1,
+    )
+
+    fallos_ip = eventos_seguridad.leer_conteo_tasa(
+        conexion, _clave_pin_ip(empresa, sucursal, mesa, ip_k), ventana_s=BLOQUEO_SEGUNDOS,
+    )
+    fallos_mesa = eventos_seguridad.leer_conteo_tasa(
+        conexion, _clave_pin_mesa(empresa, sucursal, mesa), ventana_s=BLOQUEO_SEGUNDOS,
+    )
+
+    # IPs distintas: contar claves pinfail:ips:… con conteo > 0 en la ventana
+    ips_distintas = 0
+    try:
+        prefijo = f"pinfail:ips:{empresa}:{sucursal}:{mesa}:"
+        bucket = int(time.time()) // BLOQUEO_SEGUNDOS
+        fila = conexion.execute(
+            "SELECT COUNT(DISTINCT clave) FROM limites_tasa_publico "
+            "WHERE clave LIKE %s AND ventana_inicio >= %s AND conteo > 0",
+            (prefijo + "%", bucket - 1),
+        ).fetchone()
+        ips_distintas = int(fila[0]) if fila else 0
+    except Exception:
+        # Fallback memoria: no tenemos enumeración fácil; estimar por fallos_mesa
+        ips_distintas = 1 if fallos_ip else 0
+
+    if fallos_mesa >= MAX_FALLOS_MESA_DISTRIBUIDO and ips_distintas >= MIN_IPS_DISTINTAS:
+        conexion.execute(
+            "UPDATE mesas_qr SET fallos = 0, "
+            "bloqueada_hasta = clock_timestamp() + make_interval(secs => %s) "
+            "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s",
+            (BLOQUEO_SEGUNDOS, empresa, sucursal, mesa),
+        )
+        return "mesa_bloqueada"
+
+    if fallos_ip >= MAX_FALLOS_IP:
+        return "pin_bloqueado_ip"
+
+    return "pin_incorrecto"
+
+
+def verificar(
+    conexion,
+    secreto,
+    empresa: str,
+    sucursal_publica: str,
+    token: str,
+    pin: str,
+    *,
+    ip: str | None = None,
+) -> str:
+    """Comprueba token + PIN de un pedido con mesa y devuelve el id de mesa.
+
+    Los fallos de PIN se cuentan por (IP, mesa) primero; el bloqueo de mesa
+    solo ocurre ante un ataque distribuido.
+    """
     fila = conexion.execute(
         "SELECT empresa_id, sucursal_id, mesa_id, epoca, pin_hash, activo, bloqueada_hasta > clock_timestamp(), "
         "expira_en < clock_timestamp() FROM mesas_qr WHERE token_hash = %s", (hash_token(secreto, token),)).fetchone()
@@ -143,15 +254,32 @@ def verificar(conexion, secreto, empresa: str, sucursal_publica: str, token: str
         raise QrCerrado("El canal QR de esta mesa está cerrado")
     if fila[6]:
         raise MesaBloqueada("Mesa bloqueada por intentos fallidos")
+
+    ip_k = ip or "desconocida"
+    if _ip_bloqueada_para_mesa(conexion, e, s, mesa, ip_k):
+        raise PinBloqueadoIp(
+            "demasiados intentos de PIN desde tu conexión; espera 10 minutos"
+        )
+
     if not _PIN.match(pin or "") or not hmac.compare_digest(_hash_pin(secreto, e, s, mesa, epoca, pin), fila[4]):
-        # Un UPDATE atómico cuenta el fallo y, al llegar al límite, bloquea (autocommit: persiste aunque se rechace el pedido).
-        bloqueada = conexion.execute(
-            "UPDATE mesas_qr SET fallos = CASE WHEN fallos + 1 >= %s THEN 0 ELSE fallos + 1 END, "
-            "bloqueada_hasta = CASE WHEN fallos + 1 >= %s THEN clock_timestamp() + make_interval(secs => %s) ELSE bloqueada_hasta END "
-            "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s RETURNING bloqueada_hasta > clock_timestamp()",
-            (MAX_FALLOS, MAX_FALLOS, BLOQUEO_SEGUNDOS, e, s, mesa)).fetchone()
-        if bloqueada and bloqueada[0]:
+        resultado = _registrar_fallo_pin(conexion, e, s, mesa, ip_k)
+        if resultado == "mesa_bloqueada":
             raise MesaBloqueada("Mesa bloqueada por intentos fallidos")
+        if resultado == "pin_bloqueado_ip":
+            raise PinBloqueadoIp(
+                "demasiados intentos de PIN desde tu conexión; espera 10 minutos"
+            )
         raise PinIncorrecto("PIN incorrecto")
-    conexion.execute("UPDATE mesas_qr SET fallos = 0 WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND fallos > 0", (e, s, mesa))
+    conexion.execute(
+        "UPDATE mesas_qr SET fallos = 0 WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND fallos > 0",
+        (e, s, mesa),
+    )
+    # Reinicia el contador de fallos de esta IP para la mesa (acierto limpia su ventana).
+    try:
+        conexion.execute(
+            "DELETE FROM limites_tasa_publico WHERE clave = %s",
+            (_clave_pin_ip(e, s, mesa, ip_k),),
+        )
+    except Exception:
+        pass
     return mesa

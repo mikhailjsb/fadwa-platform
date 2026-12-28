@@ -12,6 +12,7 @@ import { PanelFinanciamiento } from './financiamiento.js'
 import { PanelMercado } from './mercado.js'
 import { PanelCompetencia } from './competencia.js'
 import { PanelOperabilidad } from './operabilidad.js'
+import { PanelSeguridad } from './seguridad.js'
 import { PanelTesoreriaExterna } from './tesoreria_externa.js'
 import { PanelPasarelas } from './pasarelas.js'
 import { PanelCredito } from './credito.js'
@@ -44,6 +45,8 @@ export default function Gestion() {
   const veFinanciamiento = ['finanzas', 'gerencia'].some((r) => roles.includes(r))
   const puedeTesoreria = ['administracion', 'finanzas', 'gerencia'].some((r) => roles.includes(r))
   const puedeReintentar = ['administracion', 'gerencia'].some((r) => roles.includes(r))
+  const veSeguridad = ['administracion', 'gerencia', 'auditoria'].some((r) => roles.includes(r))
+  const gestionaSeguridad = ['administracion', 'gerencia'].some((r) => roles.includes(r))
 
   useEffect(() => {
     if (urlLeida.current) return
@@ -87,6 +90,7 @@ export default function Gestion() {
     ['credito', 'Crédito empresas'],
     ['contabilidad', 'Nubox y personal'],
     ['operabilidad', 'Integraciones'],
+    ...(veSeguridad ? [['seguridad', 'Seguridad']] : []),
   ]
   const secciones = seccionesGestionVisibles(pestanasPlanas)
   const seccionActiva = secciones.find((s) => s.id === seccion) || secciones[0]
@@ -197,6 +201,9 @@ export default function Gestion() {
             )}
             {pestana === 'operabilidad' && (
               <PanelOperabilidad sucursal={sucursal} puedeReintentar={puedeReintentar} ejecutar={ejecutar} />
+            )}
+            {pestana === 'seguridad' && veSeguridad && (
+              <PanelSeguridad puedeGestionar={gestionaSeguridad} ejecutar={ejecutar} />
             )}
           </div>
         )}

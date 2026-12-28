@@ -150,6 +150,7 @@ from .cafeteria import rutas_pagos_proveedores  # noqa: E402
 from .rutas import perimetro as rutas_perimetro  # noqa: E402
 from .rutas import productos as rutas_productos  # noqa: E402
 from .public import rutas as rutas_public  # noqa: E402
+from .public import rutas_seguridad as rutas_seguridad  # noqa: E402
 
 
 def _json(status: int, contenido: dict) -> Response:
@@ -230,6 +231,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.state.limite_publico = limite_publico.LimitadorPublico(
         max_pedidos_min=getattr(configuracion, "public_orders_rate_max", limite_publico.DEFAULT_ORDERS_RATE_MAX),
         max_lecturas_min=getattr(configuracion, "public_read_rate_max", limite_publico.DEFAULT_READ_RATE_MAX),
+        max_pedidos_ip_min=getattr(configuracion, "public_orders_ip_max", limite_publico.DEFAULT_ORDERS_IP_MAX),
     )
     app.state.monitor_abuso_publico = limite_publico.MonitorAbusoPublico(
         umbral=getattr(configuracion, "public_abuse_alert_umbral", limite_publico.DEFAULT_ABUSE_ALERT_UMBRAL),
@@ -398,6 +400,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_estaticos.router)
     app.include_router(rutas_perimetro.router)
     app.include_router(rutas_public.router)
+    app.include_router(rutas_seguridad.router)
 
     @app.exception_handler(RequestValidationError)
     async def manejar_validacion(_request: Request, exc: RequestValidationError) -> JSONResponse:

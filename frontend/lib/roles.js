@@ -64,6 +64,7 @@ const PILARES = [
     items: [
       { id: 'accesos', ruta: '/accesos', nombre: 'Accesos y roles', roles: ['administracion'] },
       { id: 'operabilidad', ruta: '/gestion', nombre: 'Operabilidad e integraciones', query: 'seccion=sistema&pestana=operabilidad', roles: ROLES_GESTION },
+      { id: 'seguridad', ruta: '/gestion', nombre: 'Seguridad del canal público', query: 'seccion=sistema&pestana=seguridad', roles: ['administracion', 'gerencia', 'auditoria'] },
     ],
   },
 ]
@@ -104,7 +105,7 @@ export function pilaresPara(roles = []) {
 /** Sección de /gestion asociada a una pestaña interna. */
 export function seccionDePestanaGestion(pestana) {
   if (['pasarelas', 'financiamiento', 'tesoreria', 'contabilidad'].includes(pestana)) return 'finanzas'
-  if (['operabilidad'].includes(pestana)) return 'sistema'
+  if (['operabilidad', 'seguridad'].includes(pestana)) return 'sistema'
   return 'clientes'
 }
 

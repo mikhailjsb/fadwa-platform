@@ -6,6 +6,7 @@ retiro solo se expone tras confirmar el pago (pasarela o caja).
 """
 from __future__ import annotations
 
+import os
 import re
 import secrets
 
@@ -14,7 +15,7 @@ from ..cafeteria.operacion import Nucleo, TransicionInvalida, _id
 from ..cafeteria.pasarelas import Pasarelas
 from ..cafeteria.telefono_cl import normalizar_telefono_cl
 from ..core.permisos import Actor, NoEncontrado
-from . import mesa_qr
+from . import eventos_seguridad, mesa_qr
 
 AUTOR = "servicio:landing"
 MAX_LINEAS = 30
@@ -117,12 +118,60 @@ def estado_publico(estados: list[str], *, pago_confirmado: bool = True) -> str:
     return "en_preparacion"
 
 
+def _max_monto_qr_clp() -> int:
+    try:
+        return max(0, int(os.environ.get("PUBLIC_QR_MAX_MONTO_CLP") or "150000"))
+    except ValueError:
+        return 150000
+
+
+def _expira_qr_minutos() -> int:
+    try:
+        return max(1, int(os.environ.get("PUBLIC_QR_EXPIRA_MINUTOS") or "20"))
+    except ValueError:
+        return 20
+
+
 class PedidosPublicos(Nucleo):
-    def recibir(self, empresa_id: str, sucursal_id: str, cuerpo: dict, clave: str, secreto_qr: str | None = None) -> dict:
+    def recibir(
+        self,
+        empresa_id: str,
+        sucursal_id: str,
+        cuerpo: dict,
+        clave: str,
+        secreto_qr: str | None = None,
+        *,
+        contexto: dict | None = None,
+    ) -> dict:
         items, nombre, telefono, token, pin = normalizar(cuerpo)
-        mesa_id = mesa_qr.verificar(self.c, secreto_qr, empresa_id, sucursal_id, token, pin) if token else None
+        ctx = contexto or {}
+        ip = (ctx.get("ip") or "desconocida")[:64]
+        mesa_id = (
+            mesa_qr.verificar(
+                self.c, secreto_qr, empresa_id, sucursal_id, token, pin, ip=ip,
+            )
+            if token else None
+        )
         actor = Actor(usuario_id=AUTOR, membresias=())
         exige_pago = Pasarelas(self.c).pago_online_obligatorio(empresa_id)
+
+        # Telemetría geo (no bloqueante): fuera de Ñuble/Biobío/CL.
+        fuera, sev_geo = eventos_seguridad.geo_fuera_zona(ctx.get("pais"), ctx.get("region"))
+        if fuera:
+            eventos_seguridad.registrar_evento(
+                self.c,
+                tipo="geo_fuera_zona",
+                ip=ip,
+                sucursal_id=sucursal_id,
+                pais=ctx.get("pais"),
+                region=ctx.get("region"),
+                ciudad=ctx.get("ciudad"),
+                ruta="/api/v1/public/orders",
+                mesa_id=mesa_id,
+                severidad=sev_geo,
+                bloqueado=False,
+                detalle="origen geográfico fuera de la zona habitual",
+            )
 
         def operacion():
             revision = self.c.execute(
@@ -132,6 +181,17 @@ class PedidosPublicos(Nucleo):
             if not revision:
                 raise TransicionInvalida("no hay carta publicada")
             if mesa_id is not None:
+                activa = self.c.execute(
+                    "SELECT COALESCE(activa, true) FROM mesas "
+                    "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (empresa_id, sucursal_id, mesa_id),
+                ).fetchone()
+                if activa is None or not activa[0]:
+                    raise mesa_qr.MesaInactiva(
+                        "esta mesa no está habilitada para pedidos QR"
+                    )
+                # Expira pedidos QR abandonados (sin pago) antes de chequear mesa ocupada.
+                self._expirar_pedidos_qr_viejos(empresa_id, sucursal_id, mesa_id)
                 self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"mesa:{sucursal_id}:{mesa_id}"))
                 if self.c.execute("SELECT 1 FROM cuentas WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND estado = 'abierta'",
                                   (empresa_id, sucursal_id, mesa_id)).fetchone():
@@ -161,6 +221,13 @@ class PedidosPublicos(Nucleo):
                         raise TransicionInvalida(f"variante no disponible: {variante_id}")
                     precio = var[0]
                 lineas.append((item, version, precio, estacion, variante_id))
+
+            total_previsto = sum(precio * item["quantity"] for item, _v, precio, _e, _vid in lineas)
+            tope = _max_monto_qr_clp()
+            if mesa_id is not None and tope > 0 and total_previsto > tope:
+                raise mesa_qr.MontoExcedido(
+                    "el monto excede el máximo permitido para pedido QR; solicita asistencia en caja"
+                )
 
             cuenta_id = _id("CTA")
             etiqueta = ("Pedido web " + nombre).strip() or "Pedido web"
@@ -282,6 +349,30 @@ class PedidosPublicos(Nucleo):
                                   {"sucursal": sucursal_id, "items": items, "name": nombre,
                                    "phone": telefono, "mesa": mesa_id},
                                   operacion)
+
+    def _expirar_pedidos_qr_viejos(self, empresa_id: str, sucursal_id: str, mesa_id: str) -> int:
+        """Anula cuentas abiertas de pedidos QR sin pago confirmado más allá del TTL."""
+        minutos = _expira_qr_minutos()
+        filas = self.c.execute(
+            "SELECT c.id FROM cuentas c "
+            "JOIN pedidos_web_contacto p ON p.empresa_id = c.empresa_id AND p.cuenta_id = c.id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.mesa_id = %s "
+            "AND c.estado = 'abierta' AND COALESCE(p.pago_confirmado, false) = false "
+            "AND c.abierta_en < NOW() - make_interval(mins => %s)",
+            (empresa_id, sucursal_id, mesa_id, minutos),
+        ).fetchall()
+        for (cuenta_id,) in filas:
+            self.c.execute(
+                "UPDATE cuentas SET estado = 'anulada' "
+                "WHERE empresa_id = %s AND id = %s AND estado = 'abierta'",
+                (empresa_id, cuenta_id),
+            )
+            self.c.execute(
+                "UPDATE unidades_consumo SET estado = 'cancelada' "
+                "WHERE empresa_id = %s AND cuenta_id = %s AND estado = 'registrada'",
+                (empresa_id, cuenta_id),
+            )
+        return len(filas)
 
     def liberar_tras_pago(self, empresa_id: str, cuenta_id: str) -> dict | None:
         """Tras pago confirmado: marca contacto, envía comanda y habilita el QR. Idempotente."""

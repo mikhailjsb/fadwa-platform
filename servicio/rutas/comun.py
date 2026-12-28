@@ -281,3 +281,76 @@ def ip_visible(request) -> str:
         return peer
     candidata = partes[-1][:64]
     return candidata if _es_ip_valida(candidata) else peer
+
+
+def _cabecera(request, nombre: str) -> str:
+    return (request.headers.get(nombre) or "").strip()
+
+
+def _confiar_proxy() -> bool:
+    return bool(os.environ.get("RAILWAY_ENVIRONMENT")) or os.environ.get("CONFIAR_PROXY") == "1"
+
+
+def contexto_cliente_publico(request) -> dict:
+    """IP y geo del cliente público con defensa en profundidad.
+
+    Orden: 1) cabeceras firmadas por fadwa-landing (HMAC con PUBLIC_API_TOKEN),
+    2) Cloudflare (`CF-Connecting-IP` + geo) si hay proxy de confianza,
+    3) `ip_visible` como respaldo.
+    """
+    import hashlib
+    import hmac
+    import time
+
+    ip_firmada = _cabecera(request, "x-fadwa-client-ip")
+    pais = _cabecera(request, "x-fadwa-client-country") or None
+    region = _cabecera(request, "x-fadwa-client-region") or None
+    ciudad = _cabecera(request, "x-fadwa-client-city") or None
+    ts = _cabecera(request, "x-fadwa-client-ts")
+    sig = _cabecera(request, "x-fadwa-client-sig")
+    token = ""
+    config = getattr(getattr(request, "app", None), "state", None)
+    if config is not None:
+        cfg = getattr(config, "configuracion", None)
+        if cfg is not None:
+            token = (getattr(cfg, "public_api_token", None) or "").strip()
+    if not token:
+        token = (os.environ.get("PUBLIC_API_TOKEN") or "").strip()
+    if token and ip_firmada and ts and sig:
+        try:
+            ts_int = int(ts)
+        except ValueError:
+            ts_int = None
+        if ts_int is not None and abs(time.time() - ts_int) <= 300:
+            esperado = hmac.new(
+                token.encode("utf-8"),
+                f"{ts}|{ip_firmada}|{pais or ''}|{region or ''}|{ciudad or ''}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            if hmac.compare_digest(sig, esperado) and ip_firmada:
+                return {
+                    "ip": ip_firmada[:64],
+                    "pais": (pais or None),
+                    "region": (region or None),
+                    "ciudad": (ciudad or None),
+                    "fuente": "landing_firmado",
+                }
+
+    if _confiar_proxy():
+        cf_ip = _cabecera(request, "cf-connecting-ip")
+        if cf_ip and _es_ip_valida(cf_ip):
+            return {
+                "ip": cf_ip[:64],
+                "pais": (_cabecera(request, "cf-ipcountry") or None),
+                "region": (_cabecera(request, "cf-region") or None),
+                "ciudad": (_cabecera(request, "cf-ipcity") or None),
+                "fuente": "cloudflare",
+            }
+
+    return {
+        "ip": ip_visible(request),
+        "pais": None,
+        "region": None,
+        "ciudad": None,
+        "fuente": "proxy",
+    }
