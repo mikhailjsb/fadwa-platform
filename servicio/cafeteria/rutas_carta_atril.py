@@ -1,4 +1,4 @@
-"""API de plantilla del atril QR: GET/PUT /carta/plantilla-atril."""
+"""API de plantilla del atril QR: GET/PUT /carta/plantilla-atril y POST generar-arte."""
 from __future__ import annotations
 
 import os
@@ -6,6 +6,7 @@ import os
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from ..rutas import comun
+from .arte_atril import ArteAtril, CupoAgotado
 from .plantilla_atril import PlantillaAtril
 from .rutas import _nucleo
 
@@ -38,5 +39,31 @@ def guardar_plantilla_atril(
     with _nucleo(sesion, conexion) as (_, actor, empresa):
         try:
             return PlantillaAtril(conexion).guardar(actor, empresa, sucursal_id, datos)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/plantilla-atril/generar-arte")
+def generar_arte_atril(
+    datos: dict = Body(...),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Genera arte editorial (Gemini si hay clave; si no, SVG vectorial Fadwa). Tope 20/día por local."""
+    sucursal_id = str(datos.get("sucursal_id") or "").strip()
+    if not sucursal_id:
+        raise HTTPException(status_code=422, detail="sucursal_id es obligatorio")
+    with _nucleo(sesion, conexion) as (_, actor, empresa):
+        try:
+            return ArteAtril(conexion).generar(
+                actor,
+                empresa,
+                sucursal_id,
+                prompt=str(datos.get("prompt") or ""),
+                estilo=str(datos.get("estilo") or "acuarela"),
+                cara=str(datos.get("cara") or "frente"),
+            )
+        except CupoAgotado as error:
+            raise HTTPException(status_code=429, detail=str(error)) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error

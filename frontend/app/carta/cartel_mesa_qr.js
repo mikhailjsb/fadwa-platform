@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatearRut, normalizarRazonSocial, repararTextoEmpresa } from '../../lib/pos_rapido.js'
 import { fusionarPlantilla, temaAtril } from '../../lib/plantilla_atril.js'
@@ -35,17 +35,90 @@ function FlorOcho({ color = '#c5a255', size = 14 }) {
   )
 }
 
-function OrnamentoCafe({ color = '#c5a255' }) {
+/** Taza minimalista dorada (línea fina) + 3 vapores — sin emoji. */
+function TazaArabe({ color = '#c5a255' }) {
+  return (
+    <svg width="34" height="28" viewBox="0 0 34 28" aria-hidden="true">
+      <g fill="none" stroke={color} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 3.2c.9-1.3 1.7-1.4 2.5.1" />
+        <path d="M16.2 2.6c.85-1.2 1.55-1.15 2.35.25" />
+        <path d="M20.4 3.4c.7-1.05 1.35-1 2.05.2" />
+        <path d="M7.5 11.2h13.5c0 6.1-2.7 9.8-6.75 9.8S7.5 17.3 7.5 11.2z" fill={color} fillOpacity=".1" />
+        <path d="M21 13.2c2.5.25 4.1 1.55 4.1 3.55S23.5 20.1 21 20.3" />
+        <path d="M9.2 21.6h10.2" opacity=".7" />
+      </g>
+    </svg>
+  )
+}
+
+function FarolOriental({ color = '#c5a255' }) {
+  return (
+    <svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true">
+      <g fill="none" stroke={color} strokeWidth="1.3" strokeLinecap="round">
+        <path d="M11 2v3" />
+        <path d="M6 6h10l1.5 3H4.5L6 6z" fill={color} fillOpacity=".12" />
+        <path d="M5 9h12v10c0 2.5-2.5 4-6 4s-6-1.5-6-4V9z" fill={color} fillOpacity=".08" />
+        <path d="M7.5 12.5h7M7.5 16h7" opacity=".7" />
+        <path d="M11 23v3" />
+      </g>
+    </svg>
+  )
+}
+
+function EstrellaGeometrica({ color = '#c5a255' }) {
+  return (
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+      <g fill="none" stroke={color} strokeWidth="1.2">
+        <path d="M13 2 L15.5 10.5 L24 13 L15.5 15.5 L13 24 L10.5 15.5 L2 13 L10.5 10.5 Z" fill={color} fillOpacity=".1" />
+        <circle cx="13" cy="13" r="3.2" />
+      </g>
+    </svg>
+  )
+}
+
+function RamaCafe({ color = '#c5a255' }) {
+  return (
+    <svg width="36" height="22" viewBox="0 0 36 22" aria-hidden="true">
+      <g fill="none" stroke={color} strokeWidth="1.25" strokeLinecap="round">
+        <path d="M2 16 C12 12, 22 8, 34 5" />
+        <ellipse cx="12" cy="10" rx="5" ry="2.2" transform="rotate(-28 12 10)" fill={color} fillOpacity=".15" />
+        <ellipse cx="22" cy="7.5" rx="4.5" ry="2" transform="rotate(-22 22 7.5)" fill={color} fillOpacity=".12" />
+        <circle cx="28" cy="5.5" r="1.6" fill={color} fillOpacity=".35" stroke="none" />
+      </g>
+    </svg>
+  )
+}
+
+function LogoFadwa({ color = '#c5a255' }) {
+  return (
+    <svg width="40" height="22" viewBox="0 0 40 22" aria-hidden="true">
+      <text x="20" y="15" textAnchor="middle" fill={color} fontFamily="Georgia, serif" fontSize="13" fontWeight="700">
+        Fadwa
+      </text>
+    </svg>
+  )
+}
+
+function OrnamentoSuperior({ tipo = 'taza', color = '#c5a255', selloUrl }) {
+  if (selloUrl) {
+    return (
+      <div className="atril-cafe-fila atril-sello-img" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={selloUrl} alt="" className="atril-sello" />
+      </div>
+    )
+  }
+  const Icono = {
+    taza: TazaArabe,
+    farol: FarolOriental,
+    estrella: EstrellaGeometrica,
+    rama: RamaCafe,
+    logo: LogoFadwa,
+  }[tipo] || TazaArabe
   return (
     <div className="atril-cafe-fila" aria-hidden="true">
       <FlorOcho color={color} size={11} />
-      <svg width="28" height="22" viewBox="0 0 28 22" aria-hidden="true">
-        <g fill="none" stroke={color} strokeWidth="1.3" strokeLinecap="round">
-          <path d="M6 4.5c1.2-1.6 2.2-1.6 3.2 0M11 3.8c1-1.4 1.9-1.3 2.8.2" />
-          <path d="M5 9.5h12c0 5.2-2.4 8.5-6 8.5s-6-3.3-6-8.5z" fill={color} fillOpacity=".12" />
-          <path d="M17 11.2c2.2.2 3.6 1.4 3.6 3.2S19.2 17.4 17 17.5" />
-        </g>
-      </svg>
+      <Icono color={color} />
       <FlorOcho color={color} size={11} />
     </div>
   )
@@ -60,12 +133,16 @@ function EsquinasDoradas({ color = '#b89b4d' }) {
   return <>{['tl', 'tr', 'bl', 'br'].map(corner)}</>
 }
 
+/** Pin Google Maps 4 colores (rojo/azul/amarillo/verde) — sin emoji. */
 function PinGoogle() {
   return (
     <svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true">
       <path d="M9 0C4.6 0 1 3.5 1 7.8c0 5.2 7 13.4 7.3 13.7a.9.9 0 0 0 1.4 0C10 21.2 17 13 17 7.8 17 3.5 13.4 0 9 0z" fill="#EA4335" />
-      <circle cx="9" cy="7.8" r="3.1" fill="#fff" />
-      <circle cx="9" cy="7.8" r="1.7" fill="#4285F4" />
+      <circle cx="9" cy="7.8" r="3.4" fill="#fff" />
+      <path d="M9 5.2 A2.6 2.6 0 0 1 11.4 7.2 L9 7.8 Z" fill="#4285F4" />
+      <path d="M11.4 7.2 A2.6 2.6 0 0 1 9 10.4 L9 7.8 Z" fill="#34A853" />
+      <path d="M9 10.4 A2.6 2.6 0 0 1 6.6 7.2 L9 7.8 Z" fill="#FBBC05" />
+      <path d="M6.6 7.2 A2.6 2.6 0 0 1 9 5.2 L9 7.8 Z" fill="#EA4335" />
     </svg>
   )
 }
@@ -82,12 +159,89 @@ function Estrellas({ color = '#ea9b4c' }) {
   )
 }
 
-function PasoCirculo({ n, texto, bg, ring, color = '#fff' }) {
+function PasoCirculo({ n, texto, bg, ring, color = '#fff', bloqueId, editable, onEditar }) {
   return (
     <div className="atril-paso">
       <span className="atril-paso-n" style={{ background: bg, color, boxShadow: `0 0 0 1.5px ${ring}` }}>{n}</span>
-      <span className="atril-paso-t">{texto}</span>
+      <BloqueTexto
+        className="atril-paso-t"
+        bloqueId={bloqueId}
+        editable={editable}
+        onEditar={onEditar}
+        value={texto}
+      />
     </div>
+  )
+}
+
+function BloqueTexto({
+  as: Tag = 'span',
+  className = '',
+  style,
+  bloqueId,
+  value,
+  editable,
+  onEditar,
+  dir,
+  lang,
+  children,
+  ...rest
+}) {
+  const activo = editable && editable.bloqueId === bloqueId
+  const ref = useRef(null)
+
+  useEffect(() => {
+    if (activo && ref.current) {
+      ref.current.focus()
+      const sel = window.getSelection?.()
+      if (sel && ref.current.childNodes[0]) {
+        const rango = document.createRange()
+        rango.selectNodeContents(ref.current)
+        sel.removeAllRanges()
+        sel.addRange(rango)
+      }
+    }
+  }, [activo])
+
+  if (!onEditar) {
+    return <Tag className={className} style={style} dir={dir} lang={lang} {...rest}>{children ?? value}</Tag>
+  }
+
+  function commit(el) {
+    const texto = (el?.innerText ?? '').replace(/\n+/g, ' ').trim()
+    onEditar(bloqueId, texto, { commit: true })
+  }
+
+  return (
+    <Tag
+      ref={ref}
+      className={`${className} atril-bloque${activo ? ' atril-bloque-activo' : ''}`}
+      style={style}
+      dir={dir}
+      lang={lang}
+      data-bloque={bloqueId}
+      data-testid={`bloque-${bloqueId}`}
+      contentEditable={activo || undefined}
+      suppressContentEditableWarning
+      onClick={(e) => {
+        e.stopPropagation()
+        if (!activo) onEditar(bloqueId, value, { commit: false })
+      }}
+      onBlur={(e) => { if (activo) commit(e.currentTarget) }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          commit(e.currentTarget)
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.currentTarget.innerText = value || ''
+          onEditar(null, null, { commit: true, cancel: true })
+        }
+      }}
+      {...rest}
+    >
+      {activo ? (value || '') : (children ?? value)}
+    </Tag>
   )
 }
 
@@ -99,33 +253,87 @@ function subtituloConNegrita(texto, palabra) {
   return <>{antes}<strong>{p}</strong>{resto.join(p)}</>
 }
 
-function CaraFrente({ plantilla, tema, mesa, pin, qrSvg, pieMarca }) {
-  const msg = String(plantilla.frente_mensaje_especial || '').trim()
+function FondoArte({ url, opacidad }) {
+  if (!url) return null
   return (
-    <article className="atril-cara atril-frente" data-testid="atril-cara-frente" style={{ background: tema.frenteBg, color: tema.charcoal }}>
+    <div
+      className="atril-fondo-arte"
+      aria-hidden="true"
+      style={{
+        backgroundImage: `url("${url}")`,
+        opacity: opacidad,
+      }}
+    />
+  )
+}
+
+function escalaTituloCss(escala) {
+  if (escala === 'pequeno') return '1.45rem'
+  if (escala === 'normal') return '1.7rem'
+  return '2.05rem'
+}
+
+function CaraFrente({ plantilla, tema, mesa, pin, qrSvg, pieMarca, editable, onEditar }) {
+  const msg = String(plantilla.frente_mensaje_especial || '').trim()
+  const qrGrande = plantilla.tamano_qr === 'grande'
+  const sello = plantilla.imagen_frente_modo === 'sello' ? plantilla.imagen_frente_url : ''
+  const fondo = plantilla.imagen_frente_modo === 'fondo' ? plantilla.imagen_frente_url : ''
+  return (
+    <article
+      className="atril-cara atril-frente"
+      data-testid="atril-cara-frente"
+      style={{ background: tema.frenteBg, color: tema.charcoal }}
+    >
+      <FondoArte url={fondo} opacidad={plantilla.imagen_frente_opacidad} />
       <Arabesco color={tema.arabescoFrente} gold={tema.gold} />
       <div className="atril-ornamento-oro" style={{ color: tema.gold }}>
         <span className="atril-linea-oro" style={{ background: tema.gold }} />
         <FlorOcho color={tema.gold} size={13} />
         <span className="atril-linea-oro" style={{ background: tema.gold }} />
       </div>
-      <h2 className="atril-titulo" style={{ color: tema.teal }}>{plantilla.frente_titulo || '¿Qué pido?'}</h2>
-      <p className="atril-subtitulo">{subtituloConNegrita(plantilla.frente_subtitulo, 'carta')}</p>
-      <OrnamentoCafe color={tema.gold} />
-      {msg ? (
-        <p className="atril-promo" style={{ borderColor: tema.gold, color: tema.tealDeep }} data-testid="atril-promo-frente">{msg}</p>
+      <BloqueTexto
+        as="h2"
+        className="atril-titulo"
+        style={{ color: tema.teal, fontSize: escalaTituloCss(plantilla.escala_titulo) }}
+        bloqueId="frente_titulo"
+        value={plantilla.frente_titulo || '¿Qué pido?'}
+        editable={editable}
+        onEditar={onEditar}
+      />
+      <BloqueTexto
+        as="p"
+        className="atril-subtitulo"
+        bloqueId="frente_subtitulo"
+        value={plantilla.frente_subtitulo}
+        editable={editable}
+        onEditar={onEditar}
+      >
+        {subtituloConNegrita(plantilla.frente_subtitulo, 'carta')}
+      </BloqueTexto>
+      <OrnamentoSuperior tipo={plantilla.ornamento} color={tema.gold} selloUrl={sello} />
+      {msg || (onEditar && editable?.bloqueId === 'frente_mensaje_especial') ? (
+        <BloqueTexto
+          as="p"
+          className="atril-promo"
+          style={{ borderColor: tema.gold, color: tema.tealDeep }}
+          bloqueId="frente_mensaje_especial"
+          value={plantilla.frente_mensaje_especial}
+          editable={editable}
+          onEditar={onEditar}
+          data-testid="atril-promo-frente"
+        />
       ) : null}
       <div className="atril-mesa-pin" style={{ borderColor: tema.gold, background: '#fffdf6' }} data-testid="atril-mesa-pin">
         <span>{mesa}</span>
         <span className="atril-sep" style={{ background: tema.gold }} />
         <span>PIN <strong>{pin || '····'}</strong></span>
       </div>
-      <div className="atril-qr-marco" style={{ ['--atril-bracket']: tema.goldBracket }}>
+      <div className={`atril-qr-marco${qrGrande ? ' atril-qr-grande' : ''}`} style={{ ['--atril-bracket']: tema.goldBracket }}>
         <EsquinasDoradas color={tema.goldBracket} />
         <div className="atril-qr-caja">
           {qrSvg ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="atril-qr" src={qrSvg} alt={`Código QR de ${mesa}`} width={180} height={180} />
+            <img className="atril-qr" src={qrSvg} alt={`Código QR de ${mesa}`} width={qrGrande ? 200 : 180} height={qrGrande ? 200 : 180} />
           ) : (
             <p className="atril-qr-faltante">No se pudo dibujar el código QR.</p>
           )}
@@ -133,19 +341,52 @@ function CaraFrente({ plantilla, tema, mesa, pin, qrSvg, pieMarca }) {
       </div>
       <div className="atril-pasos">
         {(plantilla.frente_pasos || []).map((t, i) => (
-          <PasoCirculo key={i} n={i + 1} texto={t} bg={tema.teal} ring={tema.gold} />
+          <PasoCirculo
+            key={i}
+            n={i + 1}
+            texto={t}
+            bg={tema.teal}
+            ring={tema.gold}
+            bloqueId={`frente_paso_${i}`}
+            editable={editable}
+            onEditar={onEditar}
+          />
         ))}
       </div>
       <footer className="atril-pie">
         {plantilla.frente_mostrar_arabe ? (
           <p className="atril-arabe" dir="rtl" lang="ar" style={{ color: tema.teal }}>
             <FlorOcho color={tema.gold} size={10} />
-            <span>{plantilla.frente_arabe || 'أهلاً وسهلاً'}</span>
+            <BloqueTexto
+              as="span"
+              bloqueId="frente_arabe"
+              value={plantilla.frente_arabe || 'أهلاً وسهلاً'}
+              editable={editable}
+              onEditar={onEditar}
+              dir="rtl"
+              lang="ar"
+            />
             <FlorOcho color={tema.gold} size={10} />
           </p>
         ) : null}
-        <p className="atril-bienvenida">{plantilla.frente_bienvenida || 'Bienvenido a Fadwa'}</p>
-        {plantilla.frente_pie_url ? <p className="atril-url-pie">{plantilla.frente_pie_url}</p> : null}
+        <BloqueTexto
+          as="p"
+          className="atril-bienvenida"
+          bloqueId="frente_bienvenida"
+          value={plantilla.frente_bienvenida || 'Bienvenido a Fadwa'}
+          editable={editable}
+          onEditar={onEditar}
+        />
+        {plantilla.frente_pie_url || onEditar ? (
+          <BloqueTexto
+            as="p"
+            className="atril-url-pie"
+            bloqueId="frente_pie_url"
+            value={plantilla.frente_pie_url}
+            editable={editable}
+            onEditar={onEditar}
+          />
+        ) : null}
         {pieMarca ? <p className="atril-micro">{pieMarca}</p> : null}
       </footer>
       <Arabesco color={tema.arabescoFrente} gold={tema.gold} />
@@ -153,22 +394,43 @@ function CaraFrente({ plantilla, tema, mesa, pin, qrSvg, pieMarca }) {
   )
 }
 
-function CaraReverso({ plantilla, tema, qrSvg }) {
+function CaraReverso({ plantilla, tema, qrSvg, editable, onEditar }) {
   const msg = String(plantilla.reverso_mensaje_especial || '').trim()
+  const qrGrande = plantilla.tamano_qr === 'grande'
   return (
-    <article className="atril-cara atril-reverso" data-testid="atril-cara-reverso" style={{ background: tema.reversoBg, color: tema.cream }}>
+    <article
+      className="atril-cara atril-reverso"
+      data-testid="atril-cara-reverso"
+      style={{ background: tema.reversoBg, color: tema.cream }}
+    >
+      <FondoArte url={plantilla.imagen_reverso_url} opacidad={plantilla.imagen_reverso_opacidad} />
       <Arabesco color={tema.arabescoReverso} gold={tema.gold} />
-      <h2 className="atril-titulo atril-titulo-claro">{plantilla.reverso_titulo || '¿Te gustó?'}</h2>
+      <BloqueTexto
+        as="h2"
+        className="atril-titulo atril-titulo-claro"
+        style={{ fontSize: escalaTituloCss(plantilla.escala_titulo) }}
+        bloqueId="reverso_titulo"
+        value={plantilla.reverso_titulo || '¿Te gustó?'}
+        editable={editable}
+        onEditar={onEditar}
+      />
       <Estrellas color={tema.star} />
-      <p className="atril-subtitulo atril-subtitulo-claro">
+      <BloqueTexto
+        as="p"
+        className="atril-subtitulo atril-subtitulo-claro"
+        bloqueId="reverso_subtitulo"
+        value={plantilla.reverso_subtitulo}
+        editable={editable}
+        onEditar={onEditar}
+      >
         {(() => {
           const t = String(plantilla.reverso_subtitulo || '')
           const i = t.indexOf('Google Maps')
           if (i < 0) return t
           return <>{t.slice(0, i)}<strong style={{ color: tema.star }}>Google Maps</strong>{t.slice(i + 11)}</>
         })()}
-      </p>
-      <div className="atril-qr-marco atril-qr-marco-reverso" style={{ borderColor: tema.gold }}>
+      </BloqueTexto>
+      <div className={`atril-qr-marco atril-qr-marco-reverso${qrGrande ? ' atril-qr-grande' : ''}`} style={{ borderColor: tema.gold }}>
         <div className="atril-maps-label">
           <PinGoogle />
           <span>{plantilla.reverso_etiqueta || 'Google Maps'}</span>
@@ -176,7 +438,7 @@ function CaraReverso({ plantilla, tema, qrSvg }) {
         <div className="atril-qr-caja">
           {qrSvg ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="atril-qr" src={qrSvg} alt="Código QR de reseñas en Google Maps" width={180} height={180} />
+            <img className="atril-qr" src={qrSvg} alt="Código QR de reseñas en Google Maps" width={qrGrande ? 200 : 180} height={qrGrande ? 200 : 180} />
           ) : (
             <p className="atril-qr-faltante">No se pudo dibujar el QR de reseñas.</p>
           )}
@@ -184,10 +446,31 @@ function CaraReverso({ plantilla, tema, qrSvg }) {
       </div>
       <div className="atril-pasos atril-pasos-claro">
         {(plantilla.reverso_pasos || []).map((t, i) => (
-          <PasoCirculo key={i} n={i + 1} texto={t} bg={tema.star} ring={tema.gold} color="#2c2a26" />
+          <PasoCirculo
+            key={i}
+            n={i + 1}
+            texto={t}
+            bg={tema.star}
+            ring={tema.gold}
+            color="#2c2a26"
+            bloqueId={`reverso_paso_${i}`}
+            editable={editable}
+            onEditar={onEditar}
+          />
         ))}
       </div>
-      {msg ? <p className="atril-promo atril-promo-reverso" style={{ borderColor: tema.gold }} data-testid="atril-promo-reverso">{msg}</p> : null}
+      {(msg || onEditar) ? (
+        <BloqueTexto
+          as="p"
+          className="atril-promo atril-promo-reverso"
+          style={{ borderColor: tema.gold, display: msg || editable?.bloqueId === 'reverso_mensaje_especial' ? undefined : 'none' }}
+          bloqueId="reverso_mensaje_especial"
+          value={plantilla.reverso_mensaje_especial}
+          editable={editable}
+          onEditar={onEditar}
+          data-testid="atril-promo-reverso"
+        />
+      ) : null}
       <Arabesco color={tema.arabescoReverso} gold={tema.gold} />
     </article>
   )
@@ -210,12 +493,15 @@ export function CartelMesaQr({
   lote = false,
   portal = true,
   preview = false,
+  editable = null,
+  onEditarBloque = null,
+  hojaRef = null,
 }) {
   const [montado, setMontado] = useState(false)
   useEffect(() => { setMontado(true) }, [])
 
   const plantilla = fusionarPlantilla(plantillaProp)
-  const tema = temaAtril(plantilla.tema)
+  const tema = temaAtril(plantilla)
   const razon = normalizarRazonSocial(empresa?.razon_social)
   const rut = plantilla.mostrar_rut ? formatearRut(empresa?.rut) : ''
   const localNombre = plantilla.mostrar_sucursal ? repararTextoEmpresa(sucursal?.nombre || '') : ''
@@ -230,20 +516,37 @@ export function CartelMesaQr({
 
   const verFrente = modoVista !== 'reverso'
   const verReverso = plantilla.incluir_reverso && modoVista !== 'frente'
+  const editar = preview ? onEditarBloque : null
 
   const tarjetas = (
     <div
+      ref={hojaRef}
       className={`atril-hoja${lote ? ' atril-hoja-lote' : ''}${preview ? ' atril-hoja-preview' : ''}${!verReverso ? ' atril-solo-frente' : ''}${!verFrente ? ' atril-solo-reverso' : ''}`}
       data-testid="cartel-mesa-qr"
       data-modo={modoVista}
       aria-hidden={preview ? undefined : 'true'}
     >
       {verFrente ? (
-        <CaraFrente plantilla={plantilla} tema={tema} mesa={mesa} pin={pin} qrSvg={qrSvg} pieMarca={pieMarca} />
+        <CaraFrente
+          plantilla={plantilla}
+          tema={tema}
+          mesa={mesa}
+          pin={pin}
+          qrSvg={qrSvg}
+          pieMarca={pieMarca}
+          editable={editable}
+          onEditar={editar}
+        />
       ) : null}
       {verFrente && verReverso ? <div className="atril-guia-corte" aria-hidden="true" /> : null}
       {verReverso ? (
-        <CaraReverso plantilla={plantilla} tema={tema} qrSvg={qrResenasSvg} />
+        <CaraReverso
+          plantilla={plantilla}
+          tema={tema}
+          qrSvg={qrResenasSvg}
+          editable={editable}
+          onEditar={editar}
+        />
       ) : null}
       {token && !preview ? <span className="atril-ref-oculta" data-ref={String(token).slice(0, 10)} /> : null}
     </div>
