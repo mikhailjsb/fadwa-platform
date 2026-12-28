@@ -6,6 +6,7 @@ ni la carta. Textos de interfaz sin códigos internos.
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import logging
 import re
@@ -57,6 +58,7 @@ TRAMOS_HISTOGRAMA = (
 )
 
 
+@functools.lru_cache(maxsize=131072)
 def _plano(texto: str) -> str:
     return _clave(texto)
 
@@ -135,7 +137,8 @@ def _coincide_clave(clave_p: str, clave_c: str) -> bool:
     )
 
 
-def _tokens_tipo(plano: str) -> set[str]:
+@functools.lru_cache(maxsize=65536)
+def _tokens_tipo(plano: str) -> frozenset[str]:
     """Calificadores de sabor/variedad (sin familia genérica ni marcas de envase)."""
     out: set[str] = set()
     for raw in re.split(r"[^\w]+", plano or ""):
@@ -145,12 +148,16 @@ def _tokens_tipo(plano: str) -> set[str]:
         if re.fullmatch(r"x?\d+[a-z]*", t):
             continue
         out.add(_ALIAS_TIPO.get(t, t))
-    return out
+    return frozenset(out)
 
 
+_GENERICOS_ORDENADOS = tuple(sorted(_GENERICOS_CRUCE, key=len, reverse=True))   # se ordenaba en cada llamada
+
+
+@functools.lru_cache(maxsize=65536)
 def _familia_generica(plano: str) -> str | None:
     """Familia de producto si el nombre incluye una palabra genérica de cruce."""
-    for g in sorted(_GENERICOS_CRUCE, key=len, reverse=True):
+    for g in _GENERICOS_ORDENADOS:
         if re.search(rf"(?:^|\s){re.escape(g)}(?:\s|$)", plano or ""):
             if g in ("sanguche",):
                 return "sandwich"
@@ -2204,7 +2211,8 @@ def _sinonimos_de(nombre: str) -> list[str]:
     return list(_SINONIMOS_CANONICOS.get(nombre, []))
 
 
-def _alias_planos(plano: str) -> set[str]:
+@functools.lru_cache(maxsize=65536)
+def _alias_planos(plano: str) -> frozenset[str]:
     """Nombre plano + canónico del extractor + sinónimos ortográficos conocidos."""
     out = {plano}
     canon, _ = extractor_cafeteria._producto(plano)
@@ -2215,7 +2223,7 @@ def _alias_planos(plano: str) -> set[str]:
         claves = {_plano(canon_nom), *(_plano(a) for a in alts)}
         if plano in claves:
             out |= claves
-    return out
+    return frozenset(out)
 
 
 def _parsear_csv_carta(texto: str) -> list[dict]:

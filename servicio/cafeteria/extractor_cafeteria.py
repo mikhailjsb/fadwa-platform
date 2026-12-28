@@ -9,6 +9,7 @@ Sin LLM ni servicios de pago: entiende la carta de una cafetería local de Chile
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import unicodedata
@@ -83,6 +84,7 @@ _PREFIJO_PRECIO = re.compile(r"^(?:from|desde|precio|price|valor|ahora|oferta|an
 _CARTA_ENLACE = re.compile(r"carta|menu|productos|tienda|promo|ofertas|desayuno|cafe", re.I)
 
 
+@functools.lru_cache(maxsize=65536)
 def _plano(texto: str) -> str:
     sin_tildes = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
     return re.sub(r"\s+", " ", sin_tildes).strip()
@@ -101,6 +103,7 @@ def precio_clp(texto: str) -> int | None:
     return None
 
 
+@functools.lru_cache(maxsize=65536)
 def _tamano(plano: str) -> str | None:
     p = _PORCIONES.search(plano)
     if p:
@@ -134,6 +137,7 @@ _NO_AMERICANO = re.compile(r"\b(?:desayuno|once|brunch|breakfast|sandwich|sanguc
 _NO_CHOCOLATE = re.compile(r"\b(?:queques?|tartas?|panqueques?|waffles?|tortas?|brownies?|galletas?|muffins?)\b")
 
 
+@functools.lru_cache(maxsize=65536)
 def es_envasado(plano_o_nombre: str, categoria: str = "") -> bool:
     """True si el ítem es retail/envasado (caja, bolsa, gramaje, categoría Para Llevar, etc.)."""
     if categoria and _CATEGORIA_ENVASADO.search(_plano(categoria)):
@@ -142,6 +146,7 @@ def es_envasado(plano_o_nombre: str, categoria: str = "") -> bool:
     return bool(plano and _BOLSA.search(plano))
 
 
+@functools.lru_cache(maxsize=65536)
 def _producto(plano: str) -> tuple[str | None, str | None]:
     # Retail primero: té en caja / café en bolsa o gramaje no son la bebida de carta.
     if es_envasado(plano):

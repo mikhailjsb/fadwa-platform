@@ -203,3 +203,14 @@ def test_precios_para_cruce_filtra_te_envasado_y_sandwich():
         categoria_producto="Venta de café",
     )
     assert [x["precio_clp"] for x in cafe] == [8900]
+
+
+def test_funciones_de_cruce_son_puras_y_cacheadas():
+    """El cruce carta × competencia llama a estas funciones millones de veces: van con caché y devuelven valores inmutables."""
+    from servicio.cafeteria import radar_comercial as rc
+    assert isinstance(rc._alias_planos("latte grande"), frozenset) and isinstance(rc._tokens_tipo("te verde"), frozenset)
+    assert rc._plano("Café  Mocha") == rc._plano("café mocha") == "cafe mocha"
+    antes = rc._alias_planos.cache_info().hits
+    rc._alias_planos("latte grande"); rc._alias_planos("latte grande")
+    assert rc._alias_planos.cache_info().hits >= antes + 2
+    assert rc._familia_generica("torta de chocolate") == rc._familia_generica("torta de chocolate")

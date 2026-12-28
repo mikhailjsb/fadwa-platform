@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
+from functools import lru_cache
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -21,6 +22,7 @@ UMBRAL_EN_RANGO_PCT = 7.0   # dentro de ±7 % de la mediana se considera «en ra
 DIAS_AVISO_VENCIMIENTO = 14
 
 
+@lru_cache(maxsize=131072)        # función pura de un texto: se llama millones de veces al cruzar carta × competencia
 def _clave(texto: str) -> str:
     t = unicodedata.normalize("NFD", (texto or "").casefold())
     return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip()
