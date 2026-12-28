@@ -27,6 +27,7 @@ import { Descongelacion } from './descongelacion.js'
 import { Recetas } from './recetas.js'
 import { Insumos } from './insumos.js'
 import { Plegable } from './plegable.js'
+import { ImportarCsv } from './importar_csv.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
@@ -62,6 +63,8 @@ export default function Bodega() {
   const supervisa = !!ambito && ambito.roles.includes('supervisor')
   const veCorrecciones = supervisa || compras
   const descongela = !!ambito && ['bodega', 'produccion', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const puedeCargaMasiva = !!ambito && ['bodega', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const [cargaMasivaAbierta, setCargaMasivaAbierta] = useState(false)
   const urlLeida = useRef(false)
 
   // Query ?grupo= / ?pestana= (favoritos y enlaces); si no hay, rol por defecto.
@@ -168,9 +171,38 @@ export default function Bodega() {
 
   return (
     <>
-      <Barra titulo="Bodega" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
+      <Barra titulo="Bodega" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir}>
+        {puedeCargaMasiva && sucursal && (
+          <button
+            type="button"
+            className="boton"
+            data-testid="abrir-carga-masiva-csv"
+            onClick={() => setCargaMasivaAbierta(true)}
+          >
+            Carga masiva CSV
+          </button>
+        )}
+      </Barra>
       <main className="pagina">
-        <h1 className="titulo-pantalla">Bodega</h1>
+        <div className="cabecera-pantalla">
+          <h1 className="titulo-pantalla">Bodega y compras</h1>
+          {puedeCargaMasiva && sucursal && (
+            <button
+              type="button"
+              className="primario"
+              data-testid="abrir-carga-masiva-csv-main"
+              onClick={() => setCargaMasivaAbierta(true)}
+            >
+              Carga masiva CSV
+            </button>
+          )}
+        </div>
+        <ImportarCsv
+          abierto={cargaMasivaAbierta}
+          onCerrar={() => setCargaMasivaAbierta(false)}
+          sucursal={sucursal}
+          onImportado={() => { setCargaMasivaAbierta(false); cargar(); setAviso({ tipo: 'ok', texto: 'Carga masiva aplicada.' }) }}
+        />
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
         {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}

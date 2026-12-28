@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVencimiento, etiquetaUnidad, filtrarExistencias, periodoInicial, lineasCompraValidas } from '../lib/bodega.js'
 import { problemaCorreccionCantidad, problemaCorreccionImporte, rangoPeriodo, precioVisible, contenidoInsumo, problemaPrecio, TIPOS_TEMPERATURA, rangoTemperatura } from '../lib/bodega.js'
 import { textoCambio, edicionEncargo, revisionEncargo } from '../lib/bodega.js'
@@ -324,4 +325,18 @@ test('contar: prellena alta/media y deja sin coincidencia lo de baja confianza',
   assert.equal(prep.listas[1].confianza, 'media')
   assert.equal(prep.sin_coincidencia.length, 1)
   assert.equal(prep.sin_coincidencia[0].descripcion_documento, 'Cosa rara')
+})
+
+test('carga masiva CSV: modal con tres pestañas y confirmación dry-run', () => {
+  const fuente = readFileSync(new URL('../app/bodega/importar_csv.js', import.meta.url), 'utf8')
+  const page = readFileSync(new URL('../app/bodega/page.js', import.meta.url), 'utf8')
+  assert.match(fuente, /Stock inicial/)
+  assert.match(fuente, /Proveedores y precios/)
+  assert.match(fuente, /Recetas \(BOM\)/)
+  assert.match(fuente, /Confirmar importación/)
+  assert.match(fuente, /dry_run:\s*true/)
+  assert.match(fuente, /plantilla-csv/)
+  assert.match(page, /Carga masiva CSV/)
+  assert.match(page, /ImportarCsv/)
+  assert.doesNotMatch(fuente, /RF-\d+|ADR-\d+|SDD-\d+/)
 })
