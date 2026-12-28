@@ -149,6 +149,64 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .kds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
 .ticket { background: var(--paper); border: 1px solid var(--line); border-top: 6px solid var(--gold); border-radius: 12px; padding: .9rem; display: grid; gap: .6rem; }
 .ticket.demorado { border-top-color: var(--danger); }
+
+/* /cocina: Activos (tickets) vs Histórico (grilla paginada, sin scroll infinito). */
+.pagina-cocina .titulo-pantalla { margin-bottom: .45rem; }
+.kds-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .75rem;
+  margin-bottom: .75rem; padding-bottom: .55rem; border-bottom: 1px solid var(--line);
+}
+.kds-toolbar .pestanas { margin: 0; padding: 0; border: none; }
+.kds-vista {
+  display: inline-flex; gap: .2rem; background: #f3efe6; border-radius: 999px; padding: .15rem;
+}
+.kds-vista button {
+  min-height: 34px; padding: .25rem .85rem; border-radius: 999px; border: none; background: transparent;
+  font-size: .9rem;
+}
+.kds-vista button.primario { background: #fff; color: var(--brown); box-shadow: 0 1px 2px rgba(44,42,38,.1); font-weight: 600; }
+.kds-aviso-antiguos {
+  border: 1px solid #d4a017; background: #f8e9c0; color: #7a5b17;
+  border-radius: 999px; padding: .25rem .75rem; font-size: .82rem; font-weight: 600;
+  min-height: 34px; cursor: pointer; white-space: nowrap;
+}
+.kds-aviso-antiguos:hover { background: #f3df9e; }
+.kds-antiguedad {
+  display: inline-flex; align-items: center; border-radius: 999px; padding: .1rem .5rem;
+  font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
+  background: #eeeae2; color: var(--muted);
+}
+.kds-antiguedad-ambar { background: #f8e9c0; color: #7a5b17; }
+.kds-antiguedad-rojo { background: #f3d4ce; color: #9b2620; }
+.kds-historico { display: grid; gap: .65rem; }
+.kds-hist-toolbar {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .45rem .55rem;
+  padding: .45rem .55rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+}
+.kds-hist-filtros { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
+.kds-hist-filtros button { min-height: 34px; padding: .25rem .7rem; font-size: .85rem; border-radius: 999px; }
+.kds-hist-buscar { font-size: .8rem; display: grid; gap: .15rem; min-width: 12rem; flex: 1 1 12rem; max-width: 18rem; }
+.kds-hist-buscar input { min-height: 34px; padding: .3rem .5rem; }
+.kds-hist-bulk {
+  min-height: 34px; padding: .25rem .75rem; font-size: .85rem;
+  border-color: #d4a017; color: #7a5b17; background: #f8e9c0;
+}
+.kds-hist-bulk:disabled { opacity: .55; }
+.kds-hist-tabla { max-height: none; overflow: visible; }
+.kds-hist-tabla .tabla { margin: 0; font-size: .9rem; }
+.kds-hist-tabla .tabla th, .kds-hist-tabla .tabla td { padding: .35rem .5rem; vertical-align: top; }
+.kds-hist-items { max-width: 18rem; overflow-wrap: anywhere; }
+.kds-hist-acciones { display: flex; flex-wrap: wrap; gap: .3rem; }
+.kds-hist-acciones button { min-height: 32px; padding: .2rem .55rem; font-size: .82rem; }
+.kds-estado-badge {
+  display: inline-flex; border-radius: 999px; padding: .1rem .5rem; font-size: .78rem; font-weight: 600;
+  background: #eeeae2;
+}
+.kds-estado-badge.estado-preparada { background: var(--teal-light, #e4eeea); color: var(--teal); }
+.kds-estado-badge.estado-entregada { background: #eeeae2; color: var(--muted); }
+.kds-estado-badge.estado-enviada { background: #f3e0c7; color: var(--brown); }
+.kds-cabecera .kds-vista { margin-left: .35rem; }
+.kds-cabecera .kds-aviso-antiguos { font-size: .9rem; }
 .ingreso { width: min(380px, calc(100% - 2rem)); margin: 10vh auto; display: grid; gap: 1rem; }
 .enlace { color: var(--teal); text-decoration: none; padding: .3rem .5rem; border-radius: 8px; min-height: 32px; display: inline-flex; align-items: center; }
 .enlace:hover { background: var(--teal-light); }

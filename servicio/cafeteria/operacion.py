@@ -1258,11 +1258,39 @@ class Nucleo:
             cuenta["pago_confirmado"] = bool(web[0])
         return cuenta
 
+    def _armar_comandas_estacion(self, filas) -> list[dict]:
+        """Agrupa filas SQL de estación en comandas con marcas de tiempo por unidad."""
+        comandas: dict[str, dict] = {}
+        for (comanda_id, revision, mesa, mesa_nombre, responsable, unidad_id, producto, obs, estado,
+             creado, actualizado, listo_en) in filas:
+            item = comandas.setdefault(comanda_id, {
+                "comanda_id": comanda_id, "revision": revision, "mesa_id": mesa, "mesa": mesa_nombre,
+                "responsable": responsable, "enviada_en": creado.isoformat() if hasattr(creado, "isoformat") else creado,
+                "unidades": [],
+            })
+            unidad = {
+                "unidad_id": unidad_id, "producto": producto, "observacion": obs, "estado": estado,
+                "actualizado_en": actualizado.isoformat() if hasattr(actualizado, "isoformat") else actualizado,
+            }
+            if listo_en is not None:
+                unidad["listo_en"] = listo_en.isoformat() if hasattr(listo_en, "isoformat") else listo_en
+            item["unidades"].append(unidad)
+        return list(comandas.values())
+
     def pendientes_estacion(self, actor: Actor, empresa_id: str, sucursal_id: str, estacion: str) -> list[dict]:
-        """Pantalla de cocina o barra (KDS): unidades enviadas o preparadas, y cancelaciones recientes como aviso."""
+        """Pantalla de cocina o barra (KDS): unidades enviadas o preparadas, y cancelaciones recientes como aviso.
+
+        Incluye `actualizado_en` y `listo_en` por unidad para que el front separe Activos (listos ≤ 30 min)
+        de Histórico sin inundar el mostrador con tickets de días anteriores.
+        """
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
-            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, p.nombre || COALESCE(' · ' || pv.name, '') || COALESCE((SELECT ' + ' || string_agg(lm.nombre, ' + ' ORDER BY lm.nombre) FROM lineas_cuenta_modificadores lm WHERE lm.empresa_id = l.empresa_id AND lm.linea_id = l.id), ''), l.observacion, u.estado, co.creado_en "
+            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, "
+            "p.nombre || COALESCE(' · ' || pv.name, '') || COALESCE((SELECT ' + ' || string_agg(lm.nombre, ' + ' ORDER BY lm.nombre) "
+            "  FROM lineas_cuenta_modificadores lm WHERE lm.empresa_id = l.empresa_id AND lm.linea_id = l.id), ''), "
+            "l.observacion, u.estado, co.creado_en, u.actualizado_en, "
+            "(SELECT e.creado_en FROM comanda_eventos e WHERE e.empresa_id = u.empresa_id AND e.unidad_id = u.id "
+            "  AND e.evento = 'preparada' ORDER BY e.id DESC LIMIT 1) AS listo_en "
             "FROM unidades_consumo u "
             "JOIN cuentas c ON c.empresa_id = u.empresa_id AND c.id = u.cuenta_id "
             "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
@@ -1277,12 +1305,91 @@ class Nucleo:
             "ORDER BY co.creado_en, co.id, u.id",
             (empresa_id, sucursal_id, estacion),
         ).fetchall()
-        comandas: dict[str, dict] = {}
-        for comanda_id, revision, mesa, mesa_nombre, responsable, unidad_id, producto, obs, estado, creado in filas:
-            item = comandas.setdefault(comanda_id, {"comanda_id": comanda_id, "revision": revision, "mesa_id": mesa, "mesa": mesa_nombre,
-                                                    "responsable": responsable, "enviada_en": creado, "unidades": []})
-            item["unidades"].append({"unidad_id": unidad_id, "producto": producto, "observacion": obs, "estado": estado})
-        return list(comandas.values())
+        return self._armar_comandas_estacion(filas)
+
+    def historico_estacion(self, actor: Actor, empresa_id: str, sucursal_id: str, estacion: str,
+                           *, dias: int = 14) -> list[dict]:
+        """Grilla histórica del KDS: listos antiguos y entregados recientes (ventana acotada)."""
+        actor.exigir("ver", empresa_id, sucursal_id)
+        ventana = max(1, min(int(dias or 14), 60))
+        filas = self.c.execute(
+            "SELECT co.id, co.revision, c.mesa_id, m.nombre, c.responsable, u.id, "
+            "p.nombre || COALESCE(' · ' || pv.name, '') || COALESCE((SELECT ' + ' || string_agg(lm.nombre, ' + ' ORDER BY lm.nombre) "
+            "  FROM lineas_cuenta_modificadores lm WHERE lm.empresa_id = l.empresa_id AND lm.linea_id = l.id), ''), "
+            "l.observacion, u.estado, co.creado_en, u.actualizado_en, "
+            "(SELECT e.creado_en FROM comanda_eventos e WHERE e.empresa_id = u.empresa_id AND e.unidad_id = u.id "
+            "  AND e.evento = 'preparada' ORDER BY e.id DESC LIMIT 1) AS listo_en "
+            "FROM unidades_consumo u "
+            "JOIN cuentas c ON c.empresa_id = u.empresa_id AND c.id = u.cuenta_id "
+            "JOIN lineas_cuenta l ON l.empresa_id = u.empresa_id AND l.id = u.linea_id "
+            "JOIN productos_venta p ON p.empresa_id = l.empresa_id AND p.id = l.producto_id "
+            "LEFT JOIN producto_variantes pv ON pv.empresa_id = l.empresa_id AND pv.producto_id = l.producto_id AND pv.id = l.variante_id "
+            "JOIN LATERAL (SELECT e.comanda_id FROM comanda_eventos e WHERE e.empresa_id = u.empresa_id AND e.unidad_id = u.id "
+            "  AND e.evento = 'enviada' ORDER BY e.id DESC LIMIT 1) ult ON true "
+            "JOIN comandas co ON co.empresa_id = u.empresa_id AND co.id = ult.comanda_id "
+            "LEFT JOIN mesas m ON m.empresa_id = c.empresa_id AND m.sucursal_id = c.sucursal_id AND m.id = c.mesa_id "
+            "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estacion = %s "
+            "AND ("
+            "  (u.estado = 'preparada' AND u.actualizado_en <= now() - interval '30 minutes') "
+            "  OR (u.estado = 'entregada' AND u.actualizado_en > now() - make_interval(days => %s))"
+            ") "
+            "ORDER BY u.actualizado_en DESC, co.id, u.id",
+            (empresa_id, sucursal_id, estacion, ventana),
+        ).fetchall()
+        return self._armar_comandas_estacion(filas)
+
+    # Roles que pueden limpiar listos rezagados (>24 h) en lote desde Histórico (además de quienes ya confirman entrega).
+    ROLES_ENTREGA_REZAGADOS = frozenset({"administracion", "gerencia", "produccion", "caja"})
+    TOPE_ENTREGA_REZAGADOS = 100
+
+    def entregar_rezagados_estacion(self, actor: Actor, empresa_id: str, sucursal_id: str, estacion: str,
+                                    *, horas: int = 24, tope: int | None = None) -> dict:
+        """Marca entregadas las unidades «preparada» con más de `horas` en la estación (tope acumulativo por llamada).
+
+        Conserva auditoría vía confirmar_entrega por unidad. No borra historial.
+        """
+        aplicables = [
+            m for m in actor.membresias
+            if m.empresa_id == empresa_id and (m.sucursal_id is None or m.sucursal_id == sucursal_id)
+        ]
+        if not aplicables:
+            raise NoEncontrado("recurso no encontrado")
+        if not any(m.rol in self.ROLES_ENTREGA_REZAGADOS for m in aplicables):
+            raise Denegado("el rol no permite entregar rezagados")
+        umbral = max(1, min(int(horas or 24), 24 * 30))
+        limite = max(1, min(int(tope if tope is not None else self.TOPE_ENTREGA_REZAGADOS), self.TOPE_ENTREGA_REZAGADOS))
+        ids = [
+            r[0] for r in self.c.execute(
+                "SELECT u.id FROM unidades_consumo u "
+                "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estacion = %s "
+                "AND u.estado = 'preparada' AND u.actualizado_en <= now() - make_interval(hours => %s) "
+                "ORDER BY u.actualizado_en, u.id LIMIT %s",
+                (empresa_id, sucursal_id, estacion, umbral, limite),
+            ).fetchall()
+        ]
+        entregadas, errores = [], []
+        for unidad_id in ids:
+            try:
+                self.confirmar_entrega(actor, empresa_id, unidad_id, clave=f"rezagado:{unidad_id}")
+                entregadas.append(unidad_id)
+            except (TransicionInvalida, Denegado, NoEncontrado) as error:
+                errores.append({"unidad_id": unidad_id, "detalle": str(error)})
+        return {
+            "estacion": estacion,
+            "horas": umbral,
+            "tope": limite,
+            "candidatos": len(ids),
+            "entregadas": entregadas,
+            "errores": errores,
+            "quedan": max(0, len(ids) - len(entregadas)) if errores else (
+                self.c.execute(
+                    "SELECT count(*) FROM unidades_consumo u "
+                    "WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.estacion = %s "
+                    "AND u.estado = 'preparada' AND u.actualizado_en <= now() - make_interval(hours => %s)",
+                    (empresa_id, sucursal_id, estacion, umbral),
+                ).fetchone()[0]
+            ),
+        }
 
     def resumen_estaciones(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
         """Contadores para la barra superior: por estación, unidades por preparar (enviadas) y listas por entregar (preparadas).
