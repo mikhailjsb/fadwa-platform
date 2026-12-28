@@ -147,7 +147,7 @@ def test_agotado_con_historial_real(c, sucursal):  # noqa: F811
     assert "Sin conteo" not in ev["etiqueta"]
 
 
-def test_quiebre_sin_ventas_usa_piso_operativo(c, sucursal):  # noqa: F811
+def test_quiebre_sin_ventas_usa_minimo_base(c, sucursal):  # noqa: F811
     _insumo(c, "jarabe", "Jarabe vainilla", "ml")
     pid = _producto_con_receta(c, sucursal, "Latte vainilla", [("jarabe", 20)])
     ia = InteligenciaAbastecimiento(c)
@@ -156,10 +156,12 @@ def test_quiebre_sin_ventas_usa_piso_operativo(c, sucursal):  # noqa: F811
         unidades_30d=0, dias_cobertura=14,
     )
     assert ev["estado"] == "sin_conteo"
-    assert ev["base_demanda"] == "piso_operativo"
-    assert ev["porciones_objetivo"] == 14
-    assert ev["compra_sugerida"][0]["cantidad_sugerida"] == 280  # 14 × 20 ml
-    assert ev["compra_sugerida"][0]["base_calculo"] == "piso_operativo"
+    assert ev["base_demanda"] == "minimo_base"
+    assert ev["origen_calculo"] == "minimo_base"
+    assert ev["porciones_objetivo"] == 2  # cold start 1–2, nunca 14×BOM
+    assert ev["compra_sugerida"][0]["cantidad_sugerida"] == 40  # 2 × 20 ml
+    assert ev["compra_sugerida"][0]["base_calculo"] == "minimo_base"
+    assert ev["compra_sugerida"][0]["cantidad_sugerida"] < 56
 
 
 def test_preparado_con_receta_falta_un_insumo(c, sucursal):  # noqa: F811

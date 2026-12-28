@@ -2494,9 +2494,63 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
 }
 .ci-lista-acciones {
   display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; flex-shrink: 0;
+  align-items: center;
 }
-.ci-lista-acciones button {
+.ci-lista-acciones button,
+.ci-lista-acciones a.ci-btn-teal {
   min-height: 36px; padding: .35rem .7rem; font-size: .85rem;
+  text-decoration: none; display: inline-flex; align-items: center;
+}
+.ci-vista-switch {
+  display: inline-flex; border: 1px solid var(--ci-line); border-radius: 999px;
+  overflow: hidden; background: #fff;
+}
+.ci-vista-switch button {
+  border: 0; border-radius: 0; background: transparent; min-height: 34px;
+  padding: .3rem .7rem; font-size: .8rem; color: var(--ci-muted, #5c564c);
+}
+.ci-vista-switch button.activo {
+  background: color-mix(in srgb, var(--ci-teal) 16%, #fff);
+  color: var(--ci-teal); font-weight: 600;
+}
+.ci-sync-auto { margin: 0; color: var(--ci-muted, #5c564c); padding-left: .15rem; }
+.ci-paradas-ol { list-style: none; margin: 0; padding: .35rem; display: grid; gap: .35rem; }
+.ci-parada-btn {
+  width: 100%; text-align: left; display: grid; gap: .1rem;
+  padding: .55rem .65rem; border: 1px solid var(--ci-line); border-radius: 10px;
+  background: #fff; cursor: pointer;
+}
+.ci-parada-btn.activa {
+  border-color: color-mix(in srgb, var(--ci-teal) 50%, var(--ci-line));
+  background: color-mix(in srgb, var(--ci-teal) 10%, #fff);
+  box-shadow: inset 3px 0 0 var(--ci-teal);
+}
+.ci-parada-ord { font-size: .72rem; color: var(--ci-muted); text-transform: uppercase; letter-spacing: .04em; }
+.ci-parada-nom { font-weight: 600; }
+.ci-checklist-parada { gap: .55rem; }
+.ci-checklist-progreso {
+  height: 8px; border-radius: 6px; background: #f1e9d9; overflow: hidden;
+}
+.ci-checklist-progreso-fill {
+  height: 100%; background: linear-gradient(90deg, var(--ci-teal), var(--ci-gold));
+  transition: width .25s ease;
+}
+.ci-checklist-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.ci-checklist-lista li {
+  display: grid; grid-template-columns: 1fr auto; gap: .4rem; align-items: center;
+  padding: .35rem .4rem; border-radius: 8px; border: 1px solid transparent;
+}
+.ci-checklist-lista li.hecho { background: color-mix(in srgb, var(--ci-verde) 8%, #fff); }
+.ci-checklist-item { display: flex; gap: .45rem; align-items: flex-start; cursor: pointer; }
+.ci-checklist-precio {
+  width: 5.5rem; min-height: 32px; padding: .2rem .35rem; font-size: .8rem;
+  border: 1px solid var(--ci-line); border-radius: 6px;
+}
+.ci-conteo-rapido { display: grid; gap: .35rem; }
+.ci-conteo-rapido-fila { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.ci-conteo-rapido-fila input {
+  width: 7rem; min-height: 34px; padding: .3rem .45rem;
+  border: 1px solid var(--ci-line); border-radius: 8px;
 }
 .ci-compra-filtros {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;

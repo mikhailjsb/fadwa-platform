@@ -7,6 +7,7 @@ pruebas. No hay datos ni identidad de otra empresa en este árbol.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -186,9 +187,35 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        db_pool.cerrar_pool(getattr(app.state, "pool", None))
-        app.state.pool = None
+        stop_sch = None
+        tarea_sch = None
+        cfg = getattr(app.state, "configuracion", None) or configuracion
+        if cfg is not None and getattr(cfg, "database_url", None) and getattr(cfg, "tareas_de_fondo", False):
+            from .cafeteria import scheduler_inteligencia
+            if scheduler_inteligencia.activo_desde_entorno():
+                stop_sch = asyncio.Event()
+                app.state.stop_scheduler_inteligencia = stop_sch
+                tarea_sch = asyncio.create_task(
+                    scheduler_inteligencia.bucle_async(
+                        cfg.database_url,
+                        aplicacion.nucleo.empresa.id,
+                        stop_event=stop_sch,
+                    ),
+                    name="scheduler-inteligencia",
+                )
+                app.state.tarea_scheduler_inteligencia = tarea_sch
+        try:
+            yield
+        finally:
+            if stop_sch is not None:
+                stop_sch.set()
+            if tarea_sch is not None:
+                try:
+                    await asyncio.wait_for(asyncio.shield(tarea_sch), timeout=2.0)
+                except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                    tarea_sch.cancel()
+            db_pool.cerrar_pool(getattr(app.state, "pool", None))
+            app.state.pool = None
 
     app = FastAPI(
         title="fadwa-plataforma-api",

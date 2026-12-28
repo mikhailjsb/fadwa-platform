@@ -716,7 +716,19 @@ class RadarComercial(Nucleo):
             },
             "modifica_precios": False,
             "nota": "Solo informativo: el radar no cambia precios ni la carta.",
+            **self._sync_auto_resumen(empresa_id),
         }
+
+    def _sync_auto_resumen(self, empresa_id: str) -> dict:
+        try:
+            from . import scheduler_inteligencia as sch
+            return sch.resumen_para_api(self.c, empresa_id)
+        except Exception:  # noqa: BLE001
+            return {
+                "ultima_sincronizacion_auto": None,
+                "senales_nuevas": None,
+                "precios_actualizados": None,
+            }
 
     def paridad(self, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
         actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)

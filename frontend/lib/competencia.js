@@ -729,15 +729,37 @@ export function etiquetaEstadoInsumoCorta(estado) {
   return '—'
 }
 
-/** Chips compactos de cabecera (sin párrafo largo). */
+/** Chips compactos de cabecera (KPI ejecutivos + legado). */
 export function chipsResumenListaCompra(panel) {
   if (!panel) return []
   const r = panel.resumen || {}
   const insumos = r.insumos_a_comprar || 0
-  const conProv = r.con_proveedor ?? r.con_mejor_proveedor ?? 0
-  const sinProv = r.sin_proveedor ?? Math.max(0, insumos - conProv)
+  const criticos = r.criticos ?? 0
+  const reponer = r.por_reponer ?? 0
+  const sinConteo = r.sin_conteo ?? 0
+  const paradas = r.paradas ?? panel.ruta_compra?.total_paradas ?? 0
   const total = panel.costo_total_estimado_clp ?? r.total_estimado_clp
   const parcial = panel.costo_parcial || r.total_parcial || r.total_estimado_parcial
+  if (criticos || reponer || sinConteo || paradas) {
+    const chips = [
+      { id: 'criticos', label: `Críticos ${criticos}`, destacado: criticos > 0 },
+      { id: 'reponer', label: `Por reponer ${reponer}` },
+      { id: 'sin_conteo', label: `Sin conteo ${sinConteo}` },
+      { id: 'paradas', label: `Paradas ${paradas}` },
+    ]
+    if (total != null) {
+      chips.push({
+        id: 'total',
+        label: `Est. total ${pesos(total)}${parcial ? ' (parcial)' : ''}`,
+        destacado: true,
+      })
+    } else {
+      chips.push({ id: 'insumos', label: `${insumos} insumos` })
+    }
+    return chips
+  }
+  const conProv = r.con_proveedor ?? r.con_mejor_proveedor ?? 0
+  const sinProv = r.sin_proveedor ?? Math.max(0, insumos - conProv)
   const chips = [
     { id: 'insumos', label: `${insumos} insumos` },
     { id: 'con', label: `${conProv} con proveedor` },
@@ -751,6 +773,27 @@ export function chipsResumenListaCompra(panel) {
     })
   }
   return chips
+}
+
+export function textoCoberturaDias(item) {
+  if (!item) return '—'
+  if (item.dias_cobertura != null && Number.isFinite(Number(item.dias_cobertura))) {
+    return `${Number(item.dias_cobertura).toLocaleString('es-CL', { maximumFractionDigits: 1 })} d`
+  }
+  if (item.estado_stock === 'sin_conteo') return 'Sin conteo'
+  return '—'
+}
+
+export function textoSyncAuto(iso) {
+  if (!iso) return 'Sync auto: pendiente'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'Sync auto: pendiente'
+  const hh = d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })
+  return `Última sync auto: ${hh} CLT`
+}
+
+export function paradasRutaCompra(panel) {
+  return panel?.ruta_compra?.paradas || panel?.paradas || []
 }
 
 export function filtrarItemsListaCompra(items = [], { filtro = 'todos', busqueda = '' } = {}) {

@@ -32,22 +32,70 @@ class PrepararOrdenCompra(_Estricto):
 
 
 class PrepararOrdenesLote(_Estricto):
-    dias_cobertura: StrictInt = Field(default=14, ge=7, le=30)
+    dias_cobertura: StrictInt = Field(default=7, ge=1, le=30)
+
+
+class ConteoRapidoBody(_Estricto):
+    insumo_id: str = Field(min_length=1, max_length=80)
+    cantidad: float = Field(ge=0, le=1_000_000)
+
+
+class LineaComprada(_Estricto):
+    insumo_id: str = Field(min_length=1, max_length=80)
+    cantidad: float = Field(gt=0, le=1_000_000)
+    precio_unitario_clp: float | None = Field(default=None, ge=0, le=100_000_000)
+
+
+class IngresarCompradosBody(_Estricto):
+    proveedor_id: str | None = Field(default=None, max_length=80)
+    lineas: list[LineaComprada] = Field(min_length=1, max_length=200)
 
 
 @router.get("/radar/abastecimiento/lista-compra")
 def radar_lista_compra(
     sucursal_id: str = Query(min_length=1, max_length=80),
-    dias_cobertura: StrictInt = Query(default=14, ge=7, le=30),
+    dias_cobertura: StrictInt = Query(default=7, ge=1, le=30),
     incluir_osm: StrictBool = Query(default=False),
     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
 ) -> dict:
-    """Lista de compra consolidada y priorizada, agrupada por proveedor."""
+    """Lista de compra consolidada con paradas, checklist y ruta Google Maps."""
     with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
         return ia.lista_compra_consolidada(
             actor, empresa, sucursal_id,
             dias_cobertura=dias_cobertura,
             incluir_osm=bool(incluir_osm),
+        )
+
+
+@router.post("/radar/abastecimiento/conteo-rapido")
+def radar_conteo_rapido(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    datos: ConteoRapidoBody = ...,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    """Ingreso rápido de stock desde el panel (resuelve «Sin conteo»)."""
+    with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
+        return ia.conteo_rapido(
+            actor, empresa, sucursal_id,
+            insumo_id=datos.insumo_id, cantidad=datos.cantidad, clave=idempotency_key,
+        )
+
+
+@router.post("/radar/abastecimiento/ingresar-comprados")
+def radar_ingresar_comprados(
+    sucursal_id: str = Query(min_length=1, max_length=80),
+    datos: IngresarCompradosBody = ...,
+    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
+    idempotency_key: str | None = Header(default=None),
+) -> dict:
+    """Marca ítems del checklist como comprados e ingresa a bodega."""
+    with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
+        return ia.ingresar_comprados(
+            actor, empresa, sucursal_id,
+            proveedor_id=datos.proveedor_id,
+            lineas=[ln.model_dump() for ln in datos.lineas],
+            clave=idempotency_key,
         )
 
 
