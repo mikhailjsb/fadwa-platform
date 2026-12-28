@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
-import { comprimirImagenAtril, exportarAtrilPng } from '../../lib/exportar_atril_png.js'
+import {
+  FORMATOS_PAPEL_ATRIL,
+  comprimirImagenAtril,
+  exportarImpresionPng,
+  resolverFormatoPapel,
+} from '../../lib/exportar_atril_png.js'
 import {
   BLOQUES_EDITABLES,
   BLOQUES_TRIPTICO,
@@ -292,24 +297,63 @@ export function EditorAtrilQr({
     }
   }
 
-  async function descargarPng() {
-    try {
-      const nombre = esTriptico
-        ? (modoVista === 'exterior' ? 'triptico-fadwa-exterior.png'
-          : modoVista === 'interior' ? 'triptico-fadwa-interior.png'
-            : 'triptico-fadwa-ambas.png')
-        : 'atril-fadwa-mesa-1.png'
-      await exportarAtrilPng(hojaRef.current, { escala: 2.5, nombre })
-      avisar('ok', 'PNG descargado.')
-    } catch (err) {
-      avisar('error', err?.message || 'No se pudo exportar el PNG.')
-    }
+  function cambiarFormatoPapel(id) {
+    const fmt = resolverFormatoPapel(id)
+    patch({ formato_papel: fmt.id })
+    if (!esTriptico) setModoVista(fmt.modoVista)
   }
 
   const mesaNombre = qrEmitido?.nombre || PREVIEW_MESA.nombre
   const mesaPin = qrEmitido?.pin || PREVIEW_MESA.pin
   const mesaQr = qrEmitido?.qr_svg || qrPreviewMesa
   const mesaToken = qrEmitido?.token || PREVIEW_MESA.token
+
+  async function descargarPng() {
+    try {
+      const pieMarca = [
+        empresa?.razon_social || 'Cafetería Fadwa',
+        empresa?.rut ? `RUT ${empresa.rut}` : '',
+      ].filter(Boolean).join(' · ')
+      if (esTriptico) {
+        const nombre = modoVista === 'exterior' ? 'triptico-fadwa-exterior.png'
+          : modoVista === 'interior' ? 'triptico-fadwa-interior.png'
+            : 'triptico-fadwa-ambas.png'
+        await exportarImpresionPng({
+          tipo: 'triptico',
+          plantilla,
+          qrCarta: qrCarta || mesaQr,
+          qrResenas,
+          modoVista: modoVista === 'ambas' ? 'ambas' : modoVista,
+          nombre,
+        })
+      } else {
+        const fmt = resolverFormatoPapel(plantilla.formato_papel)
+        await exportarImpresionPng({
+          tipo: 'atril',
+          plantilla,
+          formatoPapel: fmt.id,
+          mesa: mesaNombre,
+          pin: mesaPin,
+          qrFrente: mesaQr,
+          qrReverso: qrResenas,
+          pieMarca,
+          nombre: `atril-fadwa-${fmt.id}.png`,
+        })
+      }
+      avisar('ok', 'PNG descargado.')
+    } catch (err) {
+      avisar('error', err?.message || 'No se pudo exportar el PNG.')
+    }
+  }
+
+  function imprimirAtril() {
+    if (esTriptico) {
+      imprimirConClase('imprime-triptico-carta')
+      return
+    }
+    const fmt = resolverFormatoPapel(plantilla.formato_papel)
+    imprimirConClase(fmt.clasePrint)
+  }
   const metaBloque = bloqueActivo
     ? (BLOQUES_TRIPTICO[bloqueActivo] || BLOQUES_EDITABLES[bloqueActivo])
     : null
@@ -374,20 +418,34 @@ export function EditorAtrilQr({
                 ))}
               </div>
               {!esTriptico ? (
-                <div className="atril-pills" role="group" aria-label="Tamaño QR">
-                  {[
-                    ['normal', 'Normal'],
-                    ['grande', 'Grande'],
-                  ].map(([id, nom]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={plantilla.tamano_qr === id ? 'activo' : ''}
-                      onClick={() => patch({ tamano_qr: id })}
-                      data-testid={`qr-tamano-${id}`}
-                    >{nom}</button>
-                  ))}
-                </div>
+                <>
+                  <div className="atril-pills" role="group" aria-label="Formato de papel" data-testid="formato-papel">
+                    {Object.values(FORMATOS_PAPEL_ATRIL).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={plantilla.formato_papel === f.id ? 'activo' : ''}
+                        onClick={() => cambiarFormatoPapel(f.id)}
+                        data-testid={`papel-${f.id}`}
+                        title={f.label}
+                      >{f.id === 'a4_doble' ? 'A4' : f.id === 'carta_doble' ? 'Carta' : 'A6'}</button>
+                    ))}
+                  </div>
+                  <div className="atril-pills" role="group" aria-label="Tamaño QR">
+                    {[
+                      ['normal', 'Normal'],
+                      ['grande', 'Grande'],
+                    ].map(([id, nom]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={plantilla.tamano_qr === id ? 'activo' : ''}
+                        onClick={() => patch({ tamano_qr: id })}
+                        data-testid={`qr-tamano-${id}`}
+                      >{nom}</button>
+                    ))}
+                  </div>
+                </>
               ) : (
                 <span className="triptico-print-badge no-imprimir" data-testid="triptico-print-guide">
                   Hoja Carta horizontal · 2 caras · Voltear por borde corto
@@ -404,10 +462,12 @@ export function EditorAtrilQr({
                 type="button"
                 className="primario atril-btn-imprimir"
                 disabled={!qrListo}
-                onClick={() => imprimirConClase(esTriptico ? 'imprime-triptico-carta' : 'imprime-qr-mesa')}
+                onClick={imprimirAtril}
                 data-testid="imprimir-atril"
               >
-                {esTriptico ? 'Imprimir (2 hojas Carta)' : 'Imprimir (1 hoja A4)'}
+                {esTriptico
+                  ? 'Imprimir (2 hojas Carta)'
+                  : `Imprimir (${resolverFormatoPapel(plantilla.formato_papel).id === 'a6_frente' ? 'A6' : resolverFormatoPapel(plantilla.formato_papel).id === 'carta_doble' ? 'Carta' : 'A4'})`}
               </button>
             </div>
           </div>

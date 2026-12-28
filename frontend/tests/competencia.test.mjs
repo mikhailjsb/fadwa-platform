@@ -14,6 +14,7 @@ import {
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
+  presentacionCompraLocal, tituloGrupoListaCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
@@ -400,7 +401,23 @@ test('helpers stock/receta y mejor proveedor', () => {
     etiqueta: 'Lácteos Sur $1.850 · Mejor precio (−14%)',
   }), /Mejor precio/)
   assert.match(textoChipProveedor({ proveedor: 'Norte', precio_unitario_clp: 2150 }), /Norte/)
-  assert.equal(textoCantidadCompra({ cantidad_sugerida: 5600, unidad: 'ml' }), '5.600 ml')
+  assert.equal(textoCantidadCompra({ cantidad_sugerida: 5600, unidad: 'ml' }), '6 botellas (1 L)')
+  assert.equal(textoCantidadCompra({
+    nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', rubro_compra: 'especialidad_arabe',
+  }), '1 frasco (500 g)')
+  assert.equal(textoCantidadCompra({
+    nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml',
+  }), '1 botella (1 L)')
+  assert.equal(textoCantidadCompra({
+    nombre: 'Huevo', cantidad_sugerida: 2, unidad: 'u',
+  }), '1 bandeja (30 u)')
+  assert.equal(textoCantidadCompra({
+    nombre: 'Palta', cantidad_sugerida: 200, unidad: 'g', rubro_compra: 'frescos_vega',
+  }), '1 kg')
+  assert.equal(textoCantidadCompra({
+    nombre: 'Burma', cantidad_sugerida: 2, unidad: 'u', cantidad_compra_texto: '2 u',
+  }), '2 u')
+  assert.match(presentacionCompraLocal({ nombre: 'Zatar', cantidad_sugerida: 2, unidad: 'g' }), /500 g/)
   assert.match(textoDesbloqueaProductos([{ producto: 'Latte avena' }]), /Desbloquea: Latte avena/)
   assert.match(resumenPanelAbastecimiento({
     resumen: { insumos_a_comprar: 2, productos_en_alerta: 1, con_proveedor: 1, sin_proveedor: 1 },
@@ -414,15 +431,66 @@ test('helpers stock/receta y mejor proveedor', () => {
   }), /parcial/)
   assert.match(resumenPanelAbastecimiento({ resumen: { insumos_a_comprar: 0, productos_en_alerta: 0 } }), /nada urgente/)
   const wa = textoListaCompraWhatsApp({
-    items: [{
-      nombre: 'Leche avena', cantidad_sugerida: 10, unidad: 'u', estado_stock: 'agotado',
-      mejor_proveedor: { proveedor: 'Lácteos Sur' },
-    }],
+    items: [
+      {
+        nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml', estado_stock: 'sin_conteo',
+        rubro_compra: 'supermercado',
+      },
+      {
+        nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', estado_stock: 'sin_conteo',
+        rubro_compra: 'especialidad_arabe',
+      },
+      {
+        nombre: 'Huevo', cantidad_sugerida: 2, unidad: 'u', estado_stock: 'sin_conteo',
+        rubro_compra: 'supermercado',
+      },
+    ],
+    ruta_compra: {
+      paradas: [
+        {
+          parada_id: 'super',
+          nombre: 'Santa Isabel',
+          etiqueta_rubro: 'Supermercado',
+          rubro: 'supermercado',
+          es_tienda_verificada: true,
+          items: [
+            { nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml' },
+            { nombre: 'Huevo', cantidad_sugerida: 2, unidad: 'u' },
+          ],
+        },
+        {
+          parada_id: 'arabe',
+          nombre: 'Proveedor Especialidad Árabe',
+          etiqueta_rubro: 'Especialidad árabe',
+          rubro: 'especialidad_arabe',
+          es_proveedor_registrado: false,
+          items: [
+            { nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', rubro_compra: 'especialidad_arabe' },
+          ],
+        },
+      ],
+    },
     costo_total_estimado_clp: 5000,
+    costo_parcial: true,
   })
   assert.match(wa, /Cafetería Fadwa/)
-  assert.match(wa, /Leche avena/)
-  assert.match(wa, /Lácteos Sur/)
+  assert.match(wa, /Arturo Prat 430/)
+  assert.match(wa, /\*1\. Supermercado/)
+  assert.match(wa, /• Aceite de oliva — 1 botella \(1 L\)/)
+  assert.match(wa, /• Huevo — 1 bandeja \(30 u\)/)
+  assert.match(wa, /Especialidad Árabe/)
+  assert.match(wa, /• Tahini — 1 frasco \(500 g\)/)
+  assert.match(wa, /Sin proveedor registrado/)
+  // Una vez por grupo sin proveedor — nunca por cada ítem (había 31 repeticiones).
+  const nSinProv = (wa.match(/Sin proveedor registrado/g) || []).length
+  assert.ok(nSinProv <= 2, `demasiadas menciones de sin proveedor: ${nSinProv}`)
+  assert.ok(nSinProv < 3, 'no debe repetirse por ítem')
+  assert.doesNotMatch(wa, /pedir 2 g/)
+  assert.doesNotMatch(wa, /pedir 10 ml/)
+  assert.doesNotMatch(wa, /^\d+\. Tahini — pedir/m)
+  assert.match(tituloGrupoListaCompra({
+    etiqueta_rubro: 'Especialidad árabe', nombre: 'Proveedor Especialidad Árabe',
+  }, 1), /Especialidad Árabe/)
   const chips = chipsDondeComprar({
     nivel2_canales_externos: [
       { fuente: 'busqueda_comercial', nombre: 'Jumbo', enlace: 'https://jumbo.cl/x' },

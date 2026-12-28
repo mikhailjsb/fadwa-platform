@@ -874,6 +874,7 @@ class InteligenciaAbastecimiento(Nucleo):
         from .rutas_compra import (
             asignar_parada_item, clasificar_rubro_compra, construir_ruta_compra, ETIQUETA_RUBRO,
         )
+        from .presentacion_compra import enriquecer_item_compra
 
         items = []
         costo_total_mejor = Decimal(0)
@@ -987,6 +988,7 @@ class InteligenciaAbastecimiento(Nucleo):
                 "donde_comprar": donde,
             }
             item["parada"] = asignar_parada_item(item)
+            item = enriquecer_item_compra(item)
             items.append(item)
 
         items.sort(key=lambda x: (

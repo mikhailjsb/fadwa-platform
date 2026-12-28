@@ -386,6 +386,8 @@ export const DEFAULTS_PLANTILLA = Object.freeze({
   escala_titulo: 'grande', // pequeno | normal | grande
   plantilla_id: 'original',
   estudio_modo: 'atril', // atril | triptico
+  /** a4_doble | carta_doble | a6_frente — PNG y @media print. */
+  formato_papel: 'a4_doble',
   triptico: { ...DEFAULTS_TRIPTICO },
 })
 
@@ -621,6 +623,7 @@ export function fusionarPlantilla(parcial) {
     'frente_bienvenida', 'frente_pie_url', 'reverso_titulo', 'reverso_subtitulo',
     'reverso_etiqueta', 'reverso_mensaje_especial', 'tema', 'plantilla_id',
     'ornamento', 'tamano_qr', 'escala_titulo', 'imagen_frente_modo', 'estudio_modo',
+    'formato_papel',
   ]) {
     if (clave in parcial) out[clave] = String(parcial[clave] ?? '').trim()
   }
@@ -647,6 +650,9 @@ export function fusionarPlantilla(parcial) {
   out.tamano_qr = out.tamano_qr === 'grande' ? 'grande' : 'normal'
   if (!['pequeno', 'normal', 'grande'].includes(out.escala_titulo)) out.escala_titulo = 'grande'
   out.estudio_modo = out.estudio_modo === 'triptico' ? 'triptico' : 'atril'
+  if (!['a4_doble', 'carta_doble', 'a6_frente'].includes(out.formato_papel)) {
+    out.formato_papel = 'a4_doble'
+  }
   out.triptico = fusionarTriptico(parcial.triptico)
   return out
 }

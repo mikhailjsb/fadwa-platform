@@ -389,7 +389,8 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
 .atril-arabesco {
   width: 100%;
   height: 7mm;
-  flex: 0 0 auto;
+  max-height: 7mm;
+  flex: 0 0 7mm;
   background-repeat: repeat-x;
   background-position: center;
   background-size: 28px 14px;
@@ -398,6 +399,9 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
   box-shadow: inset 0 2px 0 0 transparent, 0 0 0 0;
   position: relative;
   opacity: .95;
+  overflow: hidden;
+  /* Una sola fila de diamantes — nunca un muro de tiles. */
+  background-clip: padding-box;
 }
 .atril-arabesco::before,
 .atril-arabesco::after {
@@ -417,8 +421,10 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
 .atril-linea-oro { flex: 1; height: 1px; opacity: .85; }
 .atril-titulo {
   font-family: var(--serif), "Cormorant Garamond", Georgia, serif;
-  font-size: 2.05rem; font-weight: 700; margin: 1mm 0 1.5mm; line-height: 1.05;
+  font-size: 2.05rem; font-weight: 700; margin: 1mm 0 1.5mm; line-height: 1.15;
   letter-spacing: -0.01em;
+  white-space: nowrap; width: auto; height: auto; max-width: 100%;
+  overflow: visible;
 }
 .atril-titulo-claro { color: #f7f3e8 !important; }
 .atril-subtitulo {
@@ -480,19 +486,26 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
 }
 .atril-paso-t { font-size: .58rem; line-height: 1.2; color: inherit; max-width: 30mm; }
 .atril-pasos-claro .atril-paso-t { color: #f3efe4; }
-.atril-pie { margin-top: 1mm; }
 .atril-arabe {
   display: flex; align-items: center; justify-content: center; gap: 2mm;
   font-family: var(--naskh), "Noto Naskh Arabic", "Amiri", "Scheherazade New", "Traditional Arabic", serif;
   font-size: 1rem; margin: 0 0 1mm; font-weight: 600;
+  white-space: nowrap; width: auto; height: auto; line-height: 1.15;
+  flex-wrap: nowrap; max-width: 100%;
 }
 .atril-bienvenida {
   font-family: var(--serif), Georgia, serif;
   font-size: .95rem; font-weight: 700; margin: 0 0 .5mm; color: #2c2a26;
+  white-space: nowrap; width: auto; height: auto;
+}
+.atril-cara { gap: 2.5mm; }
+.atril-pie {
+  display: flex; flex-direction: column; align-items: center; gap: 2mm;
+  margin-top: auto; width: 100%;
 }
 .atril-url-pie { font-size: .58rem; margin: 0; color: #6a6458; }
 .atril-micro { font-size: .52rem; margin: .8mm 0 0; color: #7a7468; }
-.atril-estrellas { display: flex; gap: 1.5mm; margin: 1mm 0 2mm; }
+.atril-estrellas { display: flex; gap: 1.5mm; margin: 1mm 0 2mm; flex-shrink: 0; }
 .atril-ref-oculta { display: none; }
 .atril-esquina { position: absolute; pointer-events: none; z-index: 2; }
 .atril-esquina-tl { top: -1px; left: -1px; }
@@ -869,7 +882,34 @@ textarea.atril-bloque-editor { min-height: 3.2em; }
 @page doc-a4 { size: A4; margin: 12mm; }
 @page ticket-80 { size: 80mm auto; margin: 0; }
 @page qr-mesa { size: A4 landscape; margin: 10mm; }
+@page qr-mesa-carta { size: letter landscape; margin: 8mm; }
+@page qr-mesa-a6 { size: 105mm 148mm; margin: 4mm; }
 @page triptico-carta { size: letter landscape; margin: 0; }
+
+/* Lienzos de papel exactos (preview + PNG). */
+.atril-hoja.atril-papel-a4-doble {
+  width: 297mm; max-width: 297mm; min-height: 210mm;
+  justify-content: center; align-items: center;
+  padding: 6mm 8mm; box-sizing: border-box; gap: 0;
+  background: #fff;
+}
+.atril-hoja.atril-papel-carta-doble {
+  width: 279.4mm; max-width: 279.4mm; min-height: 215.9mm;
+  justify-content: center; align-items: center;
+  padding: 8mm 10mm; box-sizing: border-box; gap: 0;
+  background: #fff;
+}
+.atril-hoja.atril-papel-a6-frente {
+  width: 105mm; max-width: 105mm; min-height: 148mm;
+  justify-content: center; align-items: stretch;
+  padding: 0; box-sizing: border-box; background: #fff;
+}
+.atril-hoja.atril-papel-a6-frente .atril-cara {
+  width: 105mm; min-height: 148mm; height: 148mm;
+}
+.atril-hoja.atril-papel-carta-doble .atril-cara {
+  width: 105mm; min-height: 148mm; height: 148mm;
+}
 @media print {
   body { background: #fff; }
   .barra, .barra-v2, .lateral, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
@@ -904,11 +944,49 @@ textarea.atril-bloque-editor { min-height: 3.2em; }
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+  body.imprime-qr-mesa.imprime-qr-carta .zona-impresion-qr,
+  body.imprime-qr-mesa.imprime-qr-carta .zona-impresion-qr-lote {
+    page: qr-mesa-carta;
+  }
+  body.imprime-qr-mesa.imprime-qr-a6 .zona-impresion-qr,
+  body.imprime-qr-mesa.imprime-qr-a6 .zona-impresion-qr-lote {
+    page: qr-mesa-a6;
+  }
   body.imprime-qr-mesa .atril-hoja {
     break-inside: avoid;
     page-break-inside: avoid;
     transform: none;
     max-width: none;
+  }
+  body.imprime-qr-mesa .atril-titulo,
+  body.imprime-qr-mesa .atril-arabe {
+    white-space: nowrap !important;
+    line-height: 1.15 !important;
+    width: auto !important;
+    height: auto !important;
+  }
+  body.imprime-qr-mesa .atril-arabesco,
+  body.imprime-triptico-carta .atril-arabesco {
+    height: 7mm !important;
+    max-height: 7mm !important;
+    flex: 0 0 7mm !important;
+    background-repeat: repeat-x !important;
+    background-size: 28px 14px !important;
+    overflow: hidden !important;
+  }
+  body.imprime-triptico-carta .triptico-titulo-serif,
+  body.imprime-triptico-carta .triptico-h3 {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  body.imprime-triptico-carta .triptico-qr {
+    width: 38mm !important;
+    height: 38mm !important;
+    max-width: 38mm !important;
+    max-height: 38mm !important;
   }
   body.imprime-qr-mesa .atril-cara,
   body.imprime-qr-mesa .atril-qr-caja,
@@ -2790,6 +2868,10 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
   min-height: 34px;
 }
 .lista-compra-imprimible { display: none; }
+.lista-compra-grupo { margin: 0 0 1rem; }
+.lista-compra-grupo h3 { margin: 0 0 .35rem; font-size: 1rem; color: var(--brown, #3a3228); }
+.lista-compra-grupo ul { margin: 0; padding-left: 1.1rem; }
+.lista-compra-sin-prov { margin: 0 0 .4rem; font-style: italic; color: var(--muted, #6a6458); }
 .lista-compra-membrete {
   display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;
   border-bottom: 2px solid #c9a227; padding-bottom: .75rem;
