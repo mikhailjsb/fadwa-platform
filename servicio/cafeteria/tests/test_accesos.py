@@ -156,7 +156,7 @@ def test_importar_carta_desde_el_mantenedor_carga_la_carta_operativa_sin_publica
     assert len(cats) >= 6
     # idempotente: repetir no duplica ni cambia nada
     otra = gerente.post("/cafeteria/sucursales/A/carta/importar").json()
-    assert otra["creados"] == {"categorias": 0, "productos": 0, "variantes": 0} and otra["sin_cambio"]["productos"] == inf["items_activos"]
+    assert otra["creados"] == {"categorias": 0, "productos": 0, "variantes": 0} and otra["sin_cambio"]["productos"] == inf["creados"]["productos"]
     assert len(cajera.get("/cafeteria/sucursales/A/carta").json()) == len(carta)
 
 
