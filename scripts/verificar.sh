@@ -9,7 +9,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 MODO=rapido; [[ "${1:-}" == "--completo" ]] && MODO=completo
-if [[ "${1:-}" == "--e2e" || "${1:-}" == "--e2e-completo" ]]; then exec "$(dirname "$0")/e2e_local.sh" $([[ "${1:-}" == "--e2e-completo" ]] && echo --recorrido); fi
+if [[ "${1:-}" == "--e2e" || "${1:-}" == "--e2e-completo" ]]; then exec "$(dirname "$0")/e2e_local.sh" $([[ "${1:-}" == "--e2e-completo" ]] && echo "--acciones --recorrido"); fi
 FALLOS=()
 paso() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 falla() { FALLOS+=("$1"); printf '\033[31mFALLÓ: %s\033[0m\n' "$1"; }

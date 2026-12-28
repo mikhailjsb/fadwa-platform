@@ -99,8 +99,8 @@ def main() -> int:
         lote.get_by_role("button", name="Descongelar").click()
         expect(bo.locator(".aviso").first).to_contain_text("Descongelación registrada")
         comprobar(True, "descongelar 2 porciones queda registrado (modo simulado)")
-        lote = bo.locator("tbody tr").first
-        expect(lote).to_contain_text("vigente")
+        lote = bo.locator("tbody tr", has_text="vigente").first   # no «la primera fila»: el orden de los lotes del día no está garantizado
+        expect(lote).to_contain_text("2 porc.")   # la lista de porciones llega después de «descongelado vigente»: se espera a que aparezca
         comprobar("2 porc." in lote.inner_text() and "vigente" in lote.inner_text(), f"y el lote muestra la porción vigente con su vencimiento: {chr(32).join(lote.inner_text().split())[:140]}")
         lote.get_by_role("button", name="Usada").click()
         expect(bo.locator(".aviso").first).to_contain_text("Porción marcada como usada")

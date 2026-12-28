@@ -86,7 +86,12 @@ def main() -> int:
         comprobar("Recepción registrada" in b.aviso(bo), "la recepción se registra")
         pestana(bo, "Qué tengo")
         bo.get_by_test_id("buscar-insumo").fill(leche)
-        fila = bo.locator("section", has=bo.get_by_role("heading", name="Todo el inventario")).locator("tr", has_text=leche).first.inner_text()
+        fila_loc = bo.locator("section", has=bo.get_by_role("heading", name="Todo el inventario")).locator("tr", has_text=leche).first
+        try:
+            expect(fila_loc).to_contain_text("2.500", timeout=8000)   # el inventario se repinta tras el ajuste: se espera, no se lee de inmediato
+        except AssertionError:
+            pass
+        fila = fila_loc.inner_text()
         comprobar("3.000" in fila, f"el stock subió a 3.000 ml: {fila.splitlines()[0]} … {fila.splitlines()[-1] if len(fila.splitlines()) > 1 else ''}")
 
         print("\n== 5. Administración registra la factura", flush=True)
