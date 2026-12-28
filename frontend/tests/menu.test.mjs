@@ -60,3 +60,9 @@ test('en operación en vivo no hay migas (pantalla limpia) y /bodega?grupo= se u
 test('sin rol no hay menú', () => {
   assert.deepEqual(menuPara([]), [])
 })
+
+test('Merma y bajas tiene su acceso directo y se ubica antes que Existencias', () => {
+  const m = menuPara(['gerencia'])
+  assert.equal(ubicacion(m, '/bodega', '?grupo=stock&pestana=reportes').hijo.id, 'bodega-merma')
+  assert.equal(ubicacion(m, '/bodega', '?grupo=stock').hijo.id, 'bodega-stock')
+})

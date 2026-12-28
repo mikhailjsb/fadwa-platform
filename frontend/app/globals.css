@@ -2748,3 +2748,13 @@ body.lateral-colapsado .lateral-modo + .lateral-modo { border-top: 1px solid var
 @media print { body.shell-v2, body.shell-v2.lateral-colapsado { padding-left: 0 !important; } }
 .campos.campos-en-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; }
 .campos.campos-en-fila > label { min-width: 0; }
+
+/* Comanda en papel 80 mm: solo el ticket marcado, letra grande, sin botones. */
+@media print {
+  body.imprime-comanda * { visibility: hidden; }
+  body.imprime-comanda .ticket.imprimiendo, body.imprime-comanda .ticket.imprimiendo * { visibility: visible; }
+  body.imprime-comanda .ticket.imprimiendo { position: absolute; left: 0; top: 0; width: 80mm; padding: 2mm; border: none; box-shadow: none; background: #fff; color: #000; font-size: 13pt; page: ticket-80; }
+  body.imprime-comanda .ticket.imprimiendo button { display: none; }
+  body.imprime-comanda .ticket.imprimiendo h3 { font-size: 16pt; margin: 0 0 2mm; }
+  body.imprime-comanda .ticket.imprimiendo li { padding: 1mm 0; border-bottom: 1px dashed #000; }
+}

@@ -25,6 +25,7 @@ export const MODOS = [
         id: 'bodega', nombre: 'Bodega y compras', ruta: '/bodega', icono: '▤', roles: R_BODEGA,
         hijos: [
           { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock', roles: R_BODEGA },
+          { id: 'bodega-merma', nombre: 'Merma y bajas', ruta: '/bodega', query: 'grupo=stock&pestana=reportes', roles: R_BODEGA },
           { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras', roles: R_BODEGA },
           { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion', roles: R_BODEGA },
           { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario', roles: R_BODEGA },

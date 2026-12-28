@@ -1,11 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, ResumenEstaciones, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, nombreEstacion, nombreEstado } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
-import { ESTACIONES, leerParametros } from '../../lib/cocina.js'
+import { ESTACIONES, claveComanda, leerParametros, porImprimir } from '../../lib/cocina.js'
 
 const CADA_MS = 5000
 const DEMORA_MIN = 15
@@ -20,11 +20,17 @@ export default function Cocina() {
   const [ahora, setAhora] = useState(Date.now())
   const [cargado, setCargado] = useState(false)
   const [pantalla, setPantalla] = useState(false) // monitor fijo: letra grande, sin menú (/cocina?estacion=barra&pantalla=1)
+  // Comanda en papel (respaldo si cae la pantalla): botón en cada ticket y, con ?autoimprimir=1, impresión automática de lo que llega.
+  const [auto, setAuto] = useState(false)
+  const [imprimiendo, setImprimiendo] = useState(null)
+  const vistas = useRef(null)          // null hasta la primera carga: lo que ya estaba al abrir no se reimprime
+  const cola = useRef([])
 
   useEffect(() => {
     const p = leerParametros(window.location.search)
     if (p.estacion) setEstacion(p.estacion)
     setPantalla(p.pantalla)
+    setAuto(p.autoimprimir)
   }, [])
   // Un monitor fijo no debe apagarse solo mientras hay pedidos por salir.
   useEffect(() => {
@@ -52,6 +58,27 @@ export default function Cocina() {
     }
     setAhora(Date.now())
   }, [sucursal, estacion])
+
+  useEffect(() => { vistas.current = null; cola.current = [] }, [sucursal, estacion])
+  useEffect(() => {
+    if (!cargado) return
+    if (vistas.current === null) { vistas.current = new Set(comandas.map(claveComanda)); return }
+    const nuevas = porImprimir(comandas, vistas.current)
+    nuevas.forEach((c) => vistas.current.add(claveComanda(c)))
+    if (auto && nuevas.length) { cola.current.push(...nuevas.map(claveComanda)); if (!imprimiendo) setImprimiendo(cola.current.shift()) }
+  }, [comandas, cargado, auto, imprimiendo])
+  useEffect(() => {
+    if (!imprimiendo) return undefined
+    const terminar = () => {
+      document.body.classList.remove('imprime-comanda')
+      window.removeEventListener('afterprint', terminar)
+      setImprimiendo(cola.current.shift() || null)
+    }
+    window.addEventListener('afterprint', terminar)
+    document.body.classList.add('imprime-comanda')
+    const t = setTimeout(() => window.print(), 60)       // espera a que el ticket marque `imprimiendo`
+    return () => { clearTimeout(t); window.removeEventListener('afterprint', terminar); document.body.classList.remove('imprime-comanda') }
+  }, [imprimiendo])
 
   useEffect(() => {
     cargar()
@@ -112,10 +139,11 @@ export default function Cocina() {
           {comandas.map((c) => {
             const min = minutosDesde(c.enviada_en, ahora)
             return (
-              <article key={c.comanda_id} className={`ticket ${min !== null && min >= DEMORA_MIN ? 'demorado' : ''}`}>
+              <article key={c.comanda_id} className={`ticket ${min !== null && min >= DEMORA_MIN ? 'demorado' : ''}${imprimiendo === claveComanda(c) ? ' imprimiendo' : ''}`}>
                 <div className="fila" style={{ justifyContent: 'space-between' }}>
                   <h3>{c.mesa_id ? (c.mesa || `Mesa ${c.mesa_id}`) : c.responsable || 'Para llevar'}</h3>
                   <span className="chico">{min === null ? '' : `${min} min`}{c.revision > 1 ? ` · cambio ${c.revision}` : ''}</span>
+                  <button type="button" className="no-imprimir" onClick={() => setImprimiendo(claveComanda(c))} aria-label="Imprimir comanda" title="Imprimir comanda">🖨</button>
                 </div>
                 <ul className="lista">
                   {c.unidades.map((u) => (
