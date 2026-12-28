@@ -15,7 +15,7 @@ from servicio.cafeteria.valoracion_competencia import ValoracionCompetencia, nom
 def test_parsear_lugar_solo_agregados():
     p = parsear_lugar({"id": "ChIJx", "displayName": {"text": "Casa Chocolate"}, "rating": 4.63, "userRatingCount": 312,
                        "reviews": [{"text": "no se guarda", "authorAttribution": {"displayName": "Persona"}}]})
-    assert p == {"place_id": "ChIJx", "nombre": "Casa Chocolate", "puntaje": Decimal("4.6"), "total_resenas": 312}
+    assert p == {"place_id": "ChIJx", "nombre": "Casa Chocolate", "puntaje": Decimal("4.6"), "total_resenas": 312, "sitio_web": None}
     assert parsear_lugar({"id": "a", "rating": 9})["puntaje"] is None      # fuera de rango: nunca se inventa
     assert parsear_lugar({"rating": 4.5}) is None and parsear_lugar("x") is None
 
@@ -82,3 +82,26 @@ def test_tope_diario_no_consulta(c, sucursal, monkeypatch):  # noqa: F811
     llamadas: list = []
     r = vc.sincronizar(admin, EMP, fetcher=_fetcher(lambda *a: (200, {}), llamadas))
     assert llamadas == [] and r["omitidos_por_tope"] >= 1
+
+
+@pytest.mark.postgres
+@pytest.mark.skipif(not URL_SERVIDOR, reason="define DATABASE_URL_TEST (servidor PostgreSQL)")
+def test_places_trae_el_sitio_web_y_registra_la_fuente_pendiente(c, sucursal, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "x")
+    monkeypatch.setenv("VALORACION_MAX_CONSULTAS_DIA", "1000")
+    mi, vc, admin = InteligenciaMercado(c), ValoracionCompetencia(c), actor(c, "u-admin")
+    nombre = f"Café Sitio {uuid.uuid4().hex[:6]}"
+    cid = mi.registrar_competidor(admin, EMP, nombre, "cafeteria", "Chillán", clave=k())["competidor_id"]
+    sitio = f"https://{uuid.uuid4().hex[:8]}.example/carta"
+
+    def resp(metodo, u, cuerpo):
+        lugar = {"id": "PID9", "displayName": {"text": nombre}, "rating": 4.2, "userRatingCount": 50, "websiteUri": sitio}
+        return 200, ({"places": [lugar]} if metodo == "POST" else lugar)
+    r = vc.sincronizar(admin, EMP, fetcher=_fetcher(resp, []))
+    assert r.get("sitios_nuevos", 0) >= 1
+    fila = c.execute("SELECT f.estado, f.metodo, f.registrado_por FROM mi_fuentes f WHERE f.empresa_id = %s AND f.competidor_id = %s", (EMP, cid)).fetchone()
+    assert fila[0] == "pendiente" and fila[1] == "web_publica"                  # nunca nace aprobada
+    assert c.execute("SELECT url_publica FROM mi_competidores WHERE empresa_id = %s AND id = %s", (EMP, cid)).fetchone()[0] == sitio
+    assert vc.sincronizar(admin, EMP, fetcher=_fetcher(resp, [])).get("sitios_nuevos", 0) == 0   # idempotente
+    # redes sociales y agregadores no se registran como sitio propio
+    assert vc._registrar_sitio(admin, EMP, cid, "https://www.instagram.com/x") == 0

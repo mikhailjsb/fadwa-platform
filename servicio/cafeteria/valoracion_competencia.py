@@ -59,7 +59,9 @@ def parsear_lugar(payload: Any) -> dict | None:
         puntaje = Decimal(str(round(float(rating), 1)))
     total = payload.get("userRatingCount")
     total = total if isinstance(total, int) and not isinstance(total, bool) and total >= 0 else 0
-    return {"place_id": pid, "nombre": nombre, "puntaje": puntaje, "total_resenas": total}
+    web = str(payload.get("websiteUri") or "").strip()
+    return {"place_id": pid, "nombre": nombre, "puntaje": puntaje, "total_resenas": total,
+            "sitio_web": web[:300] if web.lower().startswith("https://") else None}
 
 
 def _fetch_places(metodo: str, url: str, cabeceras: dict[str, str], cuerpo: dict | None) -> tuple[int, Any]:
@@ -93,6 +95,28 @@ class ValoracionCompetencia(Nucleo):
             "SET puntaje = EXCLUDED.puntaje, total_resenas = EXCLUDED.total_resenas, place_id = EXCLUDED.place_id, capturado_en = clock_timestamp()",
             (empresa_id, _id("VAL"), competidor_id, lugar["place_id"], lugar["puntaje"], lugar["total_resenas"], hoy))
 
+    def _registrar_sitio(self, actor: Actor, empresa_id: str, competidor_id: str, sitio: str) -> int:
+        """Places publica el sitio web del negocio: si el competidor no tenía uno, se guarda y se registra su carta como fuente
+        PENDIENTE de aprobación humana (cierra la brecha del descubrimiento abierto, que casi no trae sitios, #253/#264)."""
+        from datetime import date as _d
+        from .descubrimiento_mercado import CUOTA_CARTA, es_sitio_propio
+        from .inteligencia_mercado import InteligenciaMercado
+        if not es_sitio_propio(sitio):
+            return 0
+        (url_actual,) = self.c.execute("SELECT url_publica FROM mi_competidores WHERE empresa_id = %s AND id = %s", (empresa_id, competidor_id)).fetchone()
+        if url_actual:
+            return 0
+        self.c.execute("UPDATE mi_competidores SET url_publica = %s WHERE empresa_id = %s AND id = %s", (sitio, empresa_id, competidor_id))
+        try:
+            InteligenciaMercado(self.c).registrar_fuente(
+                actor, empresa_id, competidor_id, sitio, "web_publica", "Inteligencia de negocio",
+                "Sitio comercial público (dato de Google Places); robots.txt respetado; aprobación humana pendiente",
+                uso_comercial=True, vigencia_hasta=_d.today() + timedelta(days=365), cuota_diaria_items=CUOTA_CARTA,
+                clave=f"places-{competidor_id}")
+            return 1
+        except TransicionInvalida:
+            return 0
+
     def sincronizar(self, actor: Actor, empresa_id: str, *, fetcher: Fetcher | None = None, hoy: date | None = None,
                     place_id_propio: str | None = None) -> dict:
         """Consulta puntaje y total de reseñas de cada competidor activo (y del local propio si hay place_id)."""
@@ -118,9 +142,9 @@ class ValoracionCompetencia(Nucleo):
                 continue
             res["consultados"] += 1
             if pid:
-                estado, payload = llamar("GET", URL_DETALLE + pid, {**base, "X-Goog-FieldMask": "id,displayName,rating,userRatingCount"}, None)
+                estado, payload = llamar("GET", URL_DETALLE + pid, {**base, "X-Goog-FieldMask": "id,displayName,rating,userRatingCount,websiteUri"}, None)
             else:
-                estado, payload = llamar("POST", URL_BUSQUEDA, {**base, "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount"},
+                estado, payload = llamar("POST", URL_BUSQUEDA, {**base, "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri"},
                                          {"textQuery": f"{nombre} {zona}, Chile".strip(), "languageCode": "es", "regionCode": "CL", "maxResultCount": 3})
                 lugares = (payload or {}).get("places") if isinstance(payload, dict) else None
                 payload = next((p for p in (lugares or []) if nombres_coinciden(nombre, ((p.get("displayName") or {}).get("text") or ""))), None)
@@ -141,6 +165,8 @@ class ValoracionCompetencia(Nucleo):
                                (lugar["place_id"], lugar["nombre"][:160], empresa_id, cid))
             self._guardar(empresa_id, cid, lugar, hoy)
             res["guardados"] += 1
+            if cid is not None and lugar.get("sitio_web"):
+                res["sitios_nuevos"] = res.get("sitios_nuevos", 0) + self._registrar_sitio(actor, empresa_id, cid, lugar["sitio_web"])
         dias = int(os.environ.get("VALORACION_RETENCION_DIAS", RETENCION_DIAS))
         res["purgados"] = self.c.execute("DELETE FROM mi_valoraciones WHERE empresa_id = %s AND dia < %s", (empresa_id, hoy - timedelta(days=dias))).rowcount
         return res
