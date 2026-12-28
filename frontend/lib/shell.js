@@ -26,7 +26,7 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
 
   useEffect(() => {
     const guardado = window.localStorage.getItem(CLAVE)
-    setColapsado(guardado === null ? enVivo : guardado === '1')
+    setColapsado(guardado === null ? (enVivo || window.matchMedia('(max-width: 1100px)').matches) : guardado === '1')
   }, [enVivo])
   useEffect(() => {
     document.body.classList.add('shell-v2')

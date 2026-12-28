@@ -156,8 +156,9 @@ export default function Ingreso() {
       ) : (
         <form onSubmit={entrar} style={{ display: 'grid', gap: '.8rem' }}>
           <label>Usuario<input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" required /></label>
-          <label>Clave
-            <span className="clave-con-ojo">
+          {/* El botón queda fuera de la etiqueta: si no, el campo se llama «Clave Mostrar clave» para un lector de pantalla y para las pruebas. */}
+          <div className="campo-clave">
+            <label>Clave
               <input
                 type={verClave ? 'text' : 'password'}
                 value={clave}
@@ -165,11 +166,11 @@ export default function Ingreso() {
                 autoComplete="current-password"
                 required
               />
-              <button type="button" className="ojo" onClick={() => setVerClave((v) => !v)} aria-label={verClave ? 'Ocultar clave' : 'Mostrar clave'} data-testid="toggle-clave">
-                {verClave ? 'Ocultar' : 'Ver'}
-              </button>
-            </span>
-          </label>
+            </label>
+            <button type="button" className="ojo" onClick={() => setVerClave((v) => !v)} aria-label={verClave ? 'Ocultar clave' : 'Mostrar clave'} data-testid="toggle-clave">
+              {verClave ? 'Ocultar' : 'Ver'}
+            </button>
+          </div>
           <button className="primario" disabled={ocupado || !lista}>{ocupado ? 'Ingresando…' : 'Ingresar'}</button>
         </form>
       )}

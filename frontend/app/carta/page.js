@@ -331,7 +331,7 @@ export default function Carta() {
                                   <input value={precios[p.producto_id] ?? ''} inputMode="numeric" placeholder="$" style={{ width: '7rem' }}
                                     aria-label={`Nuevo precio de ${p.nombre}`}
                                     onChange={(e) => setPrecios((x) => ({ ...x, [p.producto_id]: e.target.value }))} />
-                                  <button type="button" disabled={ocupado || precioDeTexto(precios[p.producto_id]) === null} onClick={() => guardarPrecio(p)}>Guardar</button>
+                                  <button type="button" disabled={ocupado || precioDeTexto(precios[p.producto_id]) === null} title={precioDeTexto(precios[p.producto_id]) === null ? 'Escribe el nuevo precio para guardarlo' : undefined} onClick={() => guardarPrecio(p)}>Guardar</button>
                                 </div>
                                 {problemaPrecio(precios[p.producto_id]) && <div className="chico alerta">{problemaPrecio(precios[p.producto_id])}</div>}
                               </td>

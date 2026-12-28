@@ -169,7 +169,7 @@ export default function Cuenta() {
                 <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" />
               </label>
               <div className="fila" style={{ flexWrap: 'wrap' }}>
-                <button type="button" onClick={regenerar} disabled={ocupado || !clave}>Regenerar códigos</button>
+                <button type="button" onClick={regenerar} disabled={ocupado || !clave} title={!clave ? 'Escribe tu clave actual para regenerar' : undefined}>Regenerar códigos</button>
                 {obligatorio ? (
                   <button type="button" onClick={iniciar} disabled={ocupado}>Rotar dispositivo</button>
                 ) : (

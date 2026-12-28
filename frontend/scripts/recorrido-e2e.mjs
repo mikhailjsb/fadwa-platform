@@ -11,6 +11,7 @@ import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { hrefDe, menuPara } from '../lib/menu.js'
 
 const BASE = process.env.BASE || 'http://127.0.0.1:3002'
 const CLAVE = process.env.DEMO_CLAVE || 'demo-local-fadwa-sintetica'
@@ -54,12 +55,10 @@ for (const usuario of USUARIOS) {
   await ingresar(p, usuario)
   console.log(`\n== ${usuario}: aterrizó en ${new URL(p.url()).pathname}`)
   if (new URL(p.url()).pathname === '/') { reg('login', 'no salió del ingreso'); await ctx.close(); continue }
-  // rutas del menú (todas, con hijos desplegados)
-  await p.waitForSelector('.lateral', { timeout: 8000 }).catch(() => {})
-  if (await p.locator('body.lateral-colapsado').count()) { await p.locator('.lateral-colapsar').click({ force: true }).catch(() => {}); await p.waitForTimeout(300) }   // colapsado en las pantallas de operación: se abre para ver todos los accesos
-  for (const b of await p.locator('.lateral-chev-boton').all()) if ((await b.getAttribute('aria-expanded')) === 'false') await b.click({ force: true }).catch(() => {})
-  const lab = p.locator('.lateral-modo-titulo.plegable'); if (await lab.count() && (await lab.getAttribute('aria-expanded')) === 'false') await lab.click({ force: true }).catch(() => {})
-  const rutas = [...new Set(await p.locator('.lateral a[href]').evaluateAll((as) => as.map((a) => a.getAttribute('href')).filter((h) => h && h.startsWith('/') && h !== '/')))]
+  // rutas del menú: se calculan con la misma definición que usa el sidebar (todos los grupos, hijos y el Laboratorio) para los roles reales del usuario
+  const yo = await p.evaluate(() => fetch('/api/cafeteria/yo', { credentials: 'include' }).then((r) => r.json()))
+  const menu = menuPara(yo.roles || [], { adminPlataforma: !!yo.admin_plataforma })
+  const rutas = [...new Set(menu.flatMap((m) => m.items.flatMap((i) => (i.hijos || [i]).map(hrefDe))))]
   console.log(`   ${rutas.length} rutas en el menú`)
   for (const ruta of rutas) {
     donde = ruta

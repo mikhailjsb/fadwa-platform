@@ -207,9 +207,9 @@ body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barr
   display: grid; place-items: center; background: var(--teal-light); color: var(--teal);
   font-size: 1.5rem; font-weight: 700;
 }
-.ingreso .clave-con-ojo { position: relative; display: grid; }
-.ingreso .clave-con-ojo input { padding-right: 2.8rem; }
-.ingreso .clave-con-ojo .ojo {
+.ingreso .campo-clave { position: relative; display: grid; }
+.ingreso .campo-clave input { padding-right: 3.4rem; }
+.ingreso .campo-clave .ojo {
   position: absolute; right: .35rem; bottom: .35rem; min-height: 38px; padding: .25rem .55rem;
   border: 0; background: transparent; color: var(--muted);
 }
@@ -2763,7 +2763,7 @@ body.imprime-lista-compra .ci-tabs { display: none !important; }
 .seg-bloqueo-manual { display: grid; gap: .45rem; margin-bottom: .75rem; }
 
 /* ===== Shell v2: sidebar colapsable + barra superior delgada (lib/shell.js, lib/menu.js) ===== */
-:root { --lateral-w: 256px; --lateral-w-min: 60px; --cabecera-h: 52px; }
+:root { --lateral-w: 256px; --lateral-w-min: 64px; --cabecera-h: 52px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 body.shell-v2 { padding-left: var(--lateral-w); }
 body.shell-v2.lateral-colapsado { padding-left: var(--lateral-w-min); }
@@ -2858,3 +2858,31 @@ body.shell-v2 .titulo-pantalla { position: absolute; width: 1px; height: 1px; ma
 .cuenta-ancha .logo-ingreso { display: none; }
 .cuenta-ancha h1 { margin: 0 0 .25rem; }
 .cuenta-ancha .cuenta-col > * { margin-top: 0; margin-bottom: 0; }
+
+/* ===== Revisión UX/UI (auditoría en escritorio, tablet y celular) ===== */
+/* Contraste mínimo 4,5:1 en los textos pequeños de estado. */
+.badge-2fa.activo { background: var(--teal-light); color: #1f5f60; }
+.ci-badge.amarillo, .ci-b-flat, .ci-trend.neutro, .ci-pulse-neu { color: #7a5c10; }
+/* Pantallas táctiles (tablet de caja): objetivos de al menos 44 px. */
+@media (pointer: coarse), (max-width: 1100px) {
+  .lateral-item { min-height: 44px; }
+  .lateral-hijo { min-height: 40px; display: flex; align-items: center; }
+  .lateral-chev-boton { width: 40px; min-height: 44px; }
+  .lateral-modo-titulo.plegable { min-height: 36px; align-items: center; }
+  .contadores .contador, a.contador { min-height: 40px; display: inline-flex; align-items: center; }
+  .barra-v2 a.enlace.chico { min-height: 44px; display: inline-flex; align-items: center; }
+  .barra-v2 button, .pestanas button, .ci-tabs button { min-height: 44px; }
+}
+/* Tablet: el menú arranca como riel de iconos (la preferencia guardada manda) y la barra de /carta se parte en dos líneas en vez de cortar textos. */
+@media (max-width: 1200px) { .carta-toolbar { flex-wrap: wrap; } .carta-acciones { margin-left: 0; } }
+/* Celular: la barra superior no puede empujar «Salir» fuera de la pantalla. */
+@media (max-width: 600px) {
+  .barra-v2 { flex-wrap: wrap; gap: .35rem .5rem; padding-inline: .75rem; }
+  .barra-v2 .contadores { order: 9; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: .15rem; }
+  .barra-v2 .contadores .contador { flex: none; }
+  .barra-v2 a.enlace.chico { max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .barra-v2 .barra-v2-titulo { font-size: 1rem; }
+  .barra-v2 select { max-width: 8rem; }
+}
+/* «Más ···» de la caja va a la derecha aunque el título quede oculto. */
+.menu-mas-wrap { margin-left: auto; }
