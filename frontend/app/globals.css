@@ -237,12 +237,7 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
-.atril-hoja-preview {
-  transform-origin: top center;
-  transform: scale(0.72);
-  max-width: none;
-  width: max-content;
-}
+/* Escala del preview se define en el bloque del estudio (.atril-hoja-preview abajo). */
 .atril-hoja.atril-solo-frente,
 .atril-hoja.atril-solo-reverso { justify-content: center; }
 .atril-guia-corte {
@@ -296,7 +291,8 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .atril-linea-oro { flex: 1; height: 1px; opacity: .85; }
 .atril-titulo {
   font-family: var(--serif), "Cormorant Garamond", Georgia, serif;
-  font-size: 1.85rem; font-weight: 700; margin: 1mm 0 1.5mm; line-height: 1.05;
+  font-size: 2.05rem; font-weight: 700; margin: 1mm 0 1.5mm; line-height: 1.05;
+  letter-spacing: -0.01em;
 }
 .atril-titulo-claro { color: #f7f3e8 !important; }
 .atril-subtitulo {
@@ -378,13 +374,164 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .atril-esquina-bl { bottom: -1px; left: -1px; transform: scaleY(-1); }
 .atril-esquina-br { bottom: -1px; right: -1px; transform: scale(-1); }
 
-/* Editor canvas 2 columnas (compacto 1440×900, sin scroll infinito). */
+/* Estudio Canva del atril (compacto 1440×900, sin scroll infinito). */
 .atril-editor { margin-top: .75rem; }
 .atril-editor-cab { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; margin-bottom: .4rem; }
 .atril-editor-toggle {
   font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 1.05rem;
   border: none; background: transparent; padding: .2rem 0; min-height: 0; color: var(--teal);
 }
+.atril-toast-ok {
+  font-size: .78rem; font-weight: 600; color: #1f6b4a;
+  background: #e5f5ec; border: 1px solid #b7dfc8; border-radius: 999px;
+  padding: .15rem .65rem;
+}
+.atril-estudio-shell {
+  display: flex; flex-direction: column; gap: .45rem;
+  max-height: 640px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--paper); padding: .55rem .6rem .65rem;
+}
+.atril-action-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+  padding: .15rem .1rem .35rem; border-bottom: 1px solid var(--line);
+}
+.atril-action-izq, .atril-action-der { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.atril-action-der button { min-height: 34px; font-size: .8rem; padding: .25rem .65rem; }
+.atril-btn-imprimir { background: #1f6b4a !important; border-color: #1f6b4a !important; }
+.atril-pills { display: inline-flex; flex-wrap: wrap; gap: .2rem; background: #f3efe6; border-radius: 999px; padding: .15rem; }
+.atril-pills button {
+  min-height: 30px; border: none; background: transparent; border-radius: 999px;
+  padding: .2rem .65rem; font-size: .75rem; color: var(--muted);
+}
+.atril-pills button.activo { background: #fff; color: var(--brown); box-shadow: 0 1px 2px rgba(44,42,38,.1); font-weight: 600; }
+.atril-pills-compact { background: transparent; padding: 0; gap: .3rem; }
+.atril-pills-compact button {
+  border: 1px solid var(--line); background: #fff; border-radius: 8px; min-height: 32px;
+}
+.atril-pills-compact button.activo { border-color: var(--teal); color: var(--teal); background: var(--teal-light, #e4eeea); }
+
+.atril-estudio-cuerpo {
+  display: grid; grid-template-columns: 300px minmax(0, 1fr);
+  gap: .55rem; min-height: 0; flex: 1; overflow: hidden;
+}
+.atril-rail {
+  min-width: 0; display: flex; flex-direction: column; gap: .4rem;
+  max-height: 560px; overflow: hidden;
+}
+.atril-rail-tabs {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem;
+}
+.atril-rail-tabs button {
+  display: flex; flex-direction: column; align-items: center; gap: .1rem;
+  min-height: 48px; padding: .3rem .2rem; font-size: .68rem; line-height: 1.15;
+  border: 1px solid var(--line); background: #faf7f0; border-radius: 10px; color: var(--muted);
+}
+.atril-rail-tabs button.activo {
+  border-color: var(--teal); background: #fff; color: var(--brown); font-weight: 600;
+  box-shadow: 0 1px 3px rgba(48,127,128,.12);
+}
+.atril-rail-ico { font-size: .95rem; color: var(--teal); }
+.atril-rail-panel {
+  flex: 1; min-height: 0; overflow: auto; padding: .15rem .1rem .4rem;
+  display: flex; flex-direction: column; gap: .45rem;
+}
+.atril-hint { margin: 0; font-size: .74rem; color: var(--muted); }
+.atril-hint-pill {
+  margin: 0; font-size: .74rem; color: #1f5c5a;
+  background: #e7f2f0; border-radius: 999px; padding: .35rem .7rem;
+}
+.atril-seccion-lbl {
+  margin: .35rem 0 .25rem; font-size: .72rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+}
+.atril-plantillas-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: .35rem;
+}
+.atril-plantilla-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .15rem;
+  text-align: left; min-height: 0; padding: .45rem .5rem;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  font-size: .72rem; color: var(--muted);
+}
+.atril-plantilla-card strong { font-size: .78rem; color: var(--brown); font-weight: 600; }
+.atril-plantilla-card.activa { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.atril-swatches { display: flex; gap: .2rem; margin-bottom: .1rem; }
+.atril-swatches span { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.08); }
+.atril-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.atril-chip {
+  min-height: 30px; font-size: .72rem; padding: .2rem .55rem;
+  border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--brown);
+}
+.atril-chip.activo { border-color: var(--teal); background: var(--teal-light, #e4eeea); }
+.atril-colores { display: grid; gap: .3rem; }
+.atril-color-row {
+  display: grid; grid-template-columns: 1fr 36px 78px; align-items: center; gap: .35rem;
+  font-size: .74rem; color: var(--muted);
+}
+.atril-color-row input[type="color"] {
+  width: 36px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; cursor: pointer;
+}
+.atril-hex { font-size: .72rem !important; min-height: 28px !important; padding: .2rem .35rem !important; font-family: ui-monospace, monospace; }
+.atril-inspector textarea, .atril-campo input, .atril-rail-panel textarea {
+  width: 100%; font-size: .85rem; min-height: 36px; padding: .35rem .5rem;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff;
+}
+.atril-inspector textarea, .atril-rail-panel textarea { min-height: 64px; resize: vertical; }
+.atril-campo { display: grid; gap: .2rem; font-size: .78rem; color: var(--muted); margin-bottom: .45rem; }
+.atril-toggles { display: grid; gap: .35rem; margin-top: .5rem; }
+.atril-check { display: flex !important; align-items: center; gap: .45rem; font-size: .8rem; color: var(--brown); }
+.atril-check input { width: auto; min-height: 0; }
+.atril-dropzone {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .3rem;
+  padding: .55rem; border: 1px dashed var(--line); border-radius: 10px; background: #faf7f0;
+  margin-bottom: .35rem;
+}
+.atril-ornamentos { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .35rem; }
+.atril-ornamentos button {
+  min-height: 32px; font-size: .72rem; padding: .2rem .55rem; border-radius: 8px;
+  border: 1px solid var(--line); background: #fff;
+}
+.atril-ornamentos button.activo { border-color: var(--teal); background: var(--teal-light, #e4eeea); }
+.atril-slider { display: grid; gap: .15rem; font-size: .74rem; color: var(--muted); margin: .3rem 0; }
+.atril-link-test { font-size: .78rem; color: var(--teal); margin: -.2rem 0 .5rem; display: inline-block; }
+
+.atril-canvas-stage {
+  min-width: 0; overflow: hidden; display: flex; align-items: flex-start; justify-content: center;
+  padding: .55rem .4rem;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(48,127,128,.07), transparent 42%),
+    linear-gradient(180deg, #e9e4d9, #e2dbcd);
+  border-radius: 12px; border: 1px solid #d8d0c0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+  max-height: 560px;
+}
+.atril-hoja-preview {
+  transform-origin: top center;
+  transform: scale(0.68);
+  max-width: none;
+  width: max-content;
+  filter: drop-shadow(0 10px 24px rgba(44, 42, 38, .18));
+}
+.atril-fondo-arte {
+  position: absolute; inset: 0; background-size: cover; background-position: center;
+  pointer-events: none; z-index: 0;
+}
+.atril-cara { position: relative; }
+.atril-cara > *:not(.atril-fondo-arte) { position: relative; z-index: 1; }
+.atril-sello { width: 36px; height: 28px; object-fit: contain; display: block; }
+.atril-qr-grande .atril-qr { width: 44mm; height: 44mm; }
+.atril-bloque {
+  cursor: text; border-radius: 4px; outline: 1px dashed transparent; transition: outline-color .15s;
+}
+.atril-bloque:hover { outline-color: rgba(45, 122, 119, .35); }
+.atril-bloque-activo {
+  outline: 1.5px dashed #2d7a77 !important;
+  background: rgba(45, 122, 119, .06);
+  box-shadow: 0 0 0 2px rgba(45, 122, 119, .08);
+}
+
+/* Compat con tests antiguos del layout 2 columnas. */
 .atril-editor-grid {
   display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
   gap: .75rem; align-items: start;
@@ -393,32 +540,20 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 }
 .atril-editor-controles { min-width: 0; max-height: 600px; overflow: auto; }
 .atril-editor-tabs { display: flex; gap: .35rem; margin-bottom: .55rem; flex-wrap: wrap; }
-.atril-editor-tabs button { min-height: 36px; padding: .3rem .7rem; font-size: .85rem; }
 .atril-editor-campos { display: grid; gap: .4rem; }
-.atril-editor-campos label { display: grid; gap: .15rem; font-size: .78rem; color: var(--muted); }
-.atril-editor-campos input, .atril-editor-campos textarea {
-  font-size: .88rem; min-height: 36px; padding: .35rem .55rem;
-}
-.atril-editor-campos textarea { min-height: 56px; resize: vertical; }
-.atril-check { display: flex !important; align-items: center; gap: .45rem; grid-template-columns: none !important; }
-.atril-check input { width: auto; min-height: 0; }
 .atril-temas { display: flex; flex-wrap: wrap; gap: .35rem; }
-.atril-temas button { min-height: 34px; font-size: .8rem; padding: .25rem .6rem; }
-.atril-editor-acciones { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
-.atril-editor-acciones button { min-height: 38px; font-size: .85rem; }
-.atril-editor-canvas-col { min-width: 0; display: flex; flex-direction: column; gap: .4rem; max-height: 600px; }
 .atril-vista-switch { display: flex; flex-wrap: wrap; gap: .35rem; }
-.atril-vista-switch button { min-height: 34px; font-size: .78rem; padding: .25rem .55rem; }
 .atril-canvas-scroll {
   overflow: auto; max-height: 540px; padding: .4rem;
-  background:
-    radial-gradient(circle at 20% 10%, rgba(48,127,128,.08), transparent 45%),
-    linear-gradient(180deg, #f3efe6, #ebe4d6);
+  background: linear-gradient(180deg, #f3efe6, #ebe4d6);
   border-radius: 10px; border: 1px solid var(--line);
 }
+
 @media (max-width: 1100px) {
-  .atril-editor-grid { grid-template-columns: 1fr; max-height: none; }
+  .atril-estudio-cuerpo, .atril-editor-grid { grid-template-columns: 1fr; max-height: none; }
+  .atril-estudio-shell { max-height: none; overflow: visible; }
   .atril-hoja-preview { transform: scale(0.55); }
+  .atril-rail, .atril-canvas-stage { max-height: none; }
 }
 
 @page doc-a4 { size: A4; margin: 12mm; }
@@ -468,6 +603,18 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   body.imprime-qr-mesa .atril-qr-caja,
   body.imprime-qr-mesa .atril-mesa-pin,
   body.imprime-qr-mesa .atril-promo {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  body.imprime-qr-mesa .atril-bloque,
+  body.imprime-qr-mesa .atril-bloque-activo,
+  body.imprime-qr-mesa .atril-bloque:hover {
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    cursor: default !important;
+  }
+  body.imprime-qr-mesa .atril-fondo-arte {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
