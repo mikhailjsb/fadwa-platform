@@ -58,3 +58,46 @@ def uri_de_alta(secreto: str, usuario: str, emisor: str = "Fadwa") -> str:
         f"otpauth://totp/{quote(emisor)}:{quote(usuario)}"
         f"?secret={secreto}&issuer={quote(emisor)}"
     )
+
+
+# --- Códigos de respaldo de un solo uso (formato XXXX-XXXX) -----------------
+
+_ALFABETO_RESPALDO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sin 0/O/1/I
+CANTIDAD_CODIGOS_RESPALDO = 8
+
+
+def normalizar_codigo_respaldo(codigo: str | None) -> str:
+    """Quita espacios/guiones y deja A-Z0-9 en mayúsculas."""
+    crudo = (codigo or "").strip().upper().replace(" ", "").replace("-", "")
+    return crudo
+
+
+def formatear_codigo_respaldo(codigo_plano: str) -> str:
+    limpio = normalizar_codigo_respaldo(codigo_plano)
+    if len(limpio) != 8:
+        return limpio
+    return f"{limpio[:4]}-{limpio[4:]}"
+
+
+def generar_codigos_respaldo(cantidad: int = CANTIDAD_CODIGOS_RESPALDO) -> list[str]:
+    """Genera N códigos en claro (XXXX-XXXX). Solo se muestran una vez."""
+    out: list[str] = []
+    for _ in range(cantidad):
+        bruto = "".join(_ALFABETO_RESPALDO[b % len(_ALFABETO_RESPALDO)] for b in os.urandom(8))
+        out.append(formatear_codigo_respaldo(bruto))
+    return out
+
+
+def hash_codigo_respaldo(codigo: str, sal: bytes | None = None) -> str:
+    """HMAC-SHA256 del código normalizado. `sal` fija el pepper del despliegue."""
+    pepper = sal if sal is not None else (os.environ.get("TOTP_RESPALDO_PEPPER") or "fadwa-totp-respaldo").encode()
+    material = normalizar_codigo_respaldo(codigo).encode("ascii")
+    return hmac.new(pepper, material, hashlib.sha256).hexdigest()
+
+
+def parece_codigo_respaldo(codigo: str | None) -> bool:
+    """True si el texto parece un código de respaldo (no un TOTP de 6 dígitos)."""
+    limpio = normalizar_codigo_respaldo(codigo)
+    if len(limpio) != 8:
+        return False
+    return limpio.isalnum() and not limpio.isdigit()

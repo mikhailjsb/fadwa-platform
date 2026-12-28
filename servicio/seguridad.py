@@ -218,12 +218,22 @@ def consumir_totp(conexion: psycopg.Connection, usuario_id: str, codigo_usuario:
 
     Un código ya aceptado (mismo paso de 30 s o anterior) se rechaza: el
     UPDATE condicional es atómico, así dos logins simultáneos con el mismo
-    código no abren dos sesiones."""
+    código no abren dos sesiones.
+
+    Si el texto parece un código de respaldo (XXXX-XXXX), se intenta consumir
+    uno de un solo uso en `totp_codigos_respaldo`."""
+    if not codigo_usuario:
+        return False
+    if totp.parece_codigo_respaldo(codigo_usuario):
+        return consumir_codigo_respaldo(conexion, usuario_id, codigo_usuario)
     secreto = secreto_totp(conexion, usuario_id)
-    if secreto is None or not codigo_usuario:
+    if secreto is None:
         return False
     paso = totp.paso_verificado(secreto, codigo_usuario)
     if paso is None:
+        # Último recurso: un respaldo pegado sin guion/formato ambiguo.
+        if len(totp.normalizar_codigo_respaldo(codigo_usuario)) == 8:
+            return consumir_codigo_respaldo(conexion, usuario_id, codigo_usuario)
         return False
     fila = conexion.execute(
         "UPDATE usuarios SET totp_ultimo_paso = %s WHERE id = %s "
@@ -233,12 +243,49 @@ def consumir_totp(conexion: psycopg.Connection, usuario_id: str, codigo_usuario:
     return fila is not None
 
 
+def emitir_codigos_respaldo(conexion: psycopg.Connection, usuario_id: str) -> list[str]:
+    """Invalida los códigos previos e inserta 8 nuevos. Devuelve el texto en claro una vez."""
+    planos = totp.generar_codigos_respaldo()
+    conexion.execute("DELETE FROM totp_codigos_respaldo WHERE usuario_id = %s", (usuario_id,))
+    for plano in planos:
+        conexion.execute(
+            "INSERT INTO totp_codigos_respaldo (id, usuario_id, codigo_hash) VALUES (%s, %s, %s)",
+            (str(uuid.uuid4()), usuario_id, totp.hash_codigo_respaldo(plano)),
+        )
+    return planos
+
+
+def consumir_codigo_respaldo(conexion: psycopg.Connection, usuario_id: str, codigo: str) -> bool:
+    """Marca usado_en = NOW() del primer hash coincidente aún libre. Atómico."""
+    digest = totp.hash_codigo_respaldo(codigo)
+    fila = conexion.execute(
+        "UPDATE totp_codigos_respaldo SET usado_en = NOW() "
+        "WHERE id = ("
+        "  SELECT id FROM totp_codigos_respaldo "
+        "  WHERE usuario_id = %s AND codigo_hash = %s AND usado_en IS NULL "
+        "  LIMIT 1 FOR UPDATE"
+        ") RETURNING id",
+        (usuario_id, digest),
+    ).fetchone()
+    return fila is not None
+
+
+def contar_codigos_respaldo_restantes(conexion: psycopg.Connection, usuario_id: str) -> int:
+    (n,) = conexion.execute(
+        "SELECT count(*) FROM totp_codigos_respaldo "
+        "WHERE usuario_id = %s AND usado_en IS NULL",
+        (usuario_id,),
+    ).fetchone()
+    return int(n)
+
+
 def desactivar_totp(conexion: psycopg.Connection, usuario_id: str) -> None:
     conexion.execute(
         "UPDATE usuarios SET totp_activado = FALSE, totp_secreto = NULL, "
         "totp_secreto_pendiente = NULL, totp_ultimo_paso = NULL WHERE id = %s",
         (usuario_id,),
     )
+    conexion.execute("DELETE FROM totp_codigos_respaldo WHERE usuario_id = %s", (usuario_id,))
 
 
 def reautenticar_clave(conexion: psycopg.Connection, usuario_id: str, clave: str) -> bool:

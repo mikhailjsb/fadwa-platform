@@ -57,37 +57,65 @@ def db_carta():
 def test_snapshot_fechado_esta_versionado_en_el_repo():
     assert SNAPSHOT.is_file()
     datos = leer_snapshot(SNAPSHOT)
-    assert len(datos["categories"]) == 7
+    assert len(datos["categories"]) == 14
     items = [i for c in datos["categories"] for i in c["items"] if i.get("active", True)]
-    assert len(items) == 137
+    assert len(items) == 229  # 137 carta + 92 interludio
+    carta = [c for c in datos["categories"] if c.get("menu") == "carta"]
+    interludio = [c for c in datos["categories"] if c.get("menu") == "interludio"]
+    assert len(carta) == 7 and len(interludio) == 7
+    assert sum(1 for c in carta for i in c["items"] if i.get("active", True)) == 137
+    assert sum(1 for c in interludio for i in c["items"] if i.get("active", True)) == 92
     con_var = [i for i in items if i.get("variants")]
-    assert len(con_var) == 8
-    assert sum(len(i["variants"]) for i in con_var) == 11
+    assert len(con_var) == 19
+    assert sum(len(i["variants"]) for i in con_var) == 24
 
 
 @pytest.mark.rf("RF-010")
-def test_importacion_idempotente_7_categorias_137_items_11_variantes(db_carta):
+def test_importacion_idempotente_carta_e_interludio(db_carta):
     with psycopg.connect(db_carta) as c:
         informe1 = importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False)
         c.commit()
-    assert informe1.categorias == 7
-    assert informe1.items_activos == 137
-    assert informe1.items_con_variantes == 8
-    assert informe1.filas_variante == 11
+    assert informe1.categorias == 14
+    assert informe1.items_activos == 229
+    assert informe1.items_con_variantes == 19
+    assert informe1.filas_variante == 24
     assert informe1.publicado is False
     assert len(informe1.uuids_frios_con_variantes) == 2
-    assert informe1.creados["categorias"] == 7
-    assert informe1.creados["productos"] == 137
-    assert informe1.creados["variantes"] == 11
+    assert informe1.creados["categorias"] == 14
+    assert informe1.creados["productos"] == 235  # 143 carta (incl. inactivos) + 92 interludio
+    assert informe1.creados["variantes"] == 24
 
     with psycopg.connect(db_carta) as c:
         cats = c.execute("SELECT count(*) FROM carta_categorias WHERE empresa_id = %s", (EMP,)).fetchone()[0]
         prods = c.execute("SELECT count(*) FROM productos_venta WHERE empresa_id = %s", (EMP,)).fetchone()[0]
+        activos = c.execute(
+            "SELECT count(*) FROM productos_venta WHERE empresa_id = %s AND activo", (EMP,)
+        ).fetchone()[0]
+        en_carta = c.execute(
+            "SELECT count(*) FROM carta_sucursal WHERE empresa_id = %s AND sucursal_id = %s", (EMP, SUC),
+        ).fetchone()[0]
+        inter = c.execute(
+            "SELECT count(*) FROM carta_categorias WHERE empresa_id = %s AND menu = 'interludio'", (EMP,)
+        ).fetchone()[0]
         vars_ = c.execute(
             "SELECT count(*) FROM producto_variantes WHERE empresa_id = %s AND activo", (EMP,)
         ).fetchone()[0]
         pubs = c.execute("SELECT count(*) FROM catalogo_revisiones WHERE empresa_id = %s", (EMP,)).fetchone()[0]
-        assert (cats, prods, vars_, pubs) == (7, 137, 11, 0)
+        assert (cats, prods, activos, en_carta, inter, vars_, pubs) == (14, 235, 229, 229, 7, 24, 0)
+        assert c.execute(
+            "SELECT precio_clp FROM producto_versiones WHERE empresa_id = %s AND producto_id = 'salado-2' "
+            "ORDER BY version DESC LIMIT 1", (EMP,),
+        ).fetchone()[0] == 3500
+        assert c.execute(
+            "SELECT 1 FROM productos_venta WHERE empresa_id = %s AND id = %s AND activo",
+            (EMP, "5793e5ce-4767-4086-b4c3-fe82bf87622e"),
+        ).fetchone()
+        assert c.execute(
+            "SELECT activo FROM productos_venta WHERE empresa_id = %s AND id = 'salado-3'", (EMP,),
+        ).fetchone()[0] is False
+        assert c.execute(
+            "SELECT 1 FROM carta_sucursal WHERE empresa_id = %s AND producto_id = 'salado-3'", (EMP,),
+        ).fetchone() is None
 
         informe2 = importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False)
         c.commit()
@@ -96,13 +124,13 @@ def test_importacion_idempotente_7_categorias_137_items_11_variantes(db_carta):
         vars2 = c.execute(
             "SELECT count(*) FROM producto_variantes WHERE empresa_id = %s AND activo", (EMP,)
         ).fetchone()[0]
-        assert (cats2, prods2, vars2) == (7, 137, 11)
+        assert (cats2, prods2, vars2) == (14, 235, 24)
         assert informe2.creados == {"categorias": 0, "productos": 0, "variantes": 0}
-        assert informe2.sin_cambio["categorias"] == 7
-        assert informe2.sin_cambio["productos"] == 137
-        assert informe2.sin_cambio["variantes"] == 11
-        assert informe2.cotejo["delta_vs_as_is"] == -1
-        assert informe2.cotejo["delta_vs_adenda"] == 7
+        assert informe2.sin_cambio["categorias"] == 14
+        assert informe2.sin_cambio["productos"] == 235
+        assert informe2.sin_cambio["variantes"] == 24
+        assert informe2.cotejo["delta_vs_as_is"] == 91
+        assert informe2.cotejo["delta_vs_adenda"] == 99
 
 
 def test_importador_rechaza_autopublicar(db_carta):

@@ -1,9 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
-import { precioDeTexto, problemaPrecio, resumenImportacion, resumenPendiente, textoCanalQr } from '../../lib/carta.js'
+import {
+  categoriasDeProductos,
+  contadorCarta,
+  filtrarProductosCarta,
+  paginarLista,
+  precioDeTexto,
+  problemaPrecio,
+  resumenImportacion,
+  resumenPendiente,
+  textoCanalQr,
+} from '../../lib/carta.js'
 import { nombreEstacion, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { compararMesasNatural } from '../../lib/salon.js'
@@ -13,8 +23,32 @@ import { EditorAtrilQr } from './editor_atril_qr.js'
 import { CicloVida } from './ciclo_vida.js'
 import { ComercialCarta } from './comercial_carta.js'
 
-// Carta y QR de mesa (RF-010, RF-050): cambiar precios, publicar la carta que ve el público y emitir el QR de cada mesa.
-// El front no decide nada: muestra lo que responde el servicio, que valida permisos y datos igual.
+const PESTANAS = [
+  ['carta', 'Carta y precios'],
+  ['qr', 'QR de mesas'],
+  ['estudio', 'Estudio de diseño'],
+  ['ciclo', 'Ciclo de vida'],
+  ['comercial', 'Simulación y promociones'],
+]
+
+function Paginacion({ info, onCambiar, porPagina, onPorPagina, opciones = [8, 12, 25], testId }) {
+  return (
+    <nav className="paginacion" aria-label="Paginación" data-testid={testId}>
+      <label className="chico">Mostrar:{' '}
+        <select value={porPagina} onChange={(e) => onPorPagina(Number(e.target.value))} aria-label="Filas por página">
+          {opciones.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <div className="botones">
+        <button type="button" disabled={info.pagina <= 1} onClick={() => onCambiar(info.pagina - 1)}>Anterior</button>
+        <span className="chico">Página {info.pagina} de {info.paginas}</span>
+        <button type="button" disabled={info.pagina >= info.paginas} onClick={() => onCambiar(info.pagina + 1)}>Siguiente</button>
+      </div>
+    </nav>
+  )
+}
+
+// Carta y QR de mesa: precios, publicación, QR y estudio de impresión (en pestañas separadas).
 export default function Carta() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [estado, setEstado] = useState(null)
@@ -22,11 +56,19 @@ export default function Carta() {
   const [mesas, setMesas] = useState(null)
   const [precios, setPrecios] = useState({})
   const [motivo, setMotivo] = useState('')
-  const [qr, setQr] = useState(null) // QR recién emitido: solo vive aquí, el servicio no lo vuelve a mostrar
+  const [qr, setQr] = useState(null)
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [ocupado, setOcupado] = useState(false)
   const [cantMesas, setCantMesas] = useState('10')
   const [sinRed, setSinRed] = useState(false)
+  const [menu, setMenu] = useState('carta')
+  const [categoriaId, setCategoriaId] = useState('')
+  const [busqueda, setBusqueda] = useState('')
+  const [paginaCarta, setPaginaCarta] = useState(1)
+  const [porPaginaCarta, setPorPaginaCarta] = useState(8)
+  const [paginaMesas, setPaginaMesas] = useState(1)
+  const [porPaginaMesas, setPorPaginaMesas] = useState(12)
+  const [editando, setEditando] = useState(null) // { producto_id, descripcion, nota }
   const cambiaPrecios = !!ambito && ambito.roles.includes('gerencia')
   const gestiona = !!ambito && ['administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
 
@@ -43,8 +85,9 @@ export default function Carta() {
     }
   }, [sucursal])
   useEffect(() => { setQr(null); setPrecios({}); setEstado(null); setMesas(null); cargar() }, [cargar])
+  useEffect(() => { setPaginaCarta(1); setCategoriaId('') }, [menu, busqueda, porPaginaCarta])
+  useEffect(() => { setPaginaMesas(1) }, [porPaginaMesas, mesas?.length])
 
-  /** Hace una acción del servicio, avisa y recarga. Devuelve true si se aceptó. */
   async function ejecutar(intencion, ruta, cuerpo, exito) {
     setOcupado(true)
     setAviso({ tipo: '', texto: '' })
@@ -75,11 +118,22 @@ export default function Carta() {
     if (ok) setPrecios((x) => { const { [p.producto_id]: _quitado, ...resto } = x; return resto })
   }
 
+  async function guardarFicha(e) {
+    e.preventDefault()
+    if (!editando) return
+    const ok = await ejecutar(
+      `ficha:${sucursal}:${editando.producto_id}:${editando.nota}:${editando.descripcion}`,
+      `/cafeteria/sucursales/${sucursal}/productos/${encodeURIComponent(editando.producto_id)}/ficha`,
+      { descripcion: editando.descripcion, nota: editando.nota },
+      (d) => (d.cambio ? 'Ficha actualizada. Se verá al publicar la carta.' : 'Sin cambios en la ficha.'),
+    )
+    if (ok) setEditando(null)
+  }
+
   const publicar = () => ejecutar(`publicar:${sucursal}:${estado?.revision?.numero ?? 0}:${motivo}`, '/cafeteria/catalogo/publicar',
     { sucursal_id: sucursal, motivo },
     (d) => (d.cambio ? `Carta publicada (revisión ${d.revision}). La web la muestra en unos segundos.` : `No había cambios: sigue la revisión ${d.revision}.`))
 
-  /** Emitir y rotar no son idempotentes a propósito (el PIN no se guarda en claro): una llamada por clic. */
   async function emitir(m) {
     if (m.emitido && !window.confirm(`Esto invalida el QR y el PIN impresos de ${m.nombre}. ¿Emitir uno nuevo?`)) return
     setOcupado(true)
@@ -157,11 +211,29 @@ export default function Carta() {
     }
   }
 
+  const productosFiltrados = useMemo(
+    () => filtrarProductosCarta(estado?.productos, { menu, categoriaId, busqueda }),
+    [estado?.productos, menu, categoriaId, busqueda],
+  )
+  const contador = useMemo(() => contadorCarta(productosFiltrados), [productosFiltrados])
+  const categoriasMenu = useMemo(
+    () => categoriasDeProductos(estado?.productos, menu),
+    [estado?.productos, menu],
+  )
+  const paginaProductos = useMemo(
+    () => paginarLista(productosFiltrados, paginaCarta, porPaginaCarta),
+    [productosFiltrados, paginaCarta, porPaginaCarta],
+  )
+  const paginaMesasInfo = useMemo(
+    () => paginarLista(mesas || [], paginaMesas, porPaginaMesas),
+    [mesas, paginaMesas, porPaginaMesas],
+  )
   const hayPrecioEscrito = Object.values(precios).some((v) => String(v).trim() !== '')
+
   return (
     <>
       <Barra titulo="Carta y QR" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir} />
-      <main className="pagina">
+      <main className="pagina pagina-carta">
         <h1 className="titulo-pantalla">Carta y QR</h1>
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
@@ -169,119 +241,191 @@ export default function Carta() {
         {ambito && !gestiona && <div className="aviso error" role="alert">Esta pantalla es de administración y gerencia.</div>}
         {gestiona && (
           <div className="bloque">
-            <div className="pestanas" role="tablist">
-              {[['carta', 'Carta y QR'], ['ciclo', 'Ciclo de vida'], ['comercial', 'Simulación y promociones']].map(([id, nombre]) => (
+            <div className="pestanas" role="tablist" data-testid="carta-pestanas">
+              {PESTANAS.map(([id, nombre]) => (
                 <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? 'primario' : ''}
                   onClick={() => { setPestana(id); setAviso({ tipo: '', texto: '' }) }}>{nombre}</button>
               ))}
             </div>
+
             {pestana === 'ciclo' && <CicloVida ejecutar={ejecutar} />}
             {pestana === 'comercial' && estado && (
               <ComercialCarta sucursal={sucursal} productos={estado.productos} esGerencia={cambiaPrecios} ejecutar={ejecutar} />
             )}
-            {pestana === 'carta' && <>
-            <section className="panel">
-              <h2>Carta y precios</h2>
-              <div className="acciones">
-                <form onSubmit={crearMesas} className="accion">
-                  <h3>Mesas del local</h3>
-                  <label>Cantidad de mesas <input type="number" min="1" max="100" value={cantMesas} onChange={(e) => setCantMesas(e.target.value)} data-testid="cantidad-mesas" /></label>
-                  <button disabled={ocupado || !sucursal} data-testid="crear-mesas">Crear las que falten</button>
-                  <p className="chico">Crea Mesa 1…N. No renombra ni borra las existentes.</p>
-                </form>
-                <div className="accion">
-                  <h3>Carta vigente</h3>
-                  <p className="chico">Carga categorías, productos, precios y variantes de la carta publicada en este local.</p>
-                  <button onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta publicada</button>
-                  <p className="chico">No la publica y repetirla no duplica.</p>
-                </div>
-              </div>
-              <p className="chico">Un precio nuevo rige de inmediato en caja y cocina, solo en este local; las cuentas abiertas conservan el que tenían. El público lo ve cuando publicas la carta.</p>
-              {estado && <p className={estado.pendientes ? 'alerta' : 'chico'}>{resumenPendiente(estado)}{estado.retirados ? ` (${estado.retirados} retirados de la carta de caja)` : ''}</p>}
-              {estado && estado.revision && (
-                <p className="chico">Última publicación: revisión {estado.revision.numero}, {estado.revision.publicada_en.slice(0, 16).replace('T', ' ')} UTC{estado.revision.motivo ? ` · ${estado.revision.motivo}` : ''}.</p>
-              )}
-              {!estado && !errorAmbito && <p className="chico">Cargando…</p>}
-              {estado && (
-                <div className="tabla-scroll"><table className="tabla">
-                  <thead><tr><th>Producto</th><th>Estación</th><th>En caja</th><th>Público</th>{cambiaPrecios && <th>Nuevo precio</th>}</tr></thead>
-                  <tbody>
-                    {estado.productos.map((p) => (
-                      <tr key={p.producto_id}>
-                        <td>{p.nombre}</td>
-                        <td>{nombreEstacion(p.estacion)}</td>
-                        <td>{pesos(p.precio_clp)}</td>
-                        <td className={p.pendiente ? 'alerta' : ''}>{p.precio_publicado_clp === null ? 'sin publicar' : pesos(p.precio_publicado_clp)}</td>
-                        {cambiaPrecios && (
-                          <td>
-                            <div className="fila">
-                              <input value={precios[p.producto_id] ?? ''} inputMode="numeric" placeholder="$" style={{ width: '7rem' }}
-                                aria-label={`Nuevo precio de ${p.nombre}`}
-                                onChange={(e) => setPrecios((x) => ({ ...x, [p.producto_id]: e.target.value }))} />
-                              <button disabled={ocupado || precioDeTexto(precios[p.producto_id]) === null} onClick={() => guardarPrecio(p)}>Guardar</button>
-                            </div>
-                            {problemaPrecio(precios[p.producto_id]) && <div className="chico alerta">{problemaPrecio(precios[p.producto_id])}</div>}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table></div>
-              )}
-              {estado && estado.productos.length === 0 && <p className="chico">Este local no tiene productos en su carta.</p>}
-              <div className="fila" style={{ marginTop: '.8rem' }}>
-                <label style={{ flex: 1 }}>Motivo (queda en el registro)
-                  <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ej.: alza del café" />
-                </label>
-                <button className="primario" disabled={ocupado || !estado || estado.productos.length === 0} onClick={publicar}>Publicar carta</button>
-              </div>
-              {hayPrecioEscrito && <p className="chico">Hay precios escritos sin guardar: se guardan de a uno con «Guardar».</p>}
-            </section>
 
-            <section className="panel">
-              <h2>QR de mesas</h2>
-              <p className="chico">Cada mesa tiene un QR firmado y un PIN de 4 dígitos. Emitir uno nuevo anula el anterior. El QR y el PIN se muestran una sola vez: imprímelos al emitir.</p>
-              {qr && (
-                <div className="panel no-imprimir" role="status" style={{ borderColor: 'var(--teal)' }}>
-                  <h3>{qr.nombre}: QR nuevo</h3>
-                  {qr.qr_svg
-                    ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={160} height={160} />
-                    : <p className="chico alerta">No hay dirección de la web pública (ORIGEN_LANDING) para dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
-                  <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
-                  <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
-                  <div className="fila">
-                    <button type="button" disabled={!qr.qr_svg} onClick={() => imprimirConClase('imprime-qr-mesa')} data-testid="imprimir-qr-emitido">Imprimir</button>
-                    <button type="button" onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
+            {pestana === 'carta' && (
+              <section className="panel panel-carta-precios" data-testid="carta-precios">
+                <div className="carta-toolbar" data-testid="carta-toolbar">
+                  <div className="menu-switcher" role="group" aria-label="Menú">
+                    <button type="button" className={menu === 'carta' ? 'primario' : ''} onClick={() => setMenu('carta')}>Carta principal</button>
+                    <button type="button" className={menu === 'interludio' ? 'primario' : ''} onClick={() => setMenu('interludio')}>Menú Interludio</button>
                   </div>
+                  <label className="carta-filtro">Categoría
+                    <select value={categoriaId} onChange={(e) => { setCategoriaId(e.target.value); setPaginaCarta(1) }} data-testid="filtro-categoria">
+                      <option value="">Todas</option>
+                      {categoriasMenu.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                    </select>
+                  </label>
+                  <label className="carta-filtro carta-buscar">Buscar
+                    <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre del producto" data-testid="buscar-producto" />
+                  </label>
+                  <span className="carta-contador chico" data-testid="carta-contador">{contador.total} productos · {contador.activos} activos</span>
+                  {estado?.pendientes ? <span className="pill-pendiente" data-testid="pill-pendientes">{estado.pendientes} sin publicar</span> : null}
+                  <button type="button" onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta</button>
+                  <label className="carta-motivo">Motivo
+                    <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ej.: alza del café" />
+                  </label>
+                  <button type="button" className="primario" disabled={ocupado || !estado || !estado.productos?.length} onClick={publicar} data-testid="publicar-carta">Publicar carta</button>
                 </div>
-              )}
-              <EditorAtrilQr
-                sucursalId={sucursal}
-                empresa={ambito?.empresa}
-                sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
-                qrEmitido={qr}
-                onAviso={setAviso}
-              />
-              {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
-              {mesas && mesas.length > 0 && (
-                <div className="tabla-scroll"><table className="tabla">
-                  <thead><tr><th>Mesa</th><th>Estado</th><th></th></tr></thead>
-                  <tbody>
-                    {mesas.map((m) => (
-                      <tr key={m.mesa_id}>
-                        <td>{m.nombre}</td>
-                        <td className={m.bloqueada ? 'alerta' : ''}>{textoCanalQr(m)}</td>
-                        <td className="fila">
-                          <button className={m.emitido ? '' : 'primario'} disabled={ocupado} onClick={() => emitir(m)}>{m.emitido ? 'Emitir nuevo' : 'Emitir QR'}</button>
-                          {m.emitido && <button disabled={ocupado} onClick={() => canal(m, m.canal === 'cerrado')}>{m.canal === 'cerrado' ? 'Abrir pedidos' : 'Cerrar pedidos'}</button>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table></div>
-              )}
-            </section>
-            </>}
+                {estado && (
+                  <p className="chico carta-meta">
+                    {resumenPendiente(estado)}{estado.retirados ? ` (${estado.retirados} retirados)` : ''}
+                    {estado.revision ? ` · Rev. ${estado.revision.numero}, ${estado.revision.publicada_en.slice(0, 16).replace('T', ' ')} UTC` : ''}
+                  </p>
+                )}
+                {!estado && !errorAmbito && <p className="chico">Cargando…</p>}
+                {estado && (
+                  <div className="tabla-carta" data-testid="tabla-carta">
+                    <table className="tabla">
+                      <thead>
+                        <tr>
+                          <th>Producto</th>
+                          <th>Categoría</th>
+                          <th>Estación</th>
+                          <th>En caja</th>
+                          <th>Público</th>
+                          {cambiaPrecios && <th>Nuevo precio</th>}
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginaProductos.filas.map((p) => (
+                          <tr key={p.producto_id}>
+                            <td>{p.nombre}</td>
+                            <td>{p.categoria || '—'}</td>
+                            <td>{nombreEstacion(p.estacion)}</td>
+                            <td>{pesos(p.precio_clp)}</td>
+                            <td className={p.pendiente ? 'alerta' : ''}>{p.precio_publicado_clp === null ? 'sin publicar' : pesos(p.precio_publicado_clp)}</td>
+                            {cambiaPrecios && (
+                              <td>
+                                <div className="fila">
+                                  <input value={precios[p.producto_id] ?? ''} inputMode="numeric" placeholder="$" style={{ width: '7rem' }}
+                                    aria-label={`Nuevo precio de ${p.nombre}`}
+                                    onChange={(e) => setPrecios((x) => ({ ...x, [p.producto_id]: e.target.value }))} />
+                                  <button type="button" disabled={ocupado || precioDeTexto(precios[p.producto_id]) === null} onClick={() => guardarPrecio(p)}>Guardar</button>
+                                </div>
+                                {problemaPrecio(precios[p.producto_id]) && <div className="chico alerta">{problemaPrecio(precios[p.producto_id])}</div>}
+                              </td>
+                            )}
+                            <td>
+                              <button type="button" disabled={ocupado} onClick={() => setEditando({
+                                producto_id: p.producto_id,
+                                nombre: p.nombre,
+                                descripcion: p.descripcion || '',
+                                nota: p.nota || '',
+                              })}>Editar</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <Paginacion
+                      info={paginaProductos}
+                      onCambiar={setPaginaCarta}
+                      porPagina={porPaginaCarta}
+                      onPorPagina={setPorPaginaCarta}
+                      testId="paginacion-carta"
+                    />
+                  </div>
+                )}
+                {estado && productosFiltrados.length === 0 && <p className="chico">No hay productos con este filtro.</p>}
+                {hayPrecioEscrito && <p className="chico">Hay precios escritos sin guardar: se guardan de a uno con «Guardar».</p>}
+
+                {editando && (
+                  <form className="panel ficha-producto" onSubmit={guardarFicha} data-testid="ficha-producto">
+                    <h3>Editar · {editando.nombre}</h3>
+                    <label>Descripción
+                      <textarea value={editando.descripcion} rows={3} onChange={(e) => setEditando((x) => ({ ...x, descripcion: e.target.value }))} />
+                    </label>
+                    <label>Nota del producto (opcional)
+                      <input value={editando.nota} maxLength={300} onChange={(e) => setEditando((x) => ({ ...x, nota: e.target.value }))} placeholder="Ej.: También disponible en versión frappé." data-testid="nota-producto" />
+                    </label>
+                    <div className="fila">
+                      <button type="submit" className="primario" disabled={ocupado}>Guardar ficha</button>
+                      <button type="button" disabled={ocupado} onClick={() => setEditando(null)}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
+
+            {pestana === 'qr' && (
+              <section className="panel" data-testid="qr-mesas">
+                <form onSubmit={crearMesas} className="carta-toolbar carta-toolbar-mesas">
+                  <strong>Mesas del local</strong>
+                  <label className="carta-filtro">Cantidad
+                    <input type="number" min="1" max="100" value={cantMesas} onChange={(e) => setCantMesas(e.target.value)} data-testid="cantidad-mesas" />
+                  </label>
+                  <button type="submit" disabled={ocupado || !sucursal} data-testid="crear-mesas">Crear las que faltan</button>
+                  <p className="chico" style={{ margin: 0 }}>Crea Mesa 1…N. No renombra ni borra las existentes.</p>
+                </form>
+                <p className="chico">Cada mesa tiene un QR firmado y un PIN de 4 dígitos. Emitir uno nuevo anula el anterior.</p>
+                {qr && (
+                  <div className="panel no-imprimir" role="status" style={{ borderColor: 'var(--teal)' }} data-testid="qr-emitido">
+                    <h3>{qr.nombre}: QR nuevo</h3>
+                    {qr.qr_svg
+                      ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={160} height={160} />
+                      : <p className="chico alerta">No hay dirección de la web pública (ORIGEN_LANDING) para dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
+                    <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
+                    <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
+                    <div className="fila">
+                      <button type="button" disabled={!qr.qr_svg} onClick={() => imprimirConClase('imprime-qr-mesa')} data-testid="imprimir-qr-emitido">Imprimir</button>
+                      <button type="button" onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
+                    </div>
+                  </div>
+                )}
+                {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
+                {mesas && mesas.length > 0 && (
+                  <div className="tabla-carta">
+                    <table className="tabla">
+                      <thead><tr><th>Mesa</th><th>Estado</th><th></th></tr></thead>
+                      <tbody>
+                        {paginaMesasInfo.filas.map((m) => (
+                          <tr key={m.mesa_id}>
+                            <td>{m.nombre}</td>
+                            <td className={m.bloqueada ? 'alerta' : ''}>{textoCanalQr(m)}</td>
+                            <td className="fila">
+                              <button type="button" className={m.emitido ? '' : 'primario'} disabled={ocupado} onClick={() => emitir(m)}>{m.emitido ? 'Emitir nuevo' : 'Emitir QR'}</button>
+                              {m.emitido && <button type="button" disabled={ocupado} onClick={() => canal(m, m.canal === 'cerrado')}>{m.canal === 'cerrado' ? 'Abrir pedidos' : 'Cerrar pedidos'}</button>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <Paginacion
+                      info={paginaMesasInfo}
+                      onCambiar={setPaginaMesas}
+                      porPagina={porPaginaMesas}
+                      onPorPagina={setPorPaginaMesas}
+                      opciones={[10, 12, 25]}
+                      testId="paginacion-mesas"
+                    />
+                  </div>
+                )}
+              </section>
+            )}
+
+            {pestana === 'estudio' && (
+              <section className="panel panel-estudio" data-testid="estudio-diseno">
+                <EditorAtrilQr
+                  sucursalId={sucursal}
+                  empresa={ambito?.empresa}
+                  sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
+                  qrEmitido={qr}
+                  onAviso={setAviso}
+                />
+              </section>
+            )}
           </div>
         )}
       </main>

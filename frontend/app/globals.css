@@ -159,6 +159,74 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 .paginacion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: .5rem; }
 .paginacion .botones { display: flex; gap: .4rem; align-items: center; }
 .paginacion button { min-height: 38px; padding: .3rem .8rem; }
+
+/* /carta: toolbar compacta + tabla paginada sin scroll infinito (cabe en 1440×900) */
+body:has(.pagina-carta) .barra { padding-top: .45rem; padding-bottom: .45rem; }
+body:has(.pagina-carta) .barra .contador { min-height: 0; padding: .15rem .45rem; }
+body:has(.pagina-carta) .barra button.pilar-boton, body:has(.pagina-carta) .barra a.pilar-enlace { min-height: 28px; }
+.pagina-carta { padding-top: .55rem; padding-bottom: .85rem; }
+.pagina-carta .titulo-pantalla { margin-bottom: .3rem; font-size: 1.35rem; }
+.pagina-carta .pestanas { margin-bottom: .55rem; padding-bottom: .4rem; }
+.pagina-carta .pestanas button { min-height: 34px; padding: .25rem .7rem; font-size: .88rem; }
+.pagina-carta .panel { padding: .7rem .85rem; }
+.carta-toolbar {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .3rem .4rem;
+  margin-bottom: .45rem; padding: .4rem .5rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+}
+.carta-toolbar label { font-size: .8rem; gap: .15rem; }
+.carta-toolbar input, .carta-toolbar select { min-height: 34px; padding: .3rem .5rem; }
+.carta-toolbar button { min-height: 34px; padding: .25rem .7rem; }
+.carta-toolbar-mesas { align-items: center; }
+.menu-switcher { display: inline-flex; gap: .2rem; }
+.menu-switcher button { min-height: 34px; padding: .25rem .65rem; border-radius: 999px; }
+.carta-filtro { min-width: 7rem; max-width: 10rem; }
+.carta-buscar { min-width: 9rem; flex: 1 1 9rem; max-width: 13rem; }
+.carta-motivo { min-width: 8rem; flex: 1 1 8rem; max-width: 12rem; }
+.carta-contador { align-self: center; white-space: nowrap; font-size: .82rem; }
+.carta-meta { margin: .15rem 0 .35rem; }
+.pill-pendiente {
+  align-self: center; background: #f3e0c7; color: var(--brown); border: 1px solid var(--gold);
+  border-radius: 999px; padding: .15rem .55rem; font-size: .78rem; font-weight: 600; white-space: nowrap;
+}
+.tabla-carta { overflow: visible; max-height: none; border: 1px solid var(--line); border-radius: 8px; }
+.tabla-carta .tabla { margin: 0; font-size: .9rem; }
+.tabla-carta .tabla th, .tabla-carta .tabla td { padding: .28rem .45rem; }
+.tabla-carta .tabla input { min-height: 32px; padding: .2rem .4rem; }
+.tabla-carta .tabla button { min-height: 32px; padding: .2rem .55rem; }
+.pagina-carta .paginacion { margin-top: .35rem; }
+.pagina-carta .paginacion button { min-height: 32px; }
+.ficha-producto { margin-top: .85rem; display: grid; gap: .65rem; }
+.ficha-producto textarea { font: inherit; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; min-height: 4.5rem; width: 100%; resize: vertical; }
+.panel-estudio { min-height: min(70vh, 720px); }
+
+/* Login 2026: paso TOTP dedicado */
+.ingreso-totp { width: min(420px, calc(100% - 2rem)); }
+.ingreso-totp .totp-icono {
+  width: 3.2rem; height: 3.2rem; margin: 0 auto; border-radius: 50%;
+  display: grid; place-items: center; background: var(--teal-light); color: var(--teal);
+  font-size: 1.5rem; font-weight: 700;
+}
+.ingreso .clave-con-ojo { position: relative; display: grid; }
+.ingreso .clave-con-ojo input { padding-right: 2.8rem; }
+.ingreso .clave-con-ojo .ojo {
+  position: absolute; right: .35rem; bottom: .35rem; min-height: 38px; padding: .25rem .55rem;
+  border: 0; background: transparent; color: var(--muted);
+}
+.ingreso .totp-digitos {
+  letter-spacing: .35em; font-size: 1.35rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+.badge-2fa {
+  display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px;
+  padding: .2rem .7rem; font-size: .85rem; font-weight: 600;
+}
+.badge-2fa.activo { background: var(--teal-light); color: var(--teal); }
+.badge-2fa.inactivo { background: #f3e0c7; color: var(--brown); }
+.codigos-respaldo {
+  display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem;
+  background: #fff; border: 1px dashed var(--line); border-radius: 10px; padding: .75rem;
+}
 /* Pedido en curso: cabecera opaca fija del bloque de carta; no flota sobre la grilla. */
 .cuenta-venta { display: grid; gap: 1rem; min-width: 0; }
 .carrito-pedido { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.25rem; box-shadow: none; }

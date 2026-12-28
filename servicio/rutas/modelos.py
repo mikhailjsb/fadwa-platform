@@ -11,11 +11,19 @@ from .. import roles
 class Credenciales(BaseModel):
     usuario: str
     clave: str
-    totp: str | None = Field(default=None, min_length=6, max_length=10)
+    # 6 dígitos TOTP o código de respaldo XXXX-XXXX (hasta 9–12 con guión/espacios).
+    totp: str | None = Field(default=None, min_length=6, max_length=16)
 
 
 class CodigoTotpIn(BaseModel):
-    codigo: str = Field(min_length=6, max_length=10)
+    """Código de Google Authenticator (6 dígitos) o de respaldo (XXXX-XXXX)."""
+    codigo: str = Field(min_length=6, max_length=16)
+
+
+class ClavePropiaIn(BaseModel):
+    """Cambio de clave self-service en /cuenta/clave."""
+    clave_actual: str = Field(min_length=1, max_length=200)
+    clave_nueva: str = Field(min_length=12, max_length=200)
 
 
 class ClaveActualIn(BaseModel):

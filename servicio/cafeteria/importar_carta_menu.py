@@ -15,7 +15,7 @@ import psycopg
 
 SNAPSHOT_DEFAULT = (
     Path(__file__).resolve().parents[2]
-    / "database" / "seeds" / "carta" / "fadwa-menu-snapshot-2026-12-18.json"
+    / "database" / "seeds" / "carta" / "fadwa-menu-snapshot-2026-12-28.json"
 )
 
 # Estación de preparación por categoría comercial (cocina/KDS intactos).
@@ -27,16 +27,27 @@ ESTACION_POR_CATEGORIA = {
     "frios": "barra",
     "calientes": "barra",
     "para-llevar": "vitrina",
+    "interludio-salado": "cocina",
+    "interludio-cafe": "barra",
+    "interludio-frios": "barra",
+    "interludio-bebidas": "barra",
+    "interludio-dulces": "vitrina",
+    "interludio-helados": "vitrina",
+    "interludio-despensa": "vitrina",
 }
 
 AUTOR_IMPORT = "import:carta-menu"
 CIFRAS_REFERENCIA = {
     "as_is_historico": 138,
     "adenda_objetivo": 130,
-    "snapshot_activos": 137,
-    "categorias": 7,
-    "items_con_variantes": 8,
-    "filas_variante": 11,
+    "snapshot_activos": 229,  # 137 carta + 92 interludio
+    "snapshot_carta_activos": 137,
+    "snapshot_interludio_activos": 92,
+    "categorias": 14,
+    "categorias_carta": 7,
+    "categorias_interludio": 7,
+    "items_con_variantes": 19,
+    "filas_variante": 24,
 }
 
 _UUID = re.compile(
@@ -177,8 +188,7 @@ def importar_carta_menu(
 
             estacion = ESTACION_POR_CATEGORIA.get(cat_id, "barra")
             for orden, item in enumerate(cat.get("items") or []):
-                if not item.get("active", True):
-                    continue
+                activo = bool(item.get("active", True))
                 producto_id = item["id"]
                 nombre = item.get("title") or producto_id
                 descripcion = item.get("description") or ""
@@ -188,23 +198,23 @@ def importar_carta_menu(
                     raise ValueError(f"precio inválido en {producto_id}")
 
                 prev_p = conexion.execute(
-                    "SELECT nombre, descripcion, nota, orden, categoria_comercial_id, externo_id "
+                    "SELECT nombre, descripcion, nota, orden, categoria_comercial_id, externo_id, activo "
                     "FROM productos_venta WHERE empresa_id = %s AND id = %s",
                     (empresa_id, producto_id),
                 ).fetchone()
                 conexion.execute(
                     "INSERT INTO productos_venta "
-                    "(empresa_id, id, nombre, descripcion, nota, orden, categoria_comercial_id, externo_id) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                    "(empresa_id, id, nombre, descripcion, nota, orden, categoria_comercial_id, externo_id, activo) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (empresa_id, id) DO UPDATE SET "
                     "nombre = EXCLUDED.nombre, descripcion = EXCLUDED.descripcion, nota = EXCLUDED.nota, "
                     "orden = EXCLUDED.orden, categoria_comercial_id = EXCLUDED.categoria_comercial_id, "
-                    "externo_id = EXCLUDED.externo_id",
-                    (empresa_id, producto_id, nombre, descripcion, nota, orden, cat_id, producto_id),
+                    "externo_id = EXCLUDED.externo_id, activo = EXCLUDED.activo",
+                    (empresa_id, producto_id, nombre, descripcion, nota, orden, cat_id, producto_id, activo),
                 )
                 if prev_p is None:
                     creados["productos"] += 1
-                elif tuple(prev_p) == (nombre, descripcion, nota, orden, cat_id, producto_id):
+                elif tuple(prev_p) == (nombre, descripcion, nota, orden, cat_id, producto_id, activo):
                     sin_cambio["productos"] += 1
                 else:
                     actualizados["productos"] += 1
@@ -225,13 +235,20 @@ def importar_carta_menu(
                 else:
                     version = vigente[0]
 
-                conexion.execute(
-                    "INSERT INTO carta_sucursal (empresa_id, sucursal_id, producto_id, version, disponible) "
-                    "VALUES (%s, %s, %s, %s, true) "
-                    "ON CONFLICT (empresa_id, sucursal_id, producto_id) DO UPDATE SET "
-                    "version = EXCLUDED.version, disponible = true",
-                    (empresa_id, sucursal_id, producto_id, version),
-                )
+                if activo:
+                    conexion.execute(
+                        "INSERT INTO carta_sucursal (empresa_id, sucursal_id, producto_id, version, disponible) "
+                        "VALUES (%s, %s, %s, %s, true) "
+                        "ON CONFLICT (empresa_id, sucursal_id, producto_id) DO UPDATE SET "
+                        "version = EXCLUDED.version, disponible = true",
+                        (empresa_id, sucursal_id, producto_id, version),
+                    )
+                else:
+                    # Fuera de la carta operativa (como en producción): no se publica ni se vende.
+                    conexion.execute(
+                        "DELETE FROM carta_sucursal WHERE empresa_id = %s AND sucursal_id = %s AND producto_id = %s",
+                        (empresa_id, sucursal_id, producto_id),
+                    )
 
                 vistos: set[str] = set()
                 for vorden, var in enumerate(item.get("variants") or []):
