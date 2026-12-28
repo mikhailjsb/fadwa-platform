@@ -1,7 +1,7 @@
 # Fadwa Platform
 
 [![CI](https://github.com/mikhailjsb/fadwa-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/mikhailjsb/fadwa-platform/actions/workflows/ci.yml)
-![versión](https://img.shields.io/badge/versi%C3%B3n-0.15.0%20pre--release-b69143)
+![versión](https://img.shields.io/badge/versi%C3%B3n-0.16.0%20pre--release-b69143)
 ![contrato](https://img.shields.io/badge/OpenAPI%20p%C3%BAblico-0.6.0-0f766e)
 ![python](https://img.shields.io/badge/Python-3.12%2B-1f6f70)
 ![nextjs](https://img.shields.io/badge/Next.js-16-111827)
@@ -10,11 +10,12 @@
 
 Plataforma integral de operación, control interno, abastecimiento y gestión estratégica para **Cafetería Fadwa**. Unifica el núcleo transaccional (**FastAPI + PostgreSQL 16**), el frontend operativo y administrativo (**Next.js 16**, con caja *offline-first*) y el contrato público versionado (**OpenAPI 0.6.0**) consumido por la landing pública [`fadwa-landing`](https://github.com/cafeteriafadwadev/fadwa-landing).
 
-> **Estado actual (`v0.15.0`, corte 2026-12-26):**
-> - **Código y pruebas:** **909 PASS** en el harness backend (`0 FAIL`, 1 omitida que exige los archivos reales), **230 PASS** + `next build` en el frontend, **78 OK** en `fadwa-landing`, **54 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
+> **Estado actual (`v0.16.0`, corte 2026-12-28):**
+> - **Código y pruebas:** **1.065 PASS** en la suite de backend (`0 FAIL`, 1 omitida; ~97 s con `scripts/verificar.sh --completo`), **277 PASS** + `next build` en el frontend, **78 OK** en `fadwa-landing`, **54 PASS** en el recorrido E2E en Firefox contra staging, **10 PASS** en ingreso por rol y **16 de 16** vistas con diseño verificado (márgenes, desborde y alineación a 1920 y 390 px).
 > - **Despliegue:** **staging en Railway** con API, front y landing desplegados desde `main` ([`docs/runbooks/staging-railway.md`](docs/runbooks/staging-railway.md)). La landing de staging sirve la carta publicada de la plataforma (137 productos) con pedidos habilitados. `www.cafeteriafadwa.com` sigue sin conectarse (decisión de corte B-14, de Gerencia).
 > - **Ingreso:** usuario y clave, y **Google**; los roles con privilegio exigen verificación en dos pasos y se enrolan guiados desde `/cuenta`.
 > - **Gobernanza SDD v1.1:** todos los RF implementables están en `TESTED` y los 6 RF externos (`RF-014`, `RF-041`–`RF-045`) en `TESTED en simulación` hasta cerrar `VT-01`–`VT-04`. Ningún requisito pasa a `ACCEPTED` hasta la firma del Acta v1.1 de Gerencia ([borrador y hoja de decisiones](docs/control/ACTA_v1.1_BORRADOR_Y_DECISIONES.md)).
+> - **Novedades de `v0.16.0`:** **shell nuevo** (menú lateral colapsable con *Operación en vivo* y *Gestión y estrategia*, migas, hojas tipo planilla y *Laboratorio* para lo que aún es simulación), **Resumen del día** como entrada de Gestión, **inteligencia comercial ampliada** (valoración de competidores con Google Places, métricas de reels y comentarios agregados, Instagram vía proveedor OSINT, lectura de cartas con JavaScript e imágenes, alerta de margen cuando sube un costo), **comanda en papel** para cocina y **rendimiento** (el cruce carta × competencia pasó de 36 s a 0,8 s; `/gestion` baja 82 % de JavaScript). Migraciones nuevas `0169` y `0170` (reversibles; **no se aplican en producción sin orden**). Puerta de calidad local: `scripts/verificar.sh`.
 > - **Novedades de `v0.15.0`:** **cierre de caja estructurado y configurable** (conceptos, plantillas de impresión térmica/A4, evidencia sin censura, propinas del mes), **Fundación como titular de venta** separada de la venta propia, **lectura automática del voucher de Getnet** con validaciones (probada con un voucher real) y competencia con jobs asíncronos.
 > - **Novedades de `v0.10.0`:** pestaña **Competencia** en `/gestion` (estado de las fuentes y sus cuotas, comparativa de precios contra la carta, alertas de cambio de precio, informe exportable por competidor y descubrimiento por zona); usabilidad y accesibilidad de la caja y la bodega (PR #215).
 > - **Novedades de `v0.9.0`:** **plano del salón** (ubicar las mesas en el plano de la Oficina N°14, arrastrarlas, agregar una o varias, **juntar y separar** mesas, guardar distribuciones «Normal»/«Evento» y volver a ellas con un clic; el plano también se usa en la caja); **pedidos de internet** con contador «Internet» en la barra y un panel propio en la caja con su código de retiro.

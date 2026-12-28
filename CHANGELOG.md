@@ -4,11 +4,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.16.0] - 2026-12-28
+
 ### Agregado
+- **Shell de navegación v2**: menú lateral colapsable con dos modos (*Operación en vivo*: Caja, Salón, Cocina y barra; *Gestión y estrategia*: Carta y menús, Bodega y compras, Inteligencia comercial, Finanzas, Seguridad y sistema), migas de pan, máximo 2 niveles y un *Laboratorio* plegado con los 5 módulos que aún operan en simulación. Un clic en un grupo entra a su primera hoja. Las pantallas se ordenan como hojas de planilla (Carta con 6 hojas y `?hoja=` en la URL, Bodega en el orden de trabajo, Cierre de caja en 4 hojas, Fuentes en 5, Cocina como Cocina | Barra | Vitrina). Apagar con `NEXT_PUBLIC_SHELL_V2=0`. Detalle en `docs/diseno/REDISENO_NAVEGACION.md`.
+- **Resumen del día** como entrada de `/gestion` (venta contra el promedio de 7 días, quiebres, márgenes en riesgo, índice de precios contra el mercado, reputación y alertas del radar) en una pantalla de 1440×900.
+- **Inteligencia comercial ampliada** (migraciones `0169` y `0170`, reversibles; **no se aplican en producción sin orden**):
+  - **Valoración de competidores** (Google Places API oficial): puntaje y reseñas agregadas, ranking y variación; sin texto ni autores; retención de 30 días, tope diario de consultas y corte ante 401/403/429. Pestaña **Reputación** en Competencia. Requiere `GOOGLE_PLACES_API_KEY` y `GOOGLE_PLACE_ID_FADWA`. Places también aporta el sitio web de cada cafetería y registra su carta como fuente pendiente de aprobación.
+  - **Métricas de publicaciones** (vistas, compartidos, guardados, duración, reel, colaboración) y rendimiento frente a lo habitual de la propia cuenta; **temas y sentimiento de comentarios** de la competencia (solo conteos); sentimiento con negación, palabra completa y emojis.
+  - **Instagram de las cafeterías vía proveedor OSINT con llave** (`OSINTGRAM_EXPERIMENTAL_HABILITADO=1`, `HIKERAPI_KEY`): la cuenta se toma de OpenStreetMap, la fuente se registra pendiente de aprobación y se leen las publicaciones con sus métricas.
+  - **Lectura de cartas que el HTML no entrega**: JSON público del propio sitio (AMA Café: 0 → 79 ítems), navegador sin cabeza aislado y OCR con Tesseract (lo leído por OCR queda siempre en revisión humana). En Railway: `RAILPACK_DEPLOY_APT_PACKAGES="chromium tesseract-ocr tesseract-ocr-spa"`.
+  - **Alerta de margen** cuando sube el costo de un insumo, con el precio que recupera el margen y la mediana de la competencia (`GET /cafeteria/mercado/radar/alertas-costo`).
+- **Comanda en papel de 80 mm** en Cocina (botón por ticket y `?autoimprimir=1`; para imprimir sin diálogo, Chrome con `--kiosk-printing`).
+- **Proceso de calidad local**: `scripts/verificar.sh` (rápido ~20 s y `--completo` ~2 min) con gancho `.githooks/pre-push`; `scripts/perf_mercado.py` y `frontend/scripts/medir-carga.mjs` miden rendimiento; `frontend/scripts/linea-base-viewport.mjs` mide el alto de cada ruta. Reglas de trabajo en `AGENTS.md`.
 - **Tríptico de eventos (Carta)** (T-72): modo unificado en el Estudio de impresión de `/carta` (`Atril de mesa (A4)` | `Tríptico de eventos (Carta)`); 2 caras Letter landscape con 3 paneles de `93.13mm`, márgenes seguros de `8mm` y guías de pliegue al `33.333%`/`66.666%` (Exterior `5|6|1`, Interior `2|3|4`); edición inline de menú/combos; impresión exacta de 2 páginas (`@page letter landscape`); config `triptico` dentro del mismo JSONB `plantilla_atril_qr.config` sin migración extra.
 - **PNG del estudio con estilos reales**: `exportarAtrilPng` inlinea `getComputedStyle` + assets antes de rasterizar (2480×1754); click-to-edit monta `<input>`/`<textarea>` enfocado en el canvas con sync en vivo al inspector Texto.
 - **Estudio Canva del atril QR** (T-71): editor visual 3 zonas en `/carta` (barra + rail Plantillas/Texto/Arte e IA/QR + canvas con edición inline); plantillas de campaña y temporada 1-clic; selectores de color de impresión; ornamentos SVG (sin emojis); subida de imagen + `POST /carta/plantilla-atril/generar-arte` (Gemini o fallback vectorial, tope 20/día); export PNG alta resolución; colores e imágenes en `plantilla_atril_qr.config` JSONB.
 - **Atril QR doble cara editable** (T-70): `CartelMesaQr` replica el atril acrílico físico (`¿Qué pido?` / `¿Te gustó?`) en 1 página A4 landscape; plantilla persistida en `plantilla_atril_qr` (migración `0171`) vía `GET/PUT /carta/plantilla-atril`. URL de reseñas por defecto `https://maps.app.goo.gl/okmVQmArRjeGn5zV8?g_st=ac` (override `NEXT_PUBLIC_GOOGLE_REVIEWS_URL`).
+
+### Cambiado
+- Los avisos de quiebre y de mínimo de stock llevan directo a *Pedir* (y el de traslado a *Pasar a cocina*).
+- **Rendimiento**: el cruce carta × competencia pasa de 36 s a 0,8 s (150 productos, 12 competidores) con caché en las funciones puras; `/gestion` baja de 264 a 47 KB de JavaScript (paneles con import dinámico); Competencia pinta cada respuesta al llegar; el ámbito (`/yo`) se pide una sola vez por pantalla.
+
+### Corregido
+- Error de hidratación de React `#418` en `/caja` (`BarraMovilCobro`).
+- Bodega: un enlace con solo `?grupo=` caía siempre en «Qué tengo».
+- Pruebas que dejaban `main` en rojo: guarda de roles (rutas 2FA), importación de carta (productos inactivos) y reversa de fidelización (dependía de los días de doble puntos).
 
 ## [0.15.0] - 2026-12-26
 
