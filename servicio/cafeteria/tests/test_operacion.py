@@ -550,3 +550,51 @@ def test_resumen_de_estaciones_cuenta_pendientes_por_estacion_sin_canceladas_ni_
     assert n.resumen_estaciones(actor(c, "u-caja-b"), EMP, B) == antes_b  # el otro local no se mezcla
     with pytest.raises(NoEncontrado):
         n.resumen_estaciones(actor(c, "u-caja-a"), EMP, B)
+
+
+@pytest.mark.rf("RF-011")
+def test_historico_y_entrega_rezagados_limpia_listos_antiguos_sin_borrar_auditoria(n, c):
+    """KDS Histórico: listos >30 min salen de la grilla; rezagados >24 h se marcan entregados en lote."""
+    caja, prod = actor(c, "u-caja-a"), actor(c, "u-prod-a")
+    cuenta, unidades = mesa_con(n, c, [{"producto_id": "sandwich", "cantidad": 2}])
+    n.enviar_comanda(caja, EMP, cuenta)
+    n.marcar_preparada(prod, EMP, unidades[0])
+    n.marcar_preparada(prod, EMP, unidades[1])
+    # Envejecemos ambas unidades preparadas a >24 h (y sus eventos de listo).
+    c.execute(
+        "UPDATE unidades_consumo SET actualizado_en = now() - interval '2 days' "
+        "WHERE empresa_id = %s AND id = ANY(%s)",
+        (EMP, list(unidades)),
+    )
+    c.execute(
+        "UPDATE comanda_eventos SET creado_en = now() - interval '2 days' "
+        "WHERE empresa_id = %s AND unidad_id = ANY(%s) AND evento = 'preparada'",
+        (EMP, list(unidades)),
+    )
+    pendientes = n.pendientes_estacion(caja, EMP, A, "cocina")
+    mias = [com for com in pendientes if any(u["unidad_id"] in unidades for u in com["unidades"])]
+    assert len(mias) == 1
+    assert all("actualizado_en" in u for u in mias[0]["unidades"])
+    assert any(u.get("listo_en") for u in mias[0]["unidades"])
+
+    hist = n.historico_estacion(caja, EMP, A, "cocina")
+    hist_mias = [com for com in hist if any(u["unidad_id"] in unidades for u in com["unidades"])]
+    assert len(hist_mias) == 1
+    assert all(u["estado"] == "preparada" for u in hist_mias[0]["unidades"])
+
+    r = n.entregar_rezagados_estacion(caja, EMP, A, "cocina")
+    assert set(r["entregadas"]) == set(unidades)
+    assert r["errores"] == []
+    # Auditoría: cada unidad quedó con evento entregada.
+    for uid in unidades:
+        assert c.execute(
+            "SELECT count(*) FROM comanda_eventos WHERE empresa_id = %s AND unidad_id = %s AND evento = 'entregada'",
+            (EMP, uid),
+        ).fetchone()[0] >= 1
+    hist2 = n.historico_estacion(caja, EMP, A, "cocina")
+    hist2_mias = [com for com in hist2 if any(u["unidad_id"] in unidades for u in com["unidades"])]
+    assert hist2_mias and all(u["estado"] == "entregada" for u in hist2_mias[0]["unidades"])
+    with pytest.raises(Denegado):
+        n.entregar_rezagados_estacion(actor(c, "u-audit"), EMP, A, "cocina")
+    with pytest.raises(NoEncontrado):
+        n.entregar_rezagados_estacion(actor(c, "u-caja-b"), EMP, A, "cocina")

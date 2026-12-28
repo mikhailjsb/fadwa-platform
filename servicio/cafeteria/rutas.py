@@ -291,6 +291,23 @@ def pendientes(sucursal_id: str, estacion: str, sesion=Depends(comun.requerir_se
         return n.pendientes_estacion(actor, empresa, sucursal_id, estacion)
 
 
+@router.get("/sucursales/{sucursal_id}/estaciones/{estacion}/historico")
+def historico_estacion(sucursal_id: str, estacion: str, sesion=Depends(comun.requerir_sesion),
+                       conexion=Depends(comun.conexion)) -> list:
+    """Listos antiguos (>30 min) y entregados recientes para la grilla Histórico del KDS."""
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.historico_estacion(actor, empresa, sucursal_id, estacion)
+
+
+@router.post("/sucursales/{sucursal_id}/estaciones/{estacion}/entregar-rezagados")
+def entregar_rezagados(sucursal_id: str, estacion: str, idempotency_key: str | None = Header(default=None),
+                       sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Marca entregados los listos con más de 24 h (tope por llamada; conserva auditoría)."""
+    comun.clave_idempotencia_o_400(idempotency_key)
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.entregar_rezagados_estacion(actor, empresa, sucursal_id, estacion)
+
+
 @router.get("/cuentas/{cuenta_id}/detalle")
 def detalle(cuenta_id: str, sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion) as (n, actor, empresa):

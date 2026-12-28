@@ -16,6 +16,8 @@ from dataclasses import dataclass
 PERMISOS: dict[str, frozenset[str]] = {
     "caja": frozenset({"emitir_documento_venta", "ver_documentos_venta", "cerrar_canal_qr", "ver", "abrir_cuenta", "agregar_lineas", "enviar_comanda", "cancelar_unidad", "registrar_pago",
                        "registrar_conteo",
+                       # Entrega en mostrador / limpieza de listos rezagados del KDS (Histórico).
+                       "confirmar_entrega",
                        # Incremento 3 · caja y custodia (RF-040): abre, mueve y cierra su propio turno.
                        "ver_caja", "abrir_turno", "registrar_movimiento_caja", "cerrar_turno",
                        # INV (ADR-0015): cualquier trabajador anota lo que lleva de la bodega a la cocina.
@@ -99,6 +101,8 @@ PERMISOS: dict[str, frozenset[str]] = {
                            "ver_inteligencia_mercado", "gestionar_eventos_mercado", "aprobar_evento_mercado",
                            "operar_fidelizacion", "ver_fidelizacion", "gestionar_fidelizacion",
                            "identificar_cliente", "canjear_en_caja",
+                           # KDS / Histórico: puede marcar entregado y limpiar rezagados.
+                           "confirmar_entrega",
                            "operar_salon"}),
     "auditoria": frozenset({"ver_credito", "ver_documentos_venta", "ver", "ver_caja", "ver_compras", "ver_custodia", "ver_correcciones", "ver_precios", "ver_operabilidad", "ver_experiencias", "ver_experimentos", "ver_promociones", "ver_ciclo_vida_catalogo", "ver_inteligencia_interna", "ver_inteligencia_mercado", "ver_fidelizacion"}),
     # Encargado de compras (Enrique): recibe los pedidos que autoriza el administrador del local; no aprueba.
