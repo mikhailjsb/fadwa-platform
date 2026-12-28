@@ -49,6 +49,7 @@ export default function Gestion() {
   const puedeTesoreria = ['administracion', 'finanzas', 'gerencia'].some((r) => roles.includes(r))
   const puedeReintentar = ['administracion', 'gerencia'].some((r) => roles.includes(r))
   const veSeguridad = ['administracion', 'gerencia', 'auditoria'].some((r) => roles.includes(r))
+  const veContabilidad = ['finanzas', 'gerencia', 'auditoria'].some((r) => roles.includes(r))   // el servicio no abre «ver_contabilidad» a administración
   const gestionaSeguridad = ['administracion', 'gerencia'].some((r) => roles.includes(r))
 
   useEffect(() => {
@@ -92,7 +93,7 @@ export default function Gestion() {
     ...(puedeTesoreria ? [['cierre', 'Cierre de caja y propinas'], ['pasarelas', 'Pasarelas de pago']] : []),
     ['tesoreria', 'Getnet y DTE'],
     ['credito', 'Crédito empresas'],
-    ['contabilidad', 'Nubox y personal'],
+    ...(veContabilidad ? [['contabilidad', 'Nubox y personal']] : []),
     ['operabilidad', 'Integraciones'],
     ...(veSeguridad ? [['seguridad', 'Seguridad']] : []),
   ]

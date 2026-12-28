@@ -6,6 +6,8 @@ const R_ADMIN = ['administracion', 'gerencia']
 const R_DINERO = ['compras', 'administracion', 'finanzas', 'gerencia', 'auditoria']
 const R_BODEGA = ['bodega', 'caja', 'produccion', 'administracion', 'gerencia', 'finanzas', 'compras', 'supervisor']
 // Quién ve cada grupo de Bodega: lo mismo que decide la pantalla (hojas disponibles por rol), para no ofrecer un enlace que cae en otra vista.
+// Contabilidad (Nubox) y personal: el servicio solo se la abre a finanzas, gerencia y auditoría (administración recibía 403).
+const R_CONTABILIDAD = ['finanzas', 'gerencia', 'auditoria']
 const R_COMPRAS = ['bodega', 'produccion', 'administracion', 'gerencia', 'finanzas', 'compras']
 const R_RECETAS = ['gerencia']
 const R_REVISAR = ['administracion', 'gerencia', 'finanzas', 'supervisor']
@@ -70,7 +72,7 @@ export const MODOS = [
     nombre: 'Laboratorio · en simulación',
     plegado: true,
     items: [
-      { id: 'lab-contabilidad', nombre: 'Nubox y personal', ruta: '/gestion', query: 'seccion=finanzas&pestana=contabilidad', icono: '⚗', roles: R_GESTION },
+      { id: 'lab-contabilidad', nombre: 'Nubox y personal', ruta: '/gestion', query: 'seccion=finanzas&pestana=contabilidad', icono: '⚗', roles: R_CONTABILIDAD },
       { id: 'lab-tesoreria', nombre: 'Getnet y DTE', ruta: '/gestion', query: 'seccion=finanzas&pestana=tesoreria', icono: '⚗', roles: R_GESTION },
       { id: 'lab-financiamiento', nombre: 'Financiamiento', ruta: '/gestion', query: 'seccion=finanzas&pestana=financiamiento', icono: '⚗', roles: ['finanzas', 'gerencia'] },
       { id: 'lab-credito', nombre: 'Crédito empresas', ruta: '/gestion', query: 'seccion=clientes&pestana=credito', icono: '⚗', roles: R_GESTION },

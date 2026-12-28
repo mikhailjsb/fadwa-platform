@@ -25,7 +25,7 @@ LENTA_S = 1.5
 
 
 def sesion(usuario: str) -> httpx.Client:
-    c = httpx.Client(base_url=BASE, timeout=60, headers={"Origin": "http://127.0.0.1:3002"})
+    c = httpx.Client(base_url=BASE, timeout=60, headers={"Origin": os.environ.get("ORIGEN_FRONT", "http://127.0.0.1:3002").split(",")[0]})
     r = c.post("/sesion", json={"usuario": usuario, "clave": demo_local.DEMO_CLAVE})
     if r.status_code == 401 and "totp" in r.text:
         r = c.post("/sesion", json={"usuario": usuario, "clave": demo_local.DEMO_CLAVE, "totp": totp.codigo(demo_local.DEMO_TOTP)})

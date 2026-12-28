@@ -3077,3 +3077,10 @@ body.shell-v2 .titulo-pantalla { position: absolute; width: 1px; height: 1px; ma
 /* Cifras de dinero legibles: la serifa Cormorant dibuja los números «antiguos» (el 0 parece una «o» y el 1 una «ı»): se fuerzan cifras alineadas. */
 html { font-variant-numeric: lining-nums; }
 .inicio-valor, .total, .barra-movil-total { font-variant-numeric: lining-nums tabular-nums; }
+
+/* Mi cuenta y formularios en pantallas táctiles: campos y enlaces de 44 px. */
+@media (pointer: coarse), (max-width: 600px) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { min-height: 44px; }
+  .cuenta-ancha a, .ingreso a.boton, a[data-testid="ir-inicio"] { min-height: 44px; display: inline-flex; align-items: center; padding-inline: .4rem; }
+}
+@media (pointer: coarse), (max-width: 1100px) { a[data-testid="ir-inicio"] { min-height: 44px; display: inline-flex; align-items: center; padding-inline: .4rem; } }

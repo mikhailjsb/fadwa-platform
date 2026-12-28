@@ -93,3 +93,9 @@ test('Accesos y roles solo aparece para la administración de la plataforma', ()
   assert.ok(!sis({}).includes('sis-accesos'))
   assert.ok(sis({ adminPlataforma: true }).includes('sis-accesos'))
 })
+
+test('Nubox y personal solo se ofrece a quien el servicio se lo abre (finanzas, gerencia, auditoría)', () => {
+  const lab = (roles) => (menuPara(roles).find((m) => m.id === 'laboratorio')?.items || []).map((i) => i.id)
+  assert.ok(!lab(['administracion']).includes('lab-contabilidad'))
+  for (const r of ['finanzas', 'gerencia', 'auditoria']) assert.ok(lab([r]).includes('lab-contabilidad'), r)
+})
