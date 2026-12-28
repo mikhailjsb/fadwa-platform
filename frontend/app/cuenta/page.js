@@ -115,7 +115,7 @@ export default function Cuenta() {
   const destino = pantallaInicial(roles)
 
   return (
-    <main className="ingreso panel" style={{ width: 'min(480px, calc(100% - 2rem))' }} data-testid="cuenta-panel">
+    <main className="ingreso panel cuenta-ancha" style={{ width: 'min(980px, calc(100% - 2rem))' }} data-testid="cuenta-panel">
       <img className="logo-ingreso" src="/logo-fadwa.png" alt="Cafetería Fadwa" width="110" height="122" />
       <h1>Mi cuenta</h1>
       <p className="chico centro" style={{ display: 'flex', justifyContent: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
@@ -126,6 +126,8 @@ export default function Cuenta() {
           </span>
         )}
       </p>
+      <div className="cuenta-columnas">
+      <div className="cuenta-col">
       {requerido && !activo && !listo && <div className="aviso" role="status" data-testid="aviso-2fa-requerido">{AVISO_2FA_REQUERIDO}</div>}
       {aviso && <div className={`aviso ${aviso.includes('actualizada') || aviso.includes('Copiado') ? '' : 'error'}`} role={aviso.includes('actualizada') || aviso.includes('Copiado') ? 'status' : 'alert'}>{aviso}</div>}
       {listo && !codigosRespaldo && <div className="aviso" role="status">Listo: la verificación en dos pasos quedó activa.</div>}
@@ -192,13 +194,17 @@ export default function Cuenta() {
         </form>
       )}
 
-      <form onSubmit={cambiarClave} style={{ display: 'grid', gap: '.8rem', marginTop: '1.2rem' }} data-testid="cambiar-clave">
+      </div>
+      <div className="cuenta-col">
+      <form onSubmit={cambiarClave} style={{ display: 'grid', gap: '.8rem' }} data-testid="cambiar-clave">
         <h2 style={{ fontSize: '1.1rem', margin: 0 }}>Cambiar mi contraseña</h2>
         <label>Clave actual<input type="password" value={claveActual} onChange={(e) => setClaveActual(e.target.value)} autoComplete="current-password" required /></label>
         <label>Nueva contraseña (≥ 12 caracteres)<input type="password" value={claveNueva} onChange={(e) => setClaveNueva(e.target.value)} autoComplete="new-password" minLength={12} required /></label>
         <label>Confirmar nueva contraseña<input type="password" value={claveConfirm} onChange={(e) => setClaveConfirm(e.target.value)} autoComplete="new-password" minLength={12} required /></label>
         <button className="primario" disabled={ocupado}>Guardar nueva clave</button>
       </form>
+      </div>
+      </div>
 
       <p style={{ marginTop: '1rem', display: 'flex', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
         {(activo || listo || !requerido) && <a href={destino || '/caja'} data-testid="ir-inicio">Ir al inicio</a>}

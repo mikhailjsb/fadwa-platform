@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import {
@@ -23,13 +23,16 @@ import { EditorAtrilQr } from './editor_atril_qr.js'
 import { CicloVida } from './ciclo_vida.js'
 import { ComercialCarta } from './comercial_carta.js'
 
-const PESTANAS = [
-  ['carta', 'Carta y precios'],
+// Hojas, de izquierda a derecha, como las de una planilla: la carta y el menú Interludio son hojas hermanas.
+const HOJAS = [
+  ['carta', 'Carta principal'],
+  ['interludio', 'Menú Interludio'],
+  ['ciclo', 'Ciclo de vida'],
+  ['promociones', 'Promociones'],
   ['qr', 'QR de mesas'],
   ['estudio', 'Estudio de diseño'],
-  ['ciclo', 'Ciclo de vida'],
-  ['comercial', 'Simulación y promociones'],
 ]
+const HOJA_A_PESTANA = { carta: 'carta', interludio: 'carta', ciclo: 'ciclo', promociones: 'comercial', qr: 'qr', estudio: 'estudio' }
 
 function Paginacion({ info, onCambiar, porPagina, onPorPagina, opciones = [8, 12, 25], testId }) {
   return (
@@ -62,6 +65,22 @@ export default function Carta() {
   const [cantMesas, setCantMesas] = useState('10')
   const [sinRed, setSinRed] = useState(false)
   const [menu, setMenu] = useState('carta')
+  const hoja = pestana === 'carta' ? menu : (Object.entries(HOJA_A_PESTANA).find(([, p]) => p === pestana) || [pestana])[0]
+  const hojaLeida = useRef(false)
+  function elegirHoja(id) {
+    const p = HOJA_A_PESTANA[id]
+    if (!p) return
+    setPestana(p)
+    if (p === 'carta') setMenu(id)
+    setAviso({ tipo: '', texto: '' })
+    window.history.replaceState(null, '', `${window.location.pathname}?hoja=${id}`)   // la hoja queda en la URL: sobrevive a recargar
+  }
+  useEffect(() => {
+    if (hojaLeida.current) return
+    hojaLeida.current = true
+    const id = new URLSearchParams(window.location.search).get('hoja')
+    if (id && HOJA_A_PESTANA[id]) { setPestana(HOJA_A_PESTANA[id]); if (HOJA_A_PESTANA[id] === 'carta') setMenu(id) }
+  }, [])
   const [categoriaId, setCategoriaId] = useState('')
   const [busqueda, setBusqueda] = useState('')
   const [paginaCarta, setPaginaCarta] = useState(1)
@@ -242,9 +261,9 @@ export default function Carta() {
         {gestiona && (
           <div className="bloque">
             <div className="pestanas" role="tablist" data-testid="carta-pestanas">
-              {PESTANAS.map(([id, nombre]) => (
-                <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? 'primario' : ''}
-                  onClick={() => { setPestana(id); setAviso({ tipo: '', texto: '' }) }}>{nombre}</button>
+              {HOJAS.map(([id, nombre]) => (
+                <button key={id} role="tab" aria-selected={hoja === id} className={hoja === id ? 'primario' : ''}
+                  onClick={() => elegirHoja(id)}>{nombre}</button>
               ))}
             </div>
 
@@ -256,10 +275,6 @@ export default function Carta() {
             {pestana === 'carta' && (
               <section className="panel panel-carta-precios" data-testid="carta-precios">
                 <div className="carta-toolbar" data-testid="carta-toolbar">
-                  <div className="menu-switcher" role="group" aria-label="Menú">
-                    <button type="button" className={menu === 'carta' ? 'primario' : ''} onClick={() => setMenu('carta')}>Carta principal</button>
-                    <button type="button" className={menu === 'interludio' ? 'primario' : ''} onClick={() => setMenu('interludio')}>Menú Interludio</button>
-                  </div>
                   <label className="carta-filtro">Categoría
                     <select value={categoriaId} onChange={(e) => { setCategoriaId(e.target.value); setPaginaCarta(1) }} data-testid="filtro-categoria">
                       <option value="">Todas</option>
@@ -271,11 +286,13 @@ export default function Carta() {
                   </label>
                   <span className="carta-contador chico" data-testid="carta-contador">{contador.total} productos · {contador.activos} activos</span>
                   {estado?.pendientes ? <span className="pill-pendiente" data-testid="pill-pendientes">{estado.pendientes} sin publicar</span> : null}
-                  <button type="button" onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar carta</button>
-                  <label className="carta-motivo">Motivo
-                    <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ej.: alza del café" />
-                  </label>
-                  <button type="button" className="primario" disabled={ocupado || !estado || !estado.productos?.length} onClick={publicar} data-testid="publicar-carta">Publicar carta</button>
+                  <div className="carta-acciones">
+                    <label className="carta-motivo">Motivo
+                      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ej.: alza del café" />
+                    </label>
+                    <button type="button" onClick={importarCarta} disabled={ocupado || !sucursal} data-testid="importar-carta">Importar</button>
+                    <button type="button" className="primario" disabled={ocupado || !estado || !estado.productos?.length} onClick={publicar} data-testid="publicar-carta">Publicar carta</button>
+                  </div>
                 </div>
                 {estado && (
                   <p className="chico carta-meta">

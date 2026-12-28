@@ -74,6 +74,12 @@ export default function Bodega() {
       urlLeida.current = true
       return
     }
+    if (params.grupo) {            // solo grupo: la primera hoja se elige cuando se conocen las visibles para el rol
+      setGrupo(params.grupo)
+      setPestana('')
+      urlLeida.current = true
+      return
+    }
     if (encargaCompras && !administra) {
       setPestana('recibidos')
       setGrupo(grupoDePestanaBodega('recibidos'))
@@ -143,6 +149,12 @@ export default function Bodega() {
   const grupos = gruposBodegaVisibles(pestanasPlanas)
   const grupoActivo = grupos.find((g) => g.id === grupo) || grupos[0]
   const subPestanas = grupoActivo ? grupoActivo.pestanas : []
+
+  // Un enlace con solo ?grupo= (o una hoja que el rol no ve) entra a la primera hoja del grupo, no a «Qué tengo».
+  useEffect(() => {
+    if (!urlLeida.current || !grupoActivo || !subPestanas.length) return
+    if (!subPestanas.some(([id]) => id === pestana)) setPestana(subPestanas[0][0])
+  }, [grupoActivo, subPestanas, pestana])
 
   function elegirGrupo(id) {
     const g = grupos.find((x) => x.id === id)

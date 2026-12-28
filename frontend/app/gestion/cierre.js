@@ -13,18 +13,27 @@ const DOCUMENTOS = { cierre: 'Cierre de caja', corte_x: 'Corte X (parcial)', cor
 const PAPELES = { termico80: 'Impresora térmica 80 mm', termico58: 'Impresora térmica 58 mm', a4: 'Hoja A4' }
 const SECCIONES = { efectivo: 'Efectivo', tarjeta: 'Tarjeta (Getnet)', transferencia: 'Transferencias', terceros: 'De terceros', propinas: 'Propinas', personas: 'Personas del turno', validaciones: 'Cosas por revisar', firmas: 'Firmas' }
 
+// Una sola fila de hojas: cada bloque del mantenedor es una hoja (antes iban apilados: 1.319 px de alto).
+const HOJAS_CIERRE = [['titulares', 'De quién es cada producto'], ['items', 'Ítems del cierre'], ['propinas', 'Propinas'], ['impresion', 'Impresión']]
+
 /** Mantenedor del cierre de caja: ítems, documentos (papel y textos) y propinas del mes. Todo editable desde aquí. */
 export function PanelCierre({ sucursal, puedeEditar }) {
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
+  const [hoja, setHoja] = useState('titulares')
   return (
     <div className="bloque">
       <h2>Cierre de caja</h2>
       <p className="chico">Qué ítems tiene el cierre, cómo se imprime cada documento y cuánto corresponde de propinas. Lo que cambies aquí rige desde el próximo cierre.</p>
       {aviso.texto && <div className={`aviso ${aviso.tipo}`} role={aviso.tipo === 'error' ? 'alert' : 'status'}>{aviso.texto}</div>}
-      <Titulares sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
-      <Conceptos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
-      <Documentos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />
-      <Propinas sucursal={sucursal} />
+      <div className="pestanas pestanas-sub" role="tablist" aria-label="Hojas del cierre de caja" data-testid="cierre-hojas">
+        {HOJAS_CIERRE.map(([id, nombre]) => (
+          <button key={id} type="button" role="tab" aria-selected={hoja === id} className={hoja === id ? 'primario' : ''} onClick={() => setHoja(id)}>{nombre}</button>
+        ))}
+      </div>
+      {hoja === 'titulares' && <Titulares sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />}
+      {hoja === 'items' && <Conceptos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />}
+      {hoja === 'propinas' && <Propinas sucursal={sucursal} />}
+      {hoja === 'impresion' && <Documentos sucursal={sucursal} puedeEditar={puedeEditar} avisar={setAviso} />}
     </div>
   )
 }

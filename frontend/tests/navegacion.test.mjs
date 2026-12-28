@@ -11,8 +11,9 @@ import {
   SECCIONES_GESTION,
 } from '../lib/navegacion.js'
 
-test('bodega se organiza en como máximo 5 grupos operativos', () => {
-  assert.ok(GRUPOS_BODEGA.length <= 5)
+test('bodega se organiza en como máximo 5 grupos operativos más el laboratorio (simulaciones)', () => {
+  assert.ok(GRUPOS_BODEGA.filter((g) => g.id !== 'laboratorio').length <= 5)
+  assert.deepEqual(GRUPOS_BODEGA.find((g) => g.id === 'laboratorio').pestanas.map(([id]) => id), ['descongelacion'])
   for (const g of GRUPOS_BODEGA) assert.ok(g.pestanas.length <= 6)
 })
 
@@ -22,7 +23,7 @@ test('grupos de bodega filtran pestañas del rol sin perder ids', () => {
     'reportes', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
   ]
   const grupos = gruposBodegaVisibles(admin)
-  assert.equal(grupos.length, 5)
+  assert.equal(grupos.length, 6)
   const ids = grupos.flatMap((g) => g.pestanas.map(([id]) => id))
   assert.deepEqual(ids.sort(), [...admin].sort())
   assert.equal(grupoDePestanaBodega('precios'), 'compras')
@@ -76,4 +77,11 @@ test('cada vista de bodega tiene su línea de ayuda y los nombres son llanos', a
   for (const g of GRUPOS_BODEGA) for (const [id] of g.pestanas) assert.ok(AYUDA_BODEGA[id] && AYUDA_BODEGA[id].length > 20, `falta ayuda para ${id}`)
   const nombres = GRUPOS_BODEGA.flatMap((g) => g.pestanas.map(([, n]) => n))
   assert.ok(nombres.includes('Recibir compra') && nombres.includes('Pasar a cocina') && nombres.includes('Qué tengo'))
+})
+
+test('las hojas de bodega siguen el orden de trabajo y la descongelación no mezcla con las recetas', () => {
+  const ids = (g) => GRUPOS_BODEGA.find((x) => x.id === g).pestanas.map(([id]) => id)
+  assert.deepEqual(ids('stock'), ['existencias', 'contar', 'recibir', 'registro', 'reportes'])
+  assert.deepEqual(ids('compras'), ['pedir', 'compras', 'recibidos', 'pagar', 'precios'])
+  assert.deepEqual(ids('produccion'), ['insumos', 'recetas'])
 })

@@ -11,7 +11,7 @@ const CLAVE = 'fadwa-lateral'
 
 export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estaciones, children }) {
   const pathname = usePathname() || ''
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(null)             // null hasta leer la URL: antes de eso no se abre ningún grupo
   const [colapsado, setColapsado] = useState(null)         // null = aún no se lee la preferencia
   const [movil, setMovil] = useState(false)
   const [abiertos, setAbiertos] = useState({})
@@ -21,7 +21,7 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
   // La query cambia sin cambiar de ruta (pestañas de /gestion y /bodega): se relee en cada render, sin estado extra si no cambió.
   useEffect(() => { const q = window.location.search || ''; if (q !== search) setSearch(q) })
   const menu = useMemo(() => (ambito ? menuPara(ambito.roles) : []), [ambito])
-  const ubic = ubicacion(menu, pathname, search)
+  const ubic = ubicacion(menu, pathname, search ?? '')
   const enVivo = ubic.modo?.id === 'operacion'
 
   useEffect(() => {
@@ -33,7 +33,7 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
     document.body.classList.toggle('lateral-colapsado', !!colapsado)
     return () => document.body.classList.remove('shell-v2', 'lateral-colapsado')
   }, [colapsado])
-  useEffect(() => { if (ubic.item) setAbiertos((a) => ({ ...a, [ubic.item.id]: true })) }, [ubic.item?.id])
+  useEffect(() => { if (search !== null && ubic.item) setAbiertos((a) => ({ ...a, [ubic.item.id]: true })) }, [ubic.item?.id, search])
 
   function alternar() {
     if (window.matchMedia('(max-width: 900px)').matches) return setMovil((v) => !v)
@@ -50,12 +50,12 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
         <nav className="lateral-nav">
           {menu.map((m) => {
             const lab = m.plegado
-            const items = lab && !labAbierto ? [] : m.items
+            const items = lab && !labAbierto && ubic.modo?.id !== 'laboratorio' ? [] : m.items
             return (
               <div key={m.id} className={`lateral-modo modo-${m.id}`}>
                 {lab ? (
-                  <button type="button" className="lateral-modo-titulo plegable" aria-expanded={labAbierto} onClick={() => setLabAbierto((v) => !v)}>
-                    <span className="lateral-texto">{m.nombre}</span><span className="lateral-chev" aria-hidden="true">{labAbierto ? '▾' : '▸'}</span>
+                  <button type="button" className="lateral-modo-titulo plegable" aria-expanded={labAbierto || ubic.modo?.id === 'laboratorio'} onClick={() => setLabAbierto((v) => !v)}>
+                    <span className="lateral-texto">{m.nombre}</span><span className="lateral-chev" aria-hidden="true">{labAbierto || ubic.modo?.id === 'laboratorio' ? '▾' : '▸'}</span>
                   </button>
                 ) : <p className="lateral-modo-titulo"><span className="lateral-texto">{m.nombre}</span></p>}
                 {items.map((it) => {
@@ -68,13 +68,18 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
                     )
                   }
                   const abierto = !!abiertos[it.id] && !colapsado
+                  // 1 clic entra a la primera hoja del grupo; la flecha solo pliega o despliega sus accesos.
                   return (
                     <div key={it.id} className="lateral-grupo">
-                      <button type="button" className={`lateral-item${activo ? ' activo' : ''}`} aria-expanded={abierto} title={it.nombre}
-                        onClick={() => (colapsado ? (window.location.href = hrefDe(it)) : setAbiertos((a) => ({ ...a, [it.id]: !a[it.id] })))}>
-                        <span className="lateral-icono" aria-hidden="true">{it.icono}</span><span className="lateral-texto">{it.nombre}</span>
-                        <span className="lateral-chev" aria-hidden="true">{abierto ? '▾' : '▸'}</span>
-                      </button>
+                      <div className="lateral-fila">
+                        <a href={hrefDe(it)} className={`lateral-item${activo ? ' activo' : ''}`} aria-current={activo && !ubic.hijo ? 'page' : undefined} title={it.nombre}>
+                          <span className="lateral-icono" aria-hidden="true">{it.icono}</span><span className="lateral-texto">{it.nombre}</span>
+                        </a>
+                        {!colapsado && (
+                          <button type="button" className="lateral-chev-boton" aria-expanded={abierto} aria-label={`${abierto ? 'Plegar' : 'Desplegar'} ${it.nombre}`}
+                            onClick={() => setAbiertos((a) => ({ ...a, [it.id]: !a[it.id] }))}>{abierto ? '▾' : '▸'}</button>
+                        )}
+                      </div>
                       {abierto && (
                         <div className="lateral-hijos">
                           {it.hijos.map((h) => (

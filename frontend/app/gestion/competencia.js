@@ -49,6 +49,8 @@ const SUBS = [
   { id: 'reputacion', label: 'Reputación' },
   { id: 'fuentes', label: 'Fuentes y captura' },
 ]
+// Fuentes y captura en hojas (antes ocho bloques apilados: 1.474 px de alto).
+const HOJAS_FUENTES = [['estado', 'Vigilancia y estado'], ['captura', 'Captura y descubrimiento'], ['emparejar', 'Emparejar'], ['historial', 'Historial y actividad'], ['decisiones', 'Decisiones']]
 const RADIOS_M = [300, 600, 1000, 2000]
 const TAMANOS_PAGINA = [15, 30, 50]
 const ESTADOS_JOB_FIN = new Set(['ok', 'parcial', 'fallida'])
@@ -756,6 +758,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [paginaMatriz, setPaginaMatriz] = useState(1)
   const [porPaginaMatriz, setPorPaginaMatriz] = useState(15)
   const [paginaFuentes, setPaginaFuentes] = useState(1)
+  const [hojaF, setHojaF] = useState('estado')
   const [fuentesSel, setFuentesSel] = useState([])
   const [ocupadoOsint, setOcupadoOsint] = useState(false)
   const [sugerencia, setSugerencia] = useState(null)
@@ -2398,6 +2401,10 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       {sub === 'fuentes' && (
         <section className="panel" data-testid="radar-fuentes">
           <h3>Fuentes y captura</h3>
+          <div className="pestanas pestanas-sub" role="tablist" aria-label="Hojas de fuentes" data-testid="fuentes-hojas">
+            {HOJAS_FUENTES.map(([id, nombre]) => <button key={id} type="button" role="tab" aria-selected={hojaF === id} className={hojaF === id ? 'primario' : ''} onClick={() => setHojaF(id)}>{nombre}</button>)}
+          </div>
+          {hojaF === 'estado' && (<>
           {puedeGestionar && (
             <div className="panel" data-testid="vigilancia" style={{ marginBottom: '.75rem' }}>
               <h4>Vigilancia automática de la competencia</h4>
@@ -2507,6 +2514,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             <PaginacionCi info={paginaFuentesInfo} onCambiar={setPaginaFuentes} testId="paginacion-fuentes" />
           )}
 
+          </>)}
+          {hojaF === 'captura' && (<>
           {puedeGestionar && (
             <>
               <div className="panel" data-testid="panel-chillan" style={{ marginBottom: '.75rem' }}>
@@ -2636,6 +2645,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </>
           )}
 
+          </>)}
+          {hojaF === 'emparejar' && (<>
           <h4>Emparejar carta Fadwa y mercado</h4>
           <p className="chico">Sugerencias automáticas por similitud; la confirmación es humana y deja trazabilidad.</p>
           {emparejamientos && emparejamientos.emparejamientos.length === 0 && <p className="chico">Sin emparejamientos. Se generan al abrir esta vista si hay catálogo y carta.</p>}
@@ -2661,6 +2672,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </table></div>
           )}
 
+          </>)}
+          {hojaF === 'historial' && (<>
           <h4>Historial de precios por competidor</h4>
           <div className="fila">
             <select aria-label="Competidor historial" value={elegido} onChange={(e) => verHistorial(e.target.value)}>
@@ -2705,6 +2718,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
             </div>
           )}
 
+          </>)}
+          {hojaF === 'decisiones' && (<>
           <details className="ci-decisiones-compact" data-testid="radar-decisiones">
             <summary>Decisiones comerciales</summary>
             <p className="chico">Propuestas listas para aprobar, ejecutar y medir. No cambian precios solas.</p>
@@ -2799,6 +2814,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
               </div>
             )}
           </details>
+          </>)}
         </section>
       )}
 

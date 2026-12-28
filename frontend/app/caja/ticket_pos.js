@@ -376,7 +376,6 @@ function carritoOSaldo(saldo, totalCarrito) {
 
 /** Barra inferior fija en móvil: N ítems · $Total · Cobrar */
 export function BarraMovilCobro({ resumen, total, onAbrir }) {
-  if (typeof window === 'undefined') return null
   return (
     <button type="button" className="barra-movil-cobro" onClick={onAbrir} data-testid="barra-movil-cobro">
       <span>{resumen.totalItems} {resumen.totalItems === 1 ? 'ítem' : 'ítems'}</span>

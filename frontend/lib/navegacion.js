@@ -7,10 +7,10 @@ export const GRUPOS_BODEGA = [
     nombre: 'Lo que hay',
     pestanas: [
       ['existencias', 'Qué tengo'],
-      ['registro', 'Pasar a cocina'],
       ['contar', 'Contar stock'],
       ['recibir', 'Recibir compra'],
-      ['reportes', 'Historial'],
+      ['registro', 'Pasar a cocina'],
+      ['reportes', 'Historial y mermas'],
     ],
   },
   {
@@ -19,9 +19,9 @@ export const GRUPOS_BODEGA = [
     pestanas: [
       ['pedir', 'Pedir'],
       ['compras', 'Órdenes y facturas'],
+      ['recibidos', 'Pedidos recibidos'],
       ['pagar', 'Pagar'],
       ['precios', 'Precios'],
-      ['recibidos', 'Pedidos recibidos'],
     ],
   },
   {
@@ -30,7 +30,6 @@ export const GRUPOS_BODEGA = [
     pestanas: [
       ['insumos', 'Insumos'],
       ['recetas', 'Recetas y extras'],
-      ['descongelacion', 'Descongelación', { simulacion: true }],
     ],
   },
   {
@@ -38,6 +37,14 @@ export const GRUPOS_BODEGA = [
     nombre: 'Control sanitario',
     pestanas: [
       ['temperaturas', 'Temperaturas'],
+    ],
+  },
+  {
+    // Hoy opera en simulación: vive en el Laboratorio del menú, no entre las hojas de trabajo.
+    id: 'laboratorio',
+    nombre: 'Laboratorio',
+    pestanas: [
+      ['descongelacion', 'Descongelación', { simulacion: true }],
     ],
   },
   {

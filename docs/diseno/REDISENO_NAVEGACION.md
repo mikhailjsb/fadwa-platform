@@ -25,3 +25,12 @@ comandas; 5) merma rápida; 6) cierre de caja que lee el voucher; 7) anulación,
 ## Línea base (shell v2, API simulada sin datos, 1440×900)
 Caja, Salón, Cocina, Carta, Bodega, Efectivo, Accesos: 900 px (caben). Gestión: Ventas 900, Seguridad ≈ 946, Competencia ≈ 1146, Contabilidad ≈ 1079, Cierre ≈ 1630.
 Con datos reales las tablas largas crecen más: es una cota inferior. Repetir con `node scripts/linea-base-viewport.mjs` contra staging.
+
+## Correcciones tras el recorrido E2E (staging, 1440×900)
+- **Bodega:** un enlace con solo `?grupo=` entra a la primera hoja del grupo (antes caía siempre en «Qué tengo»). Hojas en orden de trabajo; Descongelación sale de «Recetas» y vive en el Laboratorio.
+- **Sidebar:** 1 clic en un grupo entra a su primera hoja (la flecha solo pliega); el Laboratorio lista sus 5 módulos directo y queda abierto cuando se está dentro.
+- **Títulos:** el `<h1>` de cada pantalla queda solo para lectores de pantalla (la miga ya dice dónde se está).
+- **/carta:** 6 hojas hermanas (`?hoja=`) que sobreviven a recargar; filtros a la izquierda y Importar/Publicar fijos a la derecha en una sola línea.
+- **Altura:** Cierre de caja en 4 hojas (1.319 → 900 px), Mi cuenta en 2 columnas (1.316 → ~955 px), Fuentes y captura en 5 hojas (1.474 → ≤ 1.111 px).
+- **Consola:** el error de hidratación #418 de `/caja` venía de `BarraMovilCobro` (`typeof window` distinto en servidor y cliente).
+- Pendiente: Competencia › Resumen (1.146 px) y Mercado y eventos (1.058 px).

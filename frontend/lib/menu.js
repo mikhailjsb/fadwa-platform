@@ -25,7 +25,6 @@ export const MODOS = [
         id: 'bodega', nombre: 'Bodega y compras', ruta: '/bodega', icono: '▤', roles: R_BODEGA,
         hijos: [
           { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock', roles: R_BODEGA },
-          { id: 'bodega-merma', nombre: 'Merma y bajas', ruta: '/bodega', query: 'grupo=stock&pestana=reportes', roles: R_BODEGA },
           { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras', roles: R_BODEGA },
           { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion', roles: R_BODEGA },
           { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario', roles: R_BODEGA },
@@ -64,19 +63,14 @@ export const MODOS = [
   {
     // Módulos que hoy operan en simulación: no son parte del trabajo diario; van aparte y plegados.
     id: 'laboratorio',
-    nombre: 'Laboratorio',
+    nombre: 'Laboratorio · en simulación',
     plegado: true,
     items: [
-      {
-        id: 'lab', nombre: 'En simulación', icono: '⚗', roles: R_GESTION,
-        hijos: [
-          { id: 'lab-contabilidad', nombre: 'Nubox y personal', ruta: '/gestion', query: 'seccion=finanzas&pestana=contabilidad', roles: R_GESTION },
-          { id: 'lab-tesoreria', nombre: 'Getnet y documentos de venta', ruta: '/gestion', query: 'seccion=finanzas&pestana=tesoreria', roles: R_GESTION },
-          { id: 'lab-financiamiento', nombre: 'Financiamiento', ruta: '/gestion', query: 'seccion=finanzas&pestana=financiamiento', roles: ['finanzas', 'gerencia'] },
-          { id: 'lab-credito', nombre: 'Crédito empresas', ruta: '/gestion', query: 'seccion=clientes&pestana=credito', roles: R_GESTION },
-          { id: 'lab-descongelacion', nombre: 'Descongelación', ruta: '/bodega', query: 'grupo=produccion&pestana=descongelacion', roles: R_BODEGA },
-        ],
-      },
+      { id: 'lab-contabilidad', nombre: 'Nubox y personal', ruta: '/gestion', query: 'seccion=finanzas&pestana=contabilidad', icono: '⚗', roles: R_GESTION },
+      { id: 'lab-tesoreria', nombre: 'Getnet y DTE', ruta: '/gestion', query: 'seccion=finanzas&pestana=tesoreria', icono: '⚗', roles: R_GESTION },
+      { id: 'lab-financiamiento', nombre: 'Financiamiento', ruta: '/gestion', query: 'seccion=finanzas&pestana=financiamiento', icono: '⚗', roles: ['finanzas', 'gerencia'] },
+      { id: 'lab-credito', nombre: 'Crédito empresas', ruta: '/gestion', query: 'seccion=clientes&pestana=credito', icono: '⚗', roles: R_GESTION },
+      { id: 'lab-descongelacion', nombre: 'Descongelación', ruta: '/bodega', query: 'grupo=laboratorio&pestana=descongelacion', icono: '⚗', roles: R_GESTION },
     ],
   },
 ]

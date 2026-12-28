@@ -28,12 +28,15 @@ test('ningún ítem repite id y todo hijo conserva una ruta existente', () => {
   for (const x of todos.filter((t) => t.ruta)) assert.ok(rutas.has(x.ruta), x.ruta)
 })
 
-test('las simulaciones salen del menú de trabajo y quedan solo en el laboratorio', () => {
+test('las simulaciones salen del menú de trabajo y quedan solo en el laboratorio, sin nivel intermedio', () => {
   const m = menuPara(['gerencia'])
   const trabajo = m.filter((x) => x.id !== 'laboratorio').flatMap((x) => x.items.flatMap((i) => (i.hijos || [i]).map((h) => h.query || ''))).join(' ')
   for (const sim of ['pestana=contabilidad', 'pestana=tesoreria', 'pestana=financiamiento', 'pestana=credito', 'pestana=descongelacion']) assert.ok(!trabajo.includes(sim), sim)
-  const lab = m.find((x) => x.id === 'laboratorio').items[0].hijos.map((h) => h.query).join(' ')
-  for (const sim of ['contabilidad', 'tesoreria', 'financiamiento', 'credito', 'descongelacion']) assert.ok(lab.includes(sim), sim)
+  const lab = m.find((x) => x.id === 'laboratorio')
+  assert.equal(lab.items.length, 5)
+  assert.ok(lab.items.every((i) => !i.hijos), 'los 5 módulos cuelgan directo del Laboratorio')
+  const q = lab.items.map((i) => i.query).join(' ')
+  for (const sim of ['contabilidad', 'tesoreria', 'financiamiento', 'credito', 'descongelacion']) assert.ok(q.includes(sim), sim)
 })
 
 test('un ítem con hijos hereda la ruta del primero visible según el rol', () => {
@@ -61,8 +64,13 @@ test('sin rol no hay menú', () => {
   assert.deepEqual(menuPara([]), [])
 })
 
-test('Merma y bajas tiene su acceso directo y se ubica antes que Existencias', () => {
-  const m = menuPara(['gerencia'])
-  assert.equal(ubicacion(m, '/bodega', '?grupo=stock&pestana=reportes').hijo.id, 'bodega-merma')
-  assert.equal(ubicacion(m, '/bodega', '?grupo=stock').hijo.id, 'bodega-stock')
+test('los grupos de Bodega del menú existen y cada uno entra a una hoja real', async () => {
+  const { GRUPOS_BODEGA } = await import('../lib/navegacion.js')
+  const bodega = MODOS.find((m) => m.id === 'gestion').items.find((i) => i.id === 'bodega')
+  for (const h of bodega.hijos) {
+    const id = new URLSearchParams(h.query).get('grupo')
+    assert.ok(GRUPOS_BODEGA.some((g) => g.id === id && g.pestanas.length > 0), h.id)
+  }
+  const lab = MODOS.find((m) => m.id === 'laboratorio').items.find((i) => i.id === 'lab-descongelacion')
+  assert.equal(new URLSearchParams(lab.query).get('grupo'), 'laboratorio')
 })
