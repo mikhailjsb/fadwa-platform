@@ -1,25 +1,26 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState } from 'react'
 import { accion, ApiCaida } from '../../lib/api.js'
 import { Barra, useAmbito } from '../../lib/ambito.js'
 import { SHELL_V2 } from '../../lib/shell.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGestionVisibles } from '../../lib/navegacion.js'
-import { PanelInteligencia } from './inteligencia.js'
+const PanelInteligencia = dynamic(() => import('./inteligencia.js').then((m) => m.PanelInteligencia), { loading: () => <p className="chico">Cargando…</p> })
 import { InicioEjecutivo } from './inicio_ejecutivo.js'
-import { PanelInteligenciaSalon } from './inteligencia_salon.js'
-import { PanelFidelizacion } from './fidelizacion.js'
-import { PanelFinanciamiento } from './financiamiento.js'
-import { PanelMercado } from './mercado.js'
-import { PanelCompetencia } from './competencia.js'
-import { PanelOperabilidad } from './operabilidad.js'
-import { PanelSeguridad } from './seguridad.js'
-import { PanelTesoreriaExterna } from './tesoreria_externa.js'
-import { PanelPasarelas } from './pasarelas.js'
-import { PanelCredito } from './credito.js'
-import { PanelCierre } from './cierre.js'
-import { PanelContabilidadPersonal } from './contabilidad_personal.js'
+const PanelInteligenciaSalon = dynamic(() => import('./inteligencia_salon.js').then((m) => m.PanelInteligenciaSalon), { loading: () => <p className="chico">Cargando…</p> })
+const PanelFidelizacion = dynamic(() => import('./fidelizacion.js').then((m) => m.PanelFidelizacion), { loading: () => <p className="chico">Cargando…</p> })
+const PanelFinanciamiento = dynamic(() => import('./financiamiento.js').then((m) => m.PanelFinanciamiento), { loading: () => <p className="chico">Cargando…</p> })
+const PanelMercado = dynamic(() => import('./mercado.js').then((m) => m.PanelMercado), { loading: () => <p className="chico">Cargando…</p> })
+const PanelCompetencia = dynamic(() => import('./competencia.js').then((m) => m.PanelCompetencia), { loading: () => <p className="chico">Cargando…</p> })
+const PanelOperabilidad = dynamic(() => import('./operabilidad.js').then((m) => m.PanelOperabilidad), { loading: () => <p className="chico">Cargando…</p> })
+const PanelSeguridad = dynamic(() => import('./seguridad.js').then((m) => m.PanelSeguridad), { loading: () => <p className="chico">Cargando…</p> })
+const PanelTesoreriaExterna = dynamic(() => import('./tesoreria_externa.js').then((m) => m.PanelTesoreriaExterna), { loading: () => <p className="chico">Cargando…</p> })
+const PanelPasarelas = dynamic(() => import('./pasarelas.js').then((m) => m.PanelPasarelas), { loading: () => <p className="chico">Cargando…</p> })
+const PanelCredito = dynamic(() => import('./credito.js').then((m) => m.PanelCredito), { loading: () => <p className="chico">Cargando…</p> })
+const PanelCierre = dynamic(() => import('./cierre.js').then((m) => m.PanelCierre), { loading: () => <p className="chico">Cargando…</p> })
+const PanelContabilidadPersonal = dynamic(() => import('./contabilidad_personal.js').then((m) => m.PanelContabilidadPersonal), { loading: () => <p className="chico">Cargando…</p> })
 
 function sincronizarUrlGestion(seccion, pestana) {
   if (typeof window === 'undefined') return

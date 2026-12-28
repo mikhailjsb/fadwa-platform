@@ -816,43 +816,25 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     if (osintFiltro.severidad) osintQ.set('severidad', osintFiltro.severidad)
     if (osintFiltro.estado) osintQ.set('estado', osintFiltro.estado)
     const osintSuf = osintQ.toString() ? `?${osintQ}` : ''
-    const peticiones = [
-      api(`${BASE}/radar/matriz?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/prediccion?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/geo?sucursal_id=${s}${radioQ}`).catch(() => null),
-      api(`${BASE}/osint/alertas${osintSuf}`).catch(() => null),
-      api(`${BASE}/radar/temporada?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/fuentes/estado`).catch(() => null),
-      api(`${BASE}/fuentes`).catch(() => null),
-      api(`${BASE}/vigilancia/estado`).catch(() => null),
-      api(`${BASE}/radar/panel-chillan`).catch(() => null),
-      api(`${BASE}/radar/emparejamientos`).catch(() => null),
-      api(`${BASE}/radar/decisiones?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/posicion?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/resumen?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/surtido?sucursal_id=${s}`).catch(() => null),
-      api(`${BASE}/radar/abastecimiento?sucursal_id=${s}&dias_cobertura=14`).catch(() => null),
-    ]
-    const [m, pred, g, os, temp, f, k, v, panel, e, dec, pm, r, sur, ab] = await Promise.all(peticiones)
-    if (m && m.estado === 403) return setAviso('Tu rol no puede ver la inteligencia de mercado.')
-    if (m && m.estado === 200) setMatriz(m.datos)
-    if (pred && pred.estado === 200) setPrediccion(pred.datos)
-    if (g && g.estado === 200) setGeo(g.datos)
-    if (os && os.estado === 200) setOsint(os.datos)
-    if (temp && temp.estado === 200) setTemporada(temp.datos)
-    if (f && f.estado === 200) setFuentes(f.datos)
-    if (k && k.estado === 200) setCatalogo(k.datos)
-    if (v && v.estado === 200) setVigilancia(v.datos)
-    if (panel && panel.estado === 200) setPanelChillan(panel.datos)
-    if (e && e.estado === 200) setEmparejamientos(e.datos)
-    if (dec && dec.estado === 200) setDecisiones(dec.datos)
-    if (pm && pm.estado === 200) setPosicion(pm.datos)
-    if (r && r.estado === 200) setResumen(r.datos)
-    if (sur && sur.estado === 200) setSurtido(sur.datos)
-    if (ab && ab.estado === 200) setAbastecimiento(ab.datos)
-    else if (pred && pred.estado === 200 && pred.datos?.abastecimiento) {
-      setAbastecimiento(pred.datos.abastecimiento)
-    }
+    // Cada respuesta se pinta apenas llega: la pantalla ya no espera a la más lenta (antes: 15 llamadas con Promise.all).
+    const pedir = (ruta, poner) => api(`${BASE}${ruta}`).catch(() => null).then((r) => { if (r && r.estado === 200 && poner) poner(r.datos); return r })
+    pedir(`/radar/matriz?sucursal_id=${s}`, setMatriz).then((m) => { if (m && m.estado === 403) setAviso('Tu rol no puede ver la inteligencia de mercado.') })
+    pedir(`/radar/resumen?sucursal_id=${s}`, setResumen)
+    pedir(`/posicion?sucursal_id=${s}`, setPosicion)
+    pedir(`/radar/temporada?sucursal_id=${s}`, setTemporada)
+    pedir(`/radar/surtido?sucursal_id=${s}`, setSurtido)
+    Promise.all([
+      pedir(`/radar/prediccion?sucursal_id=${s}`, setPrediccion),
+      pedir(`/radar/abastecimiento?sucursal_id=${s}&dias_cobertura=14`, setAbastecimiento),
+    ]).then(([pred, ab]) => { if (!(ab && ab.estado === 200) && pred && pred.estado === 200 && pred.datos?.abastecimiento) setAbastecimiento(pred.datos.abastecimiento) })
+    pedir(`/radar/geo?sucursal_id=${s}${radioQ}`, setGeo)
+    pedir(`/osint/alertas${osintSuf}`, setOsint)
+    pedir('/fuentes/estado', setFuentes)
+    pedir('/fuentes', setCatalogo)
+    pedir('/vigilancia/estado', setVigilancia)
+    pedir('/radar/panel-chillan', setPanelChillan)
+    pedir('/radar/emparejamientos', setEmparejamientos)
+    pedir(`/radar/decisiones?sucursal_id=${s}`, setDecisiones)
   }, [sucursal, radioM, osintFiltro, filtroAlcanceOsint])
 
   useEffect(() => { cargar() }, [cargar])

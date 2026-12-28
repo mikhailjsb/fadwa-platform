@@ -27,7 +27,7 @@ export function InicioEjecutivo({ sucursal }) {
   const veCostos = puedeVerCostos(ambito?.roles || [])
   const [d, setD] = useState(null)
   useEffect(() => {
-    if (!sucursal) return
+    if (!sucursal || !ambito) return              // sin el ámbito no se sabe si pedir costos: evitaba pedir todo dos veces
     const s = encodeURIComponent(sucursal)
     Promise.all([
       pedir(`/cafeteria/inteligencia/sucursales/${s}/resumen-diario`),
@@ -35,7 +35,7 @@ export function InicioEjecutivo({ sucursal }) {
       pedir(`/cafeteria/mercado/radar/resumen?sucursal_id=${s}`),
       pedir('/cafeteria/mercado/valoraciones'),
     ]).then(([dia, margen, radar, val]) => setD({ dia, margen, radar, val }))
-  }, [sucursal, veCostos])
+  }, [sucursal, ambito, veCostos])
 
   if (!d) return <p className="chico">Cargando el resumen…</p>
   const venta = textoVentaDia(d.dia)

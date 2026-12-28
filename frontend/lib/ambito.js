@@ -10,6 +10,18 @@ import { contadores, contadorWeb, descripcionContador } from './estaciones.js'
 import { nombreEstacion } from './formato.js'
 import { Lateral, SHELL_V2 } from './shell.js'
 
+// Varios componentes de una misma pantalla piden el ámbito (página, paneles, barra): una sola consulta compartida por 15 s.
+let yoCompartido = null
+let yoDesde = 0
+function pedirYo() {
+  if (yoCompartido && Date.now() - yoDesde < 15000) return yoCompartido
+  yoDesde = Date.now()
+  yoCompartido = api('/cafeteria/yo')
+  yoCompartido.catch(() => { yoCompartido = null })
+  return yoCompartido
+}
+export function olvidarAmbito() { yoCompartido = null }
+
 /** Usuario, roles y sucursales que puede operar. Sin sesión, vuelve al ingreso. */
 export function useAmbito() {
   const router = useRouter()
@@ -24,9 +36,9 @@ export function useAmbito() {
       setAmbito(datos)
       if (datos.sucursales.length) setSucursal(datos.sucursales[0].sucursal_id)
     }
-    api('/cafeteria/yo')
+    pedirYo()
       .then((r) => {
-        if (r.estado === 401) { window.localStorage.removeItem(memo); return router.replace('/') }
+        if (r.estado === 401) { olvidarAmbito(); window.localStorage.removeItem(memo); return router.replace('/') }
         if (r.estado !== 200) return setError(mensajeError(r.estado, r.datos))
         window.localStorage.setItem(memo, JSON.stringify(r.datos))
         usar(r.datos)
@@ -39,6 +51,7 @@ export function useAmbito() {
   }, [router])
 
   async function salir() {
+    olvidarAmbito()
     window.localStorage.removeItem('fadwa-ambito')
     await api('/sesion', { metodo: 'DELETE' }).catch(() => {})
     router.replace('/')
