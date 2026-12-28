@@ -527,8 +527,9 @@ def test_canje_pesos_y_reversa_restaura_lotes_y_descuento(c, sucursal):  # noqa:
 
 
 @pytest.mark.rf("RF-051")
-def test_reversa_neto_cero_canje_catalogo_y_acumulacion(c, sucursal):  # noqa: F811
+def test_reversa_neto_cero_canje_catalogo_y_acumulacion(c, sucursal, monkeypatch):  # noqa: F811
     """Canje catálogo + acumulación netean 0 bajo cuenta_id: dos reversas no nulas, lotes y saldo OK."""
+    monkeypatch.setattr(fid_reglas, "_dia_semana", lambda *a, **k: 3)  # miércoles: la prueba no debe depender de los días de doble puntos (lunes y martes)
     adm, ger, caja = actor(c, "u-admin"), actor(c, "u-ger"), actor(c, "u-caja")
     n, cli, fl = Nucleo(c), Clientes(c), FidelizacionLedger(c)
     reglas = _publicar_reglas(c, EMP)
