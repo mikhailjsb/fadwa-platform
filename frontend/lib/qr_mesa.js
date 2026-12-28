@@ -2,6 +2,9 @@
 // Pureo para node --test; el dibujo usa la librería `qrcode`.
 
 import QRCode from 'qrcode'
+import { REVERSO_URL_DEFAULT, urlResenasGoogle } from './plantilla_atril.js'
+
+export { REVERSO_URL_DEFAULT, urlResenasGoogle }
 
 /** Origen de landing (sin barra final). Acepta lista separada por comas. */
 export function origenLandingBase(origen) {
@@ -69,4 +72,14 @@ export async function resolverQrSvg({ token, enlace, origenLanding, qrSvgApi } =
   const api = String(qrSvgApi || '').trim()
   if (api.startsWith('data:image/')) return { enlace: url, qr_svg: api }
   return { enlace: url, qr_svg: '' }
+}
+
+/** SVG data-URL del QR de reseñas Google Maps (reverso del atril). */
+export async function resolverQrResenasSvg(overrideUrl) {
+  const url = urlResenasGoogle(overrideUrl)
+  try {
+    return { enlace: url, qr_svg: await svgQrDataUrl(url, { width: 220 }) }
+  } catch {
+    return { enlace: url, qr_svg: '' }
+  }
 }

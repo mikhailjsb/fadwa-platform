@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Atril QR doble cara editable** (T-70): `CartelMesaQr` replica el atril acrílico físico (`¿Qué pido?` / `¿Te gustó?`) en 1 página A4 landscape; editor canvas «Personalizar atril QR» en `/carta`; plantilla persistida en `plantilla_atril_qr` (migración `0171`) vía `GET/PUT /carta/plantilla-atril`. URL de reseñas por defecto `https://maps.app.goo.gl/okmVQmArRjeGn5zV8?g_st=ac` (override `NEXT_PUBLIC_GOOGLE_REVIEWS_URL`).
+
 ## [0.15.0] - 2026-12-26
 
 ### Agregado

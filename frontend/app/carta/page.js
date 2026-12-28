@@ -9,7 +9,7 @@ import { mensajeError } from '../../lib/mensajes.js'
 import { compararMesasNatural } from '../../lib/salon.js'
 import { resolverQrSvg } from '../../lib/qr_mesa.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
-import { CartelMesaQr } from './cartel_mesa_qr.js'
+import { EditorAtrilQr } from './editor_atril_qr.js'
 import { CicloVida } from './ciclo_vida.js'
 import { ComercialCarta } from './comercial_carta.js'
 
@@ -245,26 +245,23 @@ export default function Carta() {
                 <div className="panel no-imprimir" role="status" style={{ borderColor: 'var(--teal)' }}>
                   <h3>{qr.nombre}: QR nuevo</h3>
                   {qr.qr_svg
-                    ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={200} height={200} />
+                    ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={160} height={160} />
                     : <p className="chico alerta">No hay dirección de la web pública (ORIGEN_LANDING) para dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
                   <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
                   <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
                   <div className="fila">
-                    <button type="button" disabled={!qr.qr_svg} onClick={() => imprimirConClase('imprime-qr-mesa')}>Imprimir</button>
+                    <button type="button" disabled={!qr.qr_svg} onClick={() => imprimirConClase('imprime-qr-mesa')} data-testid="imprimir-qr-emitido">Imprimir</button>
                     <button type="button" onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
                   </div>
                 </div>
               )}
-              {qr && (
-                <CartelMesaQr
-                  nombreMesa={qr.nombre}
-                  pin={qr.pin}
-                  qrSvg={qr.qr_svg}
-                  token={qr.token}
-                  empresa={ambito?.empresa}
-                  sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
-                />
-              )}
+              <EditorAtrilQr
+                sucursalId={sucursal}
+                empresa={ambito?.empresa}
+                sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
+                qrEmitido={qr}
+                onAviso={setAviso}
+              />
               {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
               {mesas && mesas.length > 0 && (
                 <div className="tabla-scroll"><table className="tabla">
