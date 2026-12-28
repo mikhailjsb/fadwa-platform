@@ -5,6 +5,7 @@ import { api, accion, ApiCaida } from '../../lib/api.js'
 import { Barra, ResumenEstaciones, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, nombreEstacion, nombreEstado } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { SHELL_V2 } from '../../lib/shell.js'
 import { ESTACIONES, claveComanda, leerParametros, porImprimir } from '../../lib/cocina.js'
 
 const CADA_MS = 5000
@@ -123,15 +124,25 @@ export default function Cocina() {
         </header>
       ) : (
         <Barra titulo="Cocina y barra" ambito={ambito} sucursal={sucursal} setSucursal={setSucursal} salir={salir}>
-          <div className="fila">
-            {ESTACIONES.map((e) => (
-              <button key={e} className={e === estacion ? 'primario' : ''} onClick={() => { setEstacion(e); setCargado(false) }}>{nombreEstacion(e)}</button>
-            ))}
-          </div>
+          {!SHELL_V2 && (
+            <div className="fila">
+              {ESTACIONES.map((e) => (
+                <button key={e} className={e === estacion ? 'primario' : ''} onClick={() => { setEstacion(e); setCargado(false) }}>{nombreEstacion(e)}</button>
+              ))}
+            </div>
+          )}
         </Barra>
       )}
       <main className={`pagina ${pantalla ? 'kds-grande' : ''}`}>
         {!pantalla && <h1 className="titulo-pantalla">Cocina y barra</h1>}
+        {!pantalla && SHELL_V2 && (
+          <div className="pestanas" role="tablist" aria-label="Estación" data-testid="cocina-hojas">
+            {ESTACIONES.map((e) => (
+              <button key={e} type="button" role="tab" aria-selected={e === estacion} className={e === estacion ? 'primario' : ''}
+                onClick={() => { setEstacion(e); setCargado(false); window.history.replaceState(null, '', `${window.location.pathname}?estacion=${e}`) }}>{nombreEstacion(e)}</button>
+            ))}
+          </div>
+        )}
         {(errorAmbito || error) && <div className="aviso error" role="alert">{errorAmbito || error}</div>}
         {sinRed && !pantalla && <div className="aviso error" role="status">Sin conexión. Lo que ves puede estar desactualizado; se reintenta solo.</div>}
         {cargado && comandas.length === 0 && <p className="chico">No hay pedidos pendientes en {nombreEstacion(estacion).toLowerCase()}.</p>}

@@ -2798,3 +2798,9 @@ body.shell-v2 .titulo-pantalla { position: absolute; width: 1px; height: 1px; ma
 .cuenta-col { min-width: 0; display: grid; gap: .8rem; }
 @media (max-width: 800px) { .cuenta-columnas { grid-template-columns: minmax(0, 1fr); } }
 .cuenta-ancha .logo-ingreso { width: 64px; height: auto; }
+
+/* Mi cuenta: cabecera compacta para que las dos columnas quepan en 900 px. */
+.cuenta-ancha { padding-top: 1rem; padding-bottom: 1rem; }
+.cuenta-ancha .logo-ingreso { display: none; }
+.cuenta-ancha h1 { margin: 0 0 .25rem; }
+.cuenta-ancha .cuenta-col > * { margin-top: 0; margin-bottom: 0; }

@@ -86,6 +86,8 @@ def main() -> None:
                 pstats.Stats(pr).sort_stats("cumulative").print_stats(14)
                 return
             for nombre_op, fn in (
+                ("asegurar_catalogo 1.ª", lambda r: r.asegurar_catalogo_base(EMP)),
+                ("asegurar_catalogo 2.ª", lambda r: r.asegurar_catalogo_base(EMP)),
                 ("_carta_y_ventas", lambda r: r._carta_y_ventas(EMP, SUC)),
                 ("paridad", lambda r: r.paridad(actor, EMP, SUC)),
                 ("resumen (radar)", lambda r: r.resumen(actor, EMP, SUC)),
