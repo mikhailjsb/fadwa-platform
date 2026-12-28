@@ -261,6 +261,7 @@ def test_8_la_lista_mira_ambas_ubicaciones_y_recomienda_trasladar_en_vez_de_comp
     publicar(inv, c, sucursal, producto, {"leche": 600})
     vender(inv, c, sucursal, producto, 1)  # la cocina baja a 1400: hay que traer, no comprar
     assert titulos(c, sucursal, "bodega") == ["Trae de bodega: Leche"] and titulos(c, sucursal, "compras") == []
+    assert c.execute("SELECT DISTINCT enlace FROM notificaciones WHERE empresa_id = %s AND sucursal_id = %s AND referencia LIKE 'traer:%%'", (EMP, sucursal)).fetchall() == [("/bodega?grupo=stock&pestana=registro",)]
     vender(inv, c, sucursal, producto, 5)
     r = lista.calcular(adm, EMP, sucursal)
     (l,) = r["lineas"]  # quedan 6400 y esta semana se usaron 3600: no alcanza para otra igual

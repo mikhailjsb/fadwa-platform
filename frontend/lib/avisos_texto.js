@@ -7,7 +7,7 @@ export function etiquetaAvisos(sinLeer) {
 
 /** Solo rutas internas de la aplicación: un enlace de aviso nunca saca al usuario a otro sitio. */
 export function enlaceSeguro(enlace) {
-  return typeof enlace === 'string' && /^\/[a-z0-9/_-]*$/i.test(enlace) ? enlace : '/'
+  return typeof enlace === 'string' && /^\/[a-z0-9/_-]*(\?[a-z0-9_=&-]*)?$/i.test(enlace) ? enlace : '/'
 }
 
 /** Clave VAPID (base64url) a bytes, como la pide pushManager.subscribe. */

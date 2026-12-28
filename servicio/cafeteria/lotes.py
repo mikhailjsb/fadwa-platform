@@ -161,6 +161,11 @@ def consumir(c, empresa_id, sucursal_id, insumo_id, cantidad: Decimal, causa: st
     return reparto
 
 
+# El aviso lleva directo a la pantalla donde se resuelve (Pedir / Pasar a cocina), no a la portada de Bodega.
+ENLACE_PEDIR = "/bodega?grupo=compras&pestana=pedir"
+ENLACE_TRASLADO = "/bodega?grupo=stock&pestana=registro"
+
+
 def _avisar_si_falta(c, empresa_id, sucursal_id, insumo_id, consumido: Decimal, ubicacion_id: str) -> None:
     """D-03 y D-09 (RF-072): aviso dentro de la aplicación cuando un consumo deja el insumo en su mínimo o en cero.
     Solo al cruzar: no se repite hasta que vuelva a subir. Informa; la venta sigue (RF-073 retirado).
@@ -185,7 +190,7 @@ def _avisar_si_falta(c, empresa_id, sucursal_id, insumo_id, consumido: Decimal, 
             queda = format(fuera.normalize(), "f").replace(".", ",")
             notificar(c, empresa_id, sucursal_id, ("administracion", "bodega"), "traer", f"Trae de bodega: {insumo}",
                       f"{local}: en {ubicacion.lower()} queda poco o nada de {insumo}, pero hay {queda} {unidad} guardados. "
-                      "No hace falta comprar.")
+                      "No hace falta comprar.", enlace=ENLACE_TRASLADO)
     if antes > 0 >= disponible:
         tipo, titulo, detalle = "agotado", f"Se agotó: {insumo}", f"no queda {insumo} en el inventario"
     elif minimo is not None and antes > minimo >= disponible > 0:
@@ -194,12 +199,12 @@ def _avisar_si_falta(c, empresa_id, sucursal_id, insumo_id, consumido: Decimal, 
     else:
         return
     notificar(c, empresa_id, sucursal_id, ("administracion", "compras"), tipo, titulo,
-              f"{local}: {detalle}. Revisa si hay que comprar antes de la lista del lunes.")
+              f"{local}: {detalle}. Revisa si hay que comprar antes de la lista del lunes.", enlace=ENLACE_PEDIR)
 
 
-def notificar(c, empresa_id, sucursal_id, roles, tipo, titulo, texto) -> None:
+def notificar(c, empresa_id, sucursal_id, roles, tipo, titulo, texto, enlace: str = "/bodega") -> None:
     for rol in roles:
         aviso = nuevo_id("NOT")
         c.execute("INSERT INTO notificaciones (empresa_id, id, canal, destinatario_rol, sucursal_id, referencia, titulo, texto, enlace) "
-                  "VALUES (%s, %s, 'app', %s, %s, %s, %s, %s, '/bodega')",
-                  (empresa_id, aviso, rol, sucursal_id, f"{tipo}:{aviso}", titulo, texto))
+                  "VALUES (%s, %s, 'app', %s, %s, %s, %s, %s, %s)",
+                  (empresa_id, aviso, rol, sucursal_id, f"{tipo}:{aviso}", titulo, texto, enlace))

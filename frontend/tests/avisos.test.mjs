@@ -10,6 +10,9 @@ test('el botón de avisos muestra cuántos faltan por leer', () => {
 
 test('un aviso solo lleva a pantallas de la propia aplicación', () => {
   assert.equal(enlaceSeguro('/efectivo'), '/efectivo')
+  assert.equal(enlaceSeguro('/bodega?grupo=compras&pestana=pedir'), '/bodega?grupo=compras&pestana=pedir')
+  assert.equal(enlaceSeguro('//otro.sitio?x=1'), '/')
+  assert.equal(enlaceSeguro('/x?a=<script>'), '/')
   assert.equal(enlaceSeguro('https://otro.sitio'), '/')
   assert.equal(enlaceSeguro('//otro.sitio'), '/')
   assert.equal(enlaceSeguro('javascript:alert(1)'), '/')

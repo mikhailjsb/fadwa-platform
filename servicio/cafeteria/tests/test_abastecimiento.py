@@ -938,6 +938,7 @@ def test_aviso_cuando_un_insumo_se_agota_una_sola_vez_hasta_que_vuelve_a_llegar(
     gastar(5)  # se vende igual, aunque falte (D-04)
     esperado = [("administracion", "Se agotó: Leche"), ("compras", "Se agotó: Leche")]
     assert saldo(c, sucursal, "leche") == -4 and _avisos_agotado(c, sucursal) == esperado
+    assert {e for (e,) in c.execute("SELECT DISTINCT enlace FROM notificaciones WHERE empresa_id = %s AND sucursal_id = %s AND referencia LIKE 'agotado:%%'", (EMP, sucursal)).fetchall()} == {"/bodega?grupo=compras&pestana=pedir"}  # el aviso lleva a Pedir
     gastar(1)  # sigue agotado: no se repite
     assert _avisos_agotado(c, sucursal) == esperado
     _recibir_leche(a, c, sucursal, prv, 1)
