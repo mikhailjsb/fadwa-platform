@@ -147,7 +147,7 @@ def test_importar_carta_desde_el_mantenedor_carga_la_carta_operativa_sin_publica
     assert r.status_code == 200, r.text
     inf = r.json()
     assert inf["publicado"] is False and inf["categorias"] >= 6 and inf["items_activos"] >= 90
-    assert inf["creados"]["productos"] == inf["items_activos"] and inf["creados"]["categorias"] == inf["categorias"]
+    assert inf["creados"]["productos"] >= inf["items_activos"] and inf["creados"]["categorias"] == inf["categorias"]   # los inactivos del snapshot también se cargan (activo = false)
     # la caja del local ya ve los productos con su precio y categoría comercial
     carta = cajera.get("/cafeteria/sucursales/A/carta").json()
     assert len(carta) >= inf["items_activos"] and all(p["precio_clp"] > 0 for p in carta)
