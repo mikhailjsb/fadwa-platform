@@ -14,14 +14,16 @@ import {
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
-  presentacionCompraLocal, tituloGrupoListaCompra,
+  presentacionCompraLocal, tituloGrupoListaCompra, tituloSeccionListaCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
+  documentoListaCompraHtml, cssDocumentoListaCompra,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
   textoCoberturaDias, textoSyncAuto, paradasRutaCompra,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
+import { imprimirHtmlAislado } from '../lib/voucher_imprimible.js'
 
 test('la variación se lee en palabras y nunca se inventa', () => {
   assert.equal(textoVariacion(-16.7), '−16,7 %')
@@ -478,19 +480,26 @@ test('helpers stock/receta y mejor proveedor', () => {
   assert.match(wa, /\*1\. Supermercado/)
   assert.match(wa, /• Aceite de oliva — 1 botella \(1 L\)/)
   assert.match(wa, /• Huevo — 1 bandeja \(30 u\)/)
-  assert.match(wa, /Especialidad Árabe/)
+  assert.match(wa, /Especialidad árabe/)
   assert.match(wa, /• Tahini — 1 frasco \(500 g\)/)
-  assert.match(wa, /Sin proveedor registrado/)
-  // Una vez por grupo sin proveedor — nunca por cada ítem (había 31 repeticiones).
-  const nSinProv = (wa.match(/Sin proveedor registrado/g) || []).length
-  assert.ok(nSinProv <= 2, `demasiadas menciones de sin proveedor: ${nSinProv}`)
-  assert.ok(nSinProv < 3, 'no debe repetirse por ítem')
+  // Cero spam «Sin proveedor registrado» (ni por grupo ni por ítem).
+  assert.doesNotMatch(wa, /Sin proveedor registrado/)
+  assert.doesNotMatch(wa, /Sin proveedor registrado \(grupo\)/)
   assert.doesNotMatch(wa, /pedir 2 g/)
   assert.doesNotMatch(wa, /pedir 10 ml/)
   assert.doesNotMatch(wa, /^\d+\. Tahini — pedir/m)
   assert.match(tituloGrupoListaCompra({
     etiqueta_rubro: 'Especialidad árabe', nombre: 'Proveedor Especialidad Árabe',
-  }, 1), /Especialidad Árabe/)
+    rubro: 'especialidad_arabe',
+  }, 1), /Especialidad árabe/)
+  assert.equal(tituloSeccionListaCompra({
+    etiqueta_rubro: 'Especialidad árabe', nombre: 'Proveedor Especialidad Árabe',
+    rubro: 'especialidad_arabe',
+  }, 0), '1. Especialidad árabe')
+  assert.match(tituloSeccionListaCompra({
+    etiqueta_rubro: 'Supermercado', nombre: 'Cugat', rubro: 'supermercado',
+    es_tienda_verificada: true,
+  }, 2), /3\. Supermercado · Cugat/)
   const chips = chipsDondeComprar({
     nivel2_canales_externos: [
       { fuente: 'busqueda_comercial', nombre: 'Jumbo', enlace: 'https://jumbo.cl/x' },
@@ -618,10 +627,14 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /conteo-rapido/)
   assert.match(fuente, /donde-comprar/)
   assert.match(fuente, /logo-fadwa\.png/)
+  assert.match(fuente, /documentoListaCompraHtml/)
+  assert.match(fuente, /imprimirHtmlAislado/)
   assert.match(fuente, /PanelAbastecimiento/)
   assert.match(fuente, /BadgeStock/)
   assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
   assert.doesNotMatch(fuente, /ci-compra-lista/)
+  assert.doesNotMatch(fuente, /Sin proveedor registrado \(grupo\)/)
+  assert.doesNotMatch(fuente, /imprimirConClase\('imprime-lista-compra'\)/)
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
   assert.match(css, /\.ci-abastecimiento/)
   assert.match(css, /\.ci-compra-maestro/)
@@ -632,10 +645,72 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(css, /\.ci-barra-proveedores/)
   assert.match(css, /\.ci-chip-mejor/)
   assert.match(css, /\.ci-lista-acciones/)
-  assert.match(css, /\.lista-compra-imprimible/)
+  assert.match(css, /documentoListaCompraHtml/)
   assert.match(css, /\.ci-checklist-parada/)
   assert.match(css, /\.ci-parada-btn/)
   assert.match(css, /\.ci-badge-fuera-ruta/)
   assert.match(css, /\.ci-maps-accion/)
+  const voucher = readFileSync(new URL('../lib/voucher_imprimible.js', import.meta.url), 'utf8')
+  assert.match(voucher, /export function imprimirHtmlAislado/)
+  assert.match(voucher, /fadwa-print-frame/)
+  assert.equal(typeof imprimirHtmlAislado, 'function')
+})
+
+test('documento PDF lista de compra es ejecutivo, aislado y sin spam de proveedor', () => {
+  const html = documentoListaCompraHtml({
+    items: [
+      { insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', costo_reposicion_estimado_clp: 4500 },
+      { insumo_id: 2, nombre: 'Burma', cantidad_sugerida: 4, unidad: 'u', costo_reposicion_estimado_clp: 8000 },
+      { insumo_id: 3, nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml' },
+      { insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 500, unidad: 'g' },
+    ],
+    ruta_compra: {
+      paradas: [
+        {
+          parada_id: 'arabe', nombre: 'Proveedor Especialidad Árabe', rubro: 'especialidad_arabe',
+          etiqueta_rubro: 'Especialidad árabe', es_proveedor_registrado: false,
+          items: [{ insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', costo_reposicion_estimado_clp: 4500 }],
+        },
+        {
+          parada_id: 'pastel', nombre: 'Pastelería y producción propia', rubro: 'pasteleria_produccion',
+          etiqueta_rubro: 'Pastelería y producción propia', es_proveedor_registrado: false,
+          items: [{ insumo_id: 2, nombre: 'Burma', cantidad_sugerida: 4, unidad: 'u', costo_reposicion_estimado_clp: 8000 }],
+        },
+        {
+          parada_id: 'super', nombre: 'Cugat', rubro: 'supermercado', etiqueta_rubro: 'Supermercado',
+          es_tienda_verificada: true,
+          items: [{ insumo_id: 3, nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml' }],
+        },
+        {
+          parada_id: 'vega', nombre: 'Mercado Municipal de Chillán', rubro: 'frescos_vega',
+          etiqueta_rubro: 'Frescos / Vega', es_tienda_verificada: true,
+          items: [{ insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 500, unidad: 'g', rubro_compra: 'frescos_vega' }],
+        },
+      ],
+    },
+    costo_total_estimado_clp: 12500,
+    costo_parcial: true,
+  }, { fecha: '28-12-2026' })
+  assert.match(html, /<!doctype html>/i)
+  assert.match(html, /Cafetería Fadwa · Lista de compra/)
+  assert.match(html, /RUT 76\.000\.009-7/)
+  assert.match(html, /border-bottom:\s*2px solid #c5a059/)
+  assert.match(html, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*10mm 12mm/)
+  assert.match(html, /break-inside:\s*avoid/)
+  assert.match(html, /page-break-inside:\s*avoid/)
+  assert.match(html, /class="check"/)
+  assert.match(html, /Insumo \/ Producto/)
+  assert.match(html, /Cantidad a pedir/)
+  assert.match(html, /Subtotal est\./)
+  assert.match(html, /1\. Especialidad árabe/)
+  assert.match(html, /2\. Pastelería y producción propia/)
+  assert.match(html, /3\. Supermercado · Cugat/)
+  assert.match(html, /4\. Frescos \/ Vega · Mercado Municipal/)
+  assert.match(html, /Documento operativo interno/)
+  assert.doesNotMatch(html, /Sin proveedor registrado/)
+  assert.doesNotMatch(html, /Inteligencia comercial: las recomendaciones/)
+  assert.doesNotMatch(html, /Resumen de competencia/)
+  assert.doesNotMatch(html, /Dónde estamos y qué hacer esta semana/)
+  assert.match(cssDocumentoListaCompra(), /seccion-header/)
 })
 

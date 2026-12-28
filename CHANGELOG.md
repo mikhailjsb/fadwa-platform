@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Corregido
+- **Lista de compra (PDF / Imprimir)** (T-87): documento A4 aislado en iframe (sin chrome de `/gestion`), tablas ejecutivas por parada con checkbox, sin spam «Sin proveedor registrado (grupo)», filas que no se parten entre páginas; rubros ampliados (especialidad árabe, pastelería/producción, vega, supermercado) y WhatsApp limpio.
+
 ## [0.16.0] - 2026-12-28
 
 ### Agregado

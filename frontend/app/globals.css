@@ -2867,29 +2867,7 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
   padding: .35rem .5rem; border: 1px solid var(--ci-line); border-radius: 8px; font: inherit;
   min-height: 34px;
 }
-.lista-compra-imprimible { display: none; }
-.lista-compra-grupo { margin: 0 0 1rem; }
-.lista-compra-grupo h3 { margin: 0 0 .35rem; font-size: 1rem; color: var(--brown, #3a3228); }
-.lista-compra-grupo ul { margin: 0; padding-left: 1.1rem; }
-.lista-compra-sin-prov { margin: 0 0 .4rem; font-style: italic; color: var(--muted, #6a6458); }
-.lista-compra-membrete {
-  display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;
-  border-bottom: 2px solid #c9a227; padding-bottom: .75rem;
-}
-.lista-compra-marca {
-  font-family: "Cormorant Garamond", "Playfair Display", Georgia, serif;
-  font-size: 1.6rem; margin: 0; color: #1a3a3b; letter-spacing: .02em;
-}
-body.imprime-lista-compra .solo-imprimir.lista-compra-imprimible,
-body.imprime-lista-compra .lista-compra-imprimible { display: block !important; }
-body.imprime-lista-compra .no-imprimir,
-body.imprime-lista-compra .ci-lista-acciones,
-body.imprime-lista-compra nav,
-body.imprime-lista-compra .ci-tabs { display: none !important; }
-@media print {
-  body.imprime-lista-compra .lista-compra-imprimible { display: block !important; }
-  body.imprime-lista-compra .ci-compra-maestro { display: none !important; }
-}
+/* Lista de compra: la impresión va en iframe aislado (documentoListaCompraHtml). */
 @media (max-width: 960px) {
   .ci-compra-maestro { grid-template-columns: 1fr; }
   .ci-abastecimiento { max-height: none; overflow: visible; }
