@@ -70,6 +70,12 @@ test('leerParamsGestion y bodega interpretan query de pilares', () => {
     grupo: 'compras',
     pestana: 'pagar',
   })
+  // ?grupo= sin pestana entra a la primera hoja del grupo (no a «Qué tengo»).
+  assert.deepEqual(leerParamsBodega('?grupo=compras'), { grupo: 'compras', pestana: 'pedir' })
+  assert.deepEqual(leerParamsBodega('?grupo=produccion'), { grupo: 'produccion', pestana: 'insumos' })
+  assert.deepEqual(leerParamsBodega('?grupo=sanitario'), { grupo: 'sanitario', pestana: 'temperaturas' })
+  assert.deepEqual(leerParamsBodega('?grupo=alertas'), { grupo: 'alertas', pestana: 'aprobar' })
+  assert.deepEqual(leerParamsBodega('?grupo=stock'), { grupo: 'stock', pestana: 'existencias' })
 })
 
 test('cada vista de bodega tiene su línea de ayuda y los nombres son llanos', async () => {

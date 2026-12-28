@@ -73,12 +73,14 @@ export default function Carta() {
     setPestana(p)
     if (p === 'carta') setMenu(id)
     setAviso({ tipo: '', texto: '' })
-    window.history.replaceState(null, '', `${window.location.pathname}?hoja=${id}`)   // la hoja queda en la URL: sobrevive a recargar
+    // ?tab= (y ?hoja= por enlaces previos) deja la hoja en la URL: sobrevive a recargar.
+    window.history.replaceState(null, '', `${window.location.pathname}?tab=${id}`)
   }
   useEffect(() => {
     if (hojaLeida.current) return
     hojaLeida.current = true
-    const id = new URLSearchParams(window.location.search).get('hoja')
+    const q = new URLSearchParams(window.location.search)
+    const id = q.get('tab') || q.get('hoja')
     if (id && HOJA_A_PESTANA[id]) { setPestana(HOJA_A_PESTANA[id]); if (HOJA_A_PESTANA[id] === 'carta') setMenu(id) }
   }, [])
   const [categoriaId, setCategoriaId] = useState('')

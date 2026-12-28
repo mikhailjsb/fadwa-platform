@@ -96,6 +96,12 @@ export function grupoDePestanaBodega(pestana) {
   return GRUPOS_BODEGA.find((g) => g.pestanas.some(([id]) => id === pestana))?.id || 'stock'
 }
 
+/** Primera hoja de un grupo de bodega (orden de trabajo izquierda → derecha). */
+export function pestanaPorDefectoBodega(grupo) {
+  const g = GRUPOS_BODEGA.find((x) => x.id === grupo)
+  return g?.pestanas[0]?.[0] || ''
+}
+
 /** Secciones de /gestion alineadas a los pilares Finanzas / Clientes / Administración. */
 export const SECCIONES_GESTION = [
   {
@@ -165,10 +171,11 @@ export function leerParamsGestion(search = '') {
   return { seccion, pestana }
 }
 
-/** Lee grupo/pestana de bodega desde la query. */
+/** Lee grupo/pestana de bodega desde la query. Si viene solo ?grupo=, usa la primera hoja del grupo. */
 export function leerParamsBodega(search = '') {
   const q = new URLSearchParams(typeof search === 'string' && search.startsWith('?') ? search.slice(1) : search)
-  const pestana = q.get('pestana') || ''
+  let pestana = q.get('pestana') || ''
   const grupo = q.get('grupo') || (pestana ? grupoDePestanaBodega(pestana) : '')
+  if (grupo && !pestana) pestana = pestanaPorDefectoBodega(grupo)
   return { grupo, pestana }
 }

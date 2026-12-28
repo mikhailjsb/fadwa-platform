@@ -14,7 +14,7 @@ const PAPELES = { termico80: 'Impresora térmica 80 mm', termico58: 'Impresora t
 const SECCIONES = { efectivo: 'Efectivo', tarjeta: 'Tarjeta (Getnet)', transferencia: 'Transferencias', terceros: 'De terceros', propinas: 'Propinas', personas: 'Personas del turno', validaciones: 'Cosas por revisar', firmas: 'Firmas' }
 
 // Una sola fila de hojas: cada bloque del mantenedor es una hoja (antes iban apilados: 1.319 px de alto).
-const HOJAS_CIERRE = [['titulares', 'De quién es cada producto'], ['items', 'Ítems del cierre'], ['propinas', 'Propinas'], ['impresion', 'Impresión']]
+const HOJAS_CIERRE = [['titulares', 'Configuración'], ['items', 'Ítems'], ['propinas', 'Propinas'], ['impresion', 'Impresión']]
 
 /** Mantenedor del cierre de caja: ítems, documentos (papel y textos) y propinas del mes. Todo editable desde aquí. */
 export function PanelCierre({ sucursal, puedeEditar }) {

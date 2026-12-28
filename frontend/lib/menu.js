@@ -24,11 +24,11 @@ export const MODOS = [
       {
         id: 'bodega', nombre: 'Bodega y compras', ruta: '/bodega', icono: '▤', roles: R_BODEGA,
         hijos: [
-          { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock', roles: R_BODEGA },
-          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras', roles: R_BODEGA },
-          { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion', roles: R_BODEGA },
-          { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario', roles: R_BODEGA },
-          { id: 'bodega-alertas', nombre: 'Por revisar', ruta: '/bodega', query: 'grupo=alertas', roles: R_BODEGA },
+          { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock&pestana=existencias', roles: R_BODEGA },
+          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras&pestana=pedir', roles: R_BODEGA },
+          { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion&pestana=insumos', roles: R_BODEGA },
+          { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario&pestana=temperaturas', roles: R_BODEGA },
+          { id: 'bodega-alertas', nombre: 'Por revisar', ruta: '/bodega', query: 'grupo=alertas&pestana=aprobar', roles: R_BODEGA },
         ],
       },
       {
@@ -99,7 +99,15 @@ function coincide(x, pathname, params) {
   if (!x.ruta || (pathname !== x.ruta && !pathname.startsWith(`${x.ruta}/`))) return false
   if (!x.query) return true
   const q = new URLSearchParams(x.query)
-  for (const [k, v] of q) { if (params.get(k) !== v) return false }
+  // pestana/hoja/tab pueden omitirse en la URL: el ítem aporta el valor por defecto al hacer clic.
+  for (const [k, v] of q) {
+    if (!params.has(k)) {
+      if (k === 'pestana' && (params.has('grupo') || params.has('seccion'))) continue
+      if ((k === 'hoja' || k === 'tab') && params.size === 0) continue
+      return false
+    }
+    if (params.get(k) !== v) return false
+  }
   return true
 }
 

@@ -49,6 +49,8 @@ const SUBS = [
   { id: 'reputacion', label: 'Reputación' },
   { id: 'fuentes', label: 'Fuentes y captura' },
 ]
+// Resumen partido en hojas (antes todo apilado ≈ 1.146 px a 1440×900).
+const HOJAS_RESUMEN = [['panorama', 'Panorama'], ['graficos', 'Gráficos'], ['abastecimiento', 'Abastecimiento'], ['mas', 'Alertas y lanzamientos']]
 // Fuentes y captura en hojas (antes ocho bloques apilados: 1.474 px de alto).
 const HOJAS_FUENTES = [['estado', 'Vigilancia y estado'], ['captura', 'Captura y descubrimiento'], ['emparejar', 'Emparejar'], ['historial', 'Historial y actividad'], ['decisiones', 'Decisiones']]
 const RADIOS_M = [300, 600, 1000, 2000]
@@ -759,6 +761,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
   const [porPaginaMatriz, setPorPaginaMatriz] = useState(15)
   const [paginaFuentes, setPaginaFuentes] = useState(1)
   const [hojaF, setHojaF] = useState('estado')
+  const [hojaR, setHojaR] = useState('panorama')
   const [fuentesSel, setFuentesSel] = useState([])
   const [ocupadoOsint, setOcupadoOsint] = useState(false)
   const [sugerencia, setSugerencia] = useState(null)
@@ -1641,257 +1644,275 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
       {resultado && <p role="status" className="chico">{resultado}</p>}
 
       {sub === 'resumen' && (
-        <section className="panel" data-testid="radar-resumen">
-          <h2 className="ci-titulo-seccion">Resumen de competencia</h2>
-          <p className="ci-sub">Lo esencial del mercado cafetero alrededor de Fadwa: dónde estamos, qué hacer esta semana y hacia dónde se mueven los precios.</p>
-
-          {kpis && (
-            <div className="ci-kpis" data-testid="kpis-matriz">
-              <div className="ci-kpi">
-                <div className="ci-lab">Índice de precio Fadwa</div>
-                <div className="ci-val">
-                  {kpis.indice_precio_fadwa != null ? String(kpis.indice_precio_fadwa).replace('.', ',') : '—'}
-                  <small>vs mercado = 100</small>
-                </div>
-                <BadgeTendencia indice={kpis.indice_precio_fadwa} />
-                <div className="ci-foot">{textoIndicePrecio(kpis.indice_precio_fadwa)}</div>
-                <Sparkline puntos={sparkDesdeValor(kpis.indice_precio_fadwa || 100, 7, (kpis.indice_precio_fadwa || 100) >= 100)} color={COLOR.verde} />
-              </div>
-              <div className="ci-kpi">
-                <div className="ci-lab">Pérdida potencial / mes</div>
-                <div className="ci-val">
-                  {kpis.perdida_potencial_mensual_clp != null ? pesos(kpis.perdida_potencial_mensual_clp) : '—'}
-                  <small>CLP</small>
-                </div>
-                {kpis.perdida_potencial_mensual_clp > 0
-                  ? <span className="ci-trend rojo">▲ Atención</span>
-                  : <span className="ci-trend neutro">Sin pérdida medible</span>}
-                <div className="ci-foot">Solo con ventas POS reales de 30 días</div>
-                <Sparkline puntos={sparkDesdeValor(kpis.perdida_potencial_mensual_clp || 1, 7, true)} color={COLOR.rojo} />
-              </div>
-              <div className="ci-kpi">
-                <div className="ci-lab">Huecos de surtido</div>
-                <div className="ci-val">{huecosCount}<small>productos</small></div>
-                {huecosCount > 0
-                  ? <span className="ci-trend rojo">▲ Oportunidad de captura</span>
-                  : <span className="ci-trend neutro">Sin huecos</span>}
-                <div className="ci-foot">Productos que vende la competencia y Fadwa no</div>
-                <Sparkline puntos={sparkDesdeValor(huecosCount + 1, 7, true)} color={COLOR.rojo} />
-              </div>
-              <div className="ci-kpi">
-                <div className="ci-lab">Penetración / cobertura</div>
-                <div className="ci-val">
-                  {penetracionTop != null ? `${penetracionTop}%` : `${kpis.productos_con_cruce}`}
-                  <small>{penetracionTop != null ? 'promedio huecos' : `de ${kpis.productos_carta} con cruce`}</small>
-                </div>
-                <span className="ci-badge ci-b-teal">▲ Mercado activo</span>
-                <div className="ci-foot">{textoCobertura(posicion?.cobertura) || 'Carta vs precios observados'}</div>
-                <Sparkline puntos={sparkDesdeValor(penetracionTop || kpis.productos_con_cruce || 1, 7, true)} color={COLOR.teal} />
-              </div>
-            </div>
-          )}
-
-          {!kpis && posicion?.cobertura && (
-            <p className="chico" data-testid="posicion-respaldo">{textoCobertura(posicion.cobertura)}</p>
-          )}
-
-          <div className="ci-hero-accion" data-testid="valor-accionable">
-            <span className="ci-tag">Valor accionable · esta semana</span>
-            {topAccion ? (
-              <>
-                <h3>
-                  Ajusta {topAccion.producto}
-                  {topAccion.mediana_mercado_clp != null ? ` hacia ${pesos(topAccion.mediana_mercado_clp)}` : ''}
-                </h3>
-                <p>
-                  Temporada {temporada?.etiqueta_actual || prediccion?.etiqueta_temporada || textoTemporada(matriz?.valor_accionable?.temporada_actual)}.
-                  {' '}{topAccion.categoria} · brecha {textoParidad(topAccion.brecha_pct)} · {textoImpactoMatriz(topAccion)}.
-                  {' '}{matriz?.valor_accionable?.nota_estacional}
-                </p>
-                <div className="ci-hero-row">
-                  <div>
-                    <b>{topAccion.impacto_mensual_clp != null ? pesos(topAccion.impacto_mensual_clp) : '—'}</b>
-                    <span>impacto mensual estimado</span>
-                  </div>
-                  <div>
-                    <b>{textoParidad(topAccion.brecha_pct)}</b>
-                    <span>brecha vs mediana</span>
-                  </div>
-                  <div>
-                    <b>{topAccion.confianza_estadistica != null ? `${Math.round(Number(topAccion.confianza_estadistica) * 100)}%` : '—'}</b>
-                    <span>confianza del cruce</span>
-                  </div>
-                </div>
-                <BadgeStock stock={topAccion.stock} onClick={() => irACompraDesdeStock(topAccion.stock)} />
-              </>
-            ) : (
-              <>
-                <h3>Sin pérdida medible con ventas POS</h3>
-                <p>
-                  Temporada {temporada?.etiqueta_actual || prediccion?.etiqueta_temporada || textoTemporada(matriz?.valor_accionable?.temporada_actual)}.
-                  {' '}Aún no hay productos bajo mercado con impacto medible en ventas de 30 días.
-                  {' '}{matriz?.valor_accionable?.nota_estacional}
-                </p>
-              </>
-            )}
-            {puedeGestionar && topAccion && (
-              <button
-                type="button"
-                className="ci-btn-gold"
-                onClick={() => {
-                  const f = (matriz?.filas || []).find((x) => x.producto_id === topAccion.producto_id)
-                  if (f?.precio_sugerido_clp != null) abrirSugerencia(f)
-                  else setSub('matriz')
-                }}
-              >
-                Ver plan de precios →
-              </button>
-            )}
-            {matriz?.valor_accionable?.nota_sin_ventas && (
-              <p style={{ marginTop: 12 }}>{matriz.valor_accionable.nota_sin_ventas}</p>
-            )}
+        <section className="panel panel-resumen-compacto" data-testid="radar-resumen">
+          <div className="ci-resumen-cab">
+            <h2 className="ci-titulo-seccion">Resumen de competencia</h2>
+            <p className="ci-sub">Dónde estamos y qué hacer esta semana. El resto va en hojas para caber en pantalla.</p>
+          </div>
+          <div className="pestanas pestanas-sub" role="tablist" aria-label="Hojas del resumen" data-testid="resumen-hojas">
+            {HOJAS_RESUMEN.map(([id, nombre]) => (
+              <button key={id} type="button" role="tab" aria-selected={hojaR === id} className={hojaR === id ? 'primario' : ''} onClick={() => setHojaR(id)}>{nombre}</button>
+            ))}
           </div>
 
-          {kpis?.distribucion_semaforo && <BarraDistribucionSemaforo dist={kpis.distribucion_semaforo} />}
-          <div className="ci-leyenda-semaforo">
-            <span><i style={{ background: '#c8523f' }} /> Rojo · bajo mercado</span>
-            <span><i style={{ background: '#c99a2e' }} /> Amarillo · en línea</span>
-            <span><i style={{ background: '#3f8a5c' }} /> Verde · favorable</span>
-          </div>
+          {hojaR === 'panorama' && (
+            <>
+              {kpis && (
+                <div className="ci-kpis ci-kpis-compactos" data-testid="kpis-matriz">
+                  <div className="ci-kpi">
+                    <div className="ci-lab">Índice de precio Fadwa</div>
+                    <div className="ci-val">
+                      {kpis.indice_precio_fadwa != null ? String(kpis.indice_precio_fadwa).replace('.', ',') : '—'}
+                      <small>vs mercado = 100</small>
+                    </div>
+                    <BadgeTendencia indice={kpis.indice_precio_fadwa} />
+                    <div className="ci-foot">{textoIndicePrecio(kpis.indice_precio_fadwa)}</div>
+                  </div>
+                  <div className="ci-kpi">
+                    <div className="ci-lab">Pérdida potencial / mes</div>
+                    <div className="ci-val">
+                      {kpis.perdida_potencial_mensual_clp != null ? pesos(kpis.perdida_potencial_mensual_clp) : '—'}
+                      <small>CLP</small>
+                    </div>
+                    {kpis.perdida_potencial_mensual_clp > 0
+                      ? <span className="ci-trend rojo">▲ Atención</span>
+                      : <span className="ci-trend neutro">Sin pérdida medible</span>}
+                    <div className="ci-foot">Solo con ventas POS reales de 30 días</div>
+                  </div>
+                  <div className="ci-kpi">
+                    <div className="ci-lab">Huecos de surtido</div>
+                    <div className="ci-val">{huecosCount}<small>productos</small></div>
+                    {huecosCount > 0
+                      ? <span className="ci-trend rojo">▲ Oportunidad de captura</span>
+                      : <span className="ci-trend neutro">Sin huecos</span>}
+                    <div className="ci-foot">Productos que vende la competencia y Fadwa no</div>
+                  </div>
+                  <div className="ci-kpi">
+                    <div className="ci-lab">Penetración / cobertura</div>
+                    <div className="ci-val">
+                      {penetracionTop != null ? `${penetracionTop}%` : `${kpis.productos_con_cruce}`}
+                      <small>{penetracionTop != null ? 'promedio huecos' : `de ${kpis.productos_carta} con cruce`}</small>
+                    </div>
+                    <span className="ci-badge ci-b-teal">▲ Mercado activo</span>
+                    <div className="ci-foot">{textoCobertura(posicion?.cobertura) || 'Carta vs precios observados'}</div>
+                  </div>
+                </div>
+              )}
 
-          <div className="ci-graficos-grid">
-            <HistogramaBrechas
-              tramos={matriz?.graficos?.histograma_brechas || []}
-              activo={filtroTramo}
-              onSeleccionar={(t) => { setFiltroTramo(t); if (t) setSub('matriz') }}
-              marcadorFadwa={{
-                tramo: 'm5_p5',
-                etiqueta: kpis?.indice_precio_fadwa != null
-                  ? `Fadwa ${String(kpis.indice_precio_fadwa).replace('.', ',')}`
-                  : 'Fadwa',
-              }}
-            />
-            <PrediccionPrecioMedio
-              serie={predSerie.serie}
-              hoyClp={predSerie.hoyClp}
-              proyeccionClp={predSerie.proyeccionClp}
-              variacionPct={predSerie.variacionPct}
-            />
-          </div>
+              {!kpis && posicion?.cobertura && (
+                <p className="chico" data-testid="posicion-respaldo">{textoCobertura(posicion.cobertura)}</p>
+              )}
 
-          <PanelAbastecimiento
-            panel={abastecimiento || prediccion?.abastecimiento}
-            puedeGestionar={puedeGestionar}
-            ocupado={ocupado}
-            onPrepararOrden={prepararOrdenCompra}
-            onPrepararLote={prepararOrdenesLote}
-            onBuscarOsm={buscarOsmInsumo}
-            osmPorInsumo={osmPorInsumo}
-            onRegistrarProveedor={registrarProveedorRapido}
-            localNombre="Arturo Prat 430, Chillán"
-          />
-          {focoCompra && (
-            <p className="chico" data-testid="foco-compra">Filtrado desde alerta de stock del producto seleccionado.</p>
+              <div className="ci-hero-accion" data-testid="valor-accionable">
+                <span className="ci-tag">Valor accionable · esta semana</span>
+                {topAccion ? (
+                  <>
+                    <h3>
+                      Ajusta {topAccion.producto}
+                      {topAccion.mediana_mercado_clp != null ? ` hacia ${pesos(topAccion.mediana_mercado_clp)}` : ''}
+                    </h3>
+                    <p>
+                      Temporada {temporada?.etiqueta_actual || prediccion?.etiqueta_temporada || textoTemporada(matriz?.valor_accionable?.temporada_actual)}.
+                      {' '}{topAccion.categoria} · brecha {textoParidad(topAccion.brecha_pct)} · {textoImpactoMatriz(topAccion)}.
+                      {' '}{matriz?.valor_accionable?.nota_estacional}
+                    </p>
+                    <div className="ci-hero-row">
+                      <div>
+                        <b>{topAccion.impacto_mensual_clp != null ? pesos(topAccion.impacto_mensual_clp) : '—'}</b>
+                        <span>impacto mensual estimado</span>
+                      </div>
+                      <div>
+                        <b>{textoParidad(topAccion.brecha_pct)}</b>
+                        <span>brecha vs mediana</span>
+                      </div>
+                      <div>
+                        <b>{topAccion.confianza_estadistica != null ? `${Math.round(Number(topAccion.confianza_estadistica) * 100)}%` : '—'}</b>
+                        <span>confianza del cruce</span>
+                      </div>
+                    </div>
+                    <BadgeStock stock={topAccion.stock} onClick={() => irACompraDesdeStock(topAccion.stock)} />
+                  </>
+                ) : (
+                  <>
+                    <h3>Sin pérdida medible con ventas POS</h3>
+                    <p>
+                      Temporada {temporada?.etiqueta_actual || prediccion?.etiqueta_temporada || textoTemporada(matriz?.valor_accionable?.temporada_actual)}.
+                      {' '}Aún no hay productos bajo mercado con impacto medible en ventas de 30 días.
+                      {' '}{matriz?.valor_accionable?.nota_estacional}
+                    </p>
+                  </>
+                )}
+                {puedeGestionar && topAccion && (
+                  <button
+                    type="button"
+                    className="ci-btn-gold"
+                    onClick={() => {
+                      const f = (matriz?.filas || []).find((x) => x.producto_id === topAccion.producto_id)
+                      if (f?.precio_sugerido_clp != null) abrirSugerencia(f)
+                      else setSub('matriz')
+                    }}
+                  >
+                    Ver plan de precios →
+                  </button>
+                )}
+                {matriz?.valor_accionable?.nota_sin_ventas && (
+                  <p style={{ marginTop: 12 }}>{matriz.valor_accionable.nota_sin_ventas}</p>
+                )}
+              </div>
+            </>
           )}
 
-          {vigilancia && (
-            <ul className="lista">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
-          )}
-          {resumen?.alertas?.length > 0 && (
-            <div className="ci-card" style={{ marginTop: 16 }}>
-              <h3>Alertas recientes de precio</h3>
-              <ul className="lista">{resumen.alertas.map((a) => (
-                <li key={a.alerta_id}><span>{a.titulo}<br /><span className="chico">{a.detalle}</span></span></li>
-              ))}</ul>
-            </div>
+          {hojaR === 'graficos' && (
+            <>
+              {kpis?.distribucion_semaforo && <BarraDistribucionSemaforo dist={kpis.distribucion_semaforo} />}
+              <div className="ci-leyenda-semaforo">
+                <span><i style={{ background: '#c8523f' }} /> Rojo · bajo mercado</span>
+                <span><i style={{ background: '#c99a2e' }} /> Amarillo · en línea</span>
+                <span><i style={{ background: '#3f8a5c' }} /> Verde · favorable</span>
+              </div>
+              <div className="ci-graficos-grid">
+                <HistogramaBrechas
+                  tramos={matriz?.graficos?.histograma_brechas || []}
+                  activo={filtroTramo}
+                  onSeleccionar={(t) => { setFiltroTramo(t); if (t) setSub('matriz') }}
+                  marcadorFadwa={{
+                    tramo: 'm5_p5',
+                    etiqueta: kpis?.indice_precio_fadwa != null
+                      ? `Fadwa ${String(kpis.indice_precio_fadwa).replace('.', ',')}`
+                      : 'Fadwa',
+                  }}
+                />
+                <PrediccionPrecioMedio
+                  serie={predSerie.serie}
+                  hoyClp={predSerie.hoyClp}
+                  proyeccionClp={predSerie.proyeccionClp}
+                  variacionPct={predSerie.variacionPct}
+                />
+              </div>
+            </>
           )}
 
-          {proyeccionSinUnidades(prediccion?.proyeccion_30d || []) && prediccion?.simulador_estacional && (
-            <div className="ci-card" style={{ marginTop: 16 }} data-testid="simulador-estacional">
-              <h3>{prediccion.simulador_estacional.etiqueta_modelo || prediccion.simulador_estacional.modelo || 'Modelo estacional Chillán + mercado'}</h3>
-              <p className="ci-hint">{prediccion.simulador_estacional.nota || 'Sin histórico POS suficiente no se inventan unidades vendidas.'}</p>
-              {(prediccion.simulador_estacional.productos_empujar || []).length > 0 && (
-                <ul className="lista">
-                  {prediccion.simulador_estacional.productos_empujar.map((p) => (
-                    <li key={p.producto || p.nombre || p.categoria}>
-                      <span>
-                        <strong>{p.producto || p.nombre}</strong>
-                        {p.categoria ? ` · ${p.categoria}` : ''}
-                        {p.accion ? ` · ${p.accion}` : ''}
-                        {p.precio_sugerido_clp != null ? ` · ${pesos(p.precio_sugerido_clp)}` : ''}
-                      </span>
+          {hojaR === 'abastecimiento' && (
+            <>
+              <PanelAbastecimiento
+                panel={abastecimiento || prediccion?.abastecimiento}
+                puedeGestionar={puedeGestionar}
+                ocupado={ocupado}
+                onPrepararOrden={prepararOrdenCompra}
+                onPrepararLote={prepararOrdenesLote}
+                onBuscarOsm={buscarOsmInsumo}
+                osmPorInsumo={osmPorInsumo}
+                onRegistrarProveedor={registrarProveedorRapido}
+                localNombre="Arturo Prat 430, Chillán"
+              />
+              {focoCompra && (
+                <p className="chico" data-testid="foco-compra">Filtrado desde alerta de stock del producto seleccionado.</p>
+              )}
+            </>
+          )}
+
+          {hojaR === 'mas' && (
+            <>
+              {vigilancia && (
+                <ul className="lista">{lineasEstadoVigilancia(vigilancia).map((l, i) => <li key={i}><span className="chico">{l}</span></li>)}</ul>
+              )}
+              {resumen?.alertas?.length > 0 && (
+                <div className="ci-card" style={{ marginTop: 16 }}>
+                  <h3>Alertas recientes de precio</h3>
+                  <ul className="lista">{resumen.alertas.map((a) => (
+                    <li key={a.alerta_id}><span>{a.titulo}<br /><span className="chico">{a.detalle}</span></span></li>
+                  ))}</ul>
+                </div>
+              )}
+
+              {proyeccionSinUnidades(prediccion?.proyeccion_30d || []) && prediccion?.simulador_estacional && (
+                <div className="ci-card" style={{ marginTop: 16 }} data-testid="simulador-estacional">
+                  <h3>{prediccion.simulador_estacional.etiqueta_modelo || prediccion.simulador_estacional.modelo || 'Modelo estacional Chillán + mercado'}</h3>
+                  <p className="ci-hint">{prediccion.simulador_estacional.nota || 'Sin histórico POS suficiente no se inventan unidades vendidas.'}</p>
+                  {(prediccion.simulador_estacional.productos_empujar || []).length > 0 && (
+                    <ul className="lista">
+                      {prediccion.simulador_estacional.productos_empujar.map((p) => (
+                        <li key={p.producto || p.nombre || p.categoria}>
+                          <span>
+                            <strong>{p.producto || p.nombre}</strong>
+                            {p.categoria ? ` · ${p.categoria}` : ''}
+                            {p.accion ? ` · ${p.accion}` : ''}
+                            {p.precio_sugerido_clp != null ? ` · ${pesos(p.precio_sugerido_clp)}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {(prediccion.simulador_estacional.recomendaciones || []).length > 0 && (
+                    <ul className="lista">
+                      {prediccion.simulador_estacional.recomendaciones.map((rec, i) => (
+                        <li key={i}><span className="chico">{typeof rec === 'string' ? rec : (rec.texto || rec.recomendacion || '')}</span></li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {(prediccion?.proyeccion_30d || []).some((p) => p.unidades_proyectadas != null) && (
+                <div className="ci-card" style={{ marginTop: 16 }}>
+                  <h3>Predicción a 30 días por categoría</h3>
+                  <p className="ci-hint">{prediccion?.nota || 'Proyección con ventas reales. Sin histórico no se inventan unidades.'}</p>
+                  <div className="tabla-scroll"><table className="tabla" data-testid="tabla-prediccion">
+                    <thead><tr><th>Categoría</th><th>7 días</th><th>30 días</th><th>Prioridad</th><th>Proyección 30 días</th></tr></thead>
+                    <tbody>{prediccion.proyeccion_30d.map((p) => (
+                      <tr key={p.categoria}>
+                        <td><strong>{p.categoria}</strong></td>
+                        <td>{p.unidades_7d}</td>
+                        <td>{p.unidades_30d}</td>
+                        <td className="chico">{p.prioridad_estacional}</td>
+                        <td className="chico">{textoProyeccionCategoria(p)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table></div>
+                </div>
+              )}
+
+              <div className="ci-card" style={{ marginTop: 16 }} data-testid="lanzamientos">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <div>
+                    <h3>Lanzamientos sugeridos</h3>
+                    <p className="ci-hint" style={{ margin: 0 }}>Huecos de surtido con al menos dos competidores</p>
+                  </div>
+                  {(prediccion?.lanzamientos_sugeridos || []).length > 0 && (
+                    <span className="ci-badge ci-b-down">{(prediccion.lanzamientos_sugeridos || []).length} huecos</span>
+                  )}
+                </div>
+                {(prediccion?.lanzamientos_sugeridos || []).length === 0 && (
+                  <p className="chico">No hay huecos de surtido con al menos dos competidores.</p>
+                )}
+                <ul className="ci-lanzamientos">
+                  {(prediccion?.lanzamientos_sugeridos || []).map((l) => (
+                    <li key={l.catalogo_id || l.producto} className="ci-hueco-card">
+                      <div className="ci-hueco-cab">
+                        <b className="ci-hueco-titulo">{l.producto}</b>
+                        {l.etiqueta_oportunidad
+                          ? <span className="ci-badge ci-b-gold">{l.etiqueta_oportunidad}</span>
+                          : <span className="ci-badge ci-b-teal">{l.categoria}</span>}
+                      </div>
+                      <p className="ci-hint" style={{ marginBottom: 6 }}>{l.motivo}</p>
+                      <ChipsCompetidoresSurtido lista={l.competidores} />
+                      <BarraPenetracionSurtido pct={l.penetracion_pct} />
+                      {l.precio_objetivo?.mediana_clp != null && (
+                        <p className="ci-hint" style={{ marginTop: 8, marginBottom: 0 }}>
+                          <b style={{ color: '#245f60' }}>Oportunidad:</b> precio objetivo (mediana) {pesos(l.precio_objetivo.mediana_clp)}.
+                        </p>
+                      )}
+                      {puedeGestionar && (
+                        <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => guardarIdea(l)} data-testid={`guardar-idea-${l.catalogo_id}`} style={{ marginTop: 10, alignSelf: 'flex-start' }}>
+                          Guardar idea
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
-              )}
-              {(prediccion.simulador_estacional.recomendaciones || []).length > 0 && (
-                <ul className="lista">
-                  {prediccion.simulador_estacional.recomendaciones.map((rec, i) => (
-                    <li key={i}><span className="chico">{typeof rec === 'string' ? rec : (rec.texto || rec.recomendacion || '')}</span></li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {(prediccion?.proyeccion_30d || []).some((p) => p.unidades_proyectadas != null) && (
-            <div className="ci-card" style={{ marginTop: 16 }}>
-              <h3>Predicción a 30 días por categoría</h3>
-              <p className="ci-hint">{prediccion?.nota || 'Proyección con ventas reales. Sin histórico no se inventan unidades.'}</p>
-              <div className="tabla-scroll"><table className="tabla" data-testid="tabla-prediccion">
-                <thead><tr><th>Categoría</th><th>7 días</th><th>30 días</th><th>Prioridad</th><th>Proyección 30 días</th></tr></thead>
-                <tbody>{prediccion.proyeccion_30d.map((p) => (
-                  <tr key={p.categoria}>
-                    <td><strong>{p.categoria}</strong></td>
-                    <td>{p.unidades_7d}</td>
-                    <td>{p.unidades_30d}</td>
-                    <td className="chico">{p.prioridad_estacional}</td>
-                    <td className="chico">{textoProyeccionCategoria(p)}</td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-            </div>
-          )}
-
-          <div className="ci-card" style={{ marginTop: 16 }} data-testid="lanzamientos">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div>
-                <h3>Lanzamientos sugeridos</h3>
-                <p className="ci-hint" style={{ margin: 0 }}>Huecos de surtido con al menos dos competidores</p>
               </div>
-              {(prediccion?.lanzamientos_sugeridos || []).length > 0 && (
-                <span className="ci-badge ci-b-down">{(prediccion.lanzamientos_sugeridos || []).length} huecos</span>
-              )}
-            </div>
-            {(prediccion?.lanzamientos_sugeridos || []).length === 0 && (
-              <p className="chico">No hay huecos de surtido con al menos dos competidores.</p>
-            )}
-            <ul className="ci-lanzamientos">
-              {(prediccion?.lanzamientos_sugeridos || []).map((l) => (
-                <li key={l.catalogo_id || l.producto} className="ci-hueco-card">
-                  <div className="ci-hueco-cab">
-                    <b className="ci-hueco-titulo">{l.producto}</b>
-                    {l.etiqueta_oportunidad
-                      ? <span className="ci-badge ci-b-gold">{l.etiqueta_oportunidad}</span>
-                      : <span className="ci-badge ci-b-teal">{l.categoria}</span>}
-                  </div>
-                  <p className="ci-hint" style={{ marginBottom: 6 }}>{l.motivo}</p>
-                  <ChipsCompetidoresSurtido lista={l.competidores} />
-                  <BarraPenetracionSurtido pct={l.penetracion_pct} />
-                  {l.precio_objetivo?.mediana_clp != null && (
-                    <p className="ci-hint" style={{ marginTop: 8, marginBottom: 0 }}>
-                      <b style={{ color: '#245f60' }}>Oportunidad:</b> precio objetivo (mediana) {pesos(l.precio_objetivo.mediana_clp)}.
-                    </p>
-                  )}
-                  {puedeGestionar && (
-                    <button type="button" className="ci-btn-teal" disabled={ocupado} onClick={() => guardarIdea(l)} data-testid={`guardar-idea-${l.catalogo_id}`} style={{ marginTop: 10, alignSelf: 'flex-start' }}>
-                      Guardar idea
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
+            </>
+          )}
         </section>
       )}
 
