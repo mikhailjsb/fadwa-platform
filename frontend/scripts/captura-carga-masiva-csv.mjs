@@ -1,6 +1,6 @@
 /**
- * Captura 1440×900 del modal Carga masiva CSV en Bodega y compras (dry-run).
- * Uso: BASE=http://127.0.0.1:3000 node scripts/captura-carga-masiva-csv.mjs
+ * Captura 1440×900 del modal Carga de datos · Bodega (3 modos).
+ * Uso: BASE=http://127.0.0.1:3000 OUT=/opt/cursor/artifacts node scripts/captura-carga-masiva-csv.mjs
  */
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
@@ -48,13 +48,30 @@ await ctx.route('**/api/**', async (route) => {
       { insumo_id: 'cafe', nombre: 'Café', unidad: 'g', saldo: 0, ubicaciones: [] },
     ])
   }
+  if (path.includes('/catalogo-carga')) {
+    return json({
+      insumos: [
+        { id: 'leche', nombre: 'Leche', unidad: 'ml' },
+        { id: 'cafe', nombre: 'Café', unidad: 'g' },
+      ],
+      productos: [{ id: 'latte', nombre: 'Latte' }],
+    })
+  }
   if (path.includes('/importar-csv/')) return json(dryRun)
   if (path.includes('/plantilla-csv/')) {
     return route.fulfill({
       status: 200,
       contentType: 'text/csv; charset=utf-8',
       headers: { 'Content-Disposition': 'attachment; filename="fadwa-plantilla-stock.csv"' },
-      body: '\ufeffinsumo_id;nombre;unidad;stock_actual;stock_minimo\n',
+      body: '\ufeff# Cafetería Fadwa · RUT 76.000.009-7 · Chillán\ninsumo_id;nombre;unidad;stock_actual;stock_minimo\n',
+    })
+  }
+  if (path.includes('/plantilla-xlsx/')) {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      headers: { 'Content-Disposition': 'attachment; filename="fadwa-plantilla-stock.xlsx"' },
+      body: Buffer.from('PK\x03\x04fake'),
     })
   }
   if (path.includes('/lista-semanal') || path.includes('/lista-compras')) {
@@ -79,18 +96,14 @@ const clicked = await page.evaluate(() => {
   return true
 })
 if (!clicked) {
-  await page.screenshot({ path: join(OUT, 'bodega-carga-masiva-fail.png'), fullPage: false })
-  throw new Error('no apareció el botón Carga masiva CSV')
+  await page.screenshot({ path: join(OUT, 'bodega-carga-3en1-fail.png'), fullPage: false })
+  throw new Error('no apareció el botón Carga de datos')
 }
 await page.waitForSelector('[data-testid=modal-carga-masiva]', { timeout: 10000 })
-await page.getByTestId('texto-csv').fill(
-  'insumo_id;nombre;unidad;stock_actual;stock_minimo\nleche;Leche;ml;5000;1000\ncafe;Café;g;2000;200\n',
-)
-await page.getByTestId('validar-csv').click()
-await page.waitForSelector('[data-testid=resumen-dry-run]', { timeout: 10000 })
-await page.waitForSelector('[data-testid=preview-csv]', { timeout: 10000 })
-await page.waitForTimeout(300)
-const dest = join(OUT, 'bodega-carga-masiva-verif.png')
+await page.waitForSelector('[data-testid=modos-carga-bodega]', { timeout: 5000 })
+// Dejar visibles las 3 pestañas de modo + tipo Stock + descargas Fadwa.
+await page.waitForTimeout(400)
+const dest = join(OUT, 'bodega-carga-3en1-verif.png')
 await page.screenshot({ path: dest, fullPage: false })
 console.log('OK', dest)
 await navegador.close()

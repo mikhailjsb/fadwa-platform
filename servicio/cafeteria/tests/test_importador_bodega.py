@@ -117,10 +117,45 @@ def test_plantilla_stock_prerellenada_bom_y_separador(clientes):
     assert "text/csv" in r.headers["content-type"]
     assert "fadwa-plantilla-stock.csv" in r.headers.get("content-disposition", "")
     texto = r.content.decode("utf-8-sig")
-    assert texto.startswith("insumo_id;nombre;unidad;stock_actual;stock_minimo")
+    lineas = [ln for ln in texto.splitlines() if ln.strip()]
+    assert lineas[0].startswith("# Cafetería Fadwa")
+    assert "insumo_id;nombre;unidad;stock_actual;stock_minimo" in lineas[1]
     assert "leche" in texto and "Leche" in texto
     # Fórmula neutralizada en exportación si hubiera riesgo (cabecera limpia).
-    assert "'=" not in texto.splitlines()[0]
+    assert "'=" not in lineas[1]
+
+
+def test_plantilla_xlsx_sello_y_reimportacion(clientes):
+    from openpyxl import load_workbook
+    from io import BytesIO
+
+    from servicio.cafeteria.importador_bodega import celda_segura, parsear_xlsx
+
+    adm = clientes["administra"]
+    r = adm.get(f"/bodega/plantilla-xlsx/stock?sucursal_id={SUC}")
+    assert r.status_code == 200, r.text
+    assert "spreadsheetml" in r.headers["content-type"]
+    assert "fadwa-plantilla-stock.xlsx" in r.headers.get("content-disposition", "")
+    wb = load_workbook(BytesIO(r.content))
+    assert "Datos" in wb.sheetnames and "Instrucciones" in wb.sheetnames
+    ws = wb["Datos"]
+    assert "FADWA" in str(ws["A1"].value).upper()
+    assert "76.000.009-7" in str(ws["A2"].value)
+    assert ws["A4"].value == "insumo_id"
+    cab, filas = parsear_xlsx(r.content)
+    assert "insumo_id" in cab and any(f.get("nombre") == "Leche" for f in filas)
+    assert celda_segura("=CMD()") == "'=CMD()"
+
+    # Round-trip: subir el mismo xlsx (dry_run) sin romper por el banner.
+    up = adm.post(
+        "/bodega/importar-csv/stock",
+        files={"archivo": ("fadwa-plantilla-stock.xlsx", r.content,
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"sucursal_id": SUC, "dry_run": "true"},
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["validas"] >= 1
+    assert up.json()["errores"] == []
 
 
 def test_importar_stock_dry_run_y_aplicar(clientes):

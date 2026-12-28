@@ -1743,9 +1743,32 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .pos-modal-club { width: min(100%, 480px); }
 .pos-modal-cabecera { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .pos-modal-cabecera h3 { margin: 0; }
-.carga-masiva-modal { width: min(100%, 720px); max-height: min(86vh, 820px); }
+.carga-masiva-modal { width: min(100%, 860px); max-height: min(86vh, 820px); overflow: auto; }
 .carga-masiva-pasos { margin: 0; padding-left: 1.2rem; display: grid; gap: .75rem; }
 .carga-masiva-pasos textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; }
+.carga-descargas { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.carga-manual .carga-grilla input { width: 100%; min-width: 4.5rem; font-size: .85rem; }
+.carga-ocr-dropzone {
+  display: grid; place-items: center; gap: .5rem; min-height: 8rem;
+  border: 2px dashed color-mix(in srgb, var(--borde, #c5a255) 70%, transparent);
+  background: color-mix(in srgb, var(--crema, #f7f4ec) 80%, white); border-radius: 8px;
+  padding: 1rem; text-align: center; cursor: pointer; font-size: .95rem;
+}
+.carga-ocr-dropzone input[type=file] { max-width: 100%; }
+.carga-ocr-resumen {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem .75rem; margin-bottom: .75rem;
+}
+.carga-ocr-resumen label { display: grid; gap: .2rem; font-size: .75rem; }
+.carga-ocr-resumen input, .carga-ocr-resumen select { font-size: .85rem; width: 100%; }
+.pill-confianza {
+  display: inline-block; padding: .1rem .4rem; border-radius: 4px; font-size: .75rem; font-weight: 600;
+}
+.pill-confianza.alta { background: #d8f0e8; color: #1f4e4b; }
+.pill-confianza.media { background: #f7ecd4; color: #7a5a12; }
+.pill-confianza.baja { background: #f0e4e0; color: #6a3a30; }
+@media (max-width: 720px) {
+  .carga-ocr-resumen { grid-template-columns: 1fr 1fr; }
+}
 .tabla-scroll-corta { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .tabla-densa { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .tabla-densa th, .tabla-densa td { padding: .35rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

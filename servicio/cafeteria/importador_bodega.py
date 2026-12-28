@@ -1,17 +1,23 @@
-"""Carga masiva CSV de arranque en Bodega: stock, proveedores/precios y recetas (BOM).
+"""Carga masiva de arranque en Bodega: stock, proveedores/precios y recetas (BOM).
 
-Acepta `;` y `,` (Excel Chile usa `;`). Tope 500 filas de datos y 1 MB. dry_run
-valida sin escribir; dry_run=false aplica en una sola transacción y deja rastro
-en auditoria_operaciones. No evalúa fórmulas: al exportar se neutralizan celdas
-que empiezan por = + - @.
+Acepta CSV (`;` o `,`) y Excel `.xlsx` con sello Fadwa. Tope 500 filas y 1 MB.
+dry_run valida sin escribir; dry_run=false aplica en una sola transacción y deja
+rastro en auditoria_operaciones. Al exportar se neutralizan celdas que empiezan
+por = + - @.
 """
 from __future__ import annotations
 
 import csv
 import io
 import uuid
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 from .abastecimiento import Abastecimiento
 from .importar_inventario import _clave
@@ -25,12 +31,43 @@ MAX_FILAS = 500
 BOM = "\ufeff"
 FIN_LINEA = "\r\n"
 INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
-ROLES_IMPORTAR = frozenset({"bodega", "administracion", "gerencia"})
+ROLES_IMPORTAR = frozenset({"bodega", "administracion", "gerencia", "compras"})
+ZONA = ZoneInfo("America/Santiago")
+SELLO_CSV = "# Cafetería Fadwa · RUT 76.000.009-7 · Chillán"
+# Paleta sello oficial de plantillas de carga
+_EMERALD = "2D7A77"
+_CREMA = "F7F4EC"
+_ORO = "C5A255"
+_CAB_OSCURO = "1F4E4B"
 
 CABECERAS = {
     "stock": ("insumo_id", "nombre", "unidad", "stock_actual", "stock_minimo"),
     "proveedores": ("proveedor", "rut", "telefono", "rubro", "insumo_nombre", "precio_unitario", "unidad_compra"),
     "recetas": ("producto_nombre", "insumo_nombre", "cantidad", "unidad"),
+}
+
+INSTRUCCIONES_XLSX = {
+    "stock": (
+        "1. Completa stock_actual y/o stock_minimo en la hoja Datos (no borres la cabecera ni el sello Fadwa).",
+        "2. Unidades válidas: las del catálogo (g, ml, u, porcion, kg, l, etc.). No cambies la unidad aquí.",
+        "3. Puedes dejar stock_actual vacío si solo actualizas el mínimo, y viceversa.",
+        "4. Guarda el archivo y súbelo en Bodega → Carga de datos → Excel / CSV (Fadwa).",
+        "5. Revisa la previsualización y confirma. Todo se aplica en una sola operación.",
+    ),
+    "proveedores": (
+        "1. Una fila por combinación proveedor + insumo (precio de compra).",
+        "2. RUT chileno con dígito verificador. Teléfono opcional (WhatsApp).",
+        "3. insumo_nombre debe coincidir con un insumo activo de la cafetería.",
+        "4. precio_unitario ≥ 0 en pesos chilenos. unidad_compra: u, caja, kg, etc.",
+        "5. Sube el archivo en Bodega → Carga de datos y confirma tras la validación.",
+    ),
+    "recetas": (
+        "1. Cada fila es un insumo de la receta (BOM) de un producto de la carta.",
+        "2. producto_nombre e insumo_nombre deben existir en este local.",
+        "3. cantidad > 0 en la unidad del insumo (g, ml, u…).",
+        "4. Se crea una versión nueva del producto conservando precio y estación.",
+        "5. Sube el archivo en Bodega → Carga de datos y confirma tras la validación.",
+    ),
 }
 
 
@@ -123,7 +160,92 @@ def parsear_csv(csv_texto: str) -> tuple[list[str], list[dict[str, str]], str]:
 
 def _exigir_rol_importar(actor: Actor, empresa_id: str) -> None:
     if not any(m.empresa_id == empresa_id and m.rol in ROLES_IMPORTAR for m in actor.membresias):
-        raise Denegado("tu rol no permite la carga masiva CSV")
+        raise Denegado("tu rol no permite la carga de datos de bodega")
+
+
+def es_xlsx(contenido: bytes, nombre: str | None = None) -> bool:
+    """ZIP/OOXML (PK) o extensión .xlsx."""
+    if nombre and str(nombre).lower().endswith(".xlsx"):
+        return True
+    return bool(contenido) and contenido[:4] == b"PK\x03\x04"
+
+
+def _ahora_clt() -> str:
+    return datetime.now(ZONA).strftime("%d/%m/%Y %H:%M CLT")
+
+
+def _filas_plantilla(conexion, empresa_id: str, sucursal_id: str, tipo: str) -> list[list[Any]]:
+    """Filas de datos (sin cabecera) para CSV/XLSX, con celdas ya neutralizadas."""
+    if tipo == "stock":
+        repos = {
+            r[0]: r[1]
+            for r in conexion.execute(
+                "SELECT insumo_id, minimo FROM cafeteria_reposicion "
+                "WHERE empresa_id = %s AND sucursal_id = %s",
+                (empresa_id, sucursal_id),
+            ).fetchall()
+        }
+        filas = []
+        for iid, nombre, unidad in conexion.execute(
+            "SELECT id, nombre, unidad FROM insumos WHERE empresa_id = %s AND COALESCE(activo, true) ORDER BY nombre",
+            (empresa_id,),
+        ).fetchall():
+            saldo = _saldo(conexion, empresa_id, sucursal_id, iid)
+            minimo = repos.get(iid, "")
+            filas.append([celda_segura(iid), celda_segura(nombre), celda_segura(unidad),
+                          celda_segura(saldo), celda_segura(minimo)])
+        return filas
+    if tipo == "proveedores":
+        return [
+            [celda_segura("# (ejemplo) Lácteos del Sur"), celda_segura("76.543.210-K"),
+             celda_segura("912345678"), celda_segura("lácteos"), celda_segura("Leche"),
+             celda_segura("1200"), celda_segura("caja")],
+            [celda_segura("# (ejemplo) Panadería Central"), celda_segura("76.111.222-3"),
+             celda_segura("987654321"), celda_segura("panadería"), celda_segura("Pan"),
+             celda_segura("800"), celda_segura("u")],
+        ]
+    sin_receta = conexion.execute(
+        "SELECT p.nombre FROM carta_sucursal c "
+        "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+        "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND COALESCE(p.activo, true) "
+        "AND NOT EXISTS (SELECT 1 FROM receta_lineas r WHERE r.empresa_id = c.empresa_id "
+        "  AND r.producto_id = c.producto_id AND r.version = c.version) "
+        "ORDER BY p.nombre LIMIT 40",
+        (empresa_id, sucursal_id),
+    ).fetchall()
+    if not sin_receta:
+        sin_receta = conexion.execute(
+            "SELECT p.nombre FROM carta_sucursal c "
+            "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND COALESCE(p.activo, true) "
+            "ORDER BY p.nombre LIMIT 20",
+            (empresa_id, sucursal_id),
+        ).fetchall()
+    return [[celda_segura(nombre), "", "", ""] for (nombre,) in sin_receta]
+
+
+def catalogo_carga(conexion, actor: Actor, empresa_id: str, sucursal_id: str) -> dict:
+    """Insumos y productos del local para autocompletar la carga manual."""
+    _exigir_rol_importar(actor, empresa_id)
+    actor.exigir("ver", empresa_id, sucursal_id)
+    insumos = [
+        {"id": iid, "nombre": nombre, "unidad": unidad}
+        for iid, nombre, unidad in conexion.execute(
+            "SELECT id, nombre, unidad FROM insumos WHERE empresa_id = %s AND COALESCE(activo, true) ORDER BY nombre",
+            (empresa_id,),
+        ).fetchall()
+    ]
+    productos = [
+        {"id": pid, "nombre": nombre}
+        for pid, nombre in conexion.execute(
+            "SELECT p.id, p.nombre FROM carta_sucursal c "
+            "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND COALESCE(p.activo, true) "
+            "ORDER BY p.nombre",
+            (empresa_id, sucursal_id),
+        ).fetchall()
+    ]
+    return {"insumos": insumos, "productos": productos}
 
 
 def _mapa_insumos(conexion, empresa_id: str) -> tuple[dict[str, tuple], dict[str, tuple]]:
@@ -162,53 +284,174 @@ def plantilla_csv(conexion, actor: Actor, empresa_id: str, sucursal_id: str, tip
         raise ImportacionInvalida("tipo de plantilla no válido")
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
-    if tipo == "stock":
-        w.writerow(CABECERAS["stock"])
-        repos = {
-            r[0]: r[1]
-            for r in conexion.execute(
-                "SELECT insumo_id, minimo FROM cafeteria_reposicion "
-                "WHERE empresa_id = %s AND sucursal_id = %s",
-                (empresa_id, sucursal_id),
-            ).fetchall()
-        }
-        for iid, nombre, unidad in conexion.execute(
-            "SELECT id, nombre, unidad FROM insumos WHERE empresa_id = %s AND COALESCE(activo, true) ORDER BY nombre",
-            (empresa_id,),
-        ).fetchall():
-            saldo = _saldo(conexion, empresa_id, sucursal_id, iid)
-            minimo = repos.get(iid, "")
-            w.writerow([celda_segura(iid), celda_segura(nombre), celda_segura(unidad),
-                        celda_segura(saldo), celda_segura(minimo)])
-    elif tipo == "proveedores":
-        w.writerow(CABECERAS["proveedores"])
-        w.writerow(["# (ejemplo) Lácteos del Sur", "76.543.210-K", "912345678", "lácteos",
-                    "Leche", "1200", "caja"])
-        w.writerow(["# (ejemplo) Panadería Central", "76.111.222-3", "987654321", "panadería",
-                    "Pan", "800", "u"])
-    else:
-        w.writerow(CABECERAS["recetas"])
-        # Productos vigentes sin líneas de receta, o los primeros de la carta.
-        sin_receta = conexion.execute(
-            "SELECT p.nombre FROM carta_sucursal c "
-            "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
-            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND COALESCE(p.activo, true) "
-            "AND NOT EXISTS (SELECT 1 FROM receta_lineas r WHERE r.empresa_id = c.empresa_id "
-            "  AND r.producto_id = c.producto_id AND r.version = c.version) "
-            "ORDER BY p.nombre LIMIT 40",
-            (empresa_id, sucursal_id),
-        ).fetchall()
-        if not sin_receta:
-            sin_receta = conexion.execute(
-                "SELECT p.nombre FROM carta_sucursal c "
-                "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
-                "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND COALESCE(p.activo, true) "
-                "ORDER BY p.nombre LIMIT 20",
-                (empresa_id, sucursal_id),
-            ).fetchall()
-        for (nombre,) in sin_receta:
-            w.writerow([celda_segura(nombre), "", "", ""])
+    w.writerow([SELLO_CSV])
+    w.writerow(CABECERAS[tipo])
+    for fila in _filas_plantilla(conexion, empresa_id, sucursal_id, tipo):
+        w.writerow(fila)
     return BOM + salida.getvalue()
+
+
+def plantilla_xlsx(conexion, actor: Actor, empresa_id: str, sucursal_id: str, tipo: str) -> bytes:
+    """Excel corporativo: hoja Datos (sello + cabeceras + filas) e Instrucciones."""
+    _exigir_rol_importar(actor, empresa_id)
+    actor.exigir("ver", empresa_id, sucursal_id)
+    if tipo not in TIPOS:
+        raise ImportacionInvalida("tipo de plantilla no válido")
+
+    libro = Workbook()
+    ws = libro.active
+    ws.title = "Datos"
+    n_cols = len(CABECERAS[tipo])
+
+    fill_marca = PatternFill("solid", fgColor=_EMERALD)
+    font_marca = Font(name="Calibri", bold=True, size=14, color="FFFFFF")
+    fill_meta = PatternFill("solid", fgColor=_CREMA)
+    font_meta = Font(name="Calibri", size=10, color=_CAB_OSCURO)
+    oro = Side(style="medium", color=_ORO)
+    fill_cab = PatternFill("solid", fgColor=_CAB_OSCURO)
+    font_cab = Font(name="Calibri", bold=True, size=10, color="FFFFFF")
+    font_dato = Font(name="Calibri", size=10)
+
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
+    c1 = ws.cell(1, 1, "CAFETERÍA FADWA · CAFÉ CULTURA")
+    c1.fill = fill_marca
+    c1.font = font_marca
+    c1.alignment = Alignment(horizontal="center", vertical="center")
+    for col in range(1, n_cols + 1):
+        ws.cell(1, col).fill = fill_marca
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n_cols)
+    c2 = ws.cell(
+        2, 1,
+        f"RUT 76.000.009-7 · Arturo Prat 430, Local 14 · Chillán · Plantilla oficial: {tipo}",
+    )
+    c2.fill = fill_meta
+    c2.font = font_meta
+    c2.alignment = Alignment(horizontal="center", vertical="center")
+    c2.border = Border(bottom=oro)
+    for col in range(1, n_cols + 1):
+        cel = ws.cell(2, col)
+        cel.fill = fill_meta
+        cel.border = Border(bottom=oro)
+    ws.row_dimensions[2].height = 20
+
+    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n_cols)
+    c3 = ws.cell(3, 1, f"Generada: {_ahora_clt()}")
+    c3.fill = fill_meta
+    c3.font = Font(name="Calibri", size=9, color=_EMERALD)
+    c3.alignment = Alignment(horizontal="center")
+    for col in range(1, n_cols + 1):
+        ws.cell(3, col).fill = fill_meta
+
+    for i, h in enumerate(CABECERAS[tipo], start=1):
+        cel = ws.cell(4, i, h)
+        cel.fill = fill_cab
+        cel.font = font_cab
+        cel.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[4].height = 22
+    ws.freeze_panes = "A5"
+
+    for r_i, fila in enumerate(_filas_plantilla(conexion, empresa_id, sucursal_id, tipo), start=5):
+        for c_i, valor in enumerate(fila, start=1):
+            cel = ws.cell(r_i, c_i, valor if valor != "" else None)
+            cel.font = font_dato
+
+    for i in range(1, n_cols + 1):
+        letra = get_column_letter(i)
+        max_len = len(str(CABECERAS[tipo][i - 1]))
+        for fila in ws.iter_rows(min_row=5, max_row=ws.max_row, min_col=i, max_col=i):
+            for cel in fila:
+                if cel.value is not None:
+                    max_len = max(max_len, min(48, len(str(cel.value))))
+        ws.column_dimensions[letra].width = max(12, max_len + 2)
+
+    wi = libro.create_sheet("Instrucciones")
+    wi["A1"] = "Cómo usar esta plantilla"
+    wi["A1"].font = Font(name="Calibri", bold=True, size=14, color=_EMERALD)
+    wi["A2"] = f"Tipo: {tipo} · Cafetería Fadwa · Chillán"
+    wi["A2"].font = font_meta
+    for i, paso in enumerate(INSTRUCCIONES_XLSX[tipo], start=4):
+        wi.cell(i, 1, paso).font = Font(name="Calibri", size=11)
+    wi.column_dimensions["A"].width = 100
+
+    buf = io.BytesIO()
+    libro.save(buf)
+    return buf.getvalue()
+
+
+def parsear_xlsx(contenido: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    """Lee la hoja Datos (o la primera) y detecta la fila de cabecera tras el sello Fadwa."""
+    if contenido is None or not contenido:
+        raise ImportacionInvalida("el archivo está vacío")
+    if len(contenido) > MAX_BYTES:
+        raise ImportacionInvalida("el archivo supera 1 MB")
+    try:
+        libro = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
+    except Exception as error:  # noqa: BLE001 - archivo corrupto del usuario
+        raise ImportacionInvalida("no se pudo leer el Excel (.xlsx)") from error
+    ws = libro["Datos"] if "Datos" in libro.sheetnames else libro[libro.sheetnames[0]]
+    filas_raw: list[list[str]] = []
+    for fila in ws.iter_rows(values_only=True):
+        celdas = [("" if v is None else str(v).strip()) for v in fila]
+        if any(celdas):
+            filas_raw.append(celdas)
+    libro.close()
+    if not filas_raw:
+        raise ImportacionInvalida("la hoja está vacía")
+
+    esperadas = set()
+    for cols in CABECERAS.values():
+        esperadas |= set(cols)
+
+    inicio = 0
+    for i, fila in enumerate(filas_raw):
+        claves = {c.strip().casefold() for c in fila if c.strip()}
+        if claves & esperadas and len(claves & esperadas) >= 2:
+            inicio = i
+            break
+    else:
+        raise ImportacionInvalida("no se encontró la fila de cabeceras en el Excel")
+
+    cabeceras = [c.strip().casefold() for c in filas_raw[inicio]]
+    datos: list[dict[str, str]] = []
+    for i, fila in enumerate(filas_raw[inicio + 1 :], start=inicio + 2):
+        if not any(c.strip() for c in fila):
+            continue
+        if fila and str(fila[0]).strip().startswith("#"):
+            continue
+        if any("(ejemplo)" in (c or "").casefold() for c in fila):
+            continue
+        datos.append({
+            cabeceras[j] if j < len(cabeceras) else f"col{j}": (fila[j].strip() if j < len(fila) else "")
+            for j in range(max(len(cabeceras), len(fila)))
+        })
+    if len(datos) > MAX_FILAS:
+        raise ImportacionInvalida(f"más de {MAX_FILAS} filas de datos")
+    return cabeceras, datos
+
+
+def texto_csv_desde_filas(cabeceras: list[str], filas: list[dict[str, str]]) -> str:
+    """Serializa filas ya parseadas a CSV `;` para reutilizar el pipeline de importar()."""
+    salida = io.StringIO()
+    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w.writerow(cabeceras)
+    for fila in filas:
+        w.writerow([fila.get(h, "") for h in cabeceras])
+    return salida.getvalue()
+
+
+def contenido_a_csv_texto(contenido: bytes, nombre: str | None = None) -> str:
+    """CSV UTF-8 o XLSX → texto CSV listo para importar()."""
+    if len(contenido) > MAX_BYTES:
+        raise ImportacionInvalida("el archivo supera 1 MB")
+    if es_xlsx(contenido, nombre):
+        cab, filas = parsear_xlsx(contenido)
+        return texto_csv_desde_filas(cab, filas)
+    try:
+        return contenido.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ImportacionInvalida("el archivo no es UTF-8 ni Excel (.xlsx)") from error
 
 
 def _cabeceras_ok(tipo: str, cabeceras: list[str]) -> bool:

@@ -63,7 +63,7 @@ export default function Bodega() {
   const supervisa = !!ambito && ambito.roles.includes('supervisor')
   const veCorrecciones = supervisa || compras
   const descongela = !!ambito && ['bodega', 'produccion', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
-  const puedeCargaMasiva = !!ambito && ['bodega', 'administracion', 'gerencia'].some((r) => ambito.roles.includes(r))
+  const puedeCargaMasiva = !!ambito && ['bodega', 'administracion', 'gerencia', 'compras'].some((r) => ambito.roles.includes(r))
   const [cargaMasivaAbierta, setCargaMasivaAbierta] = useState(false)
   const urlLeida = useRef(false)
 
@@ -179,7 +179,7 @@ export default function Bodega() {
             data-testid="abrir-carga-masiva-csv"
             onClick={() => setCargaMasivaAbierta(true)}
           >
-            Carga masiva CSV
+            Carga de datos
           </button>
         )}
       </Barra>
@@ -193,7 +193,7 @@ export default function Bodega() {
               data-testid="abrir-carga-masiva-csv-main"
               onClick={() => setCargaMasivaAbierta(true)}
             >
-              Carga masiva CSV
+              Carga de datos
             </button>
           )}
         </div>
@@ -201,7 +201,8 @@ export default function Bodega() {
           abierto={cargaMasivaAbierta}
           onCerrar={() => setCargaMasivaAbierta(false)}
           sucursal={sucursal}
-          onImportado={() => { setCargaMasivaAbierta(false); cargar(); setAviso({ tipo: 'ok', texto: 'Carga masiva aplicada.' }) }}
+          existencias={existencias || []}
+          onImportado={() => { setCargaMasivaAbierta(false); cargar(); setAviso({ tipo: 'ok', texto: 'Carga de datos aplicada.' }) }}
         />
         {errorAmbito && <div className="aviso error" role="alert">{errorAmbito}</div>}
         {sinRed && <div className="aviso error" role="status">Sin conexión con el sistema. Lo que ves puede estar desactualizado.</div>}
