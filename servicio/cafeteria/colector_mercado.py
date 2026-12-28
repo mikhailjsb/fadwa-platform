@@ -612,7 +612,48 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
             items = _items_desde_json_publico(pagina_url, pagina_html, llamar, bearer, resolver_dns=resolver_dns)
             if items:
                 break
+    if not items and resolver_dns:                 # solo en producción (con DNS real); las pruebas con fetcher no lanzan procesos
+        items = _items_con_respaldo(paginas, resolver_dns=resolver_dns)
     return items or parsear_html_publico(url, html)
+
+
+def _descargar_imagen(url: str) -> bytes | None:
+    """Imagen pública del mismo sitio, con la misma política que cualquier lectura (HTTPS, anti-SSRF, robots.txt, tamaño)."""
+    try:
+        validar_url_publica_https(url)
+        p = urlparse(url)
+        ok, robots, _ = _leer_bytes(f"{p.scheme}://{p.netloc}/robots.txt")
+        if ok == 200 and robots and not robots_permite(robots.decode("utf-8", "replace"), url):
+            return None
+        estado, cuerpo, _ = _leer_bytes(url)
+        return cuerpo if estado < 400 and cuerpo else None
+    except TransicionInvalida:
+        return None
+
+
+def _items_con_respaldo(paginas: list[tuple[str, str]], *, resolver_dns: bool) -> list[dict[str, Any]]:
+    """Última instancia cuando el HTML no trae la carta: 1) navegador sin cabeza (JavaScript) y 2) OCR de las imágenes (#265, #266).
+    Lo leído por OCR queda siempre con confianza baja, o sea en revisión humana."""
+    from . import lectores_carta
+    pagina_url, pagina_html = paginas[-1]
+    for u, h in paginas[:3]:
+        if lectores_carta.navegador_disponible():
+            try:
+                validar_url_publica_https(u, resolver_dns=resolver_dns)
+            except TransicionInvalida:
+                continue
+            dom = lectores_carta.renderizar_html(u)
+            if dom:
+                items = extractor_cafeteria.extraer_items(dom, u)
+                if items:
+                    return items
+                pagina_url, pagina_html = u, dom
+    for u, h in [(pagina_url, pagina_html)] + paginas[:3]:
+        items = lectores_carta.items_desde_imagenes(u, h, _descargar_imagen)
+        if items:
+            return items
+    _log.warning("la fuente %s no entregó ítems ni con navegador ni con OCR", paginas[0][0])
+    return []
 
 
 _SCRIPT_SRC = re.compile(r"""<script[^>]+src=["']([^"']+\.js)(?:\?[^"']*)?["']""", re.I)
