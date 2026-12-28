@@ -27,6 +27,7 @@ import {
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
+  textoCoberturaDias, textoSyncAuto, paradasRutaCompra,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../../lib/competencia.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
@@ -235,12 +236,16 @@ function ChipsDondeComprar({ item, osm, ocupado, onBuscarOsm }) {
     tiendas_chillan_osm: osm?.[item.insumo_id] || donde?.tiendas_chillan_osm || [],
   }).filter((c) => c.clase === 'ci-chip-busqueda' || c.clase === 'ci-chip-osm' || !c.clase?.includes('mejor'))
   const comerciales = chips.filter((c) => c.clase === 'ci-chip-busqueda')
-  const osmChips = chips.filter((c) => c.clase === 'ci-chip-osm')
+  // Tope duro: nunca volcar 24 pills OSM; máx. 4 resultados cercanos.
+  const osmChips = chips.filter((c) => c.clase === 'ci-chip-osm').slice(0, 4)
+  const paradaChip = item.parada?.nombre
+    ? [{ id: 'parada-curada', label: item.parada.nombre, clase: 'ci-chip-mejor', href: null }]
+    : []
   return (
     <div className="ci-donde-comprar" data-testid={`donde-comprar-${item.insumo_id}`}>
       <p className="chico ci-donde-titulo">Dónde comprar en Chillán</p>
       <div className="ci-chips-competidores">
-        {(comerciales.length ? comerciales : chips).map((c) => (
+        {[...paradaChip, ...(comerciales.length ? comerciales : chips.filter((c) => c.clase !== 'ci-chip-osm'))].map((c) => (
           c.href ? (
             <a
               key={c.id}
@@ -315,8 +320,9 @@ function FormRegistrarProveedor({ item, ocupado, onRegistrar }) {
 
 function DetalleInsumoCompra({
   item, puedeGestionar, ocupado, onPrepararOrden, onBuscarOsm, osmPorInsumo,
-  onRegistrarProveedor, mostrarAlta, setMostrarAlta,
+  onRegistrarProveedor, onConteoRapido, mostrarAlta, setMostrarAlta,
 }) {
+  const [stockDraft, setStockDraft] = useState('')
   if (!item) {
     return (
       <div className="ci-compra-detalle vacio" data-testid="detalle-compra-vacio">
@@ -325,6 +331,7 @@ function DetalleInsumoCompra({
     )
   }
   const sinProv = !item.mejor_proveedor
+  const parada = item.parada
   return (
     <aside className="ci-compra-detalle" data-testid={`detalle-compra-${item.insumo_id}`}>
       <div className="ci-compra-cab">
@@ -333,13 +340,52 @@ function DetalleInsumoCompra({
       </div>
       <p className="chico">
         Pedir <b>{textoCantidadCompra(item)}</b>
+        {item.dias_cobertura != null && <> · cobertura {textoCoberturaDias(item)}</>}
+        {item.ventas_14d != null && <> · ventas 14d {item.ventas_14d}</>}
         {item.stock_actual != null && (
-          <> · stock actual {Number(item.stock_actual).toLocaleString('es-CL', { maximumFractionDigits: 2 })} {item.unidad || ''}</>
+          <> · stock {Number(item.stock_actual).toLocaleString('es-CL', { maximumFractionDigits: 2 })} {item.unidad || ''}</>
         )}
       </p>
+      {item.origen_calculo && (
+        <p className="chico ci-hint">
+          Origen: {item.origen_calculo === 'ventas_reales_14d' ? 'ventas reales 14d × receta' : 'mínimo base'}
+          {item.etiqueta_rubro ? ` · ${item.etiqueta_rubro}` : ''}
+        </p>
+      )}
       <p className="chico">{textoDesbloqueaProductos(item.desbloquea)}</p>
+      {parada && (
+        <p className="chico" data-testid={`parada-recomendada-${item.insumo_id}`}>
+          Parada: <b>{parada.nombre}</b>
+          {parada.distancia_m != null ? ` · ${(parada.distancia_m / 1000).toLocaleString('es-CL', { maximumFractionDigits: 1 })} km` : ''}
+        </p>
+      )}
       {item.estado_stock === 'sin_conteo' && (
-        <p className="chico ci-hint">Aviso: nunca hubo conteo ni movimiento; la cantidad es proyección operativa.</p>
+        <div className="ci-conteo-rapido" data-testid={`conteo-rapido-${item.insumo_id}`}>
+          <p className="chico ci-hint">Sin conteo inicial: ingresa el stock real sin salir de esta pantalla.</p>
+          {puedeGestionar && onConteoRapido && (
+            <div className="ci-conteo-rapido-fila">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="Cantidad"
+                value={stockDraft}
+                onChange={(e) => setStockDraft(e.target.value)}
+                disabled={ocupado}
+                aria-label="Cantidad en stock"
+              />
+              <button
+                type="button"
+                className="primario"
+                disabled={ocupado || stockDraft === ''}
+                data-testid={`btn-conteo-rapido-${item.insumo_id}`}
+                onClick={() => onConteoRapido(item, Number(stockDraft))}
+              >
+                Ingresar stock
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {!sinProv && (
@@ -414,20 +460,94 @@ function DetalleInsumoCompra({
   )
 }
 
+function ChecklistParada({
+  parada, comprados, precios, puedeGestionar, ocupado,
+  onToggle, onPrecio, onIngresarComprados,
+}) {
+  if (!parada) {
+    return (
+      <div className="ci-compra-detalle vacio" data-testid="checklist-parada-vacio">
+        <p className="chico">Selecciona una parada.</p>
+      </div>
+    )
+  }
+  const items = parada.items || []
+  const hechos = items.filter((it) => comprados[it.insumo_id]).length
+  return (
+    <aside className="ci-compra-detalle ci-checklist-parada" data-testid={`checklist-parada-${parada.parada_id}`}>
+      <div className="ci-compra-cab">
+        <strong>{parada.nombre}</strong>
+        <span className="ci-chip-resumen">{hechos}/{items.length} comprados</span>
+      </div>
+      <div className="ci-checklist-progreso" role="progressbar" aria-valuenow={hechos} aria-valuemin={0} aria-valuemax={items.length || 1}>
+        <div className="ci-checklist-progreso-fill" style={{ width: `${items.length ? (100 * hechos) / items.length : 0}%` }} />
+      </div>
+      <ul className="ci-checklist-lista" data-testid="checklist-items">
+        {items.map((it) => (
+          <li key={it.insumo_id} className={comprados[it.insumo_id] ? 'hecho' : ''}>
+            <label className="ci-checklist-item">
+              <input
+                type="checkbox"
+                checked={Boolean(comprados[it.insumo_id])}
+                onChange={() => onToggle(it.insumo_id)}
+                data-testid={`check-item-${it.insumo_id}`}
+              />
+              <span>
+                <b>{it.nombre}</b>
+                <span className="chico">
+                  {' '}{textoCantidadCompra(it)}
+                  {it.dias_cobertura != null ? ` · ${textoCoberturaDias(it)}` : ''}
+                </span>
+              </span>
+            </label>
+            <input
+              type="number"
+              min="0"
+              className="ci-checklist-precio"
+              placeholder="Precio u."
+              value={precios[it.insumo_id] ?? ''}
+              onChange={(e) => onPrecio(it.insumo_id, e.target.value)}
+              aria-label={`Precio unitario ${it.nombre}`}
+            />
+          </li>
+        ))}
+      </ul>
+      {puedeGestionar && (
+        <button
+          type="button"
+          className="primario"
+          disabled={ocupado || hechos === 0}
+          data-testid="ingresar-comprados-bodega"
+          onClick={() => onIngresarComprados(parada)}
+        >
+          Ingresar comprados a Bodega
+        </button>
+      )}
+    </aside>
+  )
+}
+
 function PanelAbastecimiento({
   panel, puedeGestionar, ocupado, onPrepararOrden, onPrepararLote,
-  onBuscarOsm, osmPorInsumo, onRegistrarProveedor, localNombre,
+  onBuscarOsm, osmPorInsumo, onRegistrarProveedor, onConteoRapido, onIngresarComprados,
+  localNombre,
 }) {
   const [mostrarAlta, setMostrarAlta] = useState(null)
   const [filtro, setFiltro] = useState('todos')
   const [busqueda, setBusqueda] = useState('')
   const [seleccionadoId, setSeleccionadoId] = useState(null)
+  const [vista, setVista] = useState('checklist')
+  const [paradaId, setParadaId] = useState(null)
+  const [comprados, setComprados] = useState({})
+  const [preciosPaid, setPreciosPaid] = useState({})
 
   const items = panel?.items || []
   const conProv = (panel?.resumen?.con_proveedor ?? panel?.resumen?.con_mejor_proveedor) || 0
   const sinProv = panel?.resumen?.sin_proveedor ?? Math.max(0, items.length - conProv)
   const chipsCab = chipsResumenListaCompra(panel)
   const filtrados = filtrarItemsListaCompra(items, { filtro, busqueda })
+  const paradas = paradasRutaCompra(panel)
+  const mapsUrl = panel?.google_maps_url || panel?.ruta_compra?.google_maps_url
 
   useEffect(() => {
     if (!filtrados.length) {
@@ -439,9 +559,20 @@ function PanelAbastecimiento({
     }
   }, [filtrados, seleccionadoId])
 
+  useEffect(() => {
+    if (!paradas.length) {
+      setParadaId(null)
+      return
+    }
+    if (!paradas.some((p) => p.parada_id === paradaId)) {
+      setParadaId(paradas[0].parada_id)
+    }
+  }, [paradas, paradaId])
+
   if (!panel) return null
 
   const seleccionado = filtrados.find((it) => it.insumo_id === seleccionadoId) || filtrados[0] || null
+  const paradaActiva = paradas.find((p) => p.parada_id === paradaId) || paradas[0] || null
 
   function copiarWhatsApp() {
     const txt = textoListaCompraWhatsApp(panel, { local: localNombre || 'Chillán' })
@@ -460,9 +591,41 @@ function PanelAbastecimiento({
               <span key={c.id} className={`ci-chip-resumen${c.destacado ? ' destacado' : ''}`}>{c.label}</span>
             ))}
           </div>
+          <p className="chico ci-sync-auto" data-testid="sync-auto-abastecimiento">
+            {textoSyncAuto(panel.ultima_sincronizacion_auto)}
+          </p>
         </div>
         {items.length > 0 && (
           <div className="ci-lista-acciones" data-testid="acciones-lista-compra">
+            <div className="ci-vista-switch" role="group" aria-label="Vista de lista" data-testid="vista-lista-compra">
+              <button
+                type="button"
+                className={vista === 'insumo' ? 'activo' : ''}
+                data-testid="vista-por-insumo"
+                onClick={() => setVista('insumo')}
+              >
+                Por insumo
+              </button>
+              <button
+                type="button"
+                className={vista === 'checklist' ? 'activo' : ''}
+                data-testid="vista-checklist-parada"
+                onClick={() => setVista('checklist')}
+              >
+                Checklist por parada
+              </button>
+            </div>
+            {mapsUrl && (
+              <a
+                className="ci-btn-teal"
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="abrir-ruta-google-maps"
+              >
+                Abrir ruta en Google Maps ↗
+              </a>
+            )}
             <button type="button" className="ci-btn-teal" onClick={copiarWhatsApp} data-testid="copiar-lista-whatsapp">
               WhatsApp
             </button>
@@ -489,7 +652,7 @@ function PanelAbastecimiento({
         )}
       </div>
 
-      {items.length > 0 && (
+      {vista === 'insumo' && items.length > 0 && (
         <div className="ci-compra-filtros no-imprimir" data-testid="filtros-lista-compra">
           <div className="ci-compra-filtros-btns" role="group" aria-label="Filtrar insumos">
             <button
@@ -548,9 +711,11 @@ function PanelAbastecimiento({
             <li key={`print-${it.insumo_id}`}>
               <strong>{it.nombre}</strong> — {textoCantidadCompra(it)}
               {' · '}{it.etiqueta_estado || etiquetaEstadoInsumo(it.estado_stock)}
-              {it.mejor_proveedor?.proveedor
-                ? ` · ${it.mejor_proveedor.proveedor}`
-                : ' · Sin proveedor registrado'}
+              {it.parada?.nombre
+                ? ` · ${it.parada.nombre}`
+                : (it.mejor_proveedor?.proveedor
+                  ? ` · ${it.mejor_proveedor.proveedor}`
+                  : ' · Sin proveedor registrado')}
             </li>
           ))}
         </ol>
@@ -559,7 +724,46 @@ function PanelAbastecimiento({
         )}
       </div>
 
-      {items.length > 0 && (
+      {items.length > 0 && vista === 'checklist' && (
+        <div className="ci-compra-maestro no-imprimir" data-testid="maestro-checklist-paradas">
+          <div className="ci-compra-tabla-wrap" data-testid="lista-paradas">
+            <ol className="ci-paradas-ol">
+              {paradas.map((p, idx) => {
+                const activa = p.parada_id === (paradaActiva?.parada_id)
+                const km = p.distancia_m != null
+                  ? `${(p.distancia_m / 1000).toLocaleString('es-CL', { maximumFractionDigits: 1 })} km`
+                  : ''
+                return (
+                  <li key={p.parada_id}>
+                    <button
+                      type="button"
+                      className={`ci-parada-btn${activa ? ' activa' : ''}`}
+                      data-testid={`parada-${p.parada_id}`}
+                      onClick={() => setParadaId(p.parada_id)}
+                    >
+                      <span className="ci-parada-ord">Parada {idx + 1}</span>
+                      <span className="ci-parada-nom">{p.nombre}</span>
+                      <span className="chico">{km} · {(p.items || []).length} ítems</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+          <ChecklistParada
+            parada={paradaActiva}
+            comprados={comprados}
+            precios={preciosPaid}
+            puedeGestionar={puedeGestionar}
+            ocupado={ocupado}
+            onToggle={(id) => setComprados((prev) => ({ ...prev, [id]: !prev[id] }))}
+            onPrecio={(id, v) => setPreciosPaid((prev) => ({ ...prev, [id]: v }))}
+            onIngresarComprados={(p) => onIngresarComprados?.(p, comprados, preciosPaid)}
+          />
+        </div>
+      )}
+
+      {items.length > 0 && vista === 'insumo' && (
         <div className="ci-compra-maestro no-imprimir" data-testid="maestro-detalle-compra">
           <div className="ci-compra-tabla-wrap">
             <table className="ci-compra-tabla" data-testid="tabla-lista-compra">
@@ -567,8 +771,8 @@ function PanelAbastecimiento({
                 <tr>
                   <th>Insumo</th>
                   <th>Pedir</th>
-                  <th>Desbloquea</th>
-                  <th>Proveedor</th>
+                  <th>Cobertura</th>
+                  <th>Parada</th>
                 </tr>
               </thead>
               <tbody>
@@ -579,7 +783,6 @@ function PanelAbastecimiento({
                 )}
                 {filtrados.map((item) => {
                   const activo = item.insumo_id === (seleccionado?.insumo_id)
-                  const tieneProv = Boolean(item.mejor_proveedor)
                   return (
                     <tr
                       key={item.insumo_id}
@@ -600,17 +803,14 @@ function PanelAbastecimiento({
                         <BadgeEstadoInsumo item={item} corto />
                       </td>
                       <td>{textoCantidadCompra(item)}</td>
-                      <td className="chico">{textoDesbloqueaCorto(item.desbloquea)}</td>
+                      <td className="chico">{textoCoberturaDias(item)}</td>
                       <td>
-                        {tieneProv ? (
-                          <span className="ci-chip-competidor ci-chip-mejor">
-                            {item.mejor_proveedor.proveedor}
-                            {item.mejor_precio_unitario_clp != null
-                              ? ` ${pesos(Math.round(Number(item.mejor_precio_unitario_clp)))}`
-                              : ''}
-                          </span>
+                        {item.parada?.nombre ? (
+                          <span className="ci-chip-competidor ci-chip-mejor">{item.parada.nombre}</span>
+                        ) : item.mejor_proveedor ? (
+                          <span className="ci-chip-competidor ci-chip-mejor">{item.mejor_proveedor.proveedor}</span>
                         ) : (
-                          <span className="ci-chip-competidor ci-chip-sin-prov">Sin proveedor</span>
+                          <span className="ci-chip-competidor ci-chip-sin-prov">Sin parada</span>
                         )}
                       </td>
                     </tr>
@@ -627,6 +827,7 @@ function PanelAbastecimiento({
             onBuscarOsm={onBuscarOsm}
             osmPorInsumo={osmPorInsumo}
             onRegistrarProveedor={onRegistrarProveedor}
+            onConteoRapido={onConteoRapido}
             mostrarAlta={mostrarAlta}
             setMostrarAlta={setMostrarAlta}
           />
@@ -825,7 +1026,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
     pedir(`/radar/surtido?sucursal_id=${s}`, setSurtido)
     Promise.all([
       pedir(`/radar/prediccion?sucursal_id=${s}`, setPrediccion),
-      pedir(`/radar/abastecimiento?sucursal_id=${s}&dias_cobertura=14`, setAbastecimiento),
+      pedir(`/radar/abastecimiento?sucursal_id=${s}&dias_cobertura=7`, setAbastecimiento),
     ]).then(([pred, ab]) => { if (!(ab && ab.estado === 200) && pred && pred.estado === 200 && pred.datos?.abastecimiento) setAbastecimiento(pred.datos.abastecimiento) })
     pedir(`/radar/geo?sucursal_id=${s}${radioQ}`, setGeo)
     pedir(`/osint/alertas${osintSuf}`, setOsint)
@@ -1064,7 +1265,7 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         `${BASE}/radar/abastecimiento/preparar-ordenes-lote?sucursal_id=${encodeURIComponent(sucursal)}`,
         {
           metodo: 'POST',
-          cuerpo: { dias_cobertura: 14 },
+          cuerpo: { dias_cobertura: 7 },
           clave: typeof crypto !== 'undefined' && crypto.randomUUID
             ? `oc-lote-${crypto.randomUUID()}`
             : `oc-lote-${Date.now()}`,
@@ -1118,6 +1319,75 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
         setResultado(
           `Proveedor «${razon_social}» registrado. Ya puedes cotizar «${item.nombre}» y preparar una orden.`,
         )
+        await cargar()
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function conteoRapidoInsumo(item, cantidad) {
+    if (!item?.insumo_id || cantidad == null || Number.isNaN(Number(cantidad))) return
+    setOcupado(true)
+    setAviso('')
+    setResultado('')
+    try {
+      const r = await api(
+        `${BASE}/radar/abastecimiento/conteo-rapido?sucursal_id=${encodeURIComponent(sucursal)}`,
+        {
+          metodo: 'POST',
+          cuerpo: { insumo_id: item.insumo_id, cantidad: Number(cantidad) },
+          clave: typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `cnt-rap-${crypto.randomUUID()}`
+            : `cnt-rap-${Date.now()}`,
+        },
+      )
+      if (r.estado === 200) {
+        setResultado(`Stock de «${item.nombre}» registrado (${cantidad}).`)
+        await cargar()
+      } else {
+        setAviso(mensajeError(r.estado, r.datos))
+      }
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function ingresarCompradosParada(parada, compradosMap, preciosMap) {
+    const lineas = (parada?.items || [])
+      .filter((it) => compradosMap[it.insumo_id])
+      .map((it) => ({
+        insumo_id: it.insumo_id,
+        cantidad: Number(it.cantidad_sugerida) || 1,
+        precio_unitario_clp: preciosMap[it.insumo_id] !== '' && preciosMap[it.insumo_id] != null
+          ? Number(preciosMap[it.insumo_id])
+          : (it.mejor_precio_unitario_clp ?? null),
+      }))
+    if (!lineas.length) {
+      setAviso('Marca al menos un ítem comprado en la checklist.')
+      return
+    }
+    setOcupado(true)
+    setAviso('')
+    setResultado('')
+    try {
+      const proveedorId = parada.es_proveedor_registrado
+        ? (parada.items?.[0]?.mejor_proveedor?.proveedor_id || null)
+        : null
+      const r = await api(
+        `${BASE}/radar/abastecimiento/ingresar-comprados?sucursal_id=${encodeURIComponent(sucursal)}`,
+        {
+          metodo: 'POST',
+          cuerpo: { proveedor_id: proveedorId, lineas },
+          clave: typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `ing-comp-${crypto.randomUUID()}`
+            : `ing-comp-${Date.now()}`,
+        },
+      )
+      if (r.estado === 200) {
+        setResultado(`Ingreso a bodega: ${lineas.length} ítem(s) de «${parada.nombre}».`)
         await cargar()
       } else {
         setAviso(mensajeError(r.estado, r.datos))
@@ -1785,6 +2055,8 @@ export function PanelCompetencia({ sucursal, puedeGestionar }) {
                 onBuscarOsm={buscarOsmInsumo}
                 osmPorInsumo={osmPorInsumo}
                 onRegistrarProveedor={registrarProveedorRapido}
+                onConteoRapido={conteoRapidoInsumo}
+                onIngresarComprados={ingresarCompradosParada}
                 localNombre="Arturo Prat 430, Chillán"
               />
               {focoCompra && (

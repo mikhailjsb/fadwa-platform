@@ -250,6 +250,26 @@ def registrar_conteo(sucursal_id: str, datos: dict = Body(...), idempotency_key:
                                   datos.get("causa", ""), ubicacion_id=datos.get("ubicacion_id"), clave=clave)
 
 
+@router.post("/{sucursal_id}/conteo-rapido")
+def conteo_rapido_bodega(
+    sucursal_id: str,
+    datos: dict = Body(...),
+    idempotency_key: str | None = Header(default=None),
+    sesion=Depends(comun.requerir_sesion),
+    conexion=Depends(comun.conexion),
+) -> dict:
+    """Atajo desde el panel de abastecimiento: inventario inicial o conteo en un paso."""
+    from .inteligencia_abastecimiento import InteligenciaAbastecimiento
+    clave = _clave(idempotency_key)
+    with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
+        return ia.conteo_rapido(
+            actor, empresa, sucursal_id,
+            insumo_id=str(datos.get("insumo_id") or ""),
+            cantidad=datos.get("cantidad", datos.get("cantidad_fisica")),
+            clave=clave,
+        )
+
+
 @router.post("/{sucursal_id}/temperaturas")
 def registrar_temperatura(sucursal_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
                           sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:

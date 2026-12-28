@@ -17,6 +17,7 @@ import {
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
+  textoCoberturaDias, textoSyncAuto, paradasRutaCompra,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../lib/competencia.js'
 import { readFileSync } from 'node:fs'
@@ -441,6 +442,16 @@ test('helpers stock/receta y mejor proveedor', () => {
   assert.deepEqual(chipsCab.map((c) => c.label), [
     '9 insumos', '1 con proveedor', '8 sin proveedor', 'Est. $288.540',
   ])
+  const chipsKpi = chipsResumenListaCompra({
+    resumen: { insumos_a_comprar: 12, criticos: 3, por_reponer: 5, sin_conteo: 4, paradas: 2 },
+    costo_total_estimado_clp: 50000,
+  })
+  assert.ok(chipsKpi.some((c) => c.label.includes('Críticos 3')))
+  assert.ok(chipsKpi.some((c) => c.label.includes('Paradas 2')))
+  assert.ok(chipsKpi.some((c) => c.label.includes('Est. total')))
+  assert.equal(textoCoberturaDias({ dias_cobertura: 3.5 }), '3,5 d')
+  assert.match(textoSyncAuto(null), /pendiente/)
+  assert.equal(paradasRutaCompra({ ruta_compra: { paradas: [{ parada_id: 'a' }] } }).length, 1)
   const items = [
     { insumo_id: 1, nombre: 'Café', mejor_proveedor: { proveedor: 'Sur' }, desbloquea: [{ producto: 'Espresso' }] },
     { insumo_id: 2, nombre: 'Leche avena', mejor_proveedor: null, desbloquea: [{ producto: 'Latte' }] },
@@ -515,6 +526,11 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /data-testid="maestro-detalle-compra"/)
   assert.match(fuente, /data-testid="tabla-lista-compra"/)
   assert.match(fuente, /data-testid="filtros-lista-compra"/)
+  assert.match(fuente, /data-testid="vista-checklist-parada"/)
+  assert.match(fuente, /data-testid="abrir-ruta-google-maps"/)
+  assert.match(fuente, /data-testid="ingresar-comprados-bodega"/)
+  assert.match(fuente, /Checklist por parada/)
+  assert.match(fuente, /Abrir ruta en Google Maps/)
   assert.match(fuente, /Qué comprar y mejor proveedor/)
   assert.match(fuente, /Preparar orden/)
   assert.match(fuente, /WhatsApp/)
@@ -527,6 +543,7 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /\/radar\/abastecimiento/)
   assert.match(fuente, /preparar-orden/)
   assert.match(fuente, /preparar-ordenes-lote/)
+  assert.match(fuente, /conteo-rapido/)
   assert.match(fuente, /donde-comprar/)
   assert.match(fuente, /logo-fadwa\.png/)
   assert.match(fuente, /PanelAbastecimiento/)
@@ -544,5 +561,7 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(css, /\.ci-chip-mejor/)
   assert.match(css, /\.ci-lista-acciones/)
   assert.match(css, /\.lista-compra-imprimible/)
+  assert.match(css, /\.ci-checklist-parada/)
+  assert.match(css, /\.ci-parada-btn/)
 })
 

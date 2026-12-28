@@ -667,10 +667,10 @@ class PrepararOrdenCompra(_Estricto):
 @router.get("/radar/abastecimiento")
 def radar_abastecimiento(
     sucursal_id: str = Query(min_length=1, max_length=80),
-    dias_cobertura: StrictInt = Query(default=14, ge=7, le=30),
+    dias_cobertura: StrictInt = Query(default=7, ge=1, le=30),
     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion),
 ) -> dict:
-    """Qué comprar y mejor proveedor: stock/recetas cruzados con precios históricos."""
+    """Qué comprar: demanda real 14d × BOM, paradas curadas y cobertura objetivo."""
     with _nucleo(sesion, conexion, InteligenciaAbastecimiento) as (ia, actor, empresa):
         return ia.panel_compra(actor, empresa, sucursal_id, dias_cobertura=dias_cobertura)
 
