@@ -258,6 +258,10 @@ def _resumen_mercado(valores: list[int]) -> dict:
     return est
 
 
+# Última huella sincronizada por (base de datos, empresa) en este proceso. Se pierde al reiniciar: la primera pantalla sincroniza una vez.
+_HUELLAS_CATALOGO: dict[tuple[str, str], str] = {}
+
+
 class RadarComercial(Nucleo):
     """Motor del radar: catálogo, emparejamientos, KPIs y series temporales."""
 
@@ -355,18 +359,37 @@ class RadarComercial(Nucleo):
                 )
         return creados
 
+    def _huella_catalogo(self, empresa_id: str) -> str:
+        """Resumen barato de lo que alimenta la sincronización: carta real (ids, nombres y categorías), catálogo y emparejamientos."""
+        return "|".join(str(x) for x in self.c.execute(
+            "SELECT (SELECT md5(COALESCE(string_agg(p.id || ':' || p.nombre || ':' || COALESCE(p.categoria_comercial_id, '') || ':' || COALESCE(p.activo, true)::text, ',' ORDER BY p.id), '')) "
+            "        FROM productos_venta p WHERE p.empresa_id = %(e)s), "
+            "       (SELECT count(*) || ':' || COALESCE(max(creado_en)::text, '') FROM producto_versiones WHERE empresa_id = %(e)s), "
+            "       (SELECT count(*) FROM mi_catalogo_canonico WHERE empresa_id = %(e)s), "
+            "       (SELECT count(*) || ':' || COALESCE(max(actualizado_en)::text, '') FROM mi_emparejamientos WHERE empresa_id = %(e)s)",
+            {"e": empresa_id}).fetchone())
+
     def asegurar_catalogo_base(self, empresa_id: str) -> int:
         """Sincroniza el catálogo canónico con la carta real de Fadwa cuando existe.
+
+        Una pantalla de Competencia lo pide unas 10 veces seguidas y cada sincronización recorre toda la carta: si la huella
+        (carta, catálogo, emparejamientos) no cambió desde la última vez en este proceso, no se repite (#356).
 
         Si la empresa ya tiene productos cargados (`productos_venta` + versiones), esos son la
         base de comparación: no se usan listas demo genéricas. Solo si aún no hay carta real
         se siembra el catálogo del extractor como ayuda de emparejamiento.
         """
+        clave = (getattr(self.c.info, "dbname", ""), empresa_id)
+        huella = self._huella_catalogo(empresa_id)
+        if _HUELLAS_CATALOGO.get(clave) == huella:
+            return 0
         reales = self._productos_reales_carta(empresa_id)
         if reales:
             creados = self._sincronizar_catalogo_desde_carta(empresa_id)
             self._sugerir_emparejamientos(empresa_id)
             self._auto_confirmar_emparejamientos_exactos(empresa_id)
+            # La sincronización cambia el catálogo y los emparejamientos: la huella válida es la de DESPUÉS de sincronizar.
+            _HUELLAS_CATALOGO[clave] = self._huella_catalogo(empresa_id)
             return creados
         n = self.c.execute(
             "SELECT count(*) FROM mi_catalogo_canonico WHERE empresa_id = %s", (empresa_id,)

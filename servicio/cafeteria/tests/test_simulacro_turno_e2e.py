@@ -261,7 +261,9 @@ def test_simulacro_turno_completo_e2e(mundo):
     )
     assert lista.status_code == 200, lista.text
     data = lista.json()
-    assert data.get("google_maps_url") or (data.get("ruta_compra") or {}).get("google_maps_url")
+    ruta = data.get("ruta_compra") or {}
+    # T-85: sin coordenadas reales de los comercios no se inventa un enlace de Maps; la ruta sí lista las paradas.
+    assert ruta.get("total_paradas", 0) >= 1 and ruta.get("google_maps_url") is None
     items = data.get("items") or []
     leche = next((x for x in items if x.get("insumo_id") == "leche" or "leche" in (x.get("nombre") or "").casefold()), None)
     assert leche is not None, data

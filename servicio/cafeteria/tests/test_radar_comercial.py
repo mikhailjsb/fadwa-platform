@@ -380,3 +380,21 @@ def test_alerta_de_margen_cuando_sube_el_costo_de_un_insumo(c, sucursal):  # noq
     c.execute("INSERT INTO insumos VALUES (%s, %s, 'Nuevo', 'g', NULL)", (EMP, nuevo))
     c.execute("INSERT INTO precios_compra (empresa_id, insumo_id, costo_unitario_clp, origen, referencia) VALUES (%s, %s, 9, 'factura', 'f3')", (EMP, nuevo))
     assert nuevo not in str(am.alertas_de_costo(ger, EMP, sucursal))
+
+
+def test_la_sincronizacion_del_catalogo_se_salta_si_nada_cambio_y_se_repite_si_cambia(c, sucursal):  # noqa: F811
+    """#356: la huella (carta, catálogo, emparejamientos) evita repetir la sincronización; un producto nuevo la invalida."""
+    radar = RadarComercial(c)
+    radar.asegurar_catalogo_base(EMP)
+    consultas = []
+    real = c.execute
+    class Espia:
+        def __init__(self, conn): self._c = conn
+        def execute(self, *a, **k): consultas.append(1); return self._c.execute(*a, **k)
+        def __getattr__(self, x): return getattr(self._c, x)
+    r2 = RadarComercial(Espia(c))
+    assert r2.asegurar_catalogo_base(EMP) == 0 and len(consultas) <= 2          # una consulta de huella, sin recorrer la carta
+    _carta_fadwa(c, sucursal, nombre=f"Producto nuevo {uuid.uuid4().hex[:5]}")
+    consultas.clear()
+    r2.asegurar_catalogo_base(EMP)
+    assert len(consultas) > 5                                                   # la carta cambió: se sincroniza de verdad
