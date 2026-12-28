@@ -26,7 +26,7 @@ Límites que se mantienen (RF-085): HTTPS, anti-SSRF, `robots.txt`, tamaño y ti
 ## Calidad de los datos
 - Sin tamaño reconocido, el precio **no** entra al benchmark equivalente (CA-14.03).
 - Producto fuera del rubro o sin nombre reconocible: confianza 0,5 y queda en revisión.
-- Páginas que se arman solo con JavaScript no entregan texto: se verán como fuente sin ítems. Para esos casos el siguiente paso es el adaptador `api_oficial` o un renderizador aparte.
+- Páginas que se arman con JavaScript: si la carta se pinta desde un JSON público del mismo sitio (p. ej. `fetch('/api/menu')`), el colector lo descubre en los scripts de la página y lo lee, con la misma política (HTTPS, anti-SSRF, robots.txt; máx. 4 scripts y 3 rutas; se descartan rutas privadas: admin, cuenta, pedido, pago). Probado con AMA Café: 0 → 79 ítems (#266). Las que no exponen ese JSON (Murano, Buenú) siguen sin ítems: requieren un navegador sin cabeza aislado (decisión de infraestructura pendiente). Las cartas en imagen (Soho Café, #265) requieren OCR con revisión humana: tampoco están resueltas.
 
 ## Operación
 - Disparo a demanda: `POST /cafeteria/mercado/vigilancia/ejecutar` (`{"descubrir": true|false}`).

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import json
 import pytest
 
 from servicio.cafeteria.colector_mercado import (
@@ -280,3 +281,28 @@ def test_payload_oficial_trae_metricas_de_reels_sin_identidades():
     assert (a["vistas"], a["compartidos"], a["guardados"], a["duracion_s"], a["es_reel"], a["es_colaboracion"]) == (108000, 3524, 400, 60, True, True)
     assert "alguien" not in str(a)                         # solo si hubo colaboración, nunca con quién
     assert b["vistas"] is None and b["compartidos"] is None and not b["es_reel"] and not b["es_colaboracion"]
+
+
+def test_carta_pintada_con_javascript_se_lee_del_json_publico_del_mismo_sitio():
+    """#266: la página no trae precios, pero su script consulta /api/menu (público). Se leen solo rutas del mismo sitio y no las privadas."""
+    from servicio.cafeteria import colector_mercado as cm, extractor_cafeteria as ex
+    js = "fetch('/api/menu'); fetch('/api/admin/pedidos'); fetch('/api/cuenta'); fetch('/api/menu');"
+    assert ex.rutas_api_publicas(js) == ["/api/menu"]
+    menu = {"categorias": [{"id": "cafes", "nombre": "Cafés"}],
+            "productos": [{"nombre": "Latte grande", "precio": 3500, "categoria": "cafes", "disponible": True, "extras": []},
+                          {"nombre": "Agotado", "precio": 2000, "categoria": "cafes", "disponible": False},
+                          {"nombre": "Sin precio", "precio": None}]}
+    pedidos: list[str] = []
+
+    def llamar(u, _b):
+        pedidos.append(u)
+        if u.endswith("/app.js"):
+            return 200, js
+        if u.endswith("/api/menu"):
+            return 200, json.dumps(menu)
+        return 404, None
+
+    html = '<html><body><div id="menu"></div><script src="/app.js"></script><script src="https://otro-sitio.example/x.js"></script></body></html>'
+    items = cm._items_cafeteria("https://ama.example/cafes", html, llamar, None, resolver_dns=False)
+    assert [(i["precio_clp"], i["categoria"]) for i in items] == [(3500, "Cafés")]
+    assert all("otro-sitio" not in u and "admin" not in u and "cuenta" not in u for u in pedidos)

@@ -279,6 +279,67 @@ def extraer_html(html: str, url: str) -> list[dict]:
     return items
 
 
+_CLAVES_NOMBRE = ("nombre", "name", "title", "titulo")
+_CLAVES_PRECIO = ("precio", "price", "precio_clp", "valor")
+_RUTA_API = re.compile(r"""fetch\(\s*['"`](/api/[A-Za-z0-9_\-/]+)['"`]""")
+_RUTAS_PRIVADAS = ("admin", "cuenta", "pedido", "login", "auth", "usuario", "checkout", "pago")
+
+
+def rutas_api_publicas(js: str, *, maximo: int = 3) -> list[str]:
+    """Rutas `/api/...` que un script de la propia página consulta con fetch (la carta que se pinta desde un JSON público).
+    Descarta las que parecen privadas (admin, cuenta, pedido, pago…): solo datos que cualquier visitante ya recibe."""
+    rutas = []
+    for r in _RUTA_API.findall(js or ""):
+        if any(p in r.lower() for p in _RUTAS_PRIVADAS) or r in rutas:
+            continue
+        rutas.append(r)
+    return rutas[:maximo]
+
+
+def _precio_json(valor: Any) -> int | None:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    n = int(valor)
+    return n if 300 <= n <= 200_000 and n == valor else None
+
+
+def extraer_json_menu(payload: Any, url: str, *, maximo: int = 400) -> list[dict]:
+    """Ítems de un JSON de carta público: listas de objetos con nombre y precio entero. Respeta `disponible: false`."""
+    categorias: dict[str, str] = {}
+    if isinstance(payload, dict):
+        for c in payload.get("categorias") or payload.get("categories") or []:
+            if isinstance(c, dict) and c.get("id") is not None and isinstance(c.get("nombre") or c.get("name"), str):
+                categorias[str(c["id"])] = (c.get("nombre") or c.get("name")).strip()
+    salida: list[dict] = []
+    vistos: set[tuple] = set()
+
+    def visitar(nodo: Any) -> None:
+        if len(salida) >= maximo:
+            return
+        if isinstance(nodo, list):
+            for x in nodo:
+                visitar(x)
+        elif isinstance(nodo, dict):
+            nombre = next((nodo[k] for k in _CLAVES_NOMBRE if isinstance(nodo.get(k), str) and nodo[k].strip()), None)
+            precio = next((p for p in (_precio_json(nodo.get(k)) for k in _CLAVES_PRECIO) if p is not None), None)
+            if nombre and precio and nodo.get("disponible", True) is not False:
+                cat = nodo.get("categoria") or nodo.get("category")
+                it = _item(nombre.strip(), precio, categorias.get(str(cat), cat if isinstance(cat, str) else ""), url, fuente="json_publico")
+                if it is not None:
+                    clave = (_plano(it["producto_canonico"]), it["variante_tamano"], it["tipo_precio"], it["precio_clp"])
+                    if clave not in vistos:
+                        vistos.add(clave)
+                        it["referencia_externa"] = f"json-{len(salida) + 1}"
+                        it["texto"] = texto_observacion(it)
+                        salida.append(it)
+                return
+            for v in nodo.values():
+                visitar(v)
+
+    visitar(payload)
+    return salida
+
+
 def extraer_items(html: str, url: str, *, maximo: int = 400) -> list[dict]:
     """JSON-LD primero (más confiable) y HTML después; sin repetir el mismo producto, tamaño, tipo y precio."""
     vistos: set[tuple] = set()

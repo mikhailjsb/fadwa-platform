@@ -27,7 +27,7 @@ import urllib.robotparser
 from datetime import datetime, timedelta
 from html import unescape
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 from ..core.permisos import Actor, NoEncontrado
@@ -589,6 +589,7 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
     """Extractor propio para cafeterías. Si la página principal da poco, sigue hasta 3 páginas de carta del mismo sitio
     (cada una con la misma política: HTTPS, anti-SSRF y robots.txt). Sin resultados, cae al extractor genérico."""
     items = extractor_cafeteria.extraer_items(html, url)
+    paginas = [(url, html)]
     if len(items) < 5:
         for candidata in extractor_cafeteria.candidatas_carta(url, html):
             try:
@@ -597,6 +598,7 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
             except TransicionInvalida:
                 continue  # robots, tamaño o conexión: se omite esa página y se sigue con las demás
             if estado < 400 and isinstance(cuerpo, str):
+                paginas.append((candidata, cuerpo))
                 items += extractor_cafeteria.extraer_items(cuerpo, candidata)
         vistos, unicos = set(), []
         for it in items:
@@ -605,7 +607,49 @@ def _items_cafeteria(url: str, html: str, llamar: Callable[[str, str | None], tu
                 vistos.add(clave)
                 unicos.append({**it, "referencia_externa": f"cafe-{len(unicos) + 1}"})
         items = unicos
+    if not items:                                  # carta pintada con JavaScript: se busca el JSON público que consume (#266)
+        for pagina_url, pagina_html in paginas:
+            items = _items_desde_json_publico(pagina_url, pagina_html, llamar, bearer, resolver_dns=resolver_dns)
+            if items:
+                break
     return items or parsear_html_publico(url, html)
+
+
+_SCRIPT_SRC = re.compile(r"""<script[^>]+src=["']([^"']+\.js)(?:\?[^"']*)?["']""", re.I)
+
+
+def _items_desde_json_publico(url: str, html: str, llamar: Callable[[str, str | None], tuple[int, Any]], bearer: str | None,
+                              *, resolver_dns: bool) -> list[dict[str, Any]]:
+    """Cartas que se pintan con JavaScript desde un JSON público (p. ej. `fetch('/api/menu')`), sin navegador (#266).
+    Solo scripts y rutas del MISMO sitio, con la misma política que cualquier lectura (HTTPS, anti-SSRF, robots.txt),
+    máximo 4 scripts y 3 rutas; las rutas privadas (admin, cuenta, pedido, pago) se descartan."""
+    base = urlparse(url)
+    mismos: list[str] = []
+    for src in _SCRIPT_SRC.findall(html or ""):
+        absoluto = urljoin(url, src)
+        if urlparse(absoluto).netloc == base.netloc and absoluto not in mismos:
+            mismos.append(absoluto)
+    for script in mismos[:4]:
+        try:
+            validar_url_publica_https(script, resolver_dns=resolver_dns)
+            estado, js = llamar(script, bearer)
+        except TransicionInvalida:
+            continue
+        if estado >= 400 or not isinstance(js, str):
+            continue
+        for ruta in extractor_cafeteria.rutas_api_publicas(js):
+            api = f"{base.scheme}://{base.netloc}{ruta}"
+            try:
+                validar_url_publica_https(api, resolver_dns=resolver_dns)
+                estado, cuerpo = llamar(api, bearer)
+                datos = json.loads(cuerpo) if isinstance(cuerpo, str) else cuerpo
+            except (TransicionInvalida, ValueError):
+                continue
+            if estado < 400:
+                items = extractor_cafeteria.extraer_json_menu(datos, api)
+                if items:
+                    return items
+    return []
 
 
 def _observacion_por_texto(mi: InteligenciaMercado, empresa_id: str, fuente_id: str, texto: str) -> str | None:
