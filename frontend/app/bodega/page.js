@@ -68,15 +68,10 @@ export default function Bodega() {
   useEffect(() => {
     if (urlLeida.current || !ambito) return
     const params = leerParamsBodega(window.location.search)
-    if (params.pestana) {
-      setPestana(params.pestana)
+    if (params.pestana || params.grupo) {
+      // ?grupo= sin pestana ya resuelve la primera hoja; si el rol no la ve, el efecto de subPestanas corrige.
+      setPestana(params.pestana || '')
       setGrupo(params.grupo || grupoDePestanaBodega(params.pestana))
-      urlLeida.current = true
-      return
-    }
-    if (params.grupo) {            // solo grupo: la primera hoja se elige cuando se conocen las visibles para el rol
-      setGrupo(params.grupo)
-      setPestana('')
       urlLeida.current = true
       return
     }

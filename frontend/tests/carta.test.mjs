@@ -75,7 +75,8 @@ test('filtra por menú, categoría y búsqueda; pagina de a 12', () => {
 test('página /carta tiene 6 hojas hermanas (estado en la URL), toolbar, paginación y no toca el estudio QR en la pestaña de precios', () => {
   const page = readFileSync(join(root, 'app/carta/page.js'), 'utf8')
   assert.match(page, /Carta principal/)
-  assert.match(page, /\?hoja=\$\{id\}/)
+  assert.match(page, /\?tab=\$\{id\}/)
+  assert.match(page, /q\.get\('tab'\) \|\| q\.get\('hoja'\)/)
   assert.match(page, /QR de mesas/)
   assert.match(page, /Estudio de diseño/)
   assert.match(page, /Ciclo de vida/)

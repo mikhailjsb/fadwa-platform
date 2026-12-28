@@ -65,12 +65,16 @@ test('sin rol no hay menú', () => {
 })
 
 test('los grupos de Bodega del menú existen y cada uno entra a una hoja real', async () => {
-  const { GRUPOS_BODEGA } = await import('../lib/navegacion.js')
+  const { GRUPOS_BODEGA, pestanaPorDefectoBodega } = await import('../lib/navegacion.js')
   const bodega = MODOS.find((m) => m.id === 'gestion').items.find((i) => i.id === 'bodega')
   for (const h of bodega.hijos) {
-    const id = new URLSearchParams(h.query).get('grupo')
+    const q = new URLSearchParams(h.query)
+    const id = q.get('grupo')
+    const pestana = q.get('pestana')
     assert.ok(GRUPOS_BODEGA.some((g) => g.id === id && g.pestanas.length > 0), h.id)
+    assert.equal(pestana, pestanaPorDefectoBodega(id), `${h.id} debe llevar pestana por defecto`)
   }
+  assert.equal(ubicacion(menuPara(['gerencia']), '/bodega', '?grupo=compras').hijo.id, 'bodega-compras')
   const lab = MODOS.find((m) => m.id === 'laboratorio').items.find((i) => i.id === 'lab-descongelacion')
   assert.equal(new URLSearchParams(lab.query).get('grupo'), 'laboratorio')
 })
