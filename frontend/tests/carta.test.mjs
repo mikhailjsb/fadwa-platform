@@ -83,6 +83,7 @@ test('página /carta tiene 5 pestañas, toolbar, paginación y no toca el estudi
   assert.match(page, /paginacion-carta/)
   assert.match(page, /Nota del producto/)
   assert.match(page, /EditorAtrilQr/)
+  assert.match(page, /siempreAbierto/)
   assert.match(page, /pestana === 'estudio'/)
   assert.doesNotMatch(page, /tabla-scroll/)
 })

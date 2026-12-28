@@ -422,6 +422,7 @@ export default function Carta() {
                   empresa={ambito?.empresa}
                   sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
                   qrEmitido={qr}
+                  siempreAbierto
                   onAviso={setAviso}
                 />
               </section>

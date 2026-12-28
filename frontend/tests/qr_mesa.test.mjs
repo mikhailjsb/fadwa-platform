@@ -62,6 +62,7 @@ test('CSS de impresión QR: portal body, sin visibility:hidden masivo', () => {
 test('carta usa EditorAtrilQr y genera QR cliente', () => {
   const page = readFileSync(join(root, 'app/carta/page.js'), 'utf8')
   assert.match(page, /EditorAtrilQr/)
+  assert.match(page, /siempreAbierto/)
   assert.match(page, /resolverQrSvg/)
   assert.doesNotMatch(page, /Código:\s*\{qr\.token\}/)
 })
