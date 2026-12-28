@@ -12,6 +12,7 @@ import { cuerpoVinculoCliente } from '../../lib/clientes.js'
 import { cuentaSaldada, decisionTicketTrasCobroOffline, fechaHoraDocumento, resumenTicketRapido } from '../../lib/pos_rapido.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { Turno } from './turno.js'
+import { useDialogoMotivo } from './dialogo_motivo.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { CatalogoPos } from './catalogo_pos.js'
 import { TicketPos, BarraMovilCobro, avisoPuntosGanados, puedeImprimir } from './ticket_pos.js'
@@ -28,6 +29,7 @@ const PESTANAS = [
 // Caja POS: Mostrador (default) con catálogo 1-toque + ticket/cobro sticky;
 // Mesas y Pedidos web reutilizan el mismo ticket derecho; Turno intacto.
 export default function Caja() {
+  const [pedirMotivo, dialogoMotivo] = useDialogoMotivo()
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [mesas, setMesas] = useState([])
   const [carta, setCarta] = useState([])
@@ -401,7 +403,7 @@ export default function Caja() {
   }
 
   async function cancelar(unidadId) {
-    const motivo = window.prompt('Motivo de la anulación')
+    const motivo = await pedirMotivo('Motivo de la anulación')
     if (!motivo) return
     const unidad = (detalle?.unidades || []).find((u) => u.unidad_id === unidadId)
     const ok = await hacer(`cancelar:${unidadId}`, `/cafeteria/unidades/${unidadId}/cancelacion`, { motivo }, () => 'Producto anulado.',
@@ -425,7 +427,7 @@ export default function Caja() {
   async function revertirPago(pagoId) {
     const pago = (detalle?.pagos || []).find((p) => p.pago_id === pagoId)
     if (!pago || pago.revertido) return
-    const motivo = window.prompt('Motivo de la reversa de pago')
+    const motivo = await pedirMotivo('Motivo de la reversa de pago', 'Queda registrado con tu nombre y la hora.')
     if (!motivo) return
     const ok = await hacer(
       `reversa:${pagoId}`,
@@ -842,6 +844,8 @@ export default function Caja() {
           />
         )}
       </main>
+
+      {dialogoMotivo}
 
       {ampliarPlano && conPlano && (
         <AmpliarPlano

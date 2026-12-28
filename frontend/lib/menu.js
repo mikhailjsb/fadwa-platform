@@ -5,6 +5,10 @@ const R_GESTION = ['administracion', 'finanzas', 'gerencia', 'auditoria']
 const R_ADMIN = ['administracion', 'gerencia']
 const R_DINERO = ['compras', 'administracion', 'finanzas', 'gerencia', 'auditoria']
 const R_BODEGA = ['bodega', 'caja', 'produccion', 'administracion', 'gerencia', 'finanzas', 'compras', 'supervisor']
+// Quién ve cada grupo de Bodega: lo mismo que decide la pantalla (hojas disponibles por rol), para no ofrecer un enlace que cae en otra vista.
+const R_COMPRAS = ['bodega', 'produccion', 'administracion', 'gerencia', 'finanzas', 'compras']
+const R_RECETAS = ['gerencia']
+const R_REVISAR = ['administracion', 'gerencia', 'finanzas', 'supervisor']
 
 export const MODOS = [
   {
@@ -25,10 +29,10 @@ export const MODOS = [
         id: 'bodega', nombre: 'Bodega y compras', ruta: '/bodega', icono: '▤', roles: R_BODEGA,
         hijos: [
           { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock&pestana=existencias', roles: R_BODEGA },
-          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras&pestana=pedir', roles: R_BODEGA },
-          { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion&pestana=insumos', roles: R_BODEGA },
+          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras&pestana=pedir', roles: R_COMPRAS },
+          { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion&pestana=insumos', roles: R_RECETAS },
           { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario&pestana=temperaturas', roles: R_BODEGA },
-          { id: 'bodega-alertas', nombre: 'Por revisar', ruta: '/bodega', query: 'grupo=alertas&pestana=aprobar', roles: R_BODEGA },
+          { id: 'bodega-alertas', nombre: 'Por revisar', ruta: '/bodega', query: 'grupo=alertas&pestana=aprobar', roles: R_REVISAR },
         ],
       },
       {
@@ -53,7 +57,7 @@ export const MODOS = [
       {
         id: 'sistema', nombre: 'Seguridad y sistema', ruta: '/gestion', icono: '⚙', roles: R_GESTION,
         hijos: [
-          { id: 'sis-accesos', nombre: 'Accesos y roles', ruta: '/accesos', roles: ['administracion'] },
+          { id: 'sis-accesos', nombre: 'Accesos y roles', ruta: '/accesos', roles: ['administracion'], soloAdminPlataforma: true },
           { id: 'sis-seguridad', nombre: 'Seguridad del canal público', ruta: '/gestion', query: 'seccion=sistema&pestana=seguridad', roles: ['administracion', 'gerencia', 'auditoria'] },
           { id: 'sis-integraciones', nombre: 'Integraciones', ruta: '/gestion', query: 'seccion=sistema&pestana=operabilidad', roles: R_GESTION },
         ],
@@ -75,16 +79,16 @@ export const MODOS = [
   },
 ]
 
-const permitido = (x, roles) => x.roles.some((r) => roles.includes(r))
+const permitido = (x, roles, adminPlataforma) => x.roles.some((r) => roles.includes(r)) && (!x.soloAdminPlataforma || adminPlataforma)
 
 /** Menú filtrado por rol; sin ítems o hijos vacíos no se muestran. Un ítem con hijos hereda la ruta del primero visible. */
-export function menuPara(roles = []) {
+export function menuPara(roles = [], { adminPlataforma = false } = {}) {
   return MODOS.map((m) => ({
     ...m,
     items: m.items.flatMap((it) => {
-      if (!permitido(it, roles)) return []
+      if (!permitido(it, roles, adminPlataforma)) return []
       if (!it.hijos) return [it]
-      const hijos = it.hijos.filter((h) => permitido(h, roles))
+      const hijos = it.hijos.filter((h) => permitido(h, roles, adminPlataforma))
       if (!hijos.length) return []
       return [{ ...it, hijos, ruta: hijos[0].ruta, query: hijos[0].query }]
     }),

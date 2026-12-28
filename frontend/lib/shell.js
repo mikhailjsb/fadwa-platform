@@ -20,7 +20,7 @@ export function Lateral({ titulo, ambito, sucursal, setSucursal, salir, estacion
   useEffect(() => { setMovil(false) }, [pathname])
   // La query cambia sin cambiar de ruta (pestañas de /gestion y /bodega): se relee en cada render, sin estado extra si no cambió.
   useEffect(() => { const q = window.location.search || ''; if (q !== search) setSearch(q) })
-  const menu = useMemo(() => (ambito ? menuPara(ambito.roles) : []), [ambito])
+  const menu = useMemo(() => (ambito ? menuPara(ambito.roles, { adminPlataforma: !!ambito.admin_plataforma }) : []), [ambito])
   const ubic = ubicacion(menu, pathname, search ?? '')
   const enVivo = ubic.modo?.id === 'operacion'
 

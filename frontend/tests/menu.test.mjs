@@ -78,3 +78,18 @@ test('los grupos de Bodega del menú existen y cada uno entra a una hoja real', 
   const lab = MODOS.find((m) => m.id === 'laboratorio').items.find((i) => i.id === 'lab-descongelacion')
   assert.equal(new URLSearchParams(lab.query).get('grupo'), 'laboratorio')
 })
+
+test('cada rol solo ve en Bodega los grupos que su pantalla le abre (el enlace no cae en otra vista)', () => {
+  const grupos = (roles) => menuPara(roles).flatMap((m) => m.items).find((i) => i.id === 'bodega').hijos.map((h) => new URLSearchParams(h.query).get('grupo'))
+  assert.deepEqual(grupos(['caja']), ['stock', 'sanitario'])
+  assert.deepEqual(grupos(['bodega']), ['stock', 'compras', 'sanitario'])
+  assert.deepEqual(grupos(['compras']), ['stock', 'compras', 'sanitario'])
+  assert.deepEqual(grupos(['supervisor']), ['stock', 'sanitario', 'alertas'])
+  assert.deepEqual(grupos(['gerencia']), ['stock', 'compras', 'produccion', 'sanitario', 'alertas'])
+})
+
+test('Accesos y roles solo aparece para la administración de la plataforma', () => {
+  const sis = (opts) => menuPara(['administracion'], opts).flatMap((m) => m.items).find((i) => i.id === 'sistema')?.hijos.map((h) => h.id) || []
+  assert.ok(!sis({}).includes('sis-accesos'))
+  assert.ok(sis({ adminPlataforma: true }).includes('sis-accesos'))
+})

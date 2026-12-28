@@ -286,7 +286,7 @@ def corregir_temperatura(registro_id: str, datos: dict = Body(...), idempotency_
                          sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = _clave(idempotency_key)
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.corregir_temperatura(actor, empresa, registro_id, datos.get("temperatura_c"), datos.get("motivo", ""),
+        return a.corregir_temperatura(actor, empresa, registro_id, datos.get("temperatura_c"), comun.texto_de(datos, "motivo"),
                                       minimo_c=datos.get("minimo_c"), maximo_c=datos.get("maximo_c"),
                                       accion_correctiva=datos.get("accion_correctiva"), clave=clave)
 
@@ -360,28 +360,28 @@ def aprobar_orden(orden_id: str, sesion=Depends(comun.requerir_sesion), conexion
 def cancelar_orden(orden_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                    conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.cancelar_orden(actor, empresa, orden_id, datos.get("motivo", ""))
+        return a.cancelar_orden(actor, empresa, orden_id, comun.texto_de(datos, "motivo"))
 
 
 @router.post("/lotes/{lote_id}/cuarentena")
 def resolver_cuarentena(lote_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                         conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.resolver_cuarentena(actor, empresa, lote_id, datos.get("decision", ""), datos.get("motivo", ""))
+        return a.resolver_cuarentena(actor, empresa, lote_id, comun.texto_de(datos, "decision"), comun.texto_de(datos, "motivo"))
 
 
 @router.post("/lotes/{lote_id}/bloqueo")
 def bloquear_lote(lote_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                   conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.bloquear_lote(actor, empresa, lote_id, datos.get("motivo", ""))
+        return a.bloquear_lote(actor, empresa, lote_id, comun.texto_de(datos, "motivo"))
 
 
 @router.post("/conteos/{conteo_id}/resolucion")
 def resolver_conteo(conteo_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                     conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.resolver_conteo(actor, empresa, conteo_id, datos.get("decision", ""), datos.get("motivo", ""))
+        return a.resolver_conteo(actor, empresa, conteo_id, comun.texto_de(datos, "decision"), comun.texto_de(datos, "motivo"))
 
 
 @router.post("/diferencias/{diferencia_id}/asociacion")
@@ -423,7 +423,7 @@ def abrir_reclamo(factura_id: str, datos: dict = Body(...), idempotency_key: str
                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = _clave(idempotency_key)
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.abrir_reclamo(actor, empresa, factura_id, datos.get("monto_clp"), datos.get("motivo", ""),
+        return a.abrir_reclamo(actor, empresa, factura_id, datos.get("monto_clp"), comun.texto_de(datos, "motivo"),
                                diferencia_id=datos.get("diferencia_id") or None, clave=clave)
 
 
@@ -431,7 +431,7 @@ def abrir_reclamo(factura_id: str, datos: dict = Body(...), idempotency_key: str
 def desistir_reclamo(reclamo_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                      conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.desistir_reclamo(actor, empresa, reclamo_id, datos.get("motivo", ""))
+        return a.desistir_reclamo(actor, empresa, reclamo_id, comun.texto_de(datos, "motivo"))
 
 
 @router.post("/notas-credito")
@@ -442,7 +442,7 @@ def registrar_nota_credito(datos: dict = Body(...), idempotency_key: str | None 
     with _abast(sesion, conexion) as (a, actor, empresa):
         return a.registrar_nota_credito(actor, empresa, datos.get("proveedor_id", ""), str(datos.get("folio", "")),
                                         datos.get("monto_total_clp"), factura_id=datos.get("factura_id") or None,
-                                        reclamo_id=datos.get("reclamo_id") or None, motivo=datos.get("motivo", ""),
+                                        reclamo_id=datos.get("reclamo_id") or None, motivo=comun.texto_de(datos, "motivo"),
                                         fecha_emision=datos.get("fecha_emision") or None, clave=clave)
 
 
@@ -459,7 +459,7 @@ def solicitar_compra(sucursal_id: str, datos: dict = Body(...), idempotency_key:
                      sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = _clave(idempotency_key)
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.solicitar_compra(actor, empresa, sucursal_id, datos.get("lineas", []), datos.get("motivo", ""), clave=clave)
+        return a.solicitar_compra(actor, empresa, sucursal_id, datos.get("lineas", []), comun.texto_de(datos, "motivo"), clave=clave)
 
 
 @router.post("/solicitudes/{solicitud_id}/orden")
@@ -475,7 +475,7 @@ def convertir_solicitud(solicitud_id: str, datos: dict = Body(...), idempotency_
 def rechazar_solicitud(solicitud_id: str, datos: dict = Body(...), sesion=Depends(comun.requerir_sesion),
                        conexion=Depends(comun.conexion)) -> dict:
     with _abast(sesion, conexion) as (a, actor, empresa):
-        return a.rechazar_solicitud(actor, empresa, solicitud_id, datos.get("motivo", ""))
+        return a.rechazar_solicitud(actor, empresa, solicitud_id, comun.texto_de(datos, "motivo"))
 
 
 # ---------------------------------------------------------------- reposición sugerida

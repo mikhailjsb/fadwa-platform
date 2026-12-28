@@ -12,7 +12,7 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 
-from .. import idempotencia
+from .. import idempotencia, roles as roles_plataforma
 from ..core.permisos import Denegado, NoEncontrado, SegundoFactorRequerido, cargar_actor, exigir_segundo_factor
 from ..rutas import comun
 from ..public import mesa_qr
@@ -50,7 +50,7 @@ def publicar_catalogo_publico(datos: dict = Body(...), idempotency_key: str | No
                               sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion) as (n, actor, empresa):
-        return n.publicar_catalogo_publico(actor, empresa, datos.get("sucursal_id", ""), datos.get("motivo", ""), clave=clave)
+        return n.publicar_catalogo_publico(actor, empresa, comun.texto_de(datos, "sucursal_id"), comun.texto_de(datos, "motivo"), clave=clave)
 
 
 @router.post("/mesas/{mesa_id}/qr")
@@ -61,7 +61,7 @@ def gestionar_qr_mesa(mesa_id: str, request: Request, datos: dict = Body(...),
     secreto = getattr(request.app.state.configuracion, "mesa_qr_secret", None)
     with _nucleo(sesion, conexion) as (n, actor, empresa):
         try:
-            r = mesa_qr.gestionar(n, secreto, actor, empresa, datos.get("sucursal_id", ""), mesa_id, datos.get("accion", ""))
+            r = mesa_qr.gestionar(n, secreto, actor, empresa, comun.texto_de(datos, "sucursal_id"), mesa_id, datos.get("accion", ""))
         except mesa_qr.ErrorPublico as error:
             raise HTTPException(status_code=error.estado, detail={"codigo": error.codigo, "detalle": error.mensaje})
     if "token" in r:
@@ -125,7 +125,7 @@ def cambiar_precio(sucursal_id: str, producto_id: str, datos: dict = Body(...), 
     if isinstance(precio, bool) or not isinstance(precio, int):
         raise HTTPException(status_code=422, detail="precio_clp debe ser un entero en pesos")
     with _nucleo(sesion, conexion) as (n, actor, empresa):
-        return n.cambiar_precio(actor, empresa, sucursal_id, producto_id, precio, str(datos.get("motivo", "")), clave=clave)
+        return n.cambiar_precio(actor, empresa, sucursal_id, producto_id, precio, str(comun.texto_de(datos, "motivo")), clave=clave)
 
 
 @router.post("/sucursales/{sucursal_id}/productos/{producto_id}/ficha")
@@ -169,7 +169,7 @@ def abrir_cuenta(datos: dict = Body(...), idempotency_key: str | None = Header(d
                  sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion) as (n, actor, empresa):
-        return n.abrir_cuenta(actor, empresa, datos.get("sucursal_id", ""), datos.get("modalidad", ""),
+        return n.abrir_cuenta(actor, empresa, comun.texto_de(datos, "sucursal_id"), datos.get("modalidad", ""),
                               mesa_id=datos.get("mesa_id"), responsable=datos.get("responsable"),
                               cliente_id=datos.get("cliente_id"), clave=clave)
 
@@ -238,7 +238,7 @@ def cancelar_unidad(unidad_id: str, datos: dict = Body(...), idempotency_key: st
                     sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion) as (n, actor, empresa):
-        return n.cancelar_unidad(actor, empresa, unidad_id, str(datos.get("motivo", "")),
+        return n.cancelar_unidad(actor, empresa, unidad_id, str(comun.texto_de(datos, "motivo")),
                                  revision_esperada=datos.get("revision_esperada"), clave=clave)
 
 
@@ -246,7 +246,7 @@ def cancelar_unidad(unidad_id: str, datos: dict = Body(...), idempotency_key: st
 def dar_de_baja(unidad_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
                 sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
-    motivo = str(datos.get("motivo", "")).strip()
+    motivo = str(comun.texto_de(datos, "motivo")).strip()
     if not motivo:
         raise HTTPException(status_code=422, detail="la baja exige motivo")
     with _nucleo(sesion, conexion) as (n, actor, empresa):
@@ -258,7 +258,7 @@ def revertir_pago(pago_id: str, datos: dict = Body(...), idempotency_key: str | 
                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     clave = comun.clave_idempotencia_o_400(idempotency_key)
     with _nucleo(sesion, conexion) as (n, actor, empresa):
-        return n.revertir_pago(actor, empresa, pago_id, str(datos.get("motivo", "")), clave=clave)
+        return n.revertir_pago(actor, empresa, pago_id, str(comun.texto_de(datos, "motivo")), clave=clave)
 
 
 @router.get("/sucursales/{sucursal_id}/carta")
@@ -322,6 +322,8 @@ def yo(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) 
             "usuario": sesion.nombre,
             "roles": sorted({m.rol for m in actor.membresias if m.empresa_id == empresa}),
             "sucursales": visibles,
+            # Quién puede abrir «Accesos y roles»: la administración de la plataforma no es un rol de la cafetería, así que el menú lo necesita aparte.
+            "admin_plataforma": roles_plataforma.es_admin_plataforma(sesion.rol),
             "empresa": {
                 "id": emp[0] if emp else empresa,
                 "rut": emp[1] if emp else None,

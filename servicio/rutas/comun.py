@@ -354,3 +354,15 @@ def contexto_cliente_publico(request) -> dict:
         "ciudad": None,
         "fuente": "proxy",
     }
+
+
+def texto_de(datos, clave: str, por_defecto: str = "") -> str:
+    """Campo de texto de un cuerpo libre (`dict`): un número, una lista o un objeto responden 422, no rompen el servidor."""
+    if not isinstance(datos, dict):
+        raise HTTPException(status_code=422, detail="el cuerpo debe ser un objeto JSON")
+    valor = datos.get(clave, por_defecto)
+    if valor is None:
+        return por_defecto
+    if not isinstance(valor, str):
+        raise HTTPException(status_code=422, detail=f"«{clave}» debe ser texto")
+    return valor

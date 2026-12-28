@@ -109,6 +109,7 @@ def test_yo_incluye_empresa_y_localidad_de_sucursales(clientes):
     assert datos["empresa"]["razon_social"]
     assert datos["usuario"]
     assert "caja" in datos["roles"]
+    assert datos["admin_plataforma"] is False          # el menú oculta «Accesos y roles» a quien no administra la plataforma
     assert {s["sucursal_id"] for s in datos["sucursales"]} == {"A"}
     assert all("localidad" in s and s["nombre"] for s in datos["sucursales"])
     # cajera-b solo ve su local
