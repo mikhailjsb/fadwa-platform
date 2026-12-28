@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Agregado
+- **Tríptico de eventos (Carta)** (T-72): modo unificado en el Estudio de impresión de `/carta` (`Atril de mesa (A4)` | `Tríptico de eventos (Carta)`); 2 caras Letter landscape con 3 paneles de `93.13mm`, márgenes seguros de `8mm` y guías de pliegue al `33.333%`/`66.666%` (Exterior `5|6|1`, Interior `2|3|4`); edición inline de menú/combos; impresión exacta de 2 páginas (`@page letter landscape`); config `triptico` dentro del mismo JSONB `plantilla_atril_qr.config` sin migración extra.
+- **PNG del estudio con estilos reales**: `exportarAtrilPng` inlinea `getComputedStyle` + assets antes de rasterizar (2480×1754); click-to-edit monta `<input>`/`<textarea>` enfocado en el canvas con sync en vivo al inspector Texto.
 - **Estudio Canva del atril QR** (T-71): editor visual 3 zonas en `/carta` (barra + rail Plantillas/Texto/Arte e IA/QR + canvas con edición inline); plantillas de campaña y temporada 1-clic; selectores de color de impresión; ornamentos SVG (sin emojis); subida de imagen + `POST /carta/plantilla-atril/generar-arte` (Gemini o fallback vectorial, tope 20/día); export PNG alta resolución; colores e imágenes en `plantilla_atril_qr.config` JSONB.
 - **Atril QR doble cara editable** (T-70): `CartelMesaQr` replica el atril acrílico físico (`¿Qué pido?` / `¿Te gustó?`) en 1 página A4 landscape; plantilla persistida en `plantilla_atril_qr` (migración `0171`) vía `GET/PUT /carta/plantilla-atril`. URL de reseñas por defecto `https://maps.app.goo.gl/okmVQmArRjeGn5zV8?g_st=ac` (override `NEXT_PUBLIC_GOOGLE_REVIEWS_URL`).
 

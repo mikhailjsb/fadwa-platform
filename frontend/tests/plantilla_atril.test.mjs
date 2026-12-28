@@ -5,15 +5,26 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   BLOQUES_EDITABLES,
+  BLOQUES_TRIPTICO,
   COLORES_DEFAULT,
   DEFAULTS_PLANTILLA,
+  DEFAULTS_TRIPTICO,
+  DIRECCION_FADWA,
   IDEAS_PROMO,
+  INSTAGRAM_FADWA,
   ORNAMENTOS,
+  PIE_LEGAL_FADWA,
   PLANTILLAS_CAMPANA,
   REVERSO_URL_DEFAULT,
+  TRIPTICO_GEOMETRIA,
+  TRIPTICO_ORDEN_EXTERIOR,
+  TRIPTICO_ORDEN_INTERIOR,
   aplicarPlantillaCampana,
   fusionarPlantilla,
+  fusionarTriptico,
   patchBloque,
+  patchComboTriptico,
+  patchMenuTriptico,
   temaAtril,
   urlResenasGoogle,
   valorBloque,
@@ -106,7 +117,7 @@ test('CartelMesaQr y EditorAtrilQr: estudio Canva sin emojis de ornamento', () =
   assert.doesNotMatch(cartel, /☕/)
   assert.doesNotMatch(cartel, /📍/)
   assert.match(editor, /EditorAtrilQr/)
-  assert.match(editor, /Estudio del atril QR/)
+  assert.match(editor, /Estudio de impresión|Estudio del atril QR/)
   assert.match(editor, /\/carta\/plantilla-atril/)
   assert.match(editor, /generar-arte/)
   assert.match(editor, /plantilla-\$\{p\.id\}|plantilla-dia_madre/)
@@ -115,6 +126,10 @@ test('CartelMesaQr y EditorAtrilQr: estudio Canva sin emojis de ornamento', () =
   assert.match(editor, /rail-\$\{t\.id\}|rail-plantillas/)
   assert.match(exportar, /exportarAtrilPng/)
   assert.match(exportar, /comprimirImagenAtril/)
+  assert.match(exportar, /getComputedStyle|inlineEstilosComputados|PROPS_ESTILO/)
+  assert.match(exportar, /returnBlob/)
+  assert.match(cartel, /atril-bloque-editor|editor-inline-/)
+  assert.match(cartel, /live:\s*true|commit:\s*false,\s*live/)
   assert.match(page, /EditorAtrilQr/)
   assert.doesNotMatch(page, /from '\.\/cartel_mesa_qr\.js'/)
 })
@@ -135,4 +150,76 @@ test('CSS estudio Canva + impresión atril A4 landscape', () => {
   assert.match(temas, /#f7f4ec/)
   assert.match(temas, /dia_madre/)
   assert.match(temas, /color_frente_primario/)
+})
+
+test('tríptico Letter: geometría, orden 6 paneles y defaults Fadwa', () => {
+  assert.deepEqual([...TRIPTICO_ORDEN_EXTERIOR], [5, 6, 1])
+  assert.deepEqual([...TRIPTICO_ORDEN_INTERIOR], [2, 3, 4])
+  assert.equal(TRIPTICO_GEOMETRIA.hoja_ancho_mm, 279.4)
+  assert.equal(TRIPTICO_GEOMETRIA.hoja_alto_mm, 215.9)
+  assert.equal(TRIPTICO_GEOMETRIA.panel_ancho_mm, 93.13)
+  assert.equal(TRIPTICO_GEOMETRIA.margen_seguro_mm, 8)
+  assert.deepEqual([...TRIPTICO_GEOMETRIA.pliegues], ['33.333%', '66.666%'])
+  assert.equal(DEFAULTS_TRIPTICO.contraportada_direccion, DIRECCION_FADWA)
+  assert.equal(DEFAULTS_TRIPTICO.contraportada_instagram, INSTAGRAM_FADWA)
+  assert.equal(DEFAULTS_TRIPTICO.contraportada_pie, PIE_LEGAL_FADWA)
+  assert.equal(DEFAULTS_TRIPTICO.contraportada_titulo, '¿Te gustó?')
+  assert.equal(DEFAULTS_TRIPTICO.pedido_titulo, '¿Qué pido?')
+  assert.ok(DEFAULTS_TRIPTICO.menu_items.length >= 4)
+  assert.equal(DEFAULTS_TRIPTICO.combos.length, 3)
+  assert.ok(BLOQUES_TRIPTICO.portada_titulo)
+  assert.ok(BLOQUES_TRIPTICO.solapa_nota)
+})
+
+test('tríptico: fusión, edición inline y menú/combos add-remove', () => {
+  const base = fusionarPlantilla({ estudio_modo: 'triptico' })
+  assert.equal(base.estudio_modo, 'triptico')
+  assert.equal(base.triptico.portada_arabe, 'أهلاً وسهلاً')
+  assert.equal(valorBloque(base, 'portada_titulo'), 'Especial Día de la Madre')
+  const editado = patchBloque(base, 'menu_titulo', 'Destacados de hoy')
+  assert.equal(editado.triptico.menu_titulo, 'Destacados de hoy')
+  assert.equal(valorBloque(editado, 'menu_titulo'), 'Destacados de hoy')
+  const conItem = patchMenuTriptico(editado, 'add')
+  assert.equal(conItem.triptico.menu_items.length, editado.triptico.menu_items.length + 1)
+  const renombrado = patchMenuTriptico(conItem, 'set', 0, 'nombre', 'Café turco premium')
+  assert.equal(renombrado.triptico.menu_items[0].nombre, 'Café turco premium')
+  const sinUno = patchMenuTriptico(renombrado, 'remove', renombrado.triptico.menu_items.length - 1)
+  assert.equal(sinUno.triptico.menu_items.length, renombrado.triptico.menu_items.length - 1)
+  const combo = patchComboTriptico(sinUno, 'set', 1, 'precio', '$7.200')
+  assert.equal(combo.triptico.combos[1].precio, '$7.200')
+  const t = fusionarTriptico({ menu_items: [{ nombre: 'Solo', precio: '$1' }] })
+  assert.equal(t.menu_items.length, 1)
+  assert.equal(t.menu_items[0].nombre, 'Solo')
+})
+
+test('tríptico: editor + CSS Letter print (2 páginas, sin ghost)', () => {
+  const editor = readFileSync(join(root, 'app/carta/editor_atril_qr.js'), 'utf8')
+  const cartel = readFileSync(join(root, 'app/carta/cartel_triptico.js'), 'utf8')
+  const css = readFileSync(join(root, 'app/globals.css'), 'utf8')
+  assert.match(editor, /Tríptico de eventos \(Carta\)/)
+  assert.match(editor, /Atril de mesa \(A4\)/)
+  assert.match(editor, /Estudio de impresión/)
+  assert.match(editor, /modo-\$\{id\}|modo-triptico/)
+  assert.match(editor, /imprime-triptico-carta/)
+  assert.match(editor, /Imprimir \(2 hojas Carta\)/)
+  assert.match(editor, /Cara exterior \(Portada\)/)
+  assert.match(editor, /Cara interior \(Menú\)/)
+  assert.match(editor, /Ambas caras/)
+  assert.match(cartel, /TRIPTICO_ORDEN_EXTERIOR/)
+  assert.match(cartel, /TRIPTICO_ORDEN_INTERIOR/)
+  assert.match(cartel, /data-orden/)
+  assert.match(cartel, /triptico-panel-5|data-panel=\{5\}|n=\{5\}/)
+  assert.match(cartel, /Arturo Prat|contraportada_direccion/)
+  assert.match(cartel, /logo-fadwa\.png/)
+  assert.match(cartel, /¿Qué pido\?/)
+  assert.match(css, /@page\s+triptico-carta\s*\{\s*size:\s*letter\s+landscape/)
+  assert.match(css, /body\.imprime-triptico-carta/)
+  assert.match(css, /page-break-after:\s*always/)
+  assert.match(css, /93\.13/)
+  assert.match(css, /279\.4mm/)
+  assert.match(css, /215\.9mm/)
+  assert.match(css, /padding:\s*8mm/)
+  assert.match(css, /33\.333%/)
+  assert.match(css, /66\.666%/)
+  assert.doesNotMatch(css, /body\.imprime-triptico-carta\s+\*\s*\{\s*visibility:\s*hidden/)
 })

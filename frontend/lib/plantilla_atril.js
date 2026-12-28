@@ -269,6 +269,85 @@ const HEX = /^#([0-9a-fA-F]{6})$/
 const MIME_OK = /^(data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,)/i
 const MAX_IMAGEN_CHARS = 480_000 // ~350 KB data URL
 
+/** Orden de paneles por cara (impresión Letter landscape, voltear por borde corto). */
+export const TRIPTICO_ORDEN_EXTERIOR = Object.freeze([5, 6, 1]) // Solapa | Contraportada | Portada
+export const TRIPTICO_ORDEN_INTERIOR = Object.freeze([2, 3, 4]) // Destacados | Combos | ¿Qué pido?
+export const TRIPTICO_GEOMETRIA = Object.freeze({
+  hoja_ancho_mm: 279.4,
+  hoja_alto_mm: 215.9,
+  panel_ancho_mm: 93.13,
+  margen_seguro_mm: 8,
+  pliegues: ['33.333%', '66.666%'],
+})
+
+export const DIRECCION_FADWA = 'Arturo Prat 430, Loc 14 · Chillán'
+export const INSTAGRAM_FADWA = '@fadwacafecultura'
+export const PIE_LEGAL_FADWA = 'Cafetería Fadwa · RUT 76.000.009-7'
+
+export const DEFAULTS_TRIPTICO = Object.freeze({
+  portada_titulo: 'Especial Día de la Madre',
+  portada_subtitulo: 'Cafetería Fadwa · Eventos',
+  portada_fecha: 'Domingo · 11:00–17:00',
+  portada_arabe: 'أهلاً وسهلاً',
+  solapa_titulo: 'Historia & Cultura Fadwa',
+  solapa_texto: 'Un rinconcito árabe en Chillán: café turco, dulces de la casa y hospitalidad de verdad.',
+  solapa_promo: 'Invitación especial: pregunta por el menú del día y el combo familiar.',
+  solapa_wifi: 'Wi-Fi FadwaCafe · clave en caja',
+  solapa_nota: 'Nota del anfitrión: siéntete como en casa.',
+  contraportada_titulo: '¿Te gustó?',
+  contraportada_direccion: DIRECCION_FADWA,
+  contraportada_horario: 'Lun–Sáb 9:00–20:00 · Dom 10:00–18:00',
+  contraportada_instagram: INSTAGRAM_FADWA,
+  contraportada_pie: PIE_LEGAL_FADWA,
+  menu_titulo: 'Destacados del día',
+  menu_items: [
+    { nombre: 'Café turco', precio: '$3.500' },
+    { nombre: 'Dulces árabes', precio: '$2.800' },
+    { nombre: 'Empanada árabe', precio: '$2.200' },
+    { nombre: 'Té con menta', precio: '$2.500' },
+    { nombre: 'Baklava de la casa', precio: '$3.200' },
+  ],
+  combos_titulo: 'Combos para compartir',
+  combos: [
+    { titulo: 'Combo Fadwa', descripcion: 'Café turco + dulce árabe', precio: '$5.500' },
+    { titulo: 'Mesa árabe', descripcion: '2 empanadas + té con menta', precio: '$6.900' },
+    { titulo: 'Dulce encuentro', descripcion: 'Selección de postres para 2', precio: '$7.500' },
+  ],
+  combos_nota: 'Pregunta por la promoción del evento — cupos limitados.',
+  pedido_titulo: '¿Qué pido?',
+  pedido_pasos: [
+    'Escanea el código con tu cámara',
+    'Revisa nuestra carta',
+    'Haz tu pedido con calma',
+  ],
+  pedido_bienvenida: 'Bienvenido a Fadwa',
+})
+
+export const BLOQUES_TRIPTICO = Object.freeze({
+  portada_titulo: { panel: 1, etiqueta: 'Título portada', max: 80 },
+  portada_subtitulo: { panel: 1, etiqueta: 'Subtítulo portada', max: 120 },
+  portada_fecha: { panel: 1, etiqueta: 'Fecha / horario evento', max: 80 },
+  portada_arabe: { panel: 1, etiqueta: 'Saludo árabe', max: 80 },
+  solapa_titulo: { panel: 5, etiqueta: 'Título solapa', max: 80 },
+  solapa_texto: { panel: 5, etiqueta: 'Historia / cultura', max: 320 },
+  solapa_promo: { panel: 5, etiqueta: 'Promo / invitación', max: 200 },
+  solapa_wifi: { panel: 5, etiqueta: 'Wi-Fi', max: 120 },
+  solapa_nota: { panel: 5, etiqueta: 'Nota de anfitrión', max: 160 },
+  contraportada_titulo: { panel: 6, etiqueta: 'Título contraportada', max: 80 },
+  contraportada_direccion: { panel: 6, etiqueta: 'Dirección', max: 120 },
+  contraportada_horario: { panel: 6, etiqueta: 'Horario', max: 120 },
+  contraportada_instagram: { panel: 6, etiqueta: 'Instagram', max: 60 },
+  contraportada_pie: { panel: 6, etiqueta: 'Pie legal', max: 120 },
+  menu_titulo: { panel: 2, etiqueta: 'Título menú', max: 80 },
+  combos_titulo: { panel: 3, etiqueta: 'Título combos', max: 80 },
+  combos_nota: { panel: 3, etiqueta: 'Nota especial combos', max: 200 },
+  pedido_titulo: { panel: 4, etiqueta: 'Título pedido QR', max: 80 },
+  pedido_paso_0: { panel: 4, etiqueta: 'Paso 1 pedido', max: 120, paso: 0 },
+  pedido_paso_1: { panel: 4, etiqueta: 'Paso 2 pedido', max: 120, paso: 1 },
+  pedido_paso_2: { panel: 4, etiqueta: 'Paso 3 pedido', max: 120, paso: 2 },
+  pedido_bienvenida: { panel: 4, etiqueta: 'Bienvenida', max: 80 },
+})
+
 export const DEFAULTS_PLANTILLA = Object.freeze({
   tema: 'clasico',
   mostrar_rut: true,
@@ -306,6 +385,8 @@ export const DEFAULTS_PLANTILLA = Object.freeze({
   tamano_qr: 'normal', // normal | grande
   escala_titulo: 'grande', // pequeno | normal | grande
   plantilla_id: 'original',
+  estudio_modo: 'atril', // atril | triptico
+  triptico: { ...DEFAULTS_TRIPTICO },
 })
 
 /** URL de reseñas: override → env → default físico Fadwa. */
@@ -382,7 +463,68 @@ export function aplicarPlantillaCampana(id) {
   return { ...p.patch, plantilla_id: p.id }
 }
 
+function clonarTriptico(src) {
+  const t = src && typeof src === 'object' ? src : {}
+  return {
+    ...DEFAULTS_TRIPTICO,
+    ...t,
+    menu_items: Array.isArray(t.menu_items)
+      ? t.menu_items.slice(0, 8).map((it) => ({
+        nombre: String(it?.nombre ?? '').trim().slice(0, 80) || 'Ítem',
+        precio: String(it?.precio ?? '').trim().slice(0, 24),
+      }))
+      : DEFAULTS_TRIPTICO.menu_items.map((it) => ({ ...it })),
+    combos: Array.isArray(t.combos)
+      ? t.combos.slice(0, 5).map((c) => ({
+        titulo: String(c?.titulo ?? '').trim().slice(0, 80) || 'Combo',
+        descripcion: String(c?.descripcion ?? '').trim().slice(0, 160),
+        precio: String(c?.precio ?? '').trim().slice(0, 24),
+      }))
+      : DEFAULTS_TRIPTICO.combos.map((c) => ({ ...c })),
+    pedido_pasos: Array.isArray(t.pedido_pasos)
+      ? [0, 1, 2].map((i) => String(t.pedido_pasos[i] ?? DEFAULTS_TRIPTICO.pedido_pasos[i] ?? '').trim()
+        || DEFAULTS_TRIPTICO.pedido_pasos[i])
+      : [...DEFAULTS_TRIPTICO.pedido_pasos],
+  }
+}
+
+export function fusionarTriptico(parcial) {
+  const base = clonarTriptico(DEFAULTS_TRIPTICO)
+  if (!parcial || typeof parcial !== 'object') return base
+  const out = clonarTriptico({ ...base, ...parcial })
+  for (const clave of Object.keys(DEFAULTS_TRIPTICO)) {
+    if (clave === 'menu_items' || clave === 'combos' || clave === 'pedido_pasos') continue
+    if (clave in parcial) out[clave] = String(parcial[clave] ?? '').trim().slice(0, 320)
+  }
+  if (Array.isArray(parcial.menu_items)) {
+    out.menu_items = parcial.menu_items.slice(0, 8).map((it, i) => ({
+      nombre: String(it?.nombre ?? '').trim().slice(0, 80)
+        || DEFAULTS_TRIPTICO.menu_items[i]?.nombre
+        || `Ítem ${i + 1}`,
+      precio: String(it?.precio ?? '').trim().slice(0, 24),
+    }))
+    if (out.menu_items.length < 1) out.menu_items = DEFAULTS_TRIPTICO.menu_items.map((it) => ({ ...it }))
+  }
+  if (Array.isArray(parcial.combos)) {
+    out.combos = parcial.combos.slice(0, 5).map((c, i) => ({
+      titulo: String(c?.titulo ?? '').trim().slice(0, 80)
+        || DEFAULTS_TRIPTICO.combos[i]?.titulo
+        || `Combo ${i + 1}`,
+      descripcion: String(c?.descripcion ?? '').trim().slice(0, 160),
+      precio: String(c?.precio ?? '').trim().slice(0, 24),
+    }))
+    if (out.combos.length < 1) out.combos = DEFAULTS_TRIPTICO.combos.map((c) => ({ ...c }))
+  }
+  return out
+}
+
 export function valorBloque(plantilla, bloqueId) {
+  const metaTri = BLOQUES_TRIPTICO[bloqueId]
+  if (metaTri) {
+    const t = plantilla.triptico || DEFAULTS_TRIPTICO
+    if (bloqueId.startsWith('pedido_paso_')) return (t.pedido_pasos || [])[metaTri.paso] || ''
+    return t[bloqueId] || ''
+  }
   const meta = BLOQUES_EDITABLES[bloqueId]
   if (!meta) return ''
   if (bloqueId.startsWith('frente_paso_')) return (plantilla.frente_pasos || [])[meta.paso] || ''
@@ -391,20 +533,75 @@ export function valorBloque(plantilla, bloqueId) {
 }
 
 export function patchBloque(plantilla, bloqueId, valor) {
+  const metaTri = BLOQUES_TRIPTICO[bloqueId]
+  if (metaTri) {
+    const t = fusionarTriptico(plantilla.triptico)
+    const texto = String(valor ?? '').slice(0, metaTri.max)
+    if (bloqueId.startsWith('pedido_paso_')) {
+      const pasos = [...(t.pedido_pasos || [])]
+      pasos[metaTri.paso] = texto
+      return { ...plantilla, triptico: { ...t, pedido_pasos: pasos } }
+    }
+    return { ...plantilla, triptico: { ...t, [bloqueId]: texto } }
+  }
   const meta = BLOQUES_EDITABLES[bloqueId]
   if (!meta) return plantilla
-  const t = String(valor ?? '').slice(0, meta.max)
+  const txt = String(valor ?? '').slice(0, meta.max)
   if (bloqueId.startsWith('frente_paso_')) {
     const pasos = [...(plantilla.frente_pasos || [])]
-    pasos[meta.paso] = t
+    pasos[meta.paso] = txt
     return { ...plantilla, frente_pasos: pasos }
   }
   if (bloqueId.startsWith('reverso_paso_')) {
     const pasos = [...(plantilla.reverso_pasos || [])]
-    pasos[meta.paso] = t
+    pasos[meta.paso] = txt
     return { ...plantilla, reverso_pasos: pasos }
   }
-  return { ...plantilla, [bloqueId]: t }
+  return { ...plantilla, [bloqueId]: txt }
+}
+
+/** Patch de ítem del menú del tríptico (nombre/precio) o add/remove. */
+export function patchMenuTriptico(plantilla, accion, idx, campo, valor) {
+  const t = fusionarTriptico(plantilla.triptico)
+  const items = [...(t.menu_items || [])]
+  if (accion === 'add') {
+    if (items.length >= 8) return plantilla
+    items.push({ nombre: 'Nuevo ítem', precio: '' })
+  } else if (accion === 'remove') {
+    if (items.length <= 1) return plantilla
+    items.splice(Math.max(0, idx), 1)
+  } else if (accion === 'set') {
+    if (!items[idx]) return plantilla
+    const next = { ...items[idx] }
+    if (campo === 'nombre') next.nombre = String(valor ?? '').slice(0, 80)
+    if (campo === 'precio') next.precio = String(valor ?? '').slice(0, 24)
+    items[idx] = next
+  } else {
+    return plantilla
+  }
+  return { ...plantilla, triptico: { ...t, menu_items: items } }
+}
+
+export function patchComboTriptico(plantilla, accion, idx, campo, valor) {
+  const t = fusionarTriptico(plantilla.triptico)
+  const combos = [...(t.combos || [])]
+  if (accion === 'add') {
+    if (combos.length >= 5) return plantilla
+    combos.push({ titulo: 'Nuevo combo', descripcion: '', precio: '' })
+  } else if (accion === 'remove') {
+    if (combos.length <= 1) return plantilla
+    combos.splice(Math.max(0, idx), 1)
+  } else if (accion === 'set') {
+    if (!combos[idx]) return plantilla
+    const next = { ...combos[idx] }
+    if (campo === 'titulo') next.titulo = String(valor ?? '').slice(0, 80)
+    if (campo === 'descripcion') next.descripcion = String(valor ?? '').slice(0, 160)
+    if (campo === 'precio') next.precio = String(valor ?? '').slice(0, 24)
+    combos[idx] = next
+  } else {
+    return plantilla
+  }
+  return { ...plantilla, triptico: { ...t, combos } }
 }
 
 export function fusionarPlantilla(parcial) {
@@ -412,6 +609,7 @@ export function fusionarPlantilla(parcial) {
     ...DEFAULTS_PLANTILLA,
     frente_pasos: [...DEFAULTS_PLANTILLA.frente_pasos],
     reverso_pasos: [...DEFAULTS_PLANTILLA.reverso_pasos],
+    triptico: fusionarTriptico(DEFAULTS_TRIPTICO),
   }
   if (!parcial || typeof parcial !== 'object') {
     base.reverso_url = urlResenasGoogle(base.reverso_url)
@@ -422,7 +620,7 @@ export function fusionarPlantilla(parcial) {
     'frente_titulo', 'frente_subtitulo', 'frente_mensaje_especial', 'frente_arabe',
     'frente_bienvenida', 'frente_pie_url', 'reverso_titulo', 'reverso_subtitulo',
     'reverso_etiqueta', 'reverso_mensaje_especial', 'tema', 'plantilla_id',
-    'ornamento', 'tamano_qr', 'escala_titulo', 'imagen_frente_modo',
+    'ornamento', 'tamano_qr', 'escala_titulo', 'imagen_frente_modo', 'estudio_modo',
   ]) {
     if (clave in parcial) out[clave] = String(parcial[clave] ?? '').trim()
   }
@@ -448,5 +646,7 @@ export function fusionarPlantilla(parcial) {
   if (!ORNAMENTOS.some((o) => o.id === out.ornamento)) out.ornamento = 'taza'
   out.tamano_qr = out.tamano_qr === 'grande' ? 'grande' : 'normal'
   if (!['pequeno', 'normal', 'grande'].includes(out.escala_titulo)) out.escala_titulo = 'grande'
+  out.estudio_modo = out.estudio_modo === 'triptico' ? 'triptico' : 'atril'
+  out.triptico = fusionarTriptico(parcial.triptico)
   return out
 }

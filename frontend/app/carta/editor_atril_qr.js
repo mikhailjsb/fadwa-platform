@@ -5,6 +5,7 @@ import { api } from '../../lib/api.js'
 import { comprimirImagenAtril, exportarAtrilPng } from '../../lib/exportar_atril_png.js'
 import {
   BLOQUES_EDITABLES,
+  BLOQUES_TRIPTICO,
   COLORES_DEFAULT,
   DEFAULTS_PLANTILLA,
   ESTILOS_IA,
@@ -14,11 +15,14 @@ import {
   aplicarPlantillaCampana,
   fusionarPlantilla,
   patchBloque,
+  patchComboTriptico,
+  patchMenuTriptico,
   valorBloque,
 } from '../../lib/plantilla_atril.js'
 import { resolverQrResenasSvg, resolverQrSvg } from '../../lib/qr_mesa.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { CartelMesaQr } from './cartel_mesa_qr.js'
+import { CartelTriptico } from './cartel_triptico.js'
 
 const PREVIEW_MESA = { nombre: 'Mesa 1', pin: '4829', token: 'preview-atril' }
 
@@ -38,7 +42,7 @@ const COLORES_UI = [
 ]
 
 /**
- * Estudio visual tipo Canva: barra superior + rail de herramientas + canvas WYSIWYG.
+ * Estudio de impresión unificado: Atril de mesa (A4) | Tríptico de eventos (Carta).
  * Cabe en 1440×900 sin scroll infinito.
  */
 export function EditorAtrilQr({
@@ -56,6 +60,7 @@ export function EditorAtrilQr({
   const [bloqueActivo, setBloqueActivo] = useState(null)
   const [qrResenas, setQrResenas] = useState('')
   const [qrPreviewMesa, setQrPreviewMesa] = useState('')
+  const [qrCarta, setQrCarta] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [toastGuardado, setToastGuardado] = useState(false)
@@ -67,6 +72,7 @@ export function EditorAtrilQr({
   const hojaRef = useRef(null)
   const fileRef = useRef(null)
 
+  const esTriptico = plantilla.estudio_modo === 'triptico'
   const avisar = useCallback((tipo, texto) => {
     if (onAviso) onAviso({ tipo, texto })
   }, [onAviso])
@@ -83,7 +89,9 @@ export function EditorAtrilQr({
         const r = await api(`/carta/plantilla-atril?sucursal_id=${encodeURIComponent(sucursalId)}`)
         if (cancel) return
         if (r.estado === 200 && r.datos?.config) {
-          setPlantilla(fusionarPlantilla(r.datos.config))
+          const cfg = fusionarPlantilla(r.datos.config)
+          setPlantilla(cfg)
+          setModoVista(cfg.estudio_modo === 'triptico' ? 'ambas' : 'ambas')
         }
         setCargado(true)
       } catch {
@@ -116,6 +124,20 @@ export function EditorAtrilQr({
     return () => { cancel = true }
   }, [qrEmitido?.qr_svg])
 
+  useEffect(() => {
+    let cancel = false
+    ;(async () => {
+      const origenLanding = (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_ORIGEN_LANDING) || 'https://cafeteriafadwa.com'
+      const r = await resolverQrSvg({
+        token: qrEmitido?.token || '',
+        enlace: qrEmitido?.enlace || `${origenLanding}/carta.html`,
+        origenLanding,
+      })
+      if (!cancel) setQrCarta(r.qr_svg || '')
+    })()
+    return () => { cancel = true }
+  }, [qrEmitido?.token, qrEmitido?.enlace])
+
   async function guardar() {
     if (!sucursalId) return
     setOcupado(true)
@@ -129,7 +151,9 @@ export function EditorAtrilQr({
         setPlantilla(fusionarPlantilla(r.datos.config))
         setToastGuardado(true)
         setTimeout(() => setToastGuardado(false), 2200)
-        avisar('ok', 'Plantilla del atril guardada. Se usará en todas las mesas de este local.')
+        avisar('ok', esTriptico
+          ? 'Tríptico guardado. Colores, textos y menú quedan en la plantilla del local.'
+          : 'Plantilla del atril guardada. Se usará en todas las mesas de este local.')
       } else {
         avisar('error', r.datos?.detail || 'No se pudo guardar la plantilla.')
       }
@@ -142,15 +166,33 @@ export function EditorAtrilQr({
   }
 
   function restaurar() {
-    setPlantilla(fusionarPlantilla(DEFAULTS_PLANTILLA))
+    setPlantilla(fusionarPlantilla({
+      ...DEFAULTS_PLANTILLA,
+      estudio_modo: esTriptico ? 'triptico' : 'atril',
+    }))
     setBloqueActivo(null)
     avisar('ok', 'Se restauró el diseño original en pantalla. Pulsa Guardar para persistirlo.')
   }
 
   function aplicarCampana(id) {
     const p = aplicarPlantillaCampana(id)
-    setPlantilla((prev) => fusionarPlantilla({ ...prev, ...p }))
+    setPlantilla((prev) => {
+      const next = fusionarPlantilla({ ...prev, ...p })
+      if (prev.estudio_modo === 'triptico' && id === 'dia_madre') {
+        next.triptico = {
+          ...next.triptico,
+          portada_titulo: 'Especial Día de la Madre',
+        }
+      }
+      return next
+    })
     setRail('plantillas')
+  }
+
+  function cambiarModoEstudio(modo) {
+    patch({ estudio_modo: modo })
+    setModoVista('ambas')
+    setBloqueActivo(null)
   }
 
   function onEditarBloque(bloqueId, valor, meta = {}) {
@@ -162,13 +204,33 @@ export function EditorAtrilQr({
       setBloqueActivo(null)
       return
     }
+    if (String(bloqueId).startsWith('menu_item_') || String(bloqueId).startsWith('combo_')) {
+      if (!meta.commit) {
+        setBloqueActivo(bloqueId)
+        setRail('texto')
+      } else {
+        setBloqueActivo(null)
+      }
+      return
+    }
     if (!meta.commit) {
       setBloqueActivo(bloqueId)
       setRail('texto')
+      if (meta.live && valor != null) {
+        setPlantilla((prev) => fusionarPlantilla(patchBloque(prev, bloqueId, valor)))
+      }
       return
     }
     setPlantilla((prev) => fusionarPlantilla(patchBloque(prev, bloqueId, valor)))
     setBloqueActivo(null)
+  }
+
+  function onPatchMenu(accion, idx, campo, valor) {
+    setPlantilla((prev) => fusionarPlantilla(patchMenuTriptico(prev, accion, idx, campo, valor)))
+  }
+
+  function onPatchCombo(accion, idx, campo, valor) {
+    setPlantilla((prev) => fusionarPlantilla(patchComboTriptico(prev, accion, idx, campo, valor)))
   }
 
   async function onSubirImagen(ev) {
@@ -182,7 +244,7 @@ export function EditorAtrilQr({
       } else {
         patch({ imagen_frente_url: dataUrl })
       }
-      avisar('ok', 'Imagen lista en el atril.')
+      avisar('ok', 'Imagen lista en el estudio.')
     } catch (err) {
       avisar('error', err?.message || 'No se pudo cargar la imagen.')
     }
@@ -231,7 +293,12 @@ export function EditorAtrilQr({
 
   async function descargarPng() {
     try {
-      await exportarAtrilPng(hojaRef.current, { escala: 2.5, nombre: 'atril-fadwa-mesa-1.png' })
+      const nombre = esTriptico
+        ? (modoVista === 'exterior' ? 'triptico-fadwa-exterior.png'
+          : modoVista === 'interior' ? 'triptico-fadwa-interior.png'
+            : 'triptico-fadwa-ambas.png')
+        : 'atril-fadwa-mesa-1.png'
+      await exportarAtrilPng(hojaRef.current, { escala: 2.5, nombre })
       avisar('ok', 'PNG descargado.')
     } catch (err) {
       avisar('error', err?.message || 'No se pudo exportar el PNG.')
@@ -242,70 +309,103 @@ export function EditorAtrilQr({
   const mesaPin = qrEmitido?.pin || PREVIEW_MESA.pin
   const mesaQr = qrEmitido?.qr_svg || qrPreviewMesa
   const mesaToken = qrEmitido?.token || PREVIEW_MESA.token
-  const metaBloque = bloqueActivo ? BLOQUES_EDITABLES[bloqueActivo] : null
+  const metaBloque = bloqueActivo
+    ? (BLOQUES_TRIPTICO[bloqueActivo] || BLOQUES_EDITABLES[bloqueActivo])
+    : null
+  const qrListo = esTriptico ? !!(qrCarta || qrResenas) : !!mesaQr
+
+  const vistasAtril = [
+    ['ambas', 'Frente y reverso'],
+    ['frente', 'Solo frente'],
+    ['reverso', 'Solo reverso'],
+  ]
+  const vistasTriptico = [
+    ['exterior', 'Cara exterior (Portada)'],
+    ['interior', 'Cara interior (Menú)'],
+    ['ambas', 'Ambas caras'],
+  ]
 
   return (
     <div className="atril-editor atril-estudio no-imprimir" data-testid="editor-atril-qr">
       <div className="atril-editor-cab">
         <button type="button" className="atril-editor-toggle" aria-expanded={abierto}
           onClick={() => setAbierto((v) => !v)} data-testid="toggle-editor-atril">
-          {abierto ? '▾' : '▸'} Estudio del atril QR
+          {abierto ? '▾' : '▸'} Estudio de impresión
         </button>
-        {cargado ? <span className="chico">Diseño vivo · se aplica a todas las mesas al guardar</span> : null}
+        {cargado ? <span className="chico">Diseño vivo · se aplica al local al guardar</span> : null}
         {toastGuardado ? <span className="atril-toast-ok" data-testid="toast-guardado">Guardado</span> : null}
       </div>
 
       {abierto && (
         <div className="atril-estudio-shell" data-testid="atril-editor-canvas">
-          {/* Barra superior de acciones */}
-          <div className="atril-action-bar" role="toolbar" aria-label="Acciones del atril">
+          <div className="atril-action-bar" role="toolbar" aria-label="Acciones del estudio">
             <div className="atril-action-izq">
-              <div className="atril-pills" role="group" aria-label="Vista">
+              <div className="atril-pills atril-modo-estudio" role="group" aria-label="Modo de impresión">
                 {[
-                  ['ambas', 'Frente y reverso'],
-                  ['frente', 'Solo frente'],
-                  ['reverso', 'Solo reverso'],
+                  ['atril', 'Atril de mesa (A4)'],
+                  ['triptico', 'Tríptico de eventos (Carta)'],
                 ].map(([id, nom]) => (
                   <button
                     key={id}
                     type="button"
+                    className={plantilla.estudio_modo === id ? 'activo' : ''}
+                    onClick={() => cambiarModoEstudio(id)}
+                    data-testid={`modo-${id}`}
+                  >{nom}</button>
+                ))}
+              </div>
+              <div className="atril-pills" role="group" aria-label="Vista">
+                {(esTriptico ? vistasTriptico : vistasAtril).map(([id, nom]) => (
+                  <button
+                    key={id}
+                    type="button"
                     className={modoVista === id ? 'activo' : ''}
-                    disabled={id === 'reverso' && !plantilla.incluir_reverso}
+                    disabled={!esTriptico && id === 'reverso' && !plantilla.incluir_reverso}
                     onClick={() => setModoVista(id)}
                     data-testid={`vista-${id}`}
                   >{nom}</button>
                 ))}
               </div>
-              <div className="atril-pills" role="group" aria-label="Tamaño QR">
-                {[
-                  ['normal', 'Normal'],
-                  ['grande', 'Grande'],
-                ].map(([id, nom]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={plantilla.tamano_qr === id ? 'activo' : ''}
-                    onClick={() => patch({ tamano_qr: id })}
-                    data-testid={`qr-tamano-${id}`}
-                  >{nom}</button>
-                ))}
-              </div>
+              {!esTriptico ? (
+                <div className="atril-pills" role="group" aria-label="Tamaño QR">
+                  {[
+                    ['normal', 'Normal'],
+                    ['grande', 'Grande'],
+                  ].map(([id, nom]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={plantilla.tamano_qr === id ? 'activo' : ''}
+                      onClick={() => patch({ tamano_qr: id })}
+                      data-testid={`qr-tamano-${id}`}
+                    >{nom}</button>
+                  ))}
+                </div>
+              ) : (
+                <span className="triptico-print-badge no-imprimir" data-testid="triptico-print-guide">
+                  Hoja Carta horizontal · 2 caras · Voltear por borde corto
+                </span>
+              )}
             </div>
             <div className="atril-action-der">
               <button type="button" disabled={ocupado} onClick={restaurar} data-testid="restaurar-plantilla">Restaurar</button>
               <button type="button" className="secundario" disabled={ocupado || !sucursalId} onClick={guardar} data-testid="guardar-plantilla">
                 {guardando ? 'Guardando…' : 'Guardar'}
               </button>
-              <button type="button" disabled={!mesaQr} onClick={descargarPng} data-testid="descargar-png">Descargar PNG</button>
-              <button type="button" className="primario atril-btn-imprimir" disabled={!mesaQr}
-                onClick={() => imprimirConClase('imprime-qr-mesa')} data-testid="imprimir-atril">
-                Imprimir (1 hoja A4)
+              <button type="button" disabled={!qrListo} onClick={descargarPng} data-testid="descargar-png">Descargar PNG</button>
+              <button
+                type="button"
+                className="primario atril-btn-imprimir"
+                disabled={!qrListo}
+                onClick={() => imprimirConClase(esTriptico ? 'imprime-triptico-carta' : 'imprime-qr-mesa')}
+                data-testid="imprimir-atril"
+              >
+                {esTriptico ? 'Imprimir (2 hojas Carta)' : 'Imprimir (1 hoja A4)'}
               </button>
             </div>
           </div>
 
           <div className="atril-estudio-cuerpo">
-            {/* Rail izquierdo */}
             <aside className="atril-rail" data-testid="atril-rail">
               <div className="atril-rail-tabs" role="tablist">
                 {RAIL_TABS.map((t) => (
@@ -354,7 +454,16 @@ export function EditorAtrilQr({
                           key={idea}
                           type="button"
                           className="atril-chip"
-                          onClick={() => patch({ frente_mensaje_especial: idea })}
+                          onClick={() => {
+                            if (esTriptico) {
+                              setPlantilla((prev) => fusionarPlantilla({
+                                ...prev,
+                                triptico: { ...prev.triptico, solapa_promo: idea.replace(/^[^\wÁÉÍÓÚáéíóúñÑ]+/, '') },
+                              }))
+                            } else {
+                              patch({ frente_mensaje_especial: idea })
+                            }
+                          }}
                           data-testid="chip-promo"
                         >{idea}</button>
                       ))}
@@ -388,8 +497,12 @@ export function EditorAtrilQr({
 
                 {rail === 'texto' && (
                   <div data-testid="tab-texto">
-                    <p className="atril-hint-pill">Haz clic directo en cualquier texto del atril para editarlo.</p>
-                    {metaBloque ? (
+                    <p className="atril-hint-pill">
+                      {esTriptico
+                        ? 'Haz clic en cualquier texto del tríptico para editarlo. Menú y combos se agregan o quitan en el canvas.'
+                        : 'Haz clic directo en cualquier texto del atril para editarlo.'}
+                    </p>
+                    {metaBloque && !String(bloqueActivo || '').startsWith('menu_item_') && !String(bloqueActivo || '').startsWith('combo_') ? (
                       <div className="atril-inspector" data-testid="inspector-texto">
                         <p className="atril-seccion-lbl">Editando: {metaBloque.etiqueta}</p>
                         <textarea
@@ -399,6 +512,19 @@ export function EditorAtrilQr({
                           onChange={(e) => setPlantilla((prev) => fusionarPlantilla(patchBloque(prev, bloqueActivo, e.target.value)))}
                           data-testid="inspector-input"
                         />
+                      </div>
+                    ) : (
+                      <p className="chico">Selecciona un texto en el canvas.</p>
+                    )}
+                    {esTriptico ? (
+                      <div className="atril-toggles">
+                        <p className="atril-seccion-lbl">Menú ({(plantilla.triptico?.menu_items || []).length}/8)</p>
+                        <button type="button" onClick={() => onPatchMenu('add')} data-testid="rail-menu-add">+ Ítem menú</button>
+                        <p className="atril-seccion-lbl">Combos ({(plantilla.triptico?.combos || []).length}/5)</p>
+                        <button type="button" onClick={() => onPatchCombo('add')} data-testid="rail-combo-add">+ Combo</button>
+                      </div>
+                    ) : (
+                      <>
                         <p className="atril-seccion-lbl">Tamaño del título</p>
                         <div className="atril-pills atril-pills-compact">
                           {[
@@ -414,42 +540,40 @@ export function EditorAtrilQr({
                             >{nom}</button>
                           ))}
                         </div>
-                      </div>
-                    ) : (
-                      <p className="chico">Selecciona un texto en el canvas o elige un bloque abajo.</p>
+                        <div className="atril-toggles">
+                          <label className="atril-check">
+                            <input type="checkbox" checked={!!plantilla.frente_mostrar_arabe}
+                              onChange={(e) => patch({ frente_mostrar_arabe: e.target.checked })} />
+                            Mostrar saludo árabe
+                          </label>
+                          <label className="atril-check">
+                            <input type="checkbox" checked={!!plantilla.frente_mensaje_especial}
+                              onChange={(e) => {
+                                if (e.target.checked && !plantilla.frente_mensaje_especial) {
+                                  patch({ frente_mensaje_especial: '¡Pregunta por nuestro café turco del día!' })
+                                } else if (!e.target.checked) {
+                                  patch({ frente_mensaje_especial: '' })
+                                }
+                              }} />
+                            Mostrar cinta promo
+                          </label>
+                          <label className="atril-check">
+                            <input type="checkbox" checked={!!plantilla.mostrar_rut && !!plantilla.mostrar_sucursal}
+                              onChange={(e) => patch({ mostrar_rut: e.target.checked, mostrar_sucursal: e.target.checked })} />
+                            Mostrar RUT/sucursal
+                          </label>
+                          <label className="atril-check">
+                            <input type="checkbox" checked={!!plantilla.incluir_reverso}
+                              onChange={(e) => {
+                                patch({ incluir_reverso: e.target.checked })
+                                if (!e.target.checked && modoVista === 'reverso') setModoVista('frente')
+                              }}
+                              data-testid="toggle-reverso" />
+                            Incluir reverso
+                          </label>
+                        </div>
+                      </>
                     )}
-                    <div className="atril-toggles">
-                      <label className="atril-check">
-                        <input type="checkbox" checked={!!plantilla.frente_mostrar_arabe}
-                          onChange={(e) => patch({ frente_mostrar_arabe: e.target.checked })} />
-                        Mostrar saludo árabe
-                      </label>
-                      <label className="atril-check">
-                        <input type="checkbox" checked={!!plantilla.frente_mensaje_especial}
-                          onChange={(e) => {
-                            if (e.target.checked && !plantilla.frente_mensaje_especial) {
-                              patch({ frente_mensaje_especial: '¡Pregunta por nuestro café turco del día!' })
-                            } else if (!e.target.checked) {
-                              patch({ frente_mensaje_especial: '' })
-                            }
-                          }} />
-                        Mostrar cinta promo
-                      </label>
-                      <label className="atril-check">
-                        <input type="checkbox" checked={!!plantilla.mostrar_rut && !!plantilla.mostrar_sucursal}
-                          onChange={(e) => patch({ mostrar_rut: e.target.checked, mostrar_sucursal: e.target.checked })} />
-                        Mostrar RUT/sucursal
-                      </label>
-                      <label className="atril-check">
-                        <input type="checkbox" checked={!!plantilla.incluir_reverso}
-                          onChange={(e) => {
-                            patch({ incluir_reverso: e.target.checked })
-                            if (!e.target.checked && modoVista === 'reverso') setModoVista('frente')
-                          }}
-                          data-testid="toggle-reverso" />
-                        Incluir reverso
-                      </label>
-                    </div>
                   </div>
                 )}
 
@@ -462,7 +586,7 @@ export function EditorAtrilQr({
                       <span className="chico">PNG · JPG · WebP · SVG · máx. 2 MB</span>
                     </div>
                     <div className="atril-pills atril-pills-compact" role="group" aria-label="Cara">
-                      {[['frente', 'Frente'], ['reverso', 'Reverso']].map(([id, nom]) => (
+                      {[['frente', 'Frente / Portada'], ['reverso', 'Reverso']].map(([id, nom]) => (
                         <button key={id} type="button" className={caraIa === id ? 'activo' : ''}
                           onClick={() => setCaraIa(id)}>{nom}</button>
                       ))}
@@ -540,62 +664,95 @@ export function EditorAtrilQr({
                     <a className="atril-link-test" href={plantilla.reverso_url} target="_blank" rel="noreferrer">
                       Probar enlace →
                     </a>
-                    <label className="atril-campo">
-                      Texto pie URL
-                      <input
-                        value={plantilla.frente_pie_url}
-                        onChange={(e) => patch({ frente_pie_url: e.target.value })}
-                        maxLength={160}
-                        data-testid="pie-url"
-                      />
-                    </label>
-                    <label className="atril-campo">
-                      Etiqueta del QR reverso
-                      <input
-                        value={plantilla.reverso_etiqueta}
-                        onChange={(e) => patch({ reverso_etiqueta: e.target.value })}
-                        maxLength={40}
-                      />
-                    </label>
+                    {!esTriptico ? (
+                      <>
+                        <label className="atril-campo">
+                          Texto pie URL
+                          <input
+                            value={plantilla.frente_pie_url}
+                            onChange={(e) => patch({ frente_pie_url: e.target.value })}
+                            maxLength={160}
+                            data-testid="pie-url"
+                          />
+                        </label>
+                        <label className="atril-campo">
+                          Etiqueta del QR reverso
+                          <input
+                            value={plantilla.reverso_etiqueta}
+                            onChange={(e) => patch({ reverso_etiqueta: e.target.value })}
+                            maxLength={40}
+                          />
+                        </label>
+                      </>
+                    ) : (
+                      <p className="chico">
+                        El panel ¿Qué pido? usa el QR de la carta (`/carta.html`).
+                        La contraportada usa el QR de Google Maps de arriba.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
             </aside>
 
-            {/* Canvas central */}
-            <div className="atril-canvas-stage" data-testid="atril-canvas-stage">
-              <CartelMesaQr
-                preview
-                portal={false}
-                nombreMesa={mesaNombre}
-                pin={mesaPin}
-                qrSvg={mesaQr}
-                qrResenasSvg={qrResenas}
-                token={mesaToken}
-                empresa={empresa}
-                sucursal={sucursal}
-                plantilla={plantilla}
-                modoVista={modoVista === 'ambas' && !plantilla.incluir_reverso ? 'frente' : modoVista}
-                editable={bloqueActivo ? { bloqueId: bloqueActivo } : {}}
-                onEditarBloque={onEditarBloque}
-                hojaRef={hojaRef}
-              />
+            <div className={`atril-canvas-stage${esTriptico ? ' atril-canvas-triptico' : ''}`} data-testid="atril-canvas-stage">
+              {esTriptico ? (
+                <CartelTriptico
+                  preview
+                  portal={false}
+                  plantilla={plantilla}
+                  modoVista={modoVista}
+                  qrCartaSvg={qrCarta || mesaQr}
+                  qrResenasSvg={qrResenas}
+                  editable={bloqueActivo ? { bloqueId: bloqueActivo } : {}}
+                  onEditarBloque={onEditarBloque}
+                  onPatchMenu={onPatchMenu}
+                  onPatchCombo={onPatchCombo}
+                  hojaRef={hojaRef}
+                />
+              ) : (
+                <CartelMesaQr
+                  preview
+                  portal={false}
+                  nombreMesa={mesaNombre}
+                  pin={mesaPin}
+                  qrSvg={mesaQr}
+                  qrResenasSvg={qrResenas}
+                  token={mesaToken}
+                  empresa={empresa}
+                  sucursal={sucursal}
+                  plantilla={plantilla}
+                  modoVista={modoVista === 'ambas' && !plantilla.incluir_reverso ? 'frente' : modoVista}
+                  editable={bloqueActivo ? { bloqueId: bloqueActivo } : {}}
+                  onEditarBloque={onEditarBloque}
+                  hojaRef={hojaRef}
+                />
+              )}
             </div>
           </div>
         </div>
       )}
 
-      <CartelMesaQr
-        nombreMesa={mesaNombre}
-        pin={mesaPin}
-        qrSvg={mesaQr}
-        qrResenasSvg={qrResenas}
-        token={mesaToken}
-        empresa={empresa}
-        sucursal={sucursal}
-        plantilla={plantilla}
-        modoVista={plantilla.incluir_reverso ? 'ambas' : 'frente'}
-      />
+      {esTriptico ? (
+        <CartelTriptico
+          plantilla={plantilla}
+          modoVista="ambas"
+          qrCartaSvg={qrCarta || mesaQr}
+          qrResenasSvg={qrResenas}
+        />
+      ) : (
+        <CartelMesaQr
+          nombreMesa={mesaNombre}
+          pin={mesaPin}
+          qrSvg={mesaQr}
+          qrResenasSvg={qrResenas}
+          token={mesaToken}
+          empresa={empresa}
+          sucursal={sucursal}
+          plantilla={plantilla}
+          modoVista={plantilla.incluir_reverso ? 'ambas' : 'frente'}
+        />
+      )}
     </div>
   )
 }
