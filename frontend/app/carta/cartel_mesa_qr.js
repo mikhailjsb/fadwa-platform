@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { formatearRut, normalizarRazonSocial, repararTextoEmpresa } from '../../lib/pos_rapido.js'
 import { fusionarPlantilla, temaAtril } from '../../lib/plantilla_atril.js'
 
-function Arabesco({ color = '#3b8b87', gold = '#c5a255' }) {
+export function Arabesco({ color = '#3b8b87', gold = '#c5a255' }) {
   const tile = encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="14" viewBox="0 0 28 14">`
     + `<g fill="none" stroke="${color}" stroke-width="1.1">`
@@ -22,7 +22,7 @@ function Arabesco({ color = '#3b8b87', gold = '#c5a255' }) {
   )
 }
 
-function FlorOcho({ color = '#c5a255', size = 14 }) {
+export function FlorOcho({ color = '#c5a255', size = 14 }) {
   return (
     <svg className="atril-flor" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <g fill={color}>
@@ -36,7 +36,7 @@ function FlorOcho({ color = '#c5a255', size = 14 }) {
 }
 
 /** Taza minimalista dorada (línea fina) + 3 vapores — sin emoji. */
-function TazaArabe({ color = '#c5a255' }) {
+export function TazaArabe({ color = '#c5a255' }) {
   return (
     <svg width="34" height="28" viewBox="0 0 34 28" aria-hidden="true">
       <g fill="none" stroke={color} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
@@ -99,7 +99,7 @@ function LogoFadwa({ color = '#c5a255' }) {
   )
 }
 
-function OrnamentoSuperior({ tipo = 'taza', color = '#c5a255', selloUrl }) {
+export function OrnamentoSuperior({ tipo = 'taza', color = '#c5a255', selloUrl }) {
   if (selloUrl) {
     return (
       <div className="atril-cafe-fila atril-sello-img" aria-hidden="true">
@@ -124,7 +124,7 @@ function OrnamentoSuperior({ tipo = 'taza', color = '#c5a255', selloUrl }) {
   )
 }
 
-function EsquinasDoradas({ color = '#b89b4d' }) {
+export function EsquinasDoradas({ color = '#b89b4d' }) {
   const corner = (pos) => (
     <svg key={pos} className={`atril-esquina atril-esquina-${pos}`} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M1 15 V3.5 A2.5 2.5 0 0 1 3.5 1 H15" fill="none" stroke={color} strokeWidth="2" strokeLinecap="square" />
@@ -147,7 +147,7 @@ function PinGoogle() {
   )
 }
 
-function Estrellas({ color = '#ea9b4c' }) {
+export function Estrellas({ color = '#ea9b4c' }) {
   return (
     <div className="atril-estrellas" aria-hidden="true">
       {[0, 1, 2, 3, 4].map((i) => (
@@ -174,7 +174,7 @@ function PasoCirculo({ n, texto, bg, ring, color = '#fff', bloqueId, editable, o
   )
 }
 
-function BloqueTexto({
+export function BloqueTexto({
   as: Tag = 'span',
   className = '',
   style,
@@ -184,22 +184,23 @@ function BloqueTexto({
   onEditar,
   dir,
   lang,
+  multiline = false,
   children,
   ...rest
 }) {
   const activo = editable && editable.bloqueId === bloqueId
-  const ref = useRef(null)
+  const inputRef = useRef(null)
+  const texto = value ?? ''
 
   useEffect(() => {
-    if (activo && ref.current) {
-      ref.current.focus()
-      const sel = window.getSelection?.()
-      if (sel && ref.current.childNodes[0]) {
-        const rango = document.createRange()
-        rango.selectNodeContents(ref.current)
-        sel.removeAllRanges()
-        sel.addRange(rango)
-      }
+    if (!activo || !inputRef.current) return
+    const el = inputRef.current
+    el.focus()
+    try {
+      const len = String(el.value || '').length
+      el.setSelectionRange(0, len)
+    } catch {
+      /* input type may not support selection */
     }
   }, [activo])
 
@@ -207,40 +208,77 @@ function BloqueTexto({
     return <Tag className={className} style={style} dir={dir} lang={lang} {...rest}>{children ?? value}</Tag>
   }
 
-  function commit(el) {
-    const texto = (el?.innerText ?? '').replace(/\n+/g, ' ').trim()
-    onEditar(bloqueId, texto, { commit: true })
+  function live(v) {
+    onEditar(bloqueId, v, { commit: false, live: true })
+  }
+
+  function commit(v) {
+    onEditar(bloqueId, String(v ?? '').replace(/\n+/g, ' ').trim(), { commit: true })
+  }
+
+  if (activo) {
+    const Editor = multiline || String(texto).length > 72 ? 'textarea' : 'input'
+    return (
+      <Tag
+        className={`${className} atril-bloque atril-bloque-activo`}
+        style={{ ...style, position: 'relative' }}
+        dir={dir}
+        lang={lang}
+        data-bloque={bloqueId}
+        data-testid={`bloque-${bloqueId}`}
+        {...rest}
+      >
+        <Editor
+          ref={inputRef}
+          className="atril-bloque-editor"
+          data-testid={`editor-inline-${bloqueId}`}
+          value={texto}
+          dir={dir}
+          lang={lang}
+          rows={Editor === 'textarea' ? 3 : undefined}
+          onChange={(e) => live(e.target.value)}
+          onBlur={(e) => commit(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && Editor !== 'textarea') {
+              e.preventDefault()
+              commit(e.currentTarget.value)
+            } else if (e.key === 'Enter' && e.metaKey) {
+              e.preventDefault()
+              commit(e.currentTarget.value)
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              onEditar(null, null, { commit: true, cancel: true })
+            }
+          }}
+        />
+      </Tag>
+    )
   }
 
   return (
     <Tag
-      ref={ref}
-      className={`${className} atril-bloque${activo ? ' atril-bloque-activo' : ''}`}
+      className={`${className} atril-bloque`}
       style={style}
       dir={dir}
       lang={lang}
       data-bloque={bloqueId}
       data-testid={`bloque-${bloqueId}`}
-      contentEditable={activo || undefined}
-      suppressContentEditableWarning
+      role="textbox"
+      tabIndex={0}
       onClick={(e) => {
         e.stopPropagation()
-        if (!activo) onEditar(bloqueId, value, { commit: false })
+        onEditar(bloqueId, value, { commit: false })
       }}
-      onBlur={(e) => { if (activo) commit(e.currentTarget) }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          commit(e.currentTarget)
-        } else if (e.key === 'Escape') {
-          e.preventDefault()
-          e.currentTarget.innerText = value || ''
-          onEditar(null, null, { commit: true, cancel: true })
+          onEditar(bloqueId, value, { commit: false })
         }
       }}
       {...rest}
     >
-      {activo ? (value || '') : (children ?? value)}
+      {children ?? value}
     </Tag>
   )
 }
@@ -253,7 +291,7 @@ function subtituloConNegrita(texto, palabra) {
   return <>{antes}<strong>{p}</strong>{resto.join(p)}</>
 }
 
-function FondoArte({ url, opacidad }) {
+export function FondoArte({ url, opacidad }) {
   if (!url) return null
   return (
     <div
@@ -307,6 +345,7 @@ function CaraFrente({ plantilla, tema, mesa, pin, qrSvg, pieMarca, editable, onE
         value={plantilla.frente_subtitulo}
         editable={editable}
         onEditar={onEditar}
+        multiline
       >
         {subtituloConNegrita(plantilla.frente_subtitulo, 'carta')}
       </BloqueTexto>
@@ -422,6 +461,7 @@ function CaraReverso({ plantilla, tema, qrSvg, editable, onEditar }) {
         value={plantilla.reverso_subtitulo}
         editable={editable}
         onEditar={onEditar}
+        multiline
       >
         {(() => {
           const t = String(plantilla.reverso_subtitulo || '')

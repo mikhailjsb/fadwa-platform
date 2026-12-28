@@ -20,9 +20,11 @@ from servicio.cafeteria.arte_atril import (
 from servicio.cafeteria.plantilla_atril import (
     COLORES_DEFAULT,
     DEFAULTS,
+    DEFAULTS_TRIPTICO,
     REVERSO_URL_DEFAULT,
     PlantillaAtril,
     fusionar_config,
+    fusionar_triptico,
     reverso_url_efectiva,
     validar_para_guardar,
 )
@@ -90,6 +92,49 @@ def test_validacion_imagen_mime_y_script():
                 b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
             ).decode(),
         })
+
+
+def test_triptico_defaults_fusion_y_persistencia_en_config():
+    cfg = fusionar_config(None)
+    assert cfg["estudio_modo"] == "atril"
+    assert cfg["triptico"]["pedido_titulo"] == "¿Qué pido?"
+    assert cfg["triptico"]["contraportada_titulo"] == "¿Te gustó?"
+    assert cfg["triptico"]["contraportada_direccion"] == "Arturo Prat 430, Loc 14 · Chillán"
+    assert cfg["triptico"]["contraportada_instagram"] == "@fadwacafecultura"
+    assert len(cfg["triptico"]["menu_items"]) >= 4
+    assert len(cfg["triptico"]["combos"]) == 3
+    assert cfg["triptico"]["pedido_pasos"] == DEFAULTS_TRIPTICO["pedido_pasos"]
+
+    mezclado = fusionar_config({
+        "estudio_modo": "triptico",
+        "triptico": {
+            "portada_titulo": "  Fiesta Fadwa  ",
+            "menu_items": [{"nombre": "Café turco", "precio": "$3.900"}],
+            "combos": [{"titulo": "Duo", "descripcion": "2 cafés", "precio": "$6.000"}],
+        },
+    })
+    assert mezclado["estudio_modo"] == "triptico"
+    assert mezclado["triptico"]["portada_titulo"] == "Fiesta Fadwa"
+    assert mezclado["triptico"]["menu_items"] == [{"nombre": "Café turco", "precio": "$3.900"}]
+    assert mezclado["triptico"]["combos"][0]["titulo"] == "Duo"
+    # Campos no enviados conservan defaults del tríptico
+    assert mezclado["triptico"]["solapa_wifi"] == DEFAULTS_TRIPTICO["solapa_wifi"]
+
+    solo = fusionar_triptico({"pedido_bienvenida": "Salaam Fadwa"})
+    assert solo["pedido_bienvenida"] == "Salaam Fadwa"
+    assert solo["portada_arabe"] == "أهلاً وسهلاً"
+
+    ok = validar_para_guardar({
+        "reverso_url": REVERSO_URL_DEFAULT,
+        "estudio_modo": "triptico",
+        "triptico": {
+            "menu_titulo": "Destacados",
+            "menu_items": [{"nombre": "Té", "precio": "$2.000"}],
+        },
+    })
+    assert ok["estudio_modo"] == "triptico"
+    assert ok["triptico"]["menu_items"][0]["nombre"] == "Té"
+    assert "triptico" in DEFAULTS
 
 
 def test_arte_svg_procedural_y_prompt():
@@ -186,6 +231,14 @@ def test_api_get_put_y_generar_arte_atril():
                 "imagen_frente_modo": "fondo",
                 "imagen_frente_opacidad": 0.18,
                 "plantilla_id": "noche_arabe",
+                "estudio_modo": "triptico",
+                "triptico": {
+                    "portada_titulo": "Noche Árabe Fadwa",
+                    "menu_items": [
+                        {"nombre": "Café turco", "precio": "$3.500"},
+                        {"nombre": "Dulces árabes", "precio": "$2.800"},
+                    ],
+                },
             },
         })
         assert guardado.status_code == 200, guardado.text
@@ -195,6 +248,9 @@ def test_api_get_put_y_generar_arte_atril():
         assert cfg["color_frente_primario"] == "#1b4947"
         assert cfg["ornamento"] == "farol"
         assert cfg["imagen_frente_url"].startswith("data:image/png")
+        assert cfg["estudio_modo"] == "triptico"
+        assert cfg["triptico"]["portada_titulo"] == "Noche Árabe Fadwa"
+        assert len(cfg["triptico"]["menu_items"]) == 2
 
         otra = cliente.get("/carta/plantilla-atril", params={"sucursal_id": "CENTRO"})
         assert otra.json()["config"]["frente_mensaje_especial"] == "¡Café turco del día!"

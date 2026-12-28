@@ -35,6 +35,52 @@ COLORES_DEFAULT = {
     "color_reverso_acento": "#ea9b4c",
 }
 
+ESTUDIOS_MODO = frozenset({"atril", "triptico"})
+MAX_MENU_ITEMS = 8
+MAX_COMBOS = 5
+
+DEFAULTS_TRIPTICO: dict[str, Any] = {
+    "portada_titulo": "Especial Día de la Madre",
+    "portada_subtitulo": "Cafetería Fadwa · Eventos",
+    "portada_fecha": "Domingo · 11:00–17:00",
+    "portada_arabe": "أهلاً وسهلاً",
+    "solapa_titulo": "Historia & Cultura Fadwa",
+    "solapa_texto": (
+        "Un rinconcito árabe en Chillán: café turco, dulces de la casa "
+        "y hospitalidad de verdad."
+    ),
+    "solapa_promo": "Invitación especial: pregunta por el menú del día y el combo familiar.",
+    "solapa_wifi": "Wi-Fi FadwaCafe · clave en caja",
+    "solapa_nota": "Nota del anfitrión: siéntete como en casa.",
+    "contraportada_titulo": "¿Te gustó?",
+    "contraportada_direccion": "Arturo Prat 430, Loc 14 · Chillán",
+    "contraportada_horario": "Lun–Sáb 9:00–20:00 · Dom 10:00–18:00",
+    "contraportada_instagram": "@fadwacafecultura",
+    "contraportada_pie": "Cafetería Fadwa · RUT 76.000.009-7",
+    "menu_titulo": "Destacados del día",
+    "menu_items": [
+        {"nombre": "Café turco", "precio": "$3.500"},
+        {"nombre": "Dulces árabes", "precio": "$2.800"},
+        {"nombre": "Empanada árabe", "precio": "$2.200"},
+        {"nombre": "Té con menta", "precio": "$2.500"},
+        {"nombre": "Baklava de la casa", "precio": "$3.200"},
+    ],
+    "combos_titulo": "Combos para compartir",
+    "combos": [
+        {"titulo": "Combo Fadwa", "descripcion": "Café turco + dulce árabe", "precio": "$5.500"},
+        {"titulo": "Mesa árabe", "descripcion": "2 empanadas + té con menta", "precio": "$6.900"},
+        {"titulo": "Dulce encuentro", "descripcion": "Selección de postres para 2", "precio": "$7.500"},
+    ],
+    "combos_nota": "Pregunta por la promoción del evento — cupos limitados.",
+    "pedido_titulo": "¿Qué pido?",
+    "pedido_pasos": [
+        "Escanea el código con tu cámara",
+        "Revisa nuestra carta",
+        "Haz tu pedido con calma",
+    ],
+    "pedido_bienvenida": "Bienvenido a Fadwa",
+}
+
 DEFAULTS: dict[str, Any] = {
     "tema": "clasico",
     "mostrar_rut": True,
@@ -72,6 +118,13 @@ DEFAULTS: dict[str, Any] = {
     "tamano_qr": "normal",
     "escala_titulo": "grande",
     "plantilla_id": "original",
+    "estudio_modo": "atril",
+    "triptico": {
+        **{k: v for k, v in DEFAULTS_TRIPTICO.items() if k not in ("menu_items", "combos", "pedido_pasos")},
+        "menu_items": [dict(x) for x in DEFAULTS_TRIPTICO["menu_items"]],
+        "combos": [dict(x) for x in DEFAULTS_TRIPTICO["combos"]],
+        "pedido_pasos": list(DEFAULTS_TRIPTICO["pedido_pasos"]),
+    },
 }
 
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -153,6 +206,67 @@ def _sanea_opacidad(valor: Any, default: float = 0.12) -> float:
     return max(0.05, min(0.35, n))
 
 
+def _sanea_menu_items(valor: Any) -> list[dict[str, str]]:
+    defaults = [dict(x) for x in DEFAULTS_TRIPTICO["menu_items"]]
+    if not isinstance(valor, list) or not valor:
+        return defaults
+    out: list[dict[str, str]] = []
+    for i, raw in enumerate(valor[:MAX_MENU_ITEMS]):
+        if not isinstance(raw, dict):
+            continue
+        nombre = _sanea_texto(raw.get("nombre"), 80) or (defaults[i]["nombre"] if i < len(defaults) else f"Ítem {i + 1}")
+        precio = _sanea_texto(raw.get("precio"), 24)
+        out.append({"nombre": nombre, "precio": precio})
+    return out or defaults
+
+
+def _sanea_combos(valor: Any) -> list[dict[str, str]]:
+    defaults = [dict(x) for x in DEFAULTS_TRIPTICO["combos"]]
+    if not isinstance(valor, list) or not valor:
+        return defaults
+    out: list[dict[str, str]] = []
+    for i, raw in enumerate(valor[:MAX_COMBOS]):
+        if not isinstance(raw, dict):
+            continue
+        titulo = _sanea_texto(raw.get("titulo"), 80) or (defaults[i]["titulo"] if i < len(defaults) else f"Combo {i + 1}")
+        out.append({
+            "titulo": titulo,
+            "descripcion": _sanea_texto(raw.get("descripcion"), 160),
+            "precio": _sanea_texto(raw.get("precio"), 24),
+        })
+    return out or defaults
+
+
+def fusionar_triptico(guardado: dict | None = None) -> dict[str, Any]:
+    """Defaults del tríptico Letter + overrides saneados."""
+    base = {
+        **{k: v for k, v in DEFAULTS_TRIPTICO.items() if k not in ("menu_items", "combos", "pedido_pasos")},
+        "menu_items": [dict(x) for x in DEFAULTS_TRIPTICO["menu_items"]],
+        "combos": [dict(x) for x in DEFAULTS_TRIPTICO["combos"]],
+        "pedido_pasos": list(DEFAULTS_TRIPTICO["pedido_pasos"]),
+    }
+    if not isinstance(guardado, dict):
+        return base
+    for clave in (
+        "portada_titulo", "portada_subtitulo", "portada_fecha", "portada_arabe",
+        "solapa_titulo", "solapa_texto", "solapa_promo", "solapa_wifi", "solapa_nota",
+        "contraportada_titulo", "contraportada_direccion", "contraportada_horario",
+        "contraportada_instagram", "contraportada_pie",
+        "menu_titulo", "combos_titulo", "combos_nota",
+        "pedido_titulo", "pedido_bienvenida",
+    ):
+        if clave in guardado:
+            max_len = 320 if clave in ("solapa_texto", "solapa_promo", "combos_nota") else MAX_TEXTO
+            base[clave] = _sanea_texto(guardado.get(clave), max_len)
+    if "menu_items" in guardado:
+        base["menu_items"] = _sanea_menu_items(guardado.get("menu_items"))
+    if "combos" in guardado:
+        base["combos"] = _sanea_combos(guardado.get("combos"))
+    if "pedido_pasos" in guardado:
+        base["pedido_pasos"] = _sanea_pasos(guardado.get("pedido_pasos"), DEFAULTS_TRIPTICO["pedido_pasos"])
+    return base
+
+
 def fusionar_config(guardado: dict | None = None, *, env_reviews_url: str | None = None) -> dict[str, Any]:
     """Defaults + guardado saneado. Siempre devuelve las 3 claves de pasos."""
     base = deepcopy(DEFAULTS)
@@ -206,6 +320,10 @@ def fusionar_config(guardado: dict | None = None, *, env_reviews_url: str | None
     if "escala_titulo" in guardado:
         esc = _sanea_texto(guardado.get("escala_titulo"), 20).lower().replace("pequeño", "pequeno")
         base["escala_titulo"] = esc if esc in ESCALAS_TITULO else "grande"
+    if "estudio_modo" in guardado:
+        modo_est = _sanea_texto(guardado.get("estudio_modo"), 20).lower()
+        base["estudio_modo"] = modo_est if modo_est in ESTUDIOS_MODO else "atril"
+    base["triptico"] = fusionar_triptico(guardado.get("triptico") if isinstance(guardado.get("triptico"), dict) else None)
     return base
 
 
