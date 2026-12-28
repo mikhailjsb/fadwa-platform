@@ -146,6 +146,28 @@ class PedidosPublicos(Nucleo):
         items, nombre, telefono, token, pin = normalizar(cuerpo)
         ctx = contexto or {}
         ip = (ctx.get("ip") or "desconocida")[:64]
+
+        # Enforcement geográfico autónomo: país conocido fuera de la lista → 403.
+        # País vacío (tests locales / staging sin Cloudflare) se deja pasar.
+        if not eventos_seguridad.pais_permitido(ctx.get("pais")):
+            eventos_seguridad.registrar_evento(
+                self.c,
+                tipo="geo_bloqueado",
+                ip=ip,
+                sucursal_id=sucursal_id,
+                pais=ctx.get("pais"),
+                region=ctx.get("region"),
+                ciudad=ctx.get("ciudad"),
+                ruta="/api/v1/public/orders",
+                detalle="país no permitido para pedidos públicos",
+                puntaje=6,
+                bloqueado=True,
+                severidad="alta",
+            )
+            raise mesa_qr.GeoBloqueado(
+                "los pedidos solo están habilitados desde Chile"
+            )
+
         mesa_id = (
             mesa_qr.verificar(
                 self.c, secreto_qr, empresa_id, sucursal_id, token, pin, ip=ip,
@@ -173,6 +195,21 @@ class PedidosPublicos(Nucleo):
                 detalle="origen geográfico fuera de la zona habitual",
             )
 
+        # Saturación y caducidad fuera de la transacción del pedido: el evento
+        # autónomo no debe perderse si luego se aborta la operación.
+        if mesa_id is not None:
+            activa = self.c.execute(
+                "SELECT COALESCE(activa, true) FROM mesas "
+                "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                (empresa_id, sucursal_id, mesa_id),
+            ).fetchone()
+            if activa is None or not activa[0]:
+                raise mesa_qr.MesaInactiva(
+                    "esta mesa no está habilitada para pedidos QR"
+                )
+            self._expirar_pedidos_qr_viejos(empresa_id, sucursal_id, mesa_id=None)
+            self._exigir_capacidad_sucursal(empresa_id, sucursal_id, ip=ip, ctx=ctx)
+
         def operacion():
             revision = self.c.execute(
                 "SELECT COALESCE(max(revision), 0) FROM catalogo_revisiones WHERE empresa_id = %s AND sucursal_id = %s",
@@ -181,17 +218,6 @@ class PedidosPublicos(Nucleo):
             if not revision:
                 raise TransicionInvalida("no hay carta publicada")
             if mesa_id is not None:
-                activa = self.c.execute(
-                    "SELECT COALESCE(activa, true) FROM mesas "
-                    "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
-                    (empresa_id, sucursal_id, mesa_id),
-                ).fetchone()
-                if activa is None or not activa[0]:
-                    raise mesa_qr.MesaInactiva(
-                        "esta mesa no está habilitada para pedidos QR"
-                    )
-                # Expira pedidos QR abandonados (sin pago) antes de chequear mesa ocupada.
-                self._expirar_pedidos_qr_viejos(empresa_id, sucursal_id, mesa_id)
                 self.c.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa_id, f"mesa:{sucursal_id}:{mesa_id}"))
                 if self.c.execute("SELECT 1 FROM cuentas WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s AND estado = 'abierta'",
                                   (empresa_id, sucursal_id, mesa_id)).fetchone():
@@ -350,17 +376,33 @@ class PedidosPublicos(Nucleo):
                                    "phone": telefono, "mesa": mesa_id},
                                   operacion)
 
-    def _expirar_pedidos_qr_viejos(self, empresa_id: str, sucursal_id: str, mesa_id: str) -> int:
-        """Anula cuentas abiertas de pedidos QR sin pago confirmado más allá del TTL."""
+    def _expirar_pedidos_qr_viejos(
+        self, empresa_id: str, sucursal_id: str, mesa_id: str | None = None,
+    ) -> int:
+        """Anula cuentas abiertas de pedidos QR sin pago confirmado más allá del TTL.
+
+        Si `mesa_id` es None, limpia toda la sucursal (necesario antes del tope acumulativo).
+        """
         minutos = _expira_qr_minutos()
-        filas = self.c.execute(
-            "SELECT c.id FROM cuentas c "
-            "JOIN pedidos_web_contacto p ON p.empresa_id = c.empresa_id AND p.cuenta_id = c.id "
-            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.mesa_id = %s "
-            "AND c.estado = 'abierta' AND COALESCE(p.pago_confirmado, false) = false "
-            "AND c.abierta_en < NOW() - make_interval(mins => %s)",
-            (empresa_id, sucursal_id, mesa_id, minutos),
-        ).fetchall()
+        if mesa_id is None:
+            filas = self.c.execute(
+                "SELECT c.id FROM cuentas c "
+                "JOIN pedidos_web_contacto p ON p.empresa_id = c.empresa_id AND p.cuenta_id = c.id "
+                "WHERE c.empresa_id = %s AND c.sucursal_id = %s "
+                "AND c.mesa_id IS NOT NULL AND c.canal_servicio = 'web_mesa' "
+                "AND c.estado = 'abierta' AND COALESCE(p.pago_confirmado, false) = false "
+                "AND c.abierta_en < NOW() - make_interval(mins => %s)",
+                (empresa_id, sucursal_id, minutos),
+            ).fetchall()
+        else:
+            filas = self.c.execute(
+                "SELECT c.id FROM cuentas c "
+                "JOIN pedidos_web_contacto p ON p.empresa_id = c.empresa_id AND p.cuenta_id = c.id "
+                "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.mesa_id = %s "
+                "AND c.estado = 'abierta' AND COALESCE(p.pago_confirmado, false) = false "
+                "AND c.abierta_en < NOW() - make_interval(mins => %s)",
+                (empresa_id, sucursal_id, mesa_id, minutos),
+            ).fetchall()
         for (cuenta_id,) in filas:
             self.c.execute(
                 "UPDATE cuentas SET estado = 'anulada' "
@@ -373,6 +415,47 @@ class PedidosPublicos(Nucleo):
                 (empresa_id, cuenta_id),
             )
         return len(filas)
+
+    def _contar_qr_impagos_sucursal(self, empresa_id: str, sucursal_id: str) -> int:
+        """Pedidos QR activos sin pago (cuenta abierta + contacto impago)."""
+        fila = self.c.execute(
+            "SELECT COUNT(*) FROM cuentas c "
+            "JOIN pedidos_web_contacto p ON p.empresa_id = c.empresa_id AND p.cuenta_id = c.id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s "
+            "AND c.mesa_id IS NOT NULL AND c.canal_servicio = 'web_mesa' "
+            "AND c.estado = 'abierta' AND COALESCE(p.pago_confirmado, false) = false",
+            (empresa_id, sucursal_id),
+        ).fetchone()
+        return int(fila[0]) if fila else 0
+
+    def _exigir_capacidad_sucursal(
+        self, empresa_id: str, sucursal_id: str, *, ip: str, ctx: dict,
+    ) -> None:
+        """Tope acumulativo de pedidos QR impagos por sucursal (circuit breaker de saturación)."""
+        tope = eventos_seguridad.max_abiertos_sucursal()
+        if tope <= 0:
+            return
+        abiertos = self._contar_qr_impagos_sucursal(empresa_id, sucursal_id)
+        if abiertos < tope:
+            return
+        eventos_seguridad.registrar_evento(
+            self.c,
+            tipo="saturacion_sucursal",
+            ip=ip,
+            sucursal_id=sucursal_id,
+            pais=ctx.get("pais"),
+            region=ctx.get("region"),
+            ciudad=ctx.get("ciudad"),
+            ruta="/api/v1/public/orders",
+            detalle=f"sucursal saturada: {abiertos}/{tope} pedidos QR impagos",
+            puntaje=abiertos,
+            bloqueado=True,
+            severidad="critica",
+            evaluar_autoban=False,
+        )
+        raise mesa_qr.SaturacionSucursal(
+            "el local tiene demasiados pedidos en espera; pide asistencia en caja"
+        )
 
     def liberar_tras_pago(self, empresa_id: str, cuenta_id: str) -> dict | None:
         """Tras pago confirmado: marca contacto, envía comanda y habilita el QR. Idempotente."""

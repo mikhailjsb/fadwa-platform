@@ -2170,6 +2170,7 @@ body.imprime-lista-compra .ci-tabs { display: none !important; }
 .seg-panel { display: flex; flex-direction: column; gap: .75rem; }
 .seg-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
 .seg-cabecera h2 { margin: 0 0 .2rem; }
+.seg-cabecera-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
 .seg-banner { margin-bottom: 0; }
 .seg-kpis .ci-kpi {
   background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1rem;
@@ -2200,6 +2201,11 @@ body.imprime-lista-compra .ci-tabs { display: none !important; }
 .seg-media { background: #f7efd8; color: #8a6a20; }
 .seg-alta { background: #f8e8e5; color: var(--danger); }
 .seg-critica { background: #f0d4cf; color: #8a2a1a; }
+.seg-autonoma {
+  background: color-mix(in srgb, var(--teal-light) 80%, #fff);
+  color: var(--teal); border-color: color-mix(in srgb, var(--teal) 25%, var(--line));
+  font-size: .78rem; padding: .35rem .7rem; min-height: 0;
+}
 .seg-paginacion { justify-content: center; margin-top: .6rem; gap: 1rem; }
 .seg-rail { min-width: 0; display: flex; flex-direction: column; gap: .6rem; }
 .seg-rail-tabs { margin-bottom: .2rem; }

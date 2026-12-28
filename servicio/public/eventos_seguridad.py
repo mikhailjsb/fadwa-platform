@@ -1,6 +1,7 @@
 """Persistencia de eventos de seguridad del canal público, bloqueo de IP y tasa en PostgreSQL.
 
 Nunca debe tumbar la petición: todo fallido se registra en log y se continúa.
+Incluye auto-bloqueo progresivo de IP (`sistema:autoban`) sin intervención manual.
 """
 from __future__ import annotations
 
@@ -19,10 +20,27 @@ TIPOS_VALIDOS = frozenset({
     "ip_bloqueada", "origen_invalido", "mesa_inactiva", "monto_excedido",
     "qr_invalido", "geo_fuera_zona", "escaner", "alerta_umbral",
     "pin_incorrecto", "mesa_ocupada", "qr_cerrado",
+    "autoban_ip", "geo_bloqueado", "circuit_breaker_mesa", "saturacion_sucursal",
 })
+
+# Eventos abusivos que alimentan el auto-ban progresivo (puntaje 10 min).
+TIPOS_AUTOBAN = frozenset({
+    "pin_invalido", "pin_bloqueado_ip", "limite_tasa", "origen_invalido",
+    "qr_invalido", "escaner", "geo_bloqueado", "monto_excedido",
+})
+
+TIPOS_ACCION_AUTONOMA = frozenset({
+    "autoban_ip", "geo_bloqueado", "circuit_breaker_mesa", "saturacion_sucursal",
+})
+
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"})
 
 _SEVERIDAD_POR_TIPO = {
     "mesa_bloqueada": "critica",
+    "circuit_breaker_mesa": "critica",
+    "saturacion_sucursal": "critica",
+    "autoban_ip": "alta",
+    "geo_bloqueado": "alta",
     "pin_bloqueado_ip": "alta",
     "ip_bloqueada": "alta",
     "origen_invalido": "alta",
@@ -52,6 +70,78 @@ def severidad_de(tipo: str, *, override: str | None = None) -> str:
     return _SEVERIDAD_POR_TIPO.get(tipo, "media")
 
 
+def es_loopback(ip: str | None) -> bool:
+    """True para localhost / loopback — nunca se auto-bloquean."""
+    if not ip:
+        return False
+    v = ip.strip().lower()
+    if v in _LOOPBACK:
+        return True
+    if v.startswith("127."):
+        return True
+    return False
+
+
+def ip_elegible_autoban(ip: str | None) -> bool:
+    """Solo IPs reales (v4/v6) no-loopback; ignora peers de prueba (`testclient`)."""
+    if not ip or es_loopback(ip):
+        return False
+    import ipaddress
+    try:
+        ipaddress.ip_address(ip.strip())
+        return True
+    except ValueError:
+        return False
+
+
+def autoban_activo() -> bool:
+    return (os.environ.get("PUBLIC_AUTOBAN_ACTIVO") or "1").strip() not in ("0", "false", "False", "no", "off")
+
+
+def autoban_puntaje_umbral() -> int:
+    try:
+        return max(1, int(os.environ.get("PUBLIC_AUTOBAN_PUNTAJE") or "12"))
+    except ValueError:
+        return 12
+
+
+def paises_permitidos() -> list[str] | None:
+    """Lista ISO-2 permitidos; None = política desactivada (cadena vacía)."""
+    raw = os.environ.get("PUBLIC_GEO_PAISES_PERMITIDOS")
+    if raw is None:
+        return ["CL"]
+    texto = raw.strip()
+    if texto == "":
+        return None
+    return [p.strip().upper() for p in texto.split(",") if p.strip()]
+
+
+def pais_permitido(pais: str | None) -> bool:
+    """False solo si hay país no vacío fuera de la lista permitida."""
+    permitidos = paises_permitidos()
+    if permitidos is None:
+        return True
+    if not pais or not str(pais).strip():
+        return True
+    return str(pais).strip().upper() in permitidos
+
+
+def max_abiertos_sucursal() -> int:
+    try:
+        return max(0, int(os.environ.get("PUBLIC_QR_MAX_ABIERTOS_SUCURSAL") or "30"))
+    except ValueError:
+        return 30
+
+
+def minutos_autoban_por_reincidencias(reincidencias: int) -> int:
+    """0 → 30 min; 1 → 6 h; 2+ → 24 h."""
+    if reincidencias <= 0:
+        return 30
+    if reincidencias == 1:
+        return 6 * 60
+    return 24 * 60
+
+
 def geo_fuera_zona(pais: str | None, region: str | None) -> tuple[bool, str]:
     """True si el origen parece fuera de Ñuble/Biobío/CL. Devuelve (fuera, severidad)."""
     if not pais:
@@ -64,6 +154,27 @@ def geo_fuera_zona(pais: str | None, region: str | None) -> tuple[bool, str]:
         if r and r not in _REGIONES_LOCALES and not any(x in r for x in ("ñuble", "nuble", "biob", "bío")):
             return True, "baja"
     return False, "baja"
+
+
+def limpiar_ips_expiradas(conexion) -> int:
+    """Desactiva bloqueos cuyo `bloqueada_hasta` ya pasó. Ignora fallos."""
+    if not conexion:
+        return 0
+    try:
+        filas = conexion.execute(
+            "UPDATE ips_bloqueadas_publico SET activa = FALSE "
+            "WHERE activa = TRUE AND bloqueada_hasta IS NOT NULL AND bloqueada_hasta <= NOW() "
+            "RETURNING id"
+        ).fetchall()
+        if hasattr(conexion, "commit"):
+            try:
+                conexion.commit()
+            except Exception:
+                pass
+        return len(filas or [])
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("fallo_limpiar_ips_expiradas err=%s", exc)
+        return 0
 
 
 def registrar_evento(
@@ -83,8 +194,9 @@ def registrar_evento(
     bloqueado: bool = False,
     user_agent: str | None = None,
     severidad: str | None = None,
+    evaluar_autoban: bool = True,
 ) -> None:
-    """Inserta un evento; si falla, solo loguea."""
+    """Inserta un evento; si falla, solo loguea. Tras abuso, evalúa auto-ban."""
     try:
         sev = severidad_de(tipo, override=severidad)
         conexion.execute(
@@ -113,14 +225,104 @@ def registrar_evento(
                 "region": region, "ciudad": ciudad, "ruta": ruta,
                 "mesa_id": mesa_id, "bloqueado": bloqueado, "detalle": detalle,
             })
+        if evaluar_autoban and tipo in TIPOS_AUTOBAN:
+            intentar_autoban(
+                conexion,
+                ip=ip,
+                sucursal_id=sucursal_id,
+                pais=pais,
+                region=region,
+                ciudad=ciudad,
+                ruta=ruta,
+                user_agent=user_agent,
+            )
     except Exception as exc:  # noqa: BLE001 — nunca tumbar la petición
         _log.warning("fallo_persistir_evento_seguridad tipo=%s ip=%s err=%s", tipo, ip, exc)
+
+
+def intentar_autoban(
+    conexion,
+    *,
+    ip: str,
+    sucursal_id: str | None = None,
+    pais: str | None = None,
+    region: str | None = None,
+    ciudad: str | None = None,
+    ruta: str | None = None,
+    user_agent: str | None = None,
+) -> dict | None:
+    """Si el puntaje 10m supera el umbral, bloquea la IP de forma progresiva.
+
+    Nunca bloquea loopback. Limpia bloqueos vencidos antes de decidir.
+    """
+    if not conexion or not autoban_activo():
+        return None
+    ip_k = (ip or "").strip()
+    if not ip_elegible_autoban(ip_k):
+        return None
+    try:
+        limpiar_ips_expiradas(conexion)
+        if ip_esta_bloqueada(conexion, ip_k):
+            return None
+        umbral = autoban_puntaje_umbral()
+        tipos = tuple(sorted(TIPOS_AUTOBAN))
+        fila = conexion.execute(
+            "SELECT COALESCE(SUM(puntaje), 0) FROM eventos_seguridad_publica "
+            "WHERE ip = %s AND tipo = ANY(%s) "
+            "AND creado_en >= NOW() - interval '10 minutes'",
+            (ip_k[:64], list(tipos)),
+        ).fetchone()
+        puntaje_10m = int(fila[0]) if fila else 0
+        if puntaje_10m < umbral:
+            return None
+        prev = conexion.execute(
+            "SELECT COUNT(*) FROM eventos_seguridad_publica "
+            "WHERE ip = %s AND tipo = 'autoban_ip' "
+            "AND creado_en >= NOW() - interval '24 hours'",
+            (ip_k[:64],),
+        ).fetchone()
+        reincidencias = int(prev[0]) if prev else 0
+        minutos = minutos_autoban_por_reincidencias(reincidencias)
+        motivo = f"Auto-bloqueo progresivo ({minutos} min, puntaje {puntaje_10m}/10m)"
+        resultado = bloquear_ip(
+            conexion,
+            ip_k,
+            motivo=motivo,
+            creado_por="sistema:autoban",
+            minutos=minutos,
+        )
+        sev = "critica" if reincidencias >= 2 else "alta"
+        registrar_evento(
+            conexion,
+            tipo="autoban_ip",
+            ip=ip_k,
+            sucursal_id=sucursal_id,
+            pais=pais,
+            region=region,
+            ciudad=ciudad,
+            ruta=ruta,
+            detalle=motivo,
+            puntaje=puntaje_10m,
+            bloqueado=True,
+            severidad=sev,
+            user_agent=user_agent,
+            evaluar_autoban=False,
+        )
+        _log.warning(
+            "autoban_ip ip=%s minutos=%s puntaje_10m=%s reincidencias=%s",
+            ip_k, minutos, puntaje_10m, reincidencias,
+        )
+        return {**resultado, "minutos": minutos, "puntaje_10m": puntaje_10m, "reincidencias": reincidencias}
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("fallo_autoban ip=%s err=%s", ip, exc)
+        return None
 
 
 def ip_esta_bloqueada(conexion, ip: str) -> bool:
     if not ip or not conexion:
         return False
     try:
+        limpiar_ips_expiradas(conexion)
         fila = conexion.execute(
             "SELECT 1 FROM ips_bloqueadas_publico "
             "WHERE ip = %s AND activa = TRUE "
@@ -270,10 +472,17 @@ def leer_conteo_tasa(conexion, clave: str, *, ventana_s: int = 600, ahora: float
 
 
 def capas_proteccion() -> dict[str, Any]:
+    permitidos = paises_permitidos()
     return {
         "edge_lockdown_activo": bool((os.environ.get("EDGE_SHARED_SECRET") or "").strip()),
         "rate_limit_persistente": True,
         "max_monto_qr_clp": int(os.environ.get("PUBLIC_QR_MAX_MONTO_CLP") or "150000"),
         "expiracion_qr_min": int(os.environ.get("PUBLIC_QR_EXPIRA_MINUTOS") or "20"),
         "webhook_alertas_activo": bool((os.environ.get("SECURITY_ALERT_WEBHOOK_URL") or "").strip()),
+        "autoban_activo": autoban_activo(),
+        "autoban_puntaje": autoban_puntaje_umbral(),
+        "autoban_progresion": "30m → 6h → 24h",
+        "paises_permitidos": permitidos if permitidos is not None else [],
+        "geo_enforcement_activo": permitidos is not None,
+        "max_abiertos_sucursal": max_abiertos_sucursal(),
     }

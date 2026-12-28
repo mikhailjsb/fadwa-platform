@@ -11,13 +11,17 @@ const TIPOS = [
   ['pin_invalido', 'PIN inválido'],
   ['pin_bloqueado_ip', 'PIN bloqueado (IP)'],
   ['mesa_bloqueada', 'Mesa bloqueada'],
+  ['circuit_breaker_mesa', 'Circuit breaker mesa'],
   ['limite_tasa', 'Límite de tasa'],
   ['ip_bloqueada', 'IP bloqueada'],
+  ['autoban_ip', 'Auto-bloqueo IP'],
   ['origen_invalido', 'Origen inválido'],
   ['mesa_inactiva', 'Mesa inactiva'],
   ['monto_excedido', 'Monto excedido'],
   ['qr_invalido', 'QR inválido'],
+  ['geo_bloqueado', 'Geo bloqueado'],
   ['geo_fuera_zona', 'Fuera de zona'],
+  ['saturacion_sucursal', 'Saturación sucursal'],
   ['alerta_umbral', 'Alerta de umbral'],
 ]
 
@@ -111,6 +115,10 @@ export function PanelSeguridad({ puedeGestionar, ejecutar }) {
   const alertas = resumen.alertas_activas || []
   const eventos = datos?.eventos || { items: [], total: 0, pagina: 1, paginas: 1 }
   const capas = datos?.capas || {}
+  const autonomas = resumen.acciones_autonomas_24h ?? 0
+  const paisesTxt = Array.isArray(capas.paises_permitidos) && capas.paises_permitidos.length
+    ? capas.paises_permitidos.join(', ')
+    : (capas.geo_enforcement_activo === false ? 'sin restricción' : 'CL')
 
   return (
     <section className="panel bloque seg-panel" data-testid="panel-seguridad">
@@ -121,9 +129,17 @@ export function PanelSeguridad({ puedeGestionar, ejecutar }) {
             Intentos abusivos, orígenes geográficos y capas de protección del menú QR y pedidos web.
           </p>
         </div>
-        <button type="button" onClick={cargar} disabled={cargando}>
-          {cargando ? 'Actualizando…' : 'Actualizar'}
-        </button>
+        <div className="seg-cabecera-acciones">
+          <span className="seg-badge seg-autonoma" data-testid="seg-defensa-autonoma" title="La plataforma neutraliza amenazas sin intervención manual">
+            Defensa autónoma activa
+            {autonomas > 0
+              ? ` · ${autonomas} bloqueo${autonomas === 1 ? '' : 's'} automático${autonomas === 1 ? '' : 's'} hoy`
+              : ''}
+          </span>
+          <button type="button" onClick={cargar} disabled={cargando}>
+            {cargando ? 'Actualizando…' : 'Actualizar'}
+          </button>
+        </div>
       </header>
 
       {error && <div className="aviso error" role="alert">{error}</div>}
@@ -321,6 +337,17 @@ export function PanelSeguridad({ puedeGestionar, ejecutar }) {
                 <li><span>Tope QR (CLP)</span><strong>{capas.max_monto_qr_clp?.toLocaleString('es-CL') ?? '—'}</strong></li>
                 <li><span>Expiración QR (min)</span><strong>{capas.expiracion_qr_min ?? '—'}</strong></li>
                 <li><span>Webhook de alertas</span><strong>{capas.webhook_alertas_activo ? 'activo' : 'inactivo'}</strong></li>
+                <li>
+                  <span>Auto-ban progresivo</span>
+                  <strong>
+                    {capas.autoban_activo
+                      ? (capas.autoban_progresion || '30m → 6h → 24h')
+                      : 'inactivo'}
+                  </strong>
+                </li>
+                <li><span>Umbral auto-ban (puntaje/10m)</span><strong>{capas.autoban_puntaje ?? '—'}</strong></li>
+                <li><span>Países permitidos</span><strong>{paisesTxt}</strong></li>
+                <li><span>Tope QR impagos/sucursal</span><strong>{capas.max_abiertos_sucursal ?? '—'}</strong></li>
               </ul>
             </div>
           )}

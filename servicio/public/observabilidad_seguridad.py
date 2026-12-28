@@ -99,21 +99,41 @@ def _fila_evento(e) -> dict:
 
 
 def _resumen(conexion, horas: int) -> dict:
+    tipos_auto = list(eventos_seguridad.TIPOS_ACCION_AUTONOMA)
     fila = conexion.execute(
         "SELECT "
         "COUNT(*) AS total, "
         "COUNT(*) FILTER (WHERE bloqueado) AS bloqueados, "
         "COUNT(*) FILTER (WHERE tipo IN ('pin_invalido', 'pin_incorrecto')) AS fallos_pin, "
         "COUNT(*) FILTER (WHERE tipo = 'limite_tasa') AS rate_limits, "
-        "COUNT(*) FILTER (WHERE tipo = 'geo_fuera_zona') AS fuera_zona "
+        "COUNT(*) FILTER (WHERE tipo = 'geo_fuera_zona') AS fuera_zona, "
+        "COUNT(*) FILTER (WHERE tipo = ANY(%s)) AS acciones_autonomas "
         "FROM eventos_seguridad_publica "
         "WHERE creado_en >= NOW() - make_interval(hours => %s)",
-        (horas,),
+        (tipos_auto, horas),
     ).fetchone()
     activas = conexion.execute(
         "SELECT COUNT(*) FROM ips_bloqueadas_publico "
         "WHERE activa AND (bloqueada_hasta IS NULL OR bloqueada_hasta > NOW())"
     ).fetchone()[0]
+    ultima = conexion.execute(
+        "SELECT id, creado_en, tipo, severidad, ip, detalle, mesa_id "
+        "FROM eventos_seguridad_publica "
+        "WHERE tipo = ANY(%s) "
+        "ORDER BY creado_en DESC LIMIT 1",
+        (tipos_auto,),
+    ).fetchone()
+    ultima_accion = None
+    if ultima:
+        ultima_accion = {
+            "id": ultima[0],
+            "creado_en": ultima[1].isoformat() if ultima[1] else None,
+            "tipo": ultima[2],
+            "severidad": ultima[3],
+            "ip": ultima[4],
+            "detalle": ultima[5],
+            "mesa_id": ultima[6],
+        }
     return {
         "total_eventos": fila[0] if fila else 0,
         "bloqueados_24h": fila[1] if fila else 0,
@@ -121,6 +141,8 @@ def _resumen(conexion, horas: int) -> dict:
         "rate_limits_24h": fila[3] if fila else 0,
         "ips_bloqueadas_activas": activas,
         "fuera_zona_24h": fila[4] if fila else 0,
+        "acciones_autonomas_24h": fila[5] if fila else 0,
+        "ultima_accion_autonoma": ultima_accion,
     }
 
 

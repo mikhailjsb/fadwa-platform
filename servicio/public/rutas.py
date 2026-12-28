@@ -193,19 +193,21 @@ def crear_pedido(request: Request, datos: dict = Body(...), branch: str | None =
     except idempotencia.ConflictoIdempotencia as error:
         raise HTTPException(status_code=409, detail={"codigo": "clave_reutilizada", "detalle": str(error)})
     except mesa_qr.ErrorPublico as error:
-        _monitor_abuso(request).registrar(
-            ctx["ip"],
-            error.codigo,
-            sucursal=sucursal_id,
-            ruta=request.url.path,
-            conexion=conexion,
-            pais=ctx.get("pais"),
-            region=ctx.get("region"),
-            ciudad=ctx.get("ciudad"),
-            bloqueado=error.estado in (403, 429),
-            user_agent=_ua(request),
-            detalle=error.mensaje,
-        )
+        # geo_bloqueado y saturacion_sucursal ya se persisten en pedidos (con detalle/puntaje).
+        if error.codigo not in ("geo_bloqueado", "saturacion_sucursal"):
+            _monitor_abuso(request).registrar(
+                ctx["ip"],
+                error.codigo,
+                sucursal=sucursal_id,
+                ruta=request.url.path,
+                conexion=conexion,
+                pais=ctx.get("pais"),
+                region=ctx.get("region"),
+                ciudad=ctx.get("ciudad"),
+                bloqueado=error.estado in (403, 429),
+                user_agent=_ua(request),
+                detalle=error.mensaje,
+            )
         raise HTTPException(status_code=error.estado, detail={"codigo": error.codigo, "detalle": error.mensaje})
     except TransicionInvalida as error:
         raise HTTPException(status_code=422, detail={"codigo": "pedido_invalido", "detalle": str(error)})
