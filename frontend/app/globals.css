@@ -2616,8 +2616,22 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
   background: color-mix(in srgb, var(--ci-teal) 10%, #fff);
   box-shadow: inset 3px 0 0 var(--ci-teal);
 }
+.ci-parada-btn.fuera-ruta {
+  border-style: dashed;
+  opacity: .92;
+}
 .ci-parada-ord { font-size: .72rem; color: var(--ci-muted); text-transform: uppercase; letter-spacing: .04em; }
 .ci-parada-nom { font-weight: 600; }
+.ci-badge-fuera-ruta {
+  display: inline-block; margin-top: .15rem; font-size: .72rem; font-weight: 600;
+  color: #7a4a12; background: #fdf3dc; border: 1px solid #e6d3a4;
+  border-radius: 6px; padding: .12rem .4rem;
+}
+.ci-maps-accion { display: grid; gap: .2rem; align-content: start; }
+.ci-maps-hint { margin: 0; max-width: 18rem; color: var(--ci-muted, #5c564c); }
+.ci-lista-acciones button.ci-btn-teal:disabled {
+  opacity: .55; cursor: not-allowed;
+}
 .ci-checklist-parada { gap: .55rem; }
 .ci-checklist-progreso {
   height: 8px; border-radius: 6px; background: #f1e9d9; overflow: hidden;

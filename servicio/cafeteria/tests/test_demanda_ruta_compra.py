@@ -1,6 +1,8 @@
 """Demanda real 14d × BOM, dedupe carta/interludio, rubro, Maps y scheduler."""
 from __future__ import annotations
 
+import urllib.parse
+
 import pytest
 
 from servicio.cafeteria import scheduler_inteligencia as sch
@@ -8,14 +10,16 @@ from servicio.cafeteria.inteligencia_abastecimiento import (
     PISO_MINIMO_BASE_U, InteligenciaAbastecimiento,
 )
 from servicio.cafeteria.rutas_compra import (
+    DIRECCION_FADWA_MAPS, MOTIVO_SIN_DIRECCION, asignar_parada_item,
     clasificar_rubro_compra, construir_ruta_compra, orden_vecino_mas_cercano,
     tiendas_para_rubro, url_google_maps_ruta,
 )
+from servicio.cafeteria.abastecimiento import Abastecimiento
 from servicio.cafeteria.tests.test_abastecimiento import (  # noqa: F401
-    EMP, URL_SERVIDOR, actor, c, sucursal, url,
+    EMP, URL_SERVIDOR, actor, c, proveedor, rut_nuevo, sucursal, url,
 )
 from servicio.cafeteria.tests.test_inteligencia_abastecimiento import (
-    _insumo, _producto_con_receta, _recibir,
+    _insumo, _precio_compra, _producto_con_receta, _recibir,
 )
 
 pytestmark = [
@@ -38,9 +42,13 @@ def test_clasificar_rubro_arabe_nunca_verduleria_ni_minimarket():
     assert "minimarket" not in nombres
     assert "justyn" not in nombres
     assert any("árabe" in t["nombre"].casefold() or "arabe" in t["nombre"].casefold() for t in tiendas)
+    assert all(t["en_ruta"] is False for t in tiendas)
+    assert all(t["lat"] is None and t["lon"] is None for t in tiendas)
     supers = tiendas_para_rubro("supermercado")
     assert len(supers) <= 4
     assert all(t["nombre"] in {"Cugat", "Tottus", "Lider", "Jumbo", "Santa Isabel", "Acuenta"} for t in supers)
+    assert all(t["en_ruta"] and t["maps_query"] and "Chillán" in t["maps_query"] for t in supers)
+    assert all(t["lat"] is None and t["lon"] is None for t in supers)
 
 
 def test_google_maps_multistop_nearest_neighbor():
@@ -51,24 +59,41 @@ def test_google_maps_multistop_nearest_neighbor():
     ]
     orden = orden_vecino_mas_cercano(paradas)
     assert len(orden) == 3
-    url = url_google_maps_ruta(orden)
+    # URL solo con texto verificado (nunca lat/lon crudos)
+    con_maps = [
+        {
+            "parada_id": "cugat", "nombre": "Cugat", "en_ruta": True,
+            "maps_query": "Supermercado Cugat, Chillán, Chile", "items": [],
+        },
+        {
+            "parada_id": "tottus", "nombre": "Tottus", "en_ruta": True,
+            "maps_query": "Supermercado Tottus, Chillán, Chile", "items": [],
+        },
+        {
+            "parada_id": "arabe", "nombre": "Proveedor Especialidad Árabe",
+            "en_ruta": False, "maps_query": None, "lat": None, "lon": None, "items": [],
+        },
+    ]
+    url = url_google_maps_ruta(con_maps)
     assert url.startswith("https://www.google.com/maps/dir/?")
-    assert "origin=-36.612842" in url and "-72.097311" in url
+    assert "Arturo+Prat+430" in url or "Arturo%20Prat%20430" in url
+    assert "-36.612842" not in url
     assert "waypoints=" in url
     assert "travelmode=driving" in url
+    assert "Proveedor" not in urllib.parse.unquote(url)
+    assert "Especialidad" not in urllib.parse.unquote(url)
     # Máximo 8 waypoints
     muchas = [
-        {"parada_id": f"p{i}", "nombre": f"P{i}", "lat": -36.61 + i * 0.001, "lon": -72.09 + i * 0.001, "items": []}
+        {
+            "parada_id": f"p{i}", "nombre": f"P{i}", "en_ruta": True,
+            "maps_query": f"Tienda {i}, Chillán, Chile", "items": [],
+        }
         for i in range(12)
     ]
-    url2 = url_google_maps_ruta(orden_vecino_mas_cercano(muchas))
-    wps = [p for p in url2.split("&") if p.startswith("waypoints=") or "waypoints=" in p]
-    assert wps
-    wp_val = wps[0].split("waypoints=", 1)[1]
-    n_pts = wp_val.count(",") // 1  # lat,lon pairs joined by |
-    # 8 waypoints máx → a lo más 7 separadores | (%7C si encodeado)
-    assert wp_val.count("|") + wp_val.count("%7C") <= 7
-    assert n_pts >= 8  # al menos lat/lon de varios puntos
+    url2 = url_google_maps_ruta(muchas)
+    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(url2).query)
+    wps = parsed.get("waypoints", [""])[0]
+    assert wps.count("|") <= 7
 
 
 def test_construir_ruta_agrupa_por_parada_arabe():
@@ -91,12 +116,89 @@ def test_construir_ruta_agrupa_por_parada_arabe():
     ]
     ruta = construir_ruta_compra(items)
     assert ruta["total_paradas"] == 2
+    assert ruta["paradas_en_ruta"] == 1
+    assert ruta["paradas_fuera_ruta"] == 1
     assert ruta["google_maps_url"]
+    assert "Arturo+Prat+430" in ruta["google_maps_url"] or "Arturo%20Prat%20430" in ruta["google_maps_url"]
+    assert "-36." not in ruta["google_maps_url"]
     nombres = [p["nombre"] for p in ruta["paradas"]]
     assert any("Árabe" in n or "Arabe" in n for n in nombres)
     assert any(n in {"Cugat", "Tottus", "Lider", "Jumbo", "Santa Isabel", "Acuenta"} for n in nombres)
     arabe = next(p for p in ruta["paradas"] if "Árabe" in p["nombre"] or "Arabe" in p["nombre"])
     assert len(arabe["items"]) == 2
+    assert arabe["en_ruta"] is False
+    assert arabe["lat"] is None and arabe["lon"] is None
+    assert arabe["distancia_m"] is None
+    assert arabe["motivo_sin_ruta"] == MOTIVO_SIN_DIRECCION
+    decoded = urllib.parse.unquote(ruta["google_maps_url"])
+    assert "Especialidad Árabe" not in decoded and "Especialidad Arabe" not in decoded
+    assert "Supermercado" in decoded or "Cugat" in decoded or "Tottus" in decoded
+
+
+def test_ruta_maps_origen_fadwa_y_sin_coords_fabricadas(c, sucursal):  # noqa: F811
+    """T-85: origin/dest = Arturo Prat 430; placeholder árabe fuera de waypoints;
+    proveedor con dirección real sí entra en waypoints."""
+    ger = actor(c, "u-ger")
+    adm = actor(c, "u-admin")
+    a = Abastecimiento(c)
+    _insumo(c, "tahini-t85", "Tahini", "u")
+    _insumo(c, "leche-t85", "Leche entera", "u")
+    _producto_con_receta(c, sucursal, "Hummus T85", [("tahini-t85", 1)])
+    _producto_con_receta(c, sucursal, "Latte T85", [("leche-t85", 1)])
+
+    # Proveedor registrado CON dirección real → entra en ruta
+    pid = a.registrar_proveedor(adm, EMP, rut_nuevo(), "Lácteos Sur Chillán")["proveedor_id"]
+    c.execute(
+        "UPDATE proveedores SET direccion = %s WHERE empresa_id = %s AND id = %s",
+        ("Isabel Riquelme 520", EMP, pid),
+    )
+    _precio_compra(c, "leche-t85", pid, 1200)
+
+    ia = InteligenciaAbastecimiento(c)
+    lista = ia.lista_compra_consolidada(ger, EMP, sucursal, dias_cobertura=7)
+    ruta = lista["ruta_compra"]
+    url_maps = lista.get("google_maps_url") or ruta.get("google_maps_url")
+    assert url_maps
+    assert "Arturo+Prat+430" in url_maps or "Arturo%20Prat%20430" in url_maps
+    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(url_maps).query)
+    assert DIRECCION_FADWA_MAPS in parsed.get("origin", [])
+    assert DIRECCION_FADWA_MAPS in parsed.get("destination", [])
+    assert "-36.612842" not in url_maps
+    assert "-72.097311" not in url_maps
+
+    arabe = next(
+        (p for p in ruta["paradas"] if "Árabe" in p["nombre"] or "Arabe" in p["nombre"]),
+        None,
+    )
+    assert arabe is not None
+    assert arabe["en_ruta"] is False
+    assert arabe["lat"] is None
+    assert arabe["lon"] is None
+    assert arabe["distancia_m"] is None
+    assert arabe["motivo_sin_ruta"] == MOTIVO_SIN_DIRECCION
+    wps = urllib.parse.unquote(parsed.get("waypoints", [""])[0])
+    assert "Especialidad Árabe" not in wps
+    assert "Especialidad Arabe" not in wps
+    assert "Isabel Riquelme 520" in wps
+    assert "Chillán" in wps
+
+    # Parada del proveedor registrado con dirección
+    prov = next(p for p in ruta["paradas"] if p.get("es_proveedor_registrado"))
+    assert prov["en_ruta"] is True
+    assert "Isabel Riquelme 520" in (prov.get("maps_query") or "")
+    assert prov["lat"] is None and prov["lon"] is None
+
+
+def test_asignar_parada_proveedor_sin_direccion_fuera_de_ruta():
+    parada = asignar_parada_item({
+        "nombre": "Leche",
+        "rubro_compra": "supermercado",
+        "mejor_proveedor": {"proveedor_id": "PRV-1", "proveedor": "Sin Dir", "direccion": None},
+    })
+    assert parada["en_ruta"] is False
+    assert parada["lat"] is None and parada["lon"] is None
+    assert parada["maps_query"] is None
+    assert parada["motivo_sin_ruta"] == MOTIVO_SIN_DIRECCION
 
 
 def test_dedupe_carta_interludio_no_infla_cantidad(c, sucursal):  # noqa: F811
@@ -153,10 +255,16 @@ def test_lista_compra_incluye_ruta_y_maps(c, sucursal):  # noqa: F811
     lista = ia.lista_compra_consolidada(ger, EMP, sucursal, dias_cobertura=7)
     assert lista.get("ruta_compra")
     assert lista["ruta_compra"]["paradas"]
-    assert lista.get("google_maps_url")
+    assert lista.get("google_maps_url")  # menta → Mercado Municipal en ruta
     tahini = next(x for x in lista["items"] if x["insumo_id"] == "tahini-x")
     assert tahini["rubro_compra"] == "especialidad_arabe"
     assert "verduler" not in (tahini.get("parada") or {}).get("nombre", "").casefold()
+    assert (tahini.get("parada") or {}).get("en_ruta") is False
+    menta = next(x for x in lista["items"] if x["insumo_id"] == "menta-x")
+    assert (menta.get("parada") or {}).get("en_ruta") is True
+    url_maps = lista["google_maps_url"]
+    assert "Arturo+Prat+430" in url_maps or "Arturo%20Prat%20430" in url_maps
+    assert "Mercado" in urllib.parse.unquote(url_maps)
 
 
 def test_scheduler_advisory_lock_y_persistencia(c, sucursal):  # noqa: F811
