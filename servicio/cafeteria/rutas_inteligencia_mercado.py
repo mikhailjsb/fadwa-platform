@@ -17,6 +17,7 @@ from .ciclo_comercial import CicloComercial
 from .geo_competencia import GeoCompetencia
 from .inteligencia_abastecimiento import InteligenciaAbastecimiento
 from .inteligencia_mercado import InteligenciaMercado
+from .alerta_margen import AlertaMargen
 from .radar_comercial import RadarComercial
 from .valoracion_competencia import ValoracionCompetencia
 from .rutas import _nucleo
@@ -551,6 +552,14 @@ def radar_resumen(sucursal_id: str = Query(min_length=1, max_length=80),
                   sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
     with _nucleo(sesion, conexion, RadarComercial) as (r, actor, empresa):
         return r.resumen(actor, empresa, sucursal_id)
+
+
+@router.get("/radar/alertas-costo")
+def radar_alertas_costo(sucursal_id: str = Query(min_length=1, max_length=80), dias: int = Query(default=30, ge=1, le=365),
+                        umbral_pp: float = Query(default=2.0, ge=0.5, le=50),
+                        sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    with _nucleo(sesion, conexion, AlertaMargen) as (r, actor, empresa):
+        return r.alertas_de_costo(actor, empresa, sucursal_id, dias=dias, umbral_pp=umbral_pp)
 
 
 @router.get("/radar/paridad")

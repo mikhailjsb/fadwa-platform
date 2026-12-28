@@ -8,6 +8,7 @@ import { puedeVerCostos } from '../../lib/roles.js'
 import { useAmbito } from '../../lib/ambito.js'
 import { paginar } from '../../lib/paginar.js'
 import { Paginacion } from './paginacion.js'
+import { AlertasMargen } from './alertas_margen.js'
 import { metricasClub, nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
 
 const BASE = '/cafeteria/inteligencia'
@@ -76,6 +77,8 @@ export function PanelInteligencia({ sucursal }) {
             <a className="boton" href={pdfHref} download>PDF</a>
           </div>
         </div>
+
+        {veCostos && <AlertasMargen sucursal={sucursal} />}
 
         {comercial && metricasClub(comercial) && <MetricasClubCompactas datos={comercial} />}
 

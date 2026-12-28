@@ -352,3 +352,31 @@ def test_parsear_csv_exige_producto_y_precio():
         _parsear_csv_carta("foo,bar\n1,2")
     items = _parsear_csv_carta("producto;precio\nAmericano;2500")
     assert items[0]["producto_canonico"] == "Americano" and items[0]["precio_clp"] == 2500
+
+
+def test_alerta_de_margen_cuando_sube_el_costo_de_un_insumo(c, sucursal):  # noqa: F811
+    from datetime import datetime, timezone
+    from servicio.cafeteria.alerta_margen import AlertaMargen
+    ins = f"ins-{uuid.uuid4().hex[:6]}"
+    c.execute("INSERT INTO insumos VALUES (%s, %s, 'Café grano prueba', 'g', NULL)", (EMP, ins))
+    pid = f"P-{uuid.uuid4().hex[:8]}"
+    c.execute("INSERT INTO productos_venta (empresa_id, id, nombre) VALUES (%s, %s, 'Espresso alerta')", (EMP, pid))
+    c.execute("INSERT INTO producto_versiones (empresa_id, producto_id, version, precio_clp, estacion, creado_por) VALUES (%s, %s, 1, 2380, 'barra', 'u-admin')", (EMP, pid))
+    c.execute("INSERT INTO receta_lineas (empresa_id, producto_id, version, insumo_id, cantidad) VALUES (%s, %s, 1, %s, 100)", (EMP, pid, ins))
+    c.execute("INSERT INTO carta_sucursal (empresa_id, sucursal_id, producto_id, version, disponible) VALUES (%s, %s, %s, 1, true)", (EMP, sucursal, pid))
+    hace_60 = datetime.now(timezone.utc) - timedelta(days=60)
+    c.execute("INSERT INTO precios_compra (empresa_id, insumo_id, costo_unitario_clp, origen, referencia, vigente_desde) VALUES (%s, %s, 5, 'factura', 'f1', %s)", (EMP, ins, hace_60))
+    ger, am = actor(c, "u-ger"), AlertaMargen(c)
+    assert not [a for a in am.alertas_de_costo(ger, EMP, sucursal)["alertas"] if a["producto_id"] == pid]       # sin cambio de costo: nada
+    c.execute("INSERT INTO precios_compra (empresa_id, insumo_id, costo_unitario_clp, origen, referencia) VALUES (%s, %s, 8, 'factura', 'f2')", (EMP, ins))
+    r = am.alertas_de_costo(ger, EMP, sucursal)
+    (a,) = [x for x in r["alertas"] if x["producto_id"] == pid]
+    assert (a["costo_antes_clp"], a["costo_ahora_clp"]) == (500, 800) and a["caida_pp"] > 10
+    assert a["insumos"][0]["variacion_pct"] == 60.0
+    assert a["precio_sugerido_clp"] > 2380 and a["margen_antes_pct"] > a["margen_ahora_pct"]
+    assert r["modifica_precios"] is False
+    # insumo sin precio anterior a la ventana: no se inventa una base
+    nuevo = f"ins-{uuid.uuid4().hex[:6]}"
+    c.execute("INSERT INTO insumos VALUES (%s, %s, 'Nuevo', 'g', NULL)", (EMP, nuevo))
+    c.execute("INSERT INTO precios_compra (empresa_id, insumo_id, costo_unitario_clp, origen, referencia) VALUES (%s, %s, 9, 'factura', 'f3')", (EMP, nuevo))
+    assert nuevo not in str(am.alertas_de_costo(ger, EMP, sucursal))
