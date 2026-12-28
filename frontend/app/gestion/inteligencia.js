@@ -6,6 +6,8 @@ import { pesos } from '../../lib/formato.js'
 import { etiquetaDisponibilidad } from '../../lib/gestion.js'
 import { puedeVerCostos } from '../../lib/roles.js'
 import { useAmbito } from '../../lib/ambito.js'
+import { paginar } from '../../lib/paginar.js'
+import { Paginacion } from './paginacion.js'
 import { metricasClub, nombreCanal, nombreNivelClub } from '../../lib/clientes.js'
 
 const BASE = '/cafeteria/inteligencia'
@@ -22,6 +24,7 @@ export function PanelInteligencia({ sucursal }) {
   const [comercial, setComercial] = useState(null)
   const [d14, setD14] = useState(null)
   const [resumen, setResumen] = useState(null)
+  const [paginaRanking, setPaginaRanking] = useState(1)
 
   const cargar = useCallback(async () => {
     if (!sucursal) return
@@ -32,7 +35,7 @@ export function PanelInteligencia({ sucursal }) {
       api(`${BASE}/sucursales/${sucursal}/estadisticas?${q2}`).catch(() => null),
       api(`${BASE}/sucursales/${sucursal}/resumen-diario`).catch(() => null),
     ])
-    if (r1 && r1.estado === 200) setComercial(r1.datos)
+    if (r1 && r1.estado === 200) { setComercial(r1.datos); setPaginaRanking(1) }
     if (r2 && r2.estado === 200) setD14(r2.datos)
     if (r3 && r3.estado === 200) setResumen(r3.datos)
   }, [sucursal, desde, hasta, canal, agrupar])
@@ -54,7 +57,7 @@ export function PanelInteligencia({ sucursal }) {
           Precios{veCostos ? ' y costos' : ''} históricos congelados al momento de cada venta. La cobranza diferida de crédito se muestra aparte y
           nunca se suma como venta nueva.
         </p>
-        <div className="campos">
+        <div className="campos campos-en-fila">
           <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
           <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
           <label>Canal
@@ -102,7 +105,7 @@ export function PanelInteligencia({ sucursal }) {
                 </tr>
               </thead>
               <tbody>
-                {comercial.ranking.map((r) => (
+                {paginar(comercial.ranking, paginaRanking, 8).items.map((r) => (
                   <tr key={r.producto_id}>
                     <td>{r.posicion}</td>
                     <td><strong>{r.nombre}</strong><div className="chico">{r.estacion} · brutas {r.unidades_brutas} / dev. {r.unidades_devueltas}</div></td>
@@ -121,6 +124,7 @@ export function PanelInteligencia({ sucursal }) {
                 ))}
               </tbody>
             </table></div>
+            <Paginacion info={paginar(comercial.ranking, paginaRanking, 8)} onCambiar={setPaginaRanking} testId="paginacion-ranking" />
           </>
         )}
       </section>

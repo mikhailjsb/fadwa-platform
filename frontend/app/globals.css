@@ -2746,3 +2746,5 @@ body.lateral-colapsado .lateral-modo + .lateral-modo { border-top: 1px solid var
   .barra-v2-menu { display: inline-flex; }
 }
 @media print { body.shell-v2, body.shell-v2.lateral-colapsado { padding-left: 0 !important; } }
+.campos.campos-en-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; }
+.campos.campos-en-fila > label { min-width: 0; }
