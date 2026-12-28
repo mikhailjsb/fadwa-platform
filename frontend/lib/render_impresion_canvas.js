@@ -232,33 +232,33 @@ function drawFlor(ctx, cx, cy, size, color) {
   ctx.restore()
 }
 
-function drawTaza(ctx, cx, cy, color) {
+function drawTaza(ctx, cx, cy, color, size = 32) {
+  const s = size / 32
   ctx.save()
+  ctx.translate(cx, cy)
+  ctx.scale(s, s)
   ctx.strokeStyle = color
   ctx.fillStyle = color
-  ctx.lineWidth = 2
+  ctx.lineWidth = Math.max(1.5, 2 / s)
   ctx.lineCap = 'round'
-  // Vapores
   for (const [dx, dy] of [[-10, -18], [-2, -22], [8, -18]]) {
     ctx.beginPath()
-    ctx.moveTo(cx + dx, cy + dy)
-    ctx.quadraticCurveTo(cx + dx + 4, cy + dy - 8, cx + dx + 2, cy + dy - 14)
+    ctx.moveTo(dx, dy)
+    ctx.quadraticCurveTo(dx + 4, dy - 8, dx + 2, dy - 14)
     ctx.stroke()
   }
-  // Cuerpo
   ctx.beginPath()
-  ctx.moveTo(cx - 16, cy - 4)
-  ctx.lineTo(cx + 16, cy - 4)
-  ctx.quadraticCurveTo(cx + 18, cy + 22, cx, cy + 26)
-  ctx.quadraticCurveTo(cx - 18, cy + 22, cx - 16, cy - 4)
+  ctx.moveTo(-16, -4)
+  ctx.lineTo(16, -4)
+  ctx.quadraticCurveTo(18, 22, 0, 26)
+  ctx.quadraticCurveTo(-18, 22, -16, -4)
   ctx.closePath()
   ctx.globalAlpha = 0.12
   ctx.fill()
   ctx.globalAlpha = 1
   ctx.stroke()
-  // Asa
   ctx.beginPath()
-  ctx.arc(cx + 20, cy + 8, 10, -0.6, 1.2)
+  ctx.arc(20, 8, 10, -0.6, 1.2)
   ctx.stroke()
   ctx.restore()
 }
@@ -290,45 +290,112 @@ function drawStar(ctx, cx, cy, r) {
   ctx.fill()
 }
 
-function drawQrBox(ctx, img, cx, cy, size, { dark = false, gold = '#c5a255' } = {}) {
-  const pad = size * 0.08
-  const box = size + pad * 2
-  const x = cx - box / 2
-  const y = cy - box / 2
+function drawLCorners(ctx, x, y, w, h, gold, arm = 18) {
   ctx.save()
-  if (dark) {
-    ctx.fillStyle = '#ffffff'
-    ctx.strokeStyle = gold
-    ctx.lineWidth = 2
-    roundRect(ctx, x, y, box, box, 12)
-    ctx.fill()
+  ctx.strokeStyle = gold
+  ctx.lineWidth = Math.max(3.5, arm * 0.18)
+  ctx.lineCap = 'square'
+  const corners = [
+    [x, y, 1, 1],
+    [x + w, y, -1, 1],
+    [x, y + h, 1, -1],
+    [x + w, y + h, -1, -1],
+  ]
+  for (const [cx, cy, sx, sy] of corners) {
+    ctx.beginPath()
+    ctx.moveTo(cx + sx * arm, cy)
+    ctx.lineTo(cx, cy)
+    ctx.lineTo(cx, cy + sy * arm)
     ctx.stroke()
-  } else {
-    ctx.fillStyle = '#ffffff'
-    ctx.shadowColor = 'rgba(44,42,38,0.12)'
-    ctx.shadowBlur = 6
-    ctx.shadowOffsetY = 2
-    roundRect(ctx, x, y, box, box, 12)
-    ctx.fill()
-    ctx.shadowColor = 'transparent'
-    ctx.strokeStyle = 'rgba(44,42,38,0.1)'
-    ctx.lineWidth = 1
-    ctx.stroke()
-  }
-  if (img) {
-    ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size)
-  } else {
-    ctx.fillStyle = '#8a3a2a'
-    ctx.font = '14px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('QR', cx, cy)
   }
   ctx.restore()
-  return box
 }
 
-function drawPasoCirculos(ctx, pasos, x, y, w, tema, { invert = false } = {}) {
+function drawMapsPin(ctx, cx, cy, size = 22) {
+  const s = size / 22
+  ctx.save()
+  ctx.translate(cx - 9 * s, cy - 11 * s)
+  ctx.scale(s, s)
+  ctx.beginPath()
+  ctx.moveTo(9, 0)
+  ctx.bezierCurveTo(4.6, 0, 1, 3.5, 1, 7.8)
+  ctx.bezierCurveTo(1, 13, 8, 21.2, 8.3, 21.5)
+  ctx.bezierCurveTo(8.5, 21.8, 9.5, 21.8, 9.7, 21.5)
+  ctx.bezierCurveTo(10, 21.2, 17, 13, 17, 7.8)
+  ctx.bezierCurveTo(17, 3.5, 13.4, 0, 9, 0)
+  ctx.closePath()
+  ctx.fillStyle = '#EA4335'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(9, 7.8, 3.4, 0, Math.PI * 2)
+  ctx.fillStyle = '#fff'
+  ctx.fill()
+  ctx.restore()
+}
+
+/**
+ * Caja QR. `cy` = centro vertical del QR (no de la tarjeta completa).
+ * Con `brackets` dibuja esquinas L doradas. Con `label` reserva espacio arriba.
+ */
+function drawQrBox(ctx, img, cx, cy, size, {
+  dark = false, gold = '#c5a255', brackets = false, label = null, labelColor = '#3c4043',
+} = {}) {
+  const pad = size * 0.07
+  const labelH = label ? Math.max(28, size * 0.1) : 0
+  const boxW = size + pad * 2
+  const boxH = size + pad * 2 + labelH
+  const boxX = cx - boxW / 2
+  const boxY = cy - size / 2 - pad - labelH
+  ctx.save()
+  ctx.fillStyle = '#ffffff'
+  if (!dark) {
+    ctx.shadowColor = 'rgba(44,42,38,0.14)'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 3
+  }
+  roundRect(ctx, boxX, boxY, boxW, boxH, Math.max(12, size * 0.06))
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.strokeStyle = dark ? gold : 'rgba(44,42,38,0.1)'
+  ctx.lineWidth = dark ? 2.5 : 1.2
+  ctx.stroke()
+
+  if (label) {
+    const fs = Math.max(18, size * 0.07)
+    ctx.font = `600 ${fs}px sans-serif`
+    const tw = ctx.measureText(label).width
+    const pinSize = fs * 1.2
+    const groupW = pinSize + 8 + tw
+    const gx = cx - groupW / 2
+    drawMapsPin(ctx, gx + pinSize / 2, boxY + labelH * 0.55, pinSize)
+    ctx.fillStyle = labelColor
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, gx + pinSize + 8, boxY + labelH * 0.55)
+  }
+
+  const qrY = boxY + labelH + pad
+  if (img) {
+    ctx.drawImage(img, cx - size / 2, qrY, size, size)
+  } else {
+    ctx.fillStyle = '#8a3a2a'
+    ctx.font = `${Math.max(14, size * 0.08)}px sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('QR', cx, qrY + size / 2)
+  }
+  ctx.restore()
+
+  if (brackets) {
+    const inset = Math.max(6, pad * 0.25)
+    drawLCorners(ctx, boxX - inset, boxY - inset, boxW + inset * 2, boxH + inset * 2, gold, Math.max(28, size * 0.10))
+  }
+  return { boxW, boxH, boxX, boxY }
+}
+
+function drawPasoCirculos(ctx, pasos, x, y, w, tema, {
+  invert = false, circleR = 26, captionSize = 24, captionGap = 14,
+} = {}) {
   const n = Math.min(3, (pasos || []).length || 3)
   const colW = w / n
   const defaults = [
@@ -336,83 +403,94 @@ function drawPasoCirculos(ctx, pasos, x, y, w, tema, { invert = false } = {}) {
     'Revisa nuestra carta',
     'Ingresa el PIN y pide desde tu mesa',
   ]
+  const numSize = Math.max(14, circleR * 0.85)
   for (let i = 0; i < n; i += 1) {
     const cx = x + colW * i + colW / 2
-    const r = 11
     ctx.beginPath()
     ctx.fillStyle = invert ? tema.star : tema.teal
-    ctx.arc(cx, y, r, 0, Math.PI * 2)
+    ctx.arc(cx, y, circleR, 0, Math.PI * 2)
     ctx.fill()
     ctx.beginPath()
     ctx.strokeStyle = tema.gold
-    ctx.lineWidth = 2
-    ctx.arc(cx, y, r + 2, 0, Math.PI * 2)
+    ctx.lineWidth = Math.max(2, circleR * 0.1)
+    ctx.arc(cx, y, circleR + 3, 0, Math.PI * 2)
     ctx.stroke()
     ctx.fillStyle = invert ? '#2c2a26' : '#fff'
-    ctx.font = '700 12px sans-serif'
+    ctx.font = `700 ${numSize}px sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(String(i + 1), cx, y + 0.5)
+    ctx.fillText(String(i + 1), cx, y + 1)
 
     ctx.fillStyle = invert ? '#f3efe4' : tema.charcoal
-    ctx.font = '400 11px Georgia, serif'
+    ctx.font = `400 ${captionSize}px Georgia, serif`
     const texto = String(pasos[i] || defaults[i] || '')
-    const lines = wrapText(ctx, texto, colW - 12, 3)
+    const lines = wrapText(ctx, texto, colW - 10, 2)
     lines.forEach((ln, li) => {
-      ctx.fillText(ln, cx, y + 22 + li * 13)
+      ctx.fillText(ln, cx, y + circleR + captionGap + li * (captionSize * 1.25))
     })
   }
-  return 22 + 13 * 3 + 4
+  return circleR + captionGap + captionSize * 1.25 * 2
 }
 
-/** Cara A6 del atril (frente). */
+/** Ancla Y proporcional al alto de la cara. */
+function ay(y0, h, pct) {
+  return y0 + h * pct
+}
+
+/** Cara A6 del atril (frente) — layout proporcional a H completa. */
 function renderAtrilFrente(ctx, box, {
   plantilla, tema, mesa, pin, qrImg, pieMarca,
 }) {
   const { x, y, w, h } = box
-  const pad = w * 0.055
-  const innerX = x + pad
-  const innerW = w - pad * 2
+  const padX = w * 0.06
+  const innerX = x + padX
+  const innerW = w - padX * 2
   const cx = x + w / 2
+  const serif = 'Georgia, "Times New Roman", serif'
+  const arabH = Math.max(22, h * 0.038)
 
   ctx.fillStyle = tema.frenteBg
   ctx.fillRect(x, y, w, h)
 
-  let cy = y + pad * 0.6
-  const arabH = Math.max(18, h * 0.045)
-  drawArabesco(ctx, innerX, cy, innerW, arabH, tema.arabescoFrente, tema.gold)
-  cy += arabH + h * 0.018
+  // y≈6%: borde superior
+  drawArabesco(ctx, innerX, ay(y, h, 0.045), innerW, arabH, tema.arabescoFrente, tema.gold)
 
-  // Ornamento oro + flor
+  // y≈11%: hairline + flor
+  const ornY = ay(y, h, 0.11)
   ctx.strokeStyle = tema.gold
-  ctx.lineWidth = 1
+  ctx.lineWidth = Math.max(1.2, w * 0.002)
   ctx.beginPath()
-  ctx.moveTo(cx - innerW * 0.28, cy + 6)
-  ctx.lineTo(cx - 18, cy + 6)
-  ctx.moveTo(cx + 18, cy + 6)
-  ctx.lineTo(cx + innerW * 0.28, cy + 6)
+  ctx.moveTo(cx - innerW * 0.32, ornY)
+  ctx.lineTo(cx - 22, ornY)
+  ctx.moveTo(cx + 22, ornY)
+  ctx.lineTo(cx + innerW * 0.32, ornY)
   ctx.stroke()
-  drawFlor(ctx, cx, cy + 6, 9, tema.gold)
-  cy += 22
+  drawFlor(ctx, cx, ornY, Math.max(10, w * 0.018), tema.gold)
 
+  // y≈17%: título grande
   const titulo = plantilla.frente_titulo || '¿Qué pido?'
-  const th = drawCenteredText(ctx, titulo, cx, cy + 18, {
-    maxW: innerW * 0.95, maxSize: Math.min(52, w * 0.12), minSize: 22,
-    color: tema.teal,
+  const titleSize = Math.min(86, w * 0.07)
+  drawCenteredText(ctx, titulo, cx, ay(y, h, 0.17), {
+    maxW: innerW * 0.96, maxSize: titleSize, minSize: titleSize * 0.7, color: tema.teal, fontFamily: serif,
   })
-  cy += th + 10
 
-  const subH = drawWrappedCentered(ctx, plantilla.frente_subtitulo || '', cx, cy, {
-    maxW: innerW * 0.92, fontSize: Math.max(12, w * 0.032), color: tema.charcoal, maxLines: 2,
+  // y≈24%: subtítulo
+  const subSize = Math.min(32, w * 0.026)
+  drawWrappedCentered(ctx, plantilla.frente_subtitulo || '', cx, ay(y, h, 0.225), {
+    maxW: innerW * 0.92, fontSize: subSize, color: tema.charcoal, maxLines: 2, fontFamily: serif, lineHeight: 1.3,
   })
-  cy += subH + 12
+
+  // y≈29%: taza
+  const tazaSize = Math.min(44, w * 0.036)
+  drawFlor(ctx, cx - 48, ay(y, h, 0.295), 10, tema.gold)
+  drawTaza(ctx, cx, ay(y, h, 0.295), tema.gold, tazaSize)
+  drawFlor(ctx, cx + 48, ay(y, h, 0.295), 10, tema.gold)
 
   if (plantilla.frente_mensaje_especial) {
-    const pw = Math.min(innerW * 0.9, ctx.measureText(plantilla.frente_mensaje_especial).width + 40)
-    // measure with proper font
-    ctx.font = '600 12px sans-serif'
-    const tw = Math.min(innerW * 0.92, ctx.measureText(plantilla.frente_mensaje_especial).width + 36)
-    roundRect(ctx, cx - tw / 2, cy, tw, 22, 11)
+    ctx.font = `600 ${Math.max(16, w * 0.02)}px sans-serif`
+    const tw = Math.min(innerW * 0.9, ctx.measureText(plantilla.frente_mensaje_especial).width + 40)
+    const py = ay(y, h, 0.325)
+    roundRect(ctx, cx - tw / 2, py, tw, 32, 16)
     ctx.strokeStyle = tema.gold
     ctx.fillStyle = 'rgba(197,162,85,0.12)'
     ctx.fill()
@@ -420,114 +498,158 @@ function renderAtrilFrente(ctx, box, {
     ctx.fillStyle = tema.tealDeep
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(plantilla.frente_mensaje_especial, cx, cy + 11)
-    cy += 30
+    ctx.fillText(plantilla.frente_mensaje_especial, cx, py + 16)
   }
 
-  // Mesa / PIN pill
-  const mesaTxt = `${mesa || 'Mesa'}  ·  PIN ${pin || '····'}`
-  ctx.font = '600 14px ui-monospace, monospace'
-  const mw = Math.min(innerW * 0.85, ctx.measureText(mesaTxt).width + 36)
-  roundRect(ctx, cx - mw / 2, cy, mw, 28, 14)
+  // y≈35%: pill Mesa | PIN
+  const mesaTxt = `${mesa || 'Mesa'}  |  PIN ${pin || '····'}`
+  const pillFs = Math.min(30, w * 0.024)
+  const pillH = Math.min(64, h * 0.042)
+  ctx.font = `700 ${pillFs}px ui-monospace, "Cascadia Mono", monospace`
+  const mw = Math.min(innerW * 0.88, ctx.measureText(mesaTxt).width + 48)
+  const pillY = ay(y, h, 0.345)
+  roundRect(ctx, cx - mw / 2, pillY, mw, pillH, pillH / 2)
   ctx.fillStyle = '#fffdf6'
   ctx.strokeStyle = tema.gold
-  ctx.lineWidth = 1.5
+  ctx.lineWidth = 2.5
   ctx.fill()
   ctx.stroke()
   ctx.fillStyle = tema.charcoal
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(mesaTxt, cx, cy + 14)
-  cy += 40
+  ctx.fillText(mesaTxt, cx, pillY + pillH / 2)
 
-  // QR
-  const qrSize = Math.min(w * 0.42, h * 0.28, 220)
-  drawQrBox(ctx, qrImg, cx, cy + qrSize / 2 + 8, qrSize, { gold: tema.goldBracket })
-  cy += qrSize + 28
+  // y≈40–71%: QR grande (~500px) con brackets L dorados
+  const qrSize = Math.min(500, w * 0.42, h * 0.32)
+  const qrCy = ay(y, h, 0.555)
+  drawQrBox(ctx, qrImg, cx, qrCy, qrSize, {
+    gold: tema.goldBracket || tema.gold, brackets: true,
+  })
 
-  // Pasos
-  const pasosH = drawPasoCirculos(ctx, plantilla.frente_pasos, innerX, cy + 12, innerW, tema)
-  cy += pasosH + 8
+  // y≈77%: pasos 1-2-3 con círculos ~52px + captions ~24px
+  const circleR = Math.min(26, w * 0.042) // radio 26 → diámetro ~52
+  const captionSize = Math.min(24, w * 0.02)
+  drawPasoCirculos(ctx, plantilla.frente_pasos, innerX, ay(y, h, 0.775), innerW, tema, {
+    circleR, captionSize, captionGap: Math.max(14, h * 0.01),
+  })
 
-  // Footer: árabe + bienvenida (con espacio garantizado)
-  const footerTop = Math.max(cy, y + h - pad - arabH - 90)
-  cy = footerTop
+  // y≈87%: árabe
   if (plantilla.frente_mostrar_arabe !== false) {
     const arabe = plantilla.frente_arabe || 'أهلاً وسهلاً'
-    drawFlor(ctx, cx - 70, cy + 10, 7, tema.gold)
-    drawFlor(ctx, cx + 70, cy + 10, 7, tema.gold)
-    drawCenteredText(ctx, arabe, cx, cy + 10, {
-      maxW: innerW * 0.7, maxSize: 26, minSize: 16, color: tema.teal,
+    const arSize = Math.min(38, w * 0.031)
+    drawFlor(ctx, cx - innerW * 0.30, ay(y, h, 0.875), 10, tema.gold)
+    drawFlor(ctx, cx + innerW * 0.30, ay(y, h, 0.875), 10, tema.gold)
+    drawCenteredText(ctx, `✦  ${arabe}  ✦`, cx, ay(y, h, 0.875), {
+      maxW: innerW * 0.78, maxSize: arSize, minSize: arSize * 0.65, color: tema.teal,
       fontFamily: '"Noto Naskh Arabic", "Amiri", "Traditional Arabic", serif',
     })
-    cy += 28
   }
-  drawCenteredText(ctx, plantilla.frente_bienvenida || 'Bienvenido a Fadwa', cx, cy + 10, {
-    maxW: innerW * 0.9, maxSize: 22, minSize: 14, color: tema.charcoal,
+
+  // y≈91%: bienvenida + url
+  drawCenteredText(ctx, plantilla.frente_bienvenida || 'Bienvenido a Fadwa', cx, ay(y, h, 0.915), {
+    maxW: innerW * 0.92, maxSize: Math.min(34, w * 0.028), minSize: 20, color: tema.charcoal, fontFamily: serif,
   })
-  cy += 26
   if (plantilla.frente_pie_url) {
     ctx.fillStyle = '#6a6458'
-    ctx.font = '400 11px sans-serif'
+    ctx.font = `400 ${Math.min(20, w * 0.016)}px sans-serif`
     ctx.textAlign = 'center'
-    ctx.fillText(plantilla.frente_pie_url, cx, cy)
-    cy += 16
+    ctx.textBaseline = 'middle'
+    ctx.fillText(plantilla.frente_pie_url, cx, ay(y, h, 0.945))
   }
   if (pieMarca) {
     ctx.fillStyle = '#7a7468'
-    ctx.font = '400 10px sans-serif'
-    ctx.fillText(pieMarca, cx, cy)
+    ctx.font = `400 ${Math.min(16, w * 0.013)}px sans-serif`
+    ctx.fillText(pieMarca, cx, ay(y, h, 0.965))
   }
 
-  drawArabesco(ctx, innerX, y + h - pad * 0.6 - arabH, innerW, arabH, tema.arabescoFrente, tema.gold)
+  // y≈96%: borde inferior
+  drawArabesco(ctx, innerX, ay(y, h, 0.975) - arabH / 2, innerW, arabH, tema.arabescoFrente, tema.gold)
 }
 
-/** Cara A6 del atril (reverso). */
+/** Cara A6 del atril (reverso) — layout proporcional a H completa. */
 function renderAtrilReverso(ctx, box, { plantilla, tema, qrImg }) {
   const { x, y, w, h } = box
-  const pad = w * 0.055
-  const innerX = x + pad
-  const innerW = w - pad * 2
+  const padX = w * 0.06
+  const innerX = x + padX
+  const innerW = w - padX * 2
   const cx = x + w / 2
+  const serif = 'Georgia, "Times New Roman", serif'
+  const arabH = Math.max(22, h * 0.038)
 
   ctx.fillStyle = tema.reversoBg
   ctx.fillRect(x, y, w, h)
 
-  let cy = y + pad * 0.6
-  const arabH = Math.max(18, h * 0.045)
-  drawArabesco(ctx, innerX, cy, innerW, arabH, tema.arabescoReverso, tema.gold)
-  cy += arabH + h * 0.03
+  drawArabesco(ctx, innerX, ay(y, h, 0.045), innerW, arabH, tema.arabescoReverso, tema.gold)
 
   const titulo = plantilla.reverso_titulo || '¿Te gustó?'
-  const th = drawCenteredText(ctx, titulo, cx, cy + 20, {
-    maxW: innerW * 0.95, maxSize: Math.min(52, w * 0.12), minSize: 22, color: tema.cream,
+  drawCenteredText(ctx, titulo, cx, ay(y, h, 0.155), {
+    maxW: innerW * 0.96, maxSize: Math.min(86, w * 0.07), minSize: 36, color: tema.cream, fontFamily: serif,
   })
-  cy += th + 14
 
-  drawStars(ctx, cx, cy + 8, tema.star, 5, 16, 8)
-  cy += 28
+  const starSize = Math.min(42, w * 0.034)
+  drawStars(ctx, cx, ay(y, h, 0.22), tema.star, 5, starSize, Math.max(10, w * 0.012))
 
-  const subH = drawWrappedCentered(ctx, plantilla.reverso_subtitulo || '', cx, cy, {
-    maxW: innerW * 0.9, fontSize: Math.max(12, w * 0.032), color: '#f3efe4', maxLines: 3,
-  })
-  cy += subH + 16
-
-  // Label Maps
-  ctx.fillStyle = '#3c4043'
-  ctx.font = '600 13px sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText(plantilla.reverso_etiqueta || 'Google Maps', cx, cy)
-  cy += 10
-
-  const qrSize = Math.min(w * 0.42, h * 0.28, 220)
-  drawQrBox(ctx, qrImg, cx, cy + qrSize / 2 + 14, qrSize, { dark: true, gold: tema.gold })
-  cy += qrSize + 36
-
-  if ((plantilla.reverso_pasos || []).length) {
-    drawPasoCirculos(ctx, plantilla.reverso_pasos, innerX, cy + 12, innerW, tema, { invert: true })
+  const subSize = Math.min(30, w * 0.024)
+  // Resaltar "Google Maps" en dorado: dibujar en 2 pasadas si aparece
+  const sub = String(plantilla.reverso_subtitulo || '')
+  const gm = 'Google Maps'
+  const gi = sub.indexOf(gm)
+  if (gi >= 0) {
+    ctx.font = `400 ${subSize}px ${serif}`
+    const lines = wrapText(ctx, sub, innerW * 0.9, 2)
+    let ly = ay(y, h, 0.265)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    lines.forEach((ln) => {
+      const idx = ln.indexOf(gm)
+      if (idx < 0) {
+        ctx.fillStyle = '#f3efe4'
+        ctx.fillText(ln, cx, ly)
+      } else {
+        const before = ln.slice(0, idx)
+        const after = ln.slice(idx + gm.length)
+        const bw = ctx.measureText(before).width
+        const gw = ctx.measureText(gm).width
+        const aw = ctx.measureText(after).width
+        const total = bw + gw + aw
+        let tx = cx - total / 2
+        ctx.fillStyle = '#f3efe4'
+        ctx.textAlign = 'left'
+        ctx.fillText(before, tx, ly)
+        tx += bw
+        ctx.fillStyle = tema.star
+        ctx.font = `700 ${subSize}px ${serif}`
+        ctx.fillText(gm, tx, ly)
+        tx += gw
+        ctx.fillStyle = '#f3efe4'
+        ctx.font = `400 ${subSize}px ${serif}`
+        ctx.fillText(after, tx, ly)
+        ctx.textAlign = 'center'
+      }
+      ly += subSize * 1.35
+    })
+  } else {
+    drawWrappedCentered(ctx, sub, cx, ay(y, h, 0.265), {
+      maxW: innerW * 0.9, fontSize: subSize, color: '#f3efe4', maxLines: 2, fontFamily: serif,
+    })
   }
 
-  drawArabesco(ctx, innerX, y + h - pad * 0.6 - arabH, innerW, arabH, tema.arabescoReverso, tema.gold)
+  // Tarjeta blanca grande (~540×620) con pin Maps ARRIBA del QR (~460)
+  const qrSize = Math.min(460, w * 0.38, h * 0.28)
+  const qrCy = ay(y, h, 0.545)
+  drawQrBox(ctx, qrImg, cx, qrCy, qrSize, {
+    dark: true, gold: tema.gold, brackets: false,
+    label: plantilla.reverso_etiqueta || 'Google Maps',
+    labelColor: '#3c4043',
+  })
+
+  const circleR = Math.min(26, w * 0.042) // diámetro ~52
+  const captionSize = Math.min(24, w * 0.02)
+  drawPasoCirculos(ctx, plantilla.reverso_pasos, innerX, ay(y, h, 0.81), innerW, tema, {
+    invert: true, circleR, captionSize, captionGap: Math.max(14, h * 0.01),
+  })
+
+  drawArabesco(ctx, innerX, ay(y, h, 0.975) - arabH / 2, innerW, arabH, tema.arabescoReverso, tema.gold)
 }
 
 function panelBox(sheetW, sheetH, index /* 0..2 */) {
@@ -563,203 +685,302 @@ function renderPanelTriptico(ctx, box, panelN, {
   plantilla, tema, t, qrCartaImg, qrResenasImg,
 }) {
   const { x, y, w, h } = box
-  const pad = w * 0.08
+  const pad = w * 0.085
   const innerX = x + pad
   const innerW = w - pad * 2
   const cx = x + w / 2
-  const arabH = Math.max(16, h * 0.035)
+  const arabH = Math.max(26, h * 0.03)
+  const serif = 'Georgia, "Times New Roman", serif'
+  // Tipografía ~2.5× más grande para paneles 850×1970
+  const titleSize = Math.min(46, w * 0.055)
+  const bodySize = Math.min(32, w * 0.038)
+  const heroSize = Math.min(68, w * 0.08)
 
   ctx.fillStyle = tema.frenteBg
   ctx.fillRect(x, y, w, h)
 
-  let cy = y + pad * 0.7
-  drawArabesco(ctx, innerX, cy, innerW, arabH, tema.arabescoFrente, tema.gold)
-  cy += arabH + h * 0.02
-
-  const serif = 'Georgia, "Times New Roman", serif'
+  drawArabesco(ctx, innerX, ay(y, h, 0.03), innerW, arabH, tema.arabescoFrente, tema.gold)
 
   if (panelN === 1) {
-    // Portada
-    drawFlor(ctx, cx - 28, cy + 10, 8, tema.gold)
-    drawTaza(ctx, cx, cy + 14, tema.gold)
-    drawFlor(ctx, cx + 28, cy + 10, 8, tema.gold)
-    cy += 40
-    cy += drawCenteredText(ctx, t.portada_titulo || 'Evento Fadwa', cx, cy + 16, {
-      maxW: innerW * 0.95, maxSize: 28, minSize: 14, color: tema.teal, fontFamily: serif,
-    }) + 8
-    cy += drawWrappedCentered(ctx, t.portada_subtitulo || '', cx, cy, {
-      maxW: innerW * 0.92, fontSize: 14, color: tema.charcoal, maxLines: 2, fontFamily: serif,
-    }) + 10
+    // Portada: teacup → eyebrow → hero → fecha → ornamento → pill árabe
+    const tazaSize = Math.min(64, w * 0.075)
+    drawFlor(ctx, cx - 56, ay(y, h, 0.14), 14, tema.gold)
+    drawTaza(ctx, cx, ay(y, h, 0.145), tema.gold, tazaSize)
+    drawFlor(ctx, cx + 56, ay(y, h, 0.14), 14, tema.gold)
+
+    // Eyebrow evento
+    drawCenteredText(ctx, t.portada_titulo || 'Especial Día de la Madre', cx, ay(y, h, 0.28), {
+      maxW: innerW * 0.94, maxSize: Math.min(34, w * 0.04), minSize: 20, color: tema.gold, fontFamily: serif, weight: '600',
+    })
+    // Hero: Cafetería Fadwa · Eventos
+    drawCenteredText(ctx, t.portada_subtitulo || 'Cafetería Fadwa · Eventos', cx, ay(y, h, 0.40), {
+      maxW: innerW * 0.94, maxSize: heroSize, minSize: 28, color: tema.teal, fontFamily: serif,
+    })
+
     if (t.portada_fecha) {
-      ctx.font = '600 13px sans-serif'
-      const tw = Math.min(innerW * 0.9, ctx.measureText(t.portada_fecha).width + 28)
-      roundRect(ctx, cx - tw / 2, cy, tw, 24, 12)
+      const fechaFs = Math.min(28, w * 0.034)
+      ctx.font = `600 ${fechaFs}px sans-serif`
+      const tw = Math.min(innerW * 0.9, ctx.measureText(t.portada_fecha).width + 48)
+      const fy = ay(y, h, 0.52)
+      const fh = 48
+      roundRect(ctx, cx - tw / 2, fy, tw, fh, fh / 2)
       ctx.strokeStyle = tema.gold
+      ctx.lineWidth = 2.2
       ctx.stroke()
       ctx.fillStyle = tema.tealDeep
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(t.portada_fecha, cx, cy + 12)
-      cy += 36
+      ctx.fillText(t.portada_fecha, cx, fy + fh / 2)
     }
+
+    // Divisor ornamental
+    const divY = ay(y, h, 0.66)
+    ctx.strokeStyle = tema.gold
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.moveTo(cx - innerW * 0.28, divY)
+    ctx.lineTo(cx - 22, divY)
+    ctx.moveTo(cx + 22, divY)
+    ctx.lineTo(cx + innerW * 0.28, divY)
+    ctx.stroke()
+    drawFlor(ctx, cx, divY, 12, tema.gold)
+
     const arabe = t.portada_arabe || 'أهلاً وسهلاً'
-    drawCenteredText(ctx, arabe, cx, cy + 12, {
-      maxW: innerW * 0.8, maxSize: 22, minSize: 14, color: tema.teal,
+    const pillFs = Math.min(34, w * 0.04)
+    ctx.font = `600 ${pillFs}px "Noto Naskh Arabic", Amiri, serif`
+    const apw = Math.min(innerW * 0.88, ctx.measureText(`✦  ${arabe}  ✦`).width + 44)
+    const apy = ay(y, h, 0.78)
+    const aph = 56
+    roundRect(ctx, cx - apw / 2, apy, apw, aph, aph / 2)
+    ctx.fillStyle = 'rgba(197,162,85,0.14)'
+    ctx.strokeStyle = tema.gold
+    ctx.lineWidth = 2
+    ctx.fill()
+    ctx.stroke()
+    drawCenteredText(ctx, `✦  ${arabe}  ✦`, cx, apy + aph / 2, {
+      maxW: apw - 20, maxSize: pillFs, minSize: 18, color: tema.teal,
       fontFamily: '"Noto Naskh Arabic", Amiri, serif',
     })
+    // Ornamento inferior para cerrar la portada
+    const div2 = ay(y, h, 0.90)
+    ctx.strokeStyle = 'rgba(197,162,85,0.65)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(cx - innerW * 0.22, div2)
+    ctx.lineTo(cx - 16, div2)
+    ctx.moveTo(cx + 16, div2)
+    ctx.lineTo(cx + innerW * 0.22, div2)
+    ctx.stroke()
+    drawFlor(ctx, cx, div2, 9, tema.gold)
   } else if (panelN === 5) {
-    // Solapa historia
-    cy += drawCenteredText(ctx, t.solapa_titulo || 'Historia & Cultura Fadwa', cx, cy + 14, {
-      maxW: innerW * 0.95, maxSize: 22, minSize: 13, color: tema.teal, fontFamily: serif,
-    }) + 14
-    cy += drawWrappedCentered(ctx, t.solapa_texto || '', cx, cy, {
-      maxW: innerW * 0.92, fontSize: 13, color: tema.charcoal, maxLines: 6, fontFamily: serif, lineHeight: 1.35,
-    }) + 14
+    // Historia: título + bloque editorial generoso + promo + Wi-Fi gold + nota (8%→92%)
+    drawCenteredText(ctx, t.solapa_titulo || 'Historia & Cultura Fadwa', cx, ay(y, h, 0.10), {
+      maxW: innerW * 0.94, maxSize: titleSize, minSize: 24, color: tema.teal, fontFamily: serif,
+    })
+
+    // Bloque editorial con marco — rellena el tercio superior aunque el texto sea corto
+    const editTop = ay(y, h, 0.17)
+    const editH = h * 0.26
+    roundRect(ctx, innerX + 2, editTop, innerW - 4, editH, 14)
+    ctx.strokeStyle = 'rgba(197,162,85,0.55)'
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+    ctx.font = `400 ${bodySize}px ${serif}`
+    const editLines = wrapText(ctx, t.solapa_texto || '', innerW * 0.86, 8)
+    const editBlockH = editLines.length * bodySize * 1.5
+    ctx.fillStyle = tema.charcoal
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    editLines.forEach((ln, i) => {
+      ctx.fillText(ln, cx, editTop + editH / 2 - editBlockH / 2 + bodySize * 0.75 + i * bodySize * 1.5)
+    })
+
     if (t.solapa_promo) {
-      ctx.font = '600 12px sans-serif'
-      const lines = wrapText(ctx, t.solapa_promo, innerW * 0.85, 3)
-      const boxH = lines.length * 16 + 16
-      roundRect(ctx, innerX + 4, cy, innerW - 8, boxH, 10)
+      const promoFs = Math.min(28, w * 0.034)
+      ctx.font = `600 ${promoFs}px sans-serif`
+      const lines = wrapText(ctx, t.solapa_promo, innerW * 0.82, 4)
+      const boxH = Math.max(130, lines.length * (promoFs * 1.45) + 56)
+      const by = ay(y, h, 0.48)
+      roundRect(ctx, innerX + 4, by, innerW - 8, boxH, 16)
       ctx.strokeStyle = tema.gold
-      ctx.fillStyle = 'rgba(197,162,85,0.1)'
+      ctx.fillStyle = 'rgba(197,162,85,0.14)'
+      ctx.lineWidth = 2.4
       ctx.fill()
       ctx.stroke()
       ctx.fillStyle = tema.tealDeep
       ctx.textAlign = 'center'
-      ctx.textBaseline = 'top'
-      lines.forEach((ln, i) => ctx.fillText(ln, cx, cy + 8 + i * 16))
-      cy += boxH + 12
+      ctx.textBaseline = 'middle'
+      const textBlockH = lines.length * promoFs * 1.45
+      lines.forEach((ln, i) => {
+        ctx.fillText(ln, cx, by + boxH / 2 - textBlockH / 2 + promoFs * 0.7 + i * promoFs * 1.45)
+      })
     }
+
     if (t.solapa_wifi) {
+      const wifiFs = Math.min(28, w * 0.034)
+      ctx.font = `700 ${wifiFs}px sans-serif`
+      const ww = Math.min(innerW * 0.92, ctx.measureText(t.solapa_wifi).width + 56)
+      const wy = ay(y, h, 0.64)
+      const wh = 64
+      roundRect(ctx, cx - ww / 2, wy, ww, wh, 14)
+      ctx.fillStyle = 'rgba(197,162,85,0.20)'
+      ctx.strokeStyle = tema.gold
+      ctx.lineWidth = 2.4
+      ctx.fill()
+      ctx.stroke()
       ctx.fillStyle = tema.charcoal
-      ctx.font = '400 12px sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText(t.solapa_wifi, cx, cy)
-      cy += 18
+      ctx.textBaseline = 'middle'
+      ctx.fillText(t.solapa_wifi, cx, wy + wh / 2)
     }
     if (t.solapa_nota) {
       ctx.fillStyle = '#6a6458'
-      ctx.font = 'italic 11px Georgia, serif'
-      ctx.fillText(t.solapa_nota, cx, cy)
-    }
-  } else if (panelN === 6) {
-    // Contraportada reseñas
-    cy += drawCenteredText(ctx, t.contraportada_titulo || '¿Te gustó?', cx, cy + 14, {
-      maxW: innerW * 0.95, maxSize: 26, minSize: 14, color: tema.teal, fontFamily: serif,
-    }) + 12
-    drawStars(ctx, cx, cy + 6, tema.star, 5, 14, 7)
-    cy += 28
-    const qrSize = Math.min(innerW * 0.55, 160)
-    drawQrBox(ctx, qrResenasImg, cx, cy + qrSize / 2 + 4, qrSize, { gold: tema.gold })
-    cy += qrSize + 20
-    for (const txt of [t.contraportada_direccion, t.contraportada_horario, t.contraportada_instagram]) {
-      if (!txt) continue
-      ctx.fillStyle = tema.charcoal
-      ctx.font = '400 12px sans-serif'
+      ctx.font = `italic ${Math.min(26, w * 0.032)}px ${serif}`
       ctx.textAlign = 'center'
-      const lines = wrapText(ctx, txt, innerW * 0.9, 2)
-      lines.forEach((ln) => { ctx.fillText(ln, cx, cy); cy += 15 })
-      cy += 4
+      ctx.textBaseline = 'middle'
+      const notaLines = wrapText(ctx, t.solapa_nota, innerW * 0.9, 3)
+      notaLines.forEach((ln, i) => ctx.fillText(ln, cx, ay(y, h, 0.78) + i * 34))
     }
+    // Divisor ornamental inferior
+    const divH = ay(y, h, 0.88)
+    ctx.strokeStyle = 'rgba(197,162,85,0.55)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(cx - innerW * 0.2, divH)
+    ctx.lineTo(cx - 14, divH)
+    ctx.moveTo(cx + 14, divH)
+    ctx.lineTo(cx + innerW * 0.2, divH)
+    ctx.stroke()
+    drawFlor(ctx, cx, divH, 9, tema.gold)
+  } else if (panelN === 6) {
+    drawCenteredText(ctx, t.contraportada_titulo || '¿Te gustó?', cx, ay(y, h, 0.09), {
+      maxW: innerW * 0.94, maxSize: Math.min(52, w * 0.062), minSize: 26, color: tema.teal, fontFamily: serif,
+    })
+    drawStars(ctx, cx, ay(y, h, 0.16), tema.star, 5, Math.min(42, w * 0.05), 14)
+    const qrSize = Math.min(400, innerW * 0.78, h * 0.32)
+    drawQrBox(ctx, qrResenasImg, cx, ay(y, h, 0.40), qrSize, { gold: tema.gold, brackets: true })
+
+    const metas = [t.contraportada_direccion, t.contraportada_horario, t.contraportada_instagram].filter(Boolean)
+    const metaStart = ay(y, h, 0.64)
+    const metaEnd = ay(y, h, 0.88)
+    const metaSlot = (metaEnd - metaStart) / Math.max(metas.length, 1)
+    metas.forEach((txt, mi) => {
+      const my = metaStart + mi * metaSlot + metaSlot * 0.4
+      ctx.fillStyle = tema.charcoal
+      ctx.font = `500 ${bodySize}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      const lines = wrapText(ctx, txt, innerW * 0.9, 2)
+      lines.forEach((ln, li) => ctx.fillText(ln, cx, my + (li - (lines.length - 1) / 2) * bodySize * 1.25))
+    })
     if (t.contraportada_pie) {
       ctx.fillStyle = '#7a7468'
-      ctx.font = '400 10px sans-serif'
-      ctx.fillText(t.contraportada_pie, cx, Math.min(cy + 8, y + h - pad - arabH - 16))
+      ctx.font = `400 ${Math.min(22, w * 0.026)}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(t.contraportada_pie, cx, ay(y, h, 0.92))
     }
   } else if (panelN === 2) {
-    // Menú destacados
-    cy += drawCenteredText(ctx, t.menu_titulo || 'Destacados del día', cx, cy + 12, {
-      maxW: innerW * 0.95, maxSize: 22, minSize: 13, color: tema.teal, fontFamily: serif,
-    }) + 16
+    drawCenteredText(ctx, t.menu_titulo || 'Destacados del día', cx, ay(y, h, 0.10), {
+      maxW: innerW * 0.94, maxSize: titleSize, minSize: 24, color: tema.teal, fontFamily: serif,
+    })
     const items = t.menu_items || []
-    const rowH = Math.min(36, (h - (cy - y) - arabH - pad) / Math.max(items.length, 1) - 4)
-    items.forEach((it) => {
-      ctx.fillStyle = tema.charcoal
-      ctx.font = '600 13px Georgia, serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
+    const startY = ay(y, h, 0.20)
+    const endY = ay(y, h, 0.90)
+    const rowH = Math.max(95, (endY - startY) / Math.max(items.length, 1))
+    const itemFs = Math.min(32, w * 0.038)
+    const priceFs = Math.min(30, w * 0.036)
+    items.forEach((it, idx) => {
+      const ry = startY + idx * rowH + rowH / 2
       const nombre = String(it.nombre || '')
       const precio = String(it.precio || '')
-      ctx.font = '600 12px sans-serif'
+      ctx.font = `700 ${priceFs}px sans-serif`
       const precioW = ctx.measureText(precio).width
-      ctx.font = '600 13px Georgia, serif'
-      const maxNombre = innerW - precioW - 24
+      ctx.fillStyle = tema.charcoal
+      ctx.font = `600 ${itemFs}px ${serif}`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
       let nom = nombre
-      while (nom.length > 3 && ctx.measureText(nom).width > maxNombre) {
-        nom = `${nom.slice(0, -2)}…`
-      }
-      ctx.fillText(nom, innerX, cy + rowH / 2)
-      // dots
-      ctx.strokeStyle = 'rgba(44,42,38,0.25)'
-      ctx.setLineDash([2, 3])
+      const maxNombre = innerW - precioW - 36
+      while (nom.length > 3 && ctx.measureText(nom).width > maxNombre) nom = `${nom.slice(0, -2)}…`
+      ctx.fillText(nom, innerX, ry)
+      ctx.strokeStyle = 'rgba(44,42,38,0.30)'
+      ctx.setLineDash([3, 5])
+      ctx.lineWidth = 1.6
       ctx.beginPath()
-      const nx = innerX + ctx.measureText(nom).width + 6
-      ctx.moveTo(nx, cy + rowH / 2)
-      ctx.lineTo(innerX + innerW - precioW - 8, cy + rowH / 2)
+      ctx.moveTo(innerX + ctx.measureText(nom).width + 10, ry)
+      ctx.lineTo(innerX + innerW - precioW - 12, ry)
       ctx.stroke()
       ctx.setLineDash([])
-      ctx.font = '600 12px sans-serif'
+      ctx.font = `700 ${priceFs}px sans-serif`
       ctx.textAlign = 'right'
-      ctx.fillText(precio, innerX + innerW, cy + rowH / 2)
-      cy += rowH + 4
+      ctx.fillText(precio, innerX + innerW, ry)
     })
   } else if (panelN === 3) {
-    // Combos
-    cy += drawCenteredText(ctx, t.combos_titulo || 'Combos para compartir', cx, cy + 12, {
-      maxW: innerW * 0.95, maxSize: 20, minSize: 12, color: tema.teal, fontFamily: serif,
-    }) + 14
+    drawCenteredText(ctx, t.combos_titulo || 'Combos para compartir', cx, ay(y, h, 0.09), {
+      maxW: innerW * 0.94, maxSize: titleSize, minSize: 22, color: tema.teal, fontFamily: serif,
+    })
     const combos = t.combos || []
-    const avail = y + h - pad - arabH - cy - 40
-    const cardH = Math.min(78, avail / Math.max(combos.length, 1) - 8)
-    combos.forEach((c) => {
-      roundRect(ctx, innerX, cy, innerW, cardH, 10)
+    const startY = ay(y, h, 0.16)
+    const endY = ay(y, h, 0.84)
+    const n = Math.max(combos.length, 1)
+    const gap = 22
+    // Rellenar todo el bloque disponible (~240px+ cada tarjeta)
+    const cardH = Math.max(240, (endY - startY - gap * (n - 1)) / n)
+    combos.forEach((c, idx) => {
+      const cyCard = startY + idx * (cardH + gap)
+      roundRect(ctx, innerX, cyCard, innerW, cardH, 16)
       ctx.strokeStyle = tema.gold
-      ctx.lineWidth = 1.4
+      ctx.lineWidth = 2.4
       ctx.stroke()
+      const titleFs = Math.min(30, w * 0.036)
+      const priceFs = Math.min(28, w * 0.034)
       ctx.fillStyle = tema.teal
-      ctx.font = '700 14px Georgia, serif'
+      ctx.font = `700 ${titleFs}px ${serif}`
       ctx.textAlign = 'left'
       ctx.textBaseline = 'top'
-      ctx.fillText(String(c.titulo || ''), innerX + 10, cy + 10)
+      ctx.fillText(String(c.titulo || ''), innerX + 20, cyCard + cardH * 0.18)
       ctx.fillStyle = tema.charcoal
-      ctx.font = '600 13px sans-serif'
+      ctx.font = `700 ${priceFs}px sans-serif`
       ctx.textAlign = 'right'
-      ctx.fillText(String(c.precio || ''), innerX + innerW - 10, cy + 10)
+      ctx.fillText(String(c.precio || ''), innerX + innerW - 20, cyCard + cardH * 0.18)
       ctx.fillStyle = '#5a5246'
-      ctx.font = '400 12px Georgia, serif'
+      ctx.font = `400 ${bodySize}px ${serif}`
       ctx.textAlign = 'left'
-      const descLines = wrapText(ctx, c.descripcion || '', innerW - 20, 2)
-      descLines.forEach((ln, i) => ctx.fillText(ln, innerX + 10, cy + 32 + i * 15))
-      cy += cardH + 8
+      const descLines = wrapText(ctx, c.descripcion || '', innerW - 40, 4)
+      descLines.forEach((ln, i) => {
+        ctx.fillText(ln, innerX + 20, cyCard + cardH * 0.48 + i * bodySize * 1.35)
+      })
     })
     if (t.combos_nota) {
-      cy += 4
       ctx.fillStyle = tema.tealDeep
-      ctx.font = 'italic 11px Georgia, serif'
+      ctx.font = `italic ${Math.min(26, w * 0.032)}px ${serif}`
       ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
       const lines = wrapText(ctx, t.combos_nota, innerW * 0.9, 2)
-      lines.forEach((ln, i) => ctx.fillText(ln, cx, cy + i * 14))
+      lines.forEach((ln, i) => ctx.fillText(ln, cx, ay(y, h, 0.90) + i * 32))
     }
   } else if (panelN === 4) {
-    // Pedido QR
-    drawFlor(ctx, cx - 28, cy + 8, 7, tema.gold)
-    drawTaza(ctx, cx, cy + 12, tema.gold)
-    drawFlor(ctx, cx + 28, cy + 8, 7, tema.gold)
-    cy += 36
-    cy += drawCenteredText(ctx, t.pedido_titulo || '¿Qué pido?', cx, cy + 12, {
-      maxW: innerW * 0.95, maxSize: 26, minSize: 14, color: tema.teal, fontFamily: serif,
-    }) + 10
-    const qrSize = Math.min(innerW * 0.55, 160)
-    drawQrBox(ctx, qrCartaImg, cx, cy + qrSize / 2 + 4, qrSize, { gold: tema.gold })
-    cy += qrSize + 22
-    drawPasoCirculos(ctx, t.pedido_pasos, innerX, cy + 10, innerW, tema)
-    cy += 70
-    drawCenteredText(ctx, t.pedido_bienvenida || 'Bienvenido a Fadwa', cx, Math.min(cy + 8, y + h - pad - arabH - 24), {
-      maxW: innerW * 0.9, maxSize: 18, minSize: 12, color: tema.charcoal, fontFamily: serif,
+    const tazaSize = Math.min(56, w * 0.066)
+    drawFlor(ctx, cx - 50, ay(y, h, 0.10), 13, tema.gold)
+    drawTaza(ctx, cx, ay(y, h, 0.105), tema.gold, tazaSize)
+    drawFlor(ctx, cx + 50, ay(y, h, 0.10), 13, tema.gold)
+    drawCenteredText(ctx, t.pedido_titulo || '¿Qué pido?', cx, ay(y, h, 0.20), {
+      maxW: innerW * 0.94, maxSize: Math.min(52, w * 0.062), minSize: 26, color: tema.teal, fontFamily: serif,
+    })
+    const qrSize = Math.min(400, innerW * 0.78, h * 0.32)
+    drawQrBox(ctx, qrCartaImg, cx, ay(y, h, 0.42), qrSize, { gold: tema.gold, brackets: true })
+    drawPasoCirculos(ctx, t.pedido_pasos, innerX, ay(y, h, 0.72), innerW, tema, {
+      circleR: Math.min(26, w * 0.032),
+      captionSize: Math.min(24, w * 0.028),
+      captionGap: 14,
+    })
+    drawCenteredText(ctx, t.pedido_bienvenida || 'Bienvenido a Fadwa', cx, ay(y, h, 0.90), {
+      maxW: innerW * 0.9, maxSize: Math.min(34, w * 0.04), minSize: 20, color: tema.charcoal, fontFamily: serif,
     })
   }
 
-  drawArabesco(ctx, innerX, y + h - pad * 0.55 - arabH, innerW, arabH, tema.arabescoFrente, tema.gold)
+  drawArabesco(ctx, innerX, ay(y, h, 0.965) - arabH / 2, innerW, arabH, tema.arabescoFrente, tema.gold)
 }
 
 /**
