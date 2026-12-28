@@ -1,0 +1,3 @@
+# Los scripts de shell y los ganchos deben quedar con fin de línea LF aunque core.autocrlf=true (si no, «bash\r» y no se ejecutan).
+*.sh text eol=lf
+.githooks/* text eol=lf
