@@ -156,6 +156,15 @@ _SEGURIDAD_PUBLICA = {
 for _rol, _acciones in _SEGURIDAD_PUBLICA.items():
     PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
 
+# Plantilla del atril acrílico QR (frente/reverso): administración, gerencia y caja.
+_PLANTILLA_ATRIL = {
+    "administracion": {"configurar_plantilla_atril"},
+    "gerencia": {"configurar_plantilla_atril"},
+    "caja": {"configurar_plantilla_atril"},
+}
+for _rol, _acciones in _PLANTILLA_ATRIL.items():
+    PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
+
 
 # RF-060: cuentas privilegiadas con autenticación reforzada (segundo factor TOTP de Herencia).
 ROLES_CON_DOBLE_FACTOR = frozenset({"administracion", "finanzas", "gerencia", "compras", "supervisor"})

@@ -222,159 +222,208 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 }
 .membrete-fadwa-doc h2 { color: #362114; margin: .4rem 0; }
 .firma-responsable { margin-top: 1.5rem; color: #362114; }
-/* Tarjetón QR de mesa (A6 corporativo Fadwa). */
+/* Atril acrílico QR doble cara (A6 × 2 en A4 landscape). */
 .zona-impresion-qr { display: none; }
-.cartel-mesa-qr {
-  --cartel-esmeralda: #0D6E6E;
-  --cartel-crema: #FAF7F0;
-  --cartel-dorado: #B58A3A;
-  --cartel-tinta: #362114;
+.zona-impresion-qr-lote { display: none; }
+.atril-hoja {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  max-width: 277mm;
+  margin: 0 auto;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.atril-hoja-preview {
+  transform-origin: top center;
+  transform: scale(0.72);
+  max-width: none;
+  width: max-content;
+}
+.atril-hoja.atril-solo-frente,
+.atril-hoja.atril-solo-reverso { justify-content: center; }
+.atril-guia-corte {
+  width: 0;
+  margin: 0 2mm;
+  border-left: 1pt dashed rgba(184, 155, 77, 0.75);
+  align-self: stretch;
+}
+.atril-cara {
   box-sizing: border-box;
   width: 105mm;
   min-height: 148mm;
-  margin: 0 auto;
-  text-align: center;
-  color: var(--cartel-tinta);
-  background: var(--cartel-crema);
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
-}
-.cartel-mesa-qr .cartel-marco {
-  box-sizing: border-box;
-  min-height: 148mm;
-  padding: 8mm 7mm 6mm;
-  border: 2.5pt solid var(--cartel-esmeralda);
-  outline: 1pt solid var(--cartel-dorado);
-  outline-offset: -5mm;
-  background:
-    linear-gradient(180deg, rgba(13, 110, 110, 0.07), transparent 28%),
-    var(--cartel-crema);
+  height: 148mm;
+  padding: 3.5mm 4.5mm 3mm;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
+  text-align: center;
+  overflow: hidden;
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
-.cartel-mesa-qr .cartel-logo {
-  display: block;
-  margin: 0 auto .35rem;
-  width: 22mm;
-  height: auto;
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
+.atril-arabesco {
+  width: 100%;
+  height: 7mm;
+  flex: 0 0 auto;
+  background-repeat: repeat-x;
+  background-position: center;
+  background-size: 28px 14px;
+  border-top: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  box-shadow: inset 0 2px 0 0 transparent, 0 0 0 0;
+  position: relative;
+  opacity: .95;
 }
-.cartel-mesa-qr .cartel-marca {
+.atril-arabesco::before,
+.atril-arabesco::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  height: 1px;
+  background: var(--atril-arabesco-gold, #c5a255);
+  opacity: .55;
+}
+.atril-arabesco::before { top: 2px; }
+.atril-arabesco::after { bottom: 2px; }
+.atril-ornamento-oro {
+  display: flex; align-items: center; justify-content: center; gap: 3mm;
+  width: 70%; margin: 2mm 0 1mm;
+}
+.atril-linea-oro { flex: 1; height: 1px; opacity: .85; }
+.atril-titulo {
+  font-family: var(--serif), "Cormorant Garamond", Georgia, serif;
+  font-size: 1.85rem; font-weight: 700; margin: 1mm 0 1.5mm; line-height: 1.05;
+}
+.atril-titulo-claro { color: #f7f3e8 !important; }
+.atril-subtitulo {
   font-family: var(--serif), Georgia, serif;
-  font-size: 1.45rem;
-  font-weight: 600;
-  margin: .15rem 0 0;
-  color: var(--cartel-esmeralda);
+  font-size: .78rem; line-height: 1.3; margin: 0 0 1.5mm;
+  max-width: 90mm; color: #2c2a26;
 }
-.cartel-mesa-qr .cartel-submarca {
-  margin: .12rem 0 0;
-  font-size: .68rem;
-  letter-spacing: .16em;
-  color: var(--cartel-dorado);
-  font-weight: 700;
+.atril-subtitulo-claro { color: #f3efe4; }
+.atril-subtitulo strong { font-weight: 700; }
+.atril-cafe-fila { display: flex; align-items: center; gap: 2.5mm; margin: 1mm 0 2mm; }
+.atril-promo {
+  margin: 0 0 2mm; padding: 1.2mm 3mm;
+  border: 1px solid; border-radius: 999px;
+  font-size: .68rem; font-weight: 600; max-width: 92mm;
+  background: rgba(197, 162, 85, .12);
 }
-.cartel-mesa-qr .cartel-razon { margin: .45rem 0 0; font-size: .78rem; color: var(--cartel-tinta); }
-.cartel-mesa-qr .cartel-local { color: var(--cartel-esmeralda); margin: .15rem 0 0; font-size: .8rem; font-weight: 600; }
-.cartel-mesa-qr .cartel-mesa {
+.atril-promo-reverso { color: #f7f3e8; background: rgba(255,255,255,.08); }
+.atril-mesa-pin {
+  display: inline-flex; align-items: center; gap: 2.5mm;
+  margin: 0 0 2.5mm; padding: 1.4mm 4mm;
+  border: 1.2px solid; border-radius: 999px;
+  font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", monospace;
+  font-size: .78rem; letter-spacing: .04em;
+}
+.atril-mesa-pin strong { letter-spacing: .18em; font-size: .95rem; }
+.atril-sep { width: 1px; height: 3.2mm; opacity: .7; }
+.atril-qr-marco {
+  position: relative; padding: 3.5mm; margin: 0 0 2.5mm;
+  display: flex; flex-direction: column; align-items: center;
+}
+.atril-qr-marco-reverso {
+  background: #fff; border: 1.2px solid; border-radius: 14px; padding: 3mm 3.5mm 3.5mm;
+  color: #2c2a26;
+}
+.atril-qr-caja {
+  background: #fff; border-radius: 14px; padding: 2.5mm;
+  box-shadow: 0 1px 3px rgba(44, 42, 38, .12);
+  line-height: 0; border: 1px solid rgba(44, 42, 38, .08);
+  print-color-adjust: exact; -webkit-print-color-adjust: exact;
+}
+.atril-qr { display: block; width: 38mm; height: 38mm; background: #fff; }
+.atril-qr-faltante {
+  width: 38mm; min-height: 24mm; margin: 0; padding: 3mm;
+  font-size: .7rem; color: #8a3a2a; line-height: 1.3;
+}
+.atril-maps-label {
+  display: flex; align-items: center; gap: 2mm; margin-bottom: 2mm;
+  font-size: .72rem; font-weight: 600; color: #3c4043;
+}
+.atril-pasos {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2mm;
+  width: 100%; margin-top: auto; margin-bottom: 1.5mm;
+}
+.atril-paso { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
+.atril-paso-n {
+  width: 5.2mm; height: 5.2mm; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: .62rem; font-weight: 700;
+}
+.atril-paso-t { font-size: .58rem; line-height: 1.2; color: inherit; max-width: 30mm; }
+.atril-pasos-claro .atril-paso-t { color: #f3efe4; }
+.atril-pie { margin-top: 1mm; }
+.atril-arabe {
+  display: flex; align-items: center; justify-content: center; gap: 2mm;
+  font-family: var(--naskh), "Noto Naskh Arabic", "Amiri", "Scheherazade New", "Traditional Arabic", serif;
+  font-size: 1rem; margin: 0 0 1mm; font-weight: 600;
+}
+.atril-bienvenida {
   font-family: var(--serif), Georgia, serif;
-  font-size: 1.85rem;
-  margin: .7rem 0 .35rem;
-  color: var(--cartel-tinta);
+  font-size: .95rem; font-weight: 700; margin: 0 0 .5mm; color: #2c2a26;
 }
-.cartel-mesa-qr .cartel-qr-caja {
-  margin: .25rem auto;
-  padding: 3mm;
-  background: #fff;
-  border: 1pt solid #d9d0c0;
-  border-radius: 2mm;
-  line-height: 0;
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
+.atril-url-pie { font-size: .58rem; margin: 0; color: #6a6458; }
+.atril-micro { font-size: .52rem; margin: .8mm 0 0; color: #7a7468; }
+.atril-estrellas { display: flex; gap: 1.5mm; margin: 1mm 0 2mm; }
+.atril-ref-oculta { display: none; }
+.atril-esquina { position: absolute; pointer-events: none; z-index: 2; }
+.atril-esquina-tl { top: -1px; left: -1px; }
+.atril-esquina-tr { top: -1px; right: -1px; transform: scaleX(-1); }
+.atril-esquina-bl { bottom: -1px; left: -1px; transform: scaleY(-1); }
+.atril-esquina-br { bottom: -1px; right: -1px; transform: scale(-1); }
+
+/* Editor canvas 2 columnas (compacto 1440×900, sin scroll infinito). */
+.atril-editor { margin-top: .75rem; }
+.atril-editor-cab { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; margin-bottom: .4rem; }
+.atril-editor-toggle {
+  font-family: var(--serif), Georgia, serif; font-weight: 600; font-size: 1.05rem;
+  border: none; background: transparent; padding: .2rem 0; min-height: 0; color: var(--teal);
 }
-.cartel-mesa-qr .cartel-qr {
-  display: block;
-  width: 50mm;
-  height: 50mm;
-  margin: 0;
-  background: #fff;
-  image-rendering: pixelated;
+.atril-editor-grid {
+  display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: .75rem; align-items: start;
+  max-height: 620px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: .65rem;
 }
-.cartel-mesa-qr .cartel-qr-faltante {
-  width: 50mm;
-  min-height: 30mm;
-  margin: 0;
-  padding: 4mm;
-  font-size: .75rem;
-  color: #8a3a2a;
-  line-height: 1.35;
+.atril-editor-controles { min-width: 0; max-height: 600px; overflow: auto; }
+.atril-editor-tabs { display: flex; gap: .35rem; margin-bottom: .55rem; flex-wrap: wrap; }
+.atril-editor-tabs button { min-height: 36px; padding: .3rem .7rem; font-size: .85rem; }
+.atril-editor-campos { display: grid; gap: .4rem; }
+.atril-editor-campos label { display: grid; gap: .15rem; font-size: .78rem; color: var(--muted); }
+.atril-editor-campos input, .atril-editor-campos textarea {
+  font-size: .88rem; min-height: 36px; padding: .35rem .55rem;
 }
-.cartel-mesa-qr .cartel-pin-caja {
-  margin: .7rem 0 .35rem;
-  padding: .55rem 1.1rem .45rem;
-  min-width: 42mm;
-  border: 2pt solid var(--cartel-dorado);
-  background: #fff;
-  border-radius: 2mm;
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
+.atril-editor-campos textarea { min-height: 56px; resize: vertical; }
+.atril-check { display: flex !important; align-items: center; gap: .45rem; grid-template-columns: none !important; }
+.atril-check input { width: auto; min-height: 0; }
+.atril-temas { display: flex; flex-wrap: wrap; gap: .35rem; }
+.atril-temas button { min-height: 34px; font-size: .8rem; padding: .25rem .6rem; }
+.atril-editor-acciones { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
+.atril-editor-acciones button { min-height: 38px; font-size: .85rem; }
+.atril-editor-canvas-col { min-width: 0; display: flex; flex-direction: column; gap: .4rem; max-height: 600px; }
+.atril-vista-switch { display: flex; flex-wrap: wrap; gap: .35rem; }
+.atril-vista-switch button { min-height: 34px; font-size: .78rem; padding: .25rem .55rem; }
+.atril-canvas-scroll {
+  overflow: auto; max-height: 540px; padding: .4rem;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(48,127,128,.08), transparent 45%),
+    linear-gradient(180deg, #f3efe6, #ebe4d6);
+  border-radius: 10px; border: 1px solid var(--line);
 }
-.cartel-mesa-qr .cartel-pin-etiqueta {
-  display: block;
-  font-size: .65rem;
-  letter-spacing: .22em;
-  color: var(--cartel-esmeralda);
-  font-weight: 700;
+@media (max-width: 1100px) {
+  .atril-editor-grid { grid-template-columns: 1fr; max-height: none; }
+  .atril-hoja-preview { transform: scale(0.55); }
 }
-.cartel-mesa-qr .cartel-pin-valor {
-  display: block;
-  font-size: 1.85rem;
-  letter-spacing: .28em;
-  margin-left: .28em;
-  color: var(--cartel-tinta);
-  line-height: 1.15;
-}
-.cartel-mesa-qr .cartel-bienvenida {
-  color: #5a4a3a;
-  max-width: 78mm;
-  margin: .55rem auto 0;
-  font-size: .78rem;
-  line-height: 1.35;
-}
-.cartel-mesa-qr .cartel-ref {
-  margin: .35rem 0 0;
-  font-size: .62rem;
-  color: #8a7a6a;
-  letter-spacing: .04em;
-}
-.cartel-mesa-qr .cartel-emision {
-  color: #5a4a3a;
-  margin-top: .45rem;
-  font-size: .68rem;
-}
-.cartel-mesa-qr .cartel-corte {
-  display: none;
-}
-.zona-impresion-qr-lote {
-  display: none;
-}
-.zona-impresion-qr-lote .carteles-qr-grilla {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6mm;
-  align-items: start;
-}
-.cartel-mesa-qr-lote {
-  break-inside: avoid;
-  page-break-inside: avoid;
-}
+
 @page doc-a4 { size: A4; margin: 12mm; }
 @page ticket-80 { size: 80mm auto; margin: 0; }
-@page qr-mesa { size: A4 portrait; margin: 10mm; }
+@page qr-mesa { size: A4 landscape; margin: 10mm; }
 @media print {
   body { background: #fff; }
   .barra, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
@@ -389,8 +438,7 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   body.imprime-doc-a4 .imprimible {
     page: doc-a4;
   }
-  /* Una sola página: la zona va en portal a body; se ocultan hermanos.
-     visibility:hidden dejaba altura de tablas/mesas → ~21 páginas en blanco. */
+  /* Una sola página: portal a body; display:none en hermanos (no visibility:hidden). */
   body.imprime-qr-mesa > *:not(.zona-impresion-qr):not(.zona-impresion-qr-lote) {
     display: none !important;
   }
@@ -407,34 +455,19 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
     background: #fff;
     page: qr-mesa;
     overflow: visible;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
-  body.imprime-qr-mesa .zona-impresion-qr-lote {
-    align-items: flex-start;
-    justify-content: center;
-  }
-  body.imprime-qr-mesa .zona-impresion-qr-lote .carteles-qr-grilla {
-    display: grid !important;
-    width: 100%;
-  }
-  body.imprime-qr-mesa .cartel-mesa-qr {
+  body.imprime-qr-mesa .atril-hoja {
     break-inside: avoid;
     page-break-inside: avoid;
-    position: relative;
+    transform: none;
+    max-width: none;
   }
-  body.imprime-qr-mesa .cartel-corte {
-    display: block !important;
-    position: absolute;
-    inset: 2mm;
-    border: 1pt dashed rgba(181, 138, 58, 0.55);
-    pointer-events: none;
-  }
-  body.imprime-qr-mesa .cartel-marco {
-    position: relative;
-  }
-  body.imprime-qr-mesa .cartel-qr-caja,
-  body.imprime-qr-mesa .cartel-pin-caja,
-  body.imprime-qr-mesa .cartel-logo,
-  body.imprime-qr-mesa .cartel-marco {
+  body.imprime-qr-mesa .atril-cara,
+  body.imprime-qr-mesa .atril-qr-caja,
+  body.imprime-qr-mesa .atril-mesa-pin,
+  body.imprime-qr-mesa .atril-promo {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }

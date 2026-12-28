@@ -147,6 +147,7 @@ from .cafeteria import rutas_simulacion_precios  # noqa: E402
 from .cafeteria import rutas_precios  # noqa: E402
 from .cafeteria import rutas_encargos  # noqa: E402
 from .cafeteria import rutas_pagos_proveedores  # noqa: E402
+from .cafeteria import rutas_carta_atril  # noqa: E402
 from .rutas import perimetro as rutas_perimetro  # noqa: E402
 from .rutas import productos as rutas_productos  # noqa: E402
 from .public import rutas as rutas_public  # noqa: E402
@@ -365,6 +366,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_mesas.router)
     app.include_router(rutas_pedidos_web.router)
     app.include_router(rutas_cafeteria.router)
+    app.include_router(rutas_carta_atril.router)
     app.include_router(rutas_abastecimiento.router)
     app.include_router(rutas_caja.router)
     app.include_router(rutas_cierre.router)
