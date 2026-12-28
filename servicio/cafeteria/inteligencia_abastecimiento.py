@@ -554,7 +554,8 @@ class InteligenciaAbastecimiento(Nucleo):
         filas_pc = self.c.execute(
             "SELECT DISTINCT ON (pc.proveedor_id) "
             "pc.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
-            "pc.costo_unitario_clp, pc.vigente_desde, pc.origen, pc.referencia "
+            "pc.costo_unitario_clp, pc.vigente_desde, pc.origen, pc.referencia, "
+            "NULLIF(BTRIM(p.direccion), '') "
             "FROM precios_compra pc "
             "LEFT JOIN proveedores p ON p.empresa_id = pc.empresa_id AND p.id = pc.proveedor_id "
             "WHERE pc.empresa_id = %s AND pc.insumo_id = %s AND pc.proveedor_id IS NOT NULL "
@@ -562,10 +563,11 @@ class InteligenciaAbastecimiento(Nucleo):
             (empresa_id, insumo_id),
         ).fetchall()
         por_prov: dict[str, dict] = {}
-        for pid, nombre, costo, vigente, origen, ref in filas_pc:
+        for pid, nombre, costo, vigente, origen, ref, direccion in filas_pc:
             por_prov[pid] = {
                 "proveedor_id": pid,
                 "proveedor": nombre,
+                "direccion": direccion,
                 "precio_unitario_clp": float(costo),
                 "fecha_ultimo_precio": vigente.isoformat() if vigente else None,
                 "origen": origen or "precios_compra",
@@ -577,7 +579,8 @@ class InteligenciaAbastecimiento(Nucleo):
         filas_cot = self.c.execute(
             "SELECT DISTINCT ON (c.proveedor_id) "
             "c.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
-            "c.precio_clp, c.contenido, c.fecha, c.vigente_hasta "
+            "c.precio_clp, c.contenido, c.fecha, c.vigente_hasta, "
+            "NULLIF(BTRIM(p.direccion), '') "
             "FROM cotizaciones_proveedor c "
             "LEFT JOIN proveedores p ON p.empresa_id = c.empresa_id AND p.id = c.proveedor_id "
             "WHERE c.empresa_id = %s AND c.insumo_id = %s "
@@ -585,7 +588,7 @@ class InteligenciaAbastecimiento(Nucleo):
             "ORDER BY c.proveedor_id, c.fecha DESC, c.creado_en DESC",
             (empresa_id, insumo_id, hoy),
         ).fetchall()
-        for pid, nombre, precio, contenido, fecha, _vh in filas_cot:
+        for pid, nombre, precio, contenido, fecha, _vh, direccion in filas_cot:
             # Precio unitario = precio / contenido (contenido en unidad del insumo)
             cont = Decimal(str(contenido or 1))
             if cont <= 0:
@@ -596,6 +599,7 @@ class InteligenciaAbastecimiento(Nucleo):
                 por_prov[pid] = {
                     "proveedor_id": pid,
                     "proveedor": nombre,
+                    "direccion": direccion,
                     "precio_unitario_clp": unitario,
                     "fecha_ultimo_precio": fecha.isoformat() if fecha else None,
                     "origen": "cotizacion",
@@ -668,6 +672,7 @@ class InteligenciaAbastecimiento(Nucleo):
             "mejor_proveedor": {
                 "proveedor_id": mejor["proveedor_id"],
                 "proveedor": mejor["proveedor"],
+                "direccion": mejor.get("direccion"),
             },
             "mejor_precio_unitario_clp": float(mejor_precio),
             "fecha_ultimo_precio": mejor["fecha_ultimo_precio"],
@@ -1009,6 +1014,8 @@ class InteligenciaAbastecimiento(Nucleo):
             "por_reponer": n_reponer,
             "sin_conteo": n_sin_conteo,
             "paradas": ruta.get("total_paradas") or 0,
+            "paradas_en_ruta": ruta.get("paradas_en_ruta") or 0,
+            "paradas_fuera_ruta": ruta.get("paradas_fuera_ruta") or 0,
             "ruta_compra": ruta,
         }
         return items, alertas_producto, meta
@@ -1144,6 +1151,8 @@ class InteligenciaAbastecimiento(Nucleo):
                 "por_reponer": meta.get("por_reponer") or 0,
                 "sin_conteo": meta.get("sin_conteo") or 0,
                 "paradas": meta.get("paradas") or 0,
+                "paradas_en_ruta": meta.get("paradas_en_ruta") or 0,
+                "paradas_fuera_ruta": meta.get("paradas_fuera_ruta") or 0,
             },
             "ultima_sincronizacion_auto": sync_auto.get("ultima_sincronizacion_auto"),
             "senales_nuevas": sync_auto.get("senales_nuevas"),
@@ -1235,6 +1244,8 @@ class InteligenciaAbastecimiento(Nucleo):
                 "por_reponer": meta.get("por_reponer") or 0,
                 "sin_conteo": meta.get("sin_conteo") or 0,
                 "paradas": meta.get("paradas") or 0,
+                "paradas_en_ruta": meta.get("paradas_en_ruta") or 0,
+                "paradas_fuera_ruta": meta.get("paradas_fuera_ruta") or 0,
             },
             "ultima_sincronizacion_auto": sync_auto.get("ultima_sincronizacion_auto"),
             "senales_nuevas": sync_auto.get("senales_nuevas"),

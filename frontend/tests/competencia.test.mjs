@@ -528,6 +528,10 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /data-testid="filtros-lista-compra"/)
   assert.match(fuente, /data-testid="vista-checklist-parada"/)
   assert.match(fuente, /data-testid="abrir-ruta-google-maps"/)
+  assert.match(fuente, /data-testid="hint-ruta-sin-paradas"/)
+  assert.match(fuente, /data-testid="hint-paradas-excluidas"/)
+  assert.match(fuente, /Sin dirección registrada · fuera de ruta/)
+  assert.match(fuente, /Registra la dirección de al menos un proveedor o tienda para armar la ruta/)
   assert.match(fuente, /data-testid="ingresar-comprados-bodega"/)
   assert.match(fuente, /Checklist por parada/)
   assert.match(fuente, /Abrir ruta en Google Maps/)
@@ -563,5 +567,7 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(css, /\.lista-compra-imprimible/)
   assert.match(css, /\.ci-checklist-parada/)
   assert.match(css, /\.ci-parada-btn/)
+  assert.match(css, /\.ci-badge-fuera-ruta/)
+  assert.match(css, /\.ci-maps-accion/)
 })
 

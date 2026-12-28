@@ -548,6 +548,13 @@ function PanelAbastecimiento({
   const filtrados = filtrarItemsListaCompra(items, { filtro, busqueda })
   const paradas = paradasRutaCompra(panel)
   const mapsUrl = panel?.google_maps_url || panel?.ruta_compra?.google_maps_url
+  const paradasEnRuta = panel?.ruta_compra?.paradas_en_ruta
+    ?? panel?.resumen?.paradas_en_ruta
+    ?? paradas.filter((p) => p.en_ruta).length
+  const paradasFueraRuta = panel?.ruta_compra?.paradas_fuera_ruta
+    ?? panel?.resumen?.paradas_fuera_ruta
+    ?? paradas.filter((p) => p.en_ruta === false).length
+  const puedeAbrirMaps = Boolean(mapsUrl) && paradasEnRuta > 0
 
   useEffect(() => {
     if (!filtrados.length) {
@@ -615,17 +622,41 @@ function PanelAbastecimiento({
                 Checklist por parada
               </button>
             </div>
-            {mapsUrl && (
-              <a
-                className="ci-btn-teal"
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="abrir-ruta-google-maps"
-              >
-                Abrir ruta en Google Maps ↗
-              </a>
-            )}
+            <div className="ci-maps-accion" data-testid="accion-ruta-google-maps">
+              {puedeAbrirMaps ? (
+                <a
+                  className="ci-btn-teal"
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="abrir-ruta-google-maps"
+                >
+                  Abrir ruta en Google Maps ({paradasEnRuta} {paradasEnRuta === 1 ? 'parada' : 'paradas'}) ↗
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="ci-btn-teal"
+                  disabled
+                  title="Registra la dirección de al menos un proveedor o tienda para armar la ruta"
+                  data-testid="abrir-ruta-google-maps"
+                >
+                  Abrir ruta en Google Maps ↗
+                </button>
+              )}
+              {!puedeAbrirMaps && (
+                <p className="chico ci-maps-hint" data-testid="hint-ruta-sin-paradas">
+                  Registra la dirección de al menos un proveedor o tienda para armar la ruta
+                </p>
+              )}
+              {puedeAbrirMaps && paradasFueraRuta > 0 && (
+                <p className="chico ci-maps-hint" data-testid="hint-paradas-excluidas">
+                  {paradasFueraRuta === 1
+                    ? '1 parada quedó fuera de la ruta por falta de dirección'
+                    : `${paradasFueraRuta} paradas quedaron fuera de la ruta por falta de dirección`}
+                </p>
+              )}
+            </div>
             <button type="button" className="ci-btn-teal" onClick={copiarWhatsApp} data-testid="copiar-lista-whatsapp">
               WhatsApp
             </button>
@@ -730,20 +761,27 @@ function PanelAbastecimiento({
             <ol className="ci-paradas-ol">
               {paradas.map((p, idx) => {
                 const activa = p.parada_id === (paradaActiva?.parada_id)
-                const km = p.distancia_m != null
+                const fueraRuta = p.en_ruta === false
+                const km = !fueraRuta && p.distancia_m != null
                   ? `${(p.distancia_m / 1000).toLocaleString('es-CL', { maximumFractionDigits: 1 })} km`
                   : ''
                 return (
                   <li key={p.parada_id}>
                     <button
                       type="button"
-                      className={`ci-parada-btn${activa ? ' activa' : ''}`}
+                      className={`ci-parada-btn${activa ? ' activa' : ''}${fueraRuta ? ' fuera-ruta' : ''}`}
                       data-testid={`parada-${p.parada_id}`}
                       onClick={() => setParadaId(p.parada_id)}
                     >
                       <span className="ci-parada-ord">Parada {idx + 1}</span>
                       <span className="ci-parada-nom">{p.nombre}</span>
-                      <span className="chico">{km} · {(p.items || []).length} ítems</span>
+                      {fueraRuta ? (
+                        <span className="ci-badge-fuera-ruta" data-testid={`badge-sin-direccion-${p.parada_id}`}>
+                          Sin dirección registrada · fuera de ruta
+                        </span>
+                      ) : (
+                        <span className="chico">{km ? `${km} · ` : ''}{(p.items || []).length} ítems</span>
+                      )}
                     </button>
                   </li>
                 )

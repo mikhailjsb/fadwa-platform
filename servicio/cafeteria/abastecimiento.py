@@ -1338,10 +1338,13 @@ class Abastecimiento(Nucleo):
     # ------------------------------------------------------------------ consultas para la pantalla de bodega
     def proveedores(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         actor.exigir("ver", empresa_id, sucursal_id)
-        filas = self.c.execute("SELECT id, rut, razon_social, canal_pedido, sitio_pedido, whatsapp_pedido FROM proveedores "
-                               "WHERE empresa_id = %s AND activo ORDER BY razon_social", (empresa_id,)).fetchall()
-        return [{"proveedor_id": i, "rut": r, "razon_social": n, "canal_pedido": cp, "sitio_pedido": sp, "whatsapp_pedido": w}
-                for i, r, n, cp, sp, w in filas]
+        filas = self.c.execute(
+            "SELECT id, rut, razon_social, canal_pedido, sitio_pedido, whatsapp_pedido, "
+            "NULLIF(BTRIM(direccion), '') FROM proveedores "
+            "WHERE empresa_id = %s AND activo ORDER BY razon_social", (empresa_id,)).fetchall()
+        return [{"proveedor_id": i, "rut": r, "razon_social": n, "canal_pedido": cp,
+                 "sitio_pedido": sp, "whatsapp_pedido": w, "direccion": d}
+                for i, r, n, cp, sp, w, d in filas]
 
     def existencias(self, actor: Actor, empresa_id: str, sucursal_id: str) -> list[dict]:
         """Por insumo: saldo físico reconocido, lo consumido sin lote, lo apartado en
