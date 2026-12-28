@@ -159,11 +159,37 @@ export function desgloseIva(totalClp) {
 }
 
 /**
+ * Repara mojibake / encoding roto frecuente en staging (p. ej. `Cafeter?a`, `Chill?n`,
+ * `CafeterÃ­a`) sin tocar acentos ya correctos ni otros nombres.
+ */
+export function repararTextoEmpresa(texto) {
+  let t = String(texto || '')
+  if (!t) return t
+  const pares = [
+    [/Cafeter\?a/gi, 'Cafetería'],
+    [/Chill\?n/gi, 'Chillán'],
+    [/CafeterÃ­a/g, 'Cafetería'],
+    [/ChillÃ¡n/g, 'Chillán'],
+    [/cafÃ©/gi, 'café'],
+    [/CafÃ©/g, 'Café'],
+    [/Ã­/g, 'í'],
+    [/Ã¡/g, 'á'],
+    [/Ã©/g, 'é'],
+    [/Ã³/g, 'ó'],
+    [/Ãº/g, 'ú'],
+    [/Ã±/g, 'ñ'],
+  ]
+  for (const [re, rep] of pares) t = t.replace(re, rep)
+  return t
+}
+
+/**
  * Omite razón social de relleno («Empresa pendiente…»); fallback a Cafetería Fadwa.
  * Alineado con `normalizar_razon_social` del motor PDF.
+ * Sanea `Cafeter?a` / mojibake heredado de EMPRESA_NOMBRE o BD.
  */
 export function normalizarRazonSocial(razon) {
-  const r = String(razon || '').trim()
+  const r = repararTextoEmpresa(String(razon || '').trim())
   if (!r || r.toLowerCase().startsWith('empresa pendiente')) return 'Cafetería Fadwa'
   return r
 }
