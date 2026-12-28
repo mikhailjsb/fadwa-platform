@@ -28,10 +28,13 @@ DEFAULT_ABUSE_ALERT_VENTANA_S = 300.0
 
 _PESO_EVENTO = {
     "mesa_bloqueada": 3,
+    "circuit_breaker_mesa": 3,
+    "saturacion_sucursal": 3,
     "limite_tasa": 3,
     "pin_bloqueado_ip": 2,
     "ip_bloqueada": 3,
     "origen_invalido": 3,
+    "geo_bloqueado": 6,
     "monto_excedido": 2,
     "mesa_inactiva": 1,
     "qr_invalido": 1,
@@ -41,6 +44,8 @@ _PESO_EVENTO = {
     "qr_cerrado": 1,
     "geo_fuera_zona": 0,
     "alerta_umbral": 3,
+    "autoban_ip": 0,
+    "escaner": 1,
 }
 
 

@@ -6,7 +6,8 @@ mesa exige las dos cosas. Nada de este módulo imprime ni registra el token, el 
 
 Bloqueo anti-abuso (defensa en profundidad):
 - 5 fallos de PIN desde la misma IP sobre una mesa → bloquea esa IP para esa mesa 10 min (no la mesa entera).
-- ≥3 IPs distintas con ≥12 fallos acumulados en 10 min sobre la misma mesa → bloquea la mesa 10 min.
+- ≥3 IPs distintas con ≥12 fallos acumulados en 10 min sobre la misma mesa → circuit breaker 15 min
+  (auto-recupera al vencer `bloqueada_hasta`, sin desbloqueo manual).
 """
 from __future__ import annotations
 
@@ -23,7 +24,8 @@ VIGENCIA_DIAS = 180
 MAX_FALLOS_IP = 5
 MAX_FALLOS_MESA_DISTRIBUIDO = 12
 MIN_IPS_DISTINTAS = 3
-BLOQUEO_SEGUNDOS = 600
+BLOQUEO_SEGUNDOS = 600  # ventana de fallos PIN / IP (10 min)
+CIRCUIT_BREAKER_SEGUNDOS = 900  # bloqueo autónomo de mesa (15 min)
 SECRETO_MIN = 32
 _PIN = re.compile(r"^\d{4}$")
 
@@ -69,6 +71,14 @@ class MesaInactiva(ErrorPublico):
 
 class MontoExcedido(ErrorPublico):
     estado, codigo = 422, "monto_excedido"
+
+
+class GeoBloqueado(ErrorPublico):
+    estado, codigo = 403, "geo_bloqueado"
+
+
+class SaturacionSucursal(ErrorPublico):
+    estado, codigo = 429, "saturacion_sucursal"
 
 
 class QrNoConfigurado(ErrorPublico):
@@ -215,7 +225,22 @@ def _registrar_fallo_pin(conexion, empresa: str, sucursal: str, mesa: str, ip: s
             "UPDATE mesas_qr SET fallos = 0, "
             "bloqueada_hasta = clock_timestamp() + make_interval(secs => %s) "
             "WHERE empresa_id = %s AND sucursal_id = %s AND mesa_id = %s",
-            (BLOQUEO_SEGUNDOS, empresa, sucursal, mesa),
+            (CIRCUIT_BREAKER_SEGUNDOS, empresa, sucursal, mesa),
+        )
+        eventos_seguridad.registrar_evento(
+            conexion,
+            tipo="circuit_breaker_mesa",
+            ip=ip_k,
+            sucursal_id=sucursal,
+            mesa_id=mesa,
+            detalle=(
+                f"circuit breaker autónomo: {fallos_mesa} fallos / "
+                f"{ips_distintas} IPs en 10 min → bloqueo 15 min"
+            ),
+            puntaje=fallos_mesa,
+            bloqueado=True,
+            severidad="critica",
+            evaluar_autoban=False,
         )
         return "mesa_bloqueada"
 
