@@ -145,9 +145,7 @@ def main() -> int:
         comprobar("2.500" in fila, "el stock quedó en 2.500 ml")
 
         print("\n== 8. Temperatura", flush=True)
-        for grupo in bo.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab").all():
-            if grupo.inner_text().strip() == "Control sanitario":
-                grupo.click()
+        b.pestana(bo, "Temperaturas")   # hoja única del grupo «Control sanitario»: se entra por su grupo en el menú
         bo.get_by_label("Equipo (ej. refrigerador 1)").fill(f"Refrigerador {marca}")
         bo.get_by_label("Temperatura °C").fill("3")
         bo.get_by_role("button", name="Registrar", exact=True).click()
