@@ -35,6 +35,7 @@ export const MODOS = [
       {
         id: 'inteligencia', nombre: 'Inteligencia comercial', ruta: '/gestion', icono: '◈', roles: R_GESTION,
         hijos: [
+          { id: 'int-inicio', nombre: 'Resumen del día', ruta: '/gestion', query: 'seccion=clientes&pestana=inicio', roles: R_GESTION },
           { id: 'int-ventas', nombre: 'Ventas y márgenes', ruta: '/gestion', query: 'seccion=clientes&pestana=inteligencia', roles: R_GESTION },
           { id: 'int-salon', nombre: 'Inteligencia de salón', ruta: '/gestion', query: 'seccion=clientes&pestana=inteligencia_salon', roles: R_GESTION },
           { id: 'int-clientes', nombre: 'Clientes y Club', ruta: '/gestion', query: 'seccion=clientes&pestana=fidelizacion', roles: R_GESTION },

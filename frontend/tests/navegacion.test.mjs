@@ -63,7 +63,7 @@ test('leerParamsGestion y bodega interpretan query de pilares', () => {
   })
   assert.deepEqual(leerParamsGestion(''), {
     seccion: 'clientes',
-    pestana: 'inteligencia',
+    pestana: 'inicio',
   })
   assert.deepEqual(leerParamsBodega('?pestana=pagar'), {
     grupo: 'compras',

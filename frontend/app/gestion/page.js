@@ -7,6 +7,7 @@ import { SHELL_V2 } from '../../lib/shell.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGestionVisibles } from '../../lib/navegacion.js'
 import { PanelInteligencia } from './inteligencia.js'
+import { InicioEjecutivo } from './inicio_ejecutivo.js'
 import { PanelInteligenciaSalon } from './inteligencia_salon.js'
 import { PanelFidelizacion } from './fidelizacion.js'
 import { PanelFinanciamiento } from './financiamiento.js'
@@ -34,7 +35,7 @@ function sincronizarUrlGestion(seccion, pestana) {
 export default function Gestion() {
   const { ambito, sucursal, setSucursal, error: errorAmbito, salir } = useAmbito()
   const [seccion, setSeccion] = useState('clientes')
-  const [pestana, setPestana] = useState('inteligencia')
+  const [pestana, setPestana] = useState('inicio')
   const [aviso, setAviso] = useState({ tipo: '', texto: '' })
   const [sinRed, setSinRed] = useState(false)
   const urlLeida = useRef(false)
@@ -80,6 +81,7 @@ export default function Gestion() {
   }
 
   const pestanasPlanas = [
+    ['inicio', 'Resumen del día'],
     ['inteligencia', 'Ventas y márgenes'],
     ['inteligencia_salon', 'Inteligencia de salón'],
     ['fidelizacion', 'Fidelización y Club'],
@@ -180,6 +182,7 @@ export default function Gestion() {
               </div>
             )}
 
+            {pestana === 'inicio' && sucursal && <InicioEjecutivo sucursal={sucursal} />}
             {pestana === 'inteligencia' && sucursal && <PanelInteligencia sucursal={sucursal} />}
             {pestana === 'inteligencia_salon' && sucursal && <PanelInteligenciaSalon sucursal={sucursal} />}
             {pestana === 'cierre' && sucursal && puedeTesoreria && <PanelCierre sucursal={sucursal} puedeEditar={puedeOperar} />}

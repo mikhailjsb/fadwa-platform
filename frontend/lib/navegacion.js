@@ -106,6 +106,7 @@ export const SECCIONES_GESTION = [
     id: 'clientes',
     nombre: 'Clientes y crecimiento',
     pestanas: [
+      ['inicio', 'Resumen del día'],
       ['inteligencia', 'Ventas y márgenes'],
       ['inteligencia_salon', 'Inteligencia de salón'],
       ['fidelizacion', 'Fidelización y Club'],
@@ -151,8 +152,8 @@ export function leerParamsGestion(search = '') {
   if (!seccion && pestana) seccion = seccionDePestana(pestana)
   if (!seccion) seccion = 'clientes'
   if (!pestana) {
-    const defecto = { finanzas: 'contabilidad', clientes: 'inteligencia', sistema: 'operabilidad' }
-    return { seccion, pestana: defecto[seccion] || 'inteligencia' }
+    const defecto = { finanzas: 'contabilidad', clientes: 'inicio', sistema: 'operabilidad' }
+    return { seccion, pestana: defecto[seccion] || 'inicio' }
   }
   return { seccion, pestana }
 }

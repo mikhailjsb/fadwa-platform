@@ -2758,3 +2758,13 @@ body.lateral-colapsado .lateral-modo + .lateral-modo { border-top: 1px solid var
   body.imprime-comanda .ticket.imprimiendo h3 { font-size: 16pt; margin: 0 0 2mm; }
   body.imprime-comanda .ticket.imprimiendo li { padding: 1mm 0; border-bottom: 1px dashed #000; }
 }
+
+/* Resumen ejecutivo de Gestión: cabe en una pantalla de 1440×900. */
+.inicio-rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .75rem; margin-bottom: .9rem; }
+.inicio-tarjeta { display: flex; flex-direction: column; gap: .25rem; padding: .9rem 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; color: inherit; text-decoration: none; min-width: 0; }
+a.inicio-tarjeta:hover { background: var(--teal-light); }
+.inicio-valor { font-family: var(--serif), serif; font-size: 1.9rem; line-height: 1.1; }
+.inicio-valor.alerta { color: #a4452c; }
+.inicio-columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .75rem; }
+.inicio-columnas .panel { padding: .9rem 1.1rem; }
+.inicio-columnas ul { margin: .3rem 0; padding-left: 1.1rem; }
