@@ -38,6 +38,20 @@ router = APIRouter()
 # identidad vinculada; no lleva freno de fuerza bruta ni aprovisionamiento.
 
 
+def _roles_operativos(conexion, usuario_id: str, rol_plataforma: str) -> list[str]:
+    """Roles de membresía de cafetería (bodega, produccion, …).
+
+    `usuarios.rol` es el rol de plataforma (a menudo `caja` para cuentas operativas).
+    Las pantallas de cafetería deben mirar `roles` (membresías), no solo `rol`.
+    """
+    filas = conexion.execute(
+        "SELECT DISTINCT rol FROM membresias WHERE usuario_id = %s ORDER BY rol",
+        (usuario_id,),
+    ).fetchall()
+    operativos = [r for (r,) in filas]
+    return operativos if operativos else [rol_plataforma]
+
+
 @router.post("/sesion")
 def abrir_sesion(
     credenciales: Credenciales,
@@ -93,9 +107,11 @@ def abrir_sesion(
     seguridad.auditar(conexion, credenciales.usuario, "login", "/sesion", resultado, ip=ip)
     conexion.commit()
     comun.fijar_cookie_sesion(response, request, sid)
+    roles_op = _roles_operativos(conexion, usuario_id, rol)
     return {
         "usuario": credenciales.usuario,
         "rol": rol,
+        "roles": roles_op,
         "empresa_id": empresa_id,
         "totp_activado": totp_activado,
         # Sin segundo factor, estos roles solo alcanzan su sesión y /cuenta (comun.py): el front lleva directo a activarlo.
@@ -122,10 +138,12 @@ def ver_sesion(sesion: seguridad.SesionActiva = Depends(comun.requerir_sesion), 
     (totp_activado,) = conexion.execute(
         "SELECT totp_activado FROM usuarios WHERE id = %s", (sesion.usuario_id,)
     ).fetchone()
+    roles_op = _roles_operativos(conexion, sesion.usuario_id, sesion.rol)
     return {
         "id": sesion.usuario_id,
         "usuario": sesion.nombre,
         "rol": sesion.rol,
+        "roles": roles_op,
         "empresa_id": sesion.empresa_id,
         "totp_activado": totp_activado,
         # Aviso persistente del front: administrador sin autenticador activo.

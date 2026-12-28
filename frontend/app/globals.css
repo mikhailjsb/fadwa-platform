@@ -1743,6 +1743,16 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .pos-modal-club { width: min(100%, 480px); }
 .pos-modal-cabecera { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .pos-modal-cabecera h3 { margin: 0; }
+.carga-masiva-modal { width: min(100%, 720px); max-height: min(86vh, 820px); }
+.carga-masiva-pasos { margin: 0; padding-left: 1.2rem; display: grid; gap: .75rem; }
+.carga-masiva-pasos textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; }
+.tabla-scroll-corta { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.tabla-densa { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tabla-densa th, .tabla-densa td { padding: .35rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tabla-densa tr.fila-error { background: color-mix(in srgb, #b33 12%, transparent); }
+.cabecera-pantalla { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; margin-bottom: .5rem; }
+.cabecera-pantalla .titulo-pantalla { margin: 0; }
+.fila-acciones { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
 .pos-opcion-toque { width: 100%; min-height: 48px; justify-content: center; }
 
 .menu-mas-wrap { position: relative; }
