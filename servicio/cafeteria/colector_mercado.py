@@ -137,10 +137,12 @@ def _metricas_publicacion(entry: dict) -> dict[str, Any]:
             if n is not None:
                 return n
         return None
-    tipo = str(entry.get("media_product_type") or entry.get("media_type") or "").upper()
+    tipo = str(entry.get("media_product_type") or entry.get("product_type") or entry.get("media_type") or "").upper()
+    if tipo == "CLIPS":
+        tipo = "REELS"
     colab = entry.get("collaborators") or entry.get("coauthor_producers") or entry.get("is_collab")
     return {
-        "vistas": primero("views", "play_count", "video_view_count", "plays"),
+        "vistas": primero("views", "play_count", "ig_play_count", "view_count", "video_view_count", "plays"),
         "compartidos": primero("shares", "share_count"),
         "guardados": primero("saved", "saves", "save_count"),
         "duracion_s": primero("video_duration", "duration"),
@@ -149,11 +151,74 @@ def _metricas_publicacion(entry: dict) -> dict[str, Any]:
     }
 
 
+def _leer_hiker(url: str, bearer: str | None, llamar: Callable[[str, str | None], tuple[int, Any]]) -> tuple[int, Any]:
+    """La fuente de una cuenta guarda `.../v1/user/by/username?username=x`: se resuelve su id y se piden sus últimas publicaciones.
+    Otras URLs (p. ej. un endpoint de medios ya armado) se leen tal cual. Un 401/403/429 del primer paso se devuelve sin insistir."""
+    p = urlparse(url)
+    if not p.path.rstrip("/").endswith("/v1/user/by/username"):
+        return llamar(url, bearer)
+    estado, perfil = llamar(url, bearer)
+    if estado >= 400 or not isinstance(perfil, dict):
+        return estado, perfil
+    uid = perfil.get("pk") or perfil.get("id") or (perfil.get("user") or {}).get("pk")
+    if not uid or not str(uid).isdigit():
+        return 404, None
+    return llamar(f"{p.scheme}://{p.netloc}/v1/user/medias/chunk?user_id={uid}", bearer)
+
+
+def _medios_hiker(payload: Any) -> list[dict] | None:
+    """Publicaciones de HikerAPI: lista plana, `[[medios], cursor]` o `{response: {items: [...]}}`; None si no es ese formato."""
+    cand = payload
+    if isinstance(cand, dict):
+        resp = cand.get("response")
+        cand = (resp.get("items") if isinstance(resp, dict) else None) or cand.get("items")
+    elif isinstance(cand, list) and cand and isinstance(cand[0], list):
+        cand = cand[0]
+    if not isinstance(cand, list) or not cand or not all(isinstance(x, dict) for x in cand):
+        return None
+    if not any("caption_text" in x or "taken_at" in x or "product_type" in x for x in cand):
+        return None
+    return cand
+
+
+def _fecha_hiker(valor: Any) -> str | None:
+    if isinstance(valor, (int, float)) and not isinstance(valor, bool) and valor > 0:
+        return datetime.fromtimestamp(float(valor), ZONA).isoformat()
+    return str(valor) if isinstance(valor, str) and valor else None
+
+
+def _items_hiker(url_base: str, medios: list[dict]) -> list[dict[str, Any]]:
+    items = []
+    for m in medios[:100]:
+        cap = m.get("caption_text")
+        if cap is None and isinstance(m.get("caption"), dict):
+            cap = m["caption"].get("text")
+        texto = str(cap or "").strip()
+        codigo = str(m.get("code") or "").strip()
+        reel = str(m.get("product_type") or "").lower() == "clips"
+        enlace = f"https://www.instagram.com/{'reel' if reel else 'p'}/{codigo}/" if codigo else url_base
+        if not texto and not codigo:
+            continue
+        likes, comments = _entero_o_none(m.get("like_count")) or 0, _entero_o_none(m.get("comment_count")) or 0
+        items.append({
+            "referencia_externa": str(m.get("pk") or m.get("id") or codigo)[:120],
+            "enlace": enlace[:300],
+            "texto": (texto or f"publicación comercial {codigo}")[:500],
+            "interacciones_proxy": likes + comments,
+            "fecha_publicacion": _fecha_hiker(m.get("taken_at")),
+            **_metricas_publicacion(m),
+        })
+    return items
+
+
 def parsear_payload_oficial(url_base: str, payload: Any) -> list[dict[str, Any]]:
     """Convierte respuestas JSON de APIs oficiales comerciales al formato de ítems de `ejecutar_recoleccion`."""
     items: list[dict[str, Any]] = []
     if isinstance(payload, str):
         return parsear_html_publico(url_base, payload)
+    medios = _medios_hiker(payload)
+    if medios is not None:
+        return _items_hiker(url_base, medios)
     if not isinstance(payload, dict):
         return items
 
@@ -439,7 +504,7 @@ def sincronizar_fuente_oficial(
     url_segura = validar_url_publica_https(url, resolver_dns=fetcher is None)
     cabeceras: dict[str, str] = {}
     if fetcher is not None:
-        status, payload = fetcher(url_segura, bearer)
+        status, payload = _leer_hiker(url_segura, bearer, fetcher) if experimental else fetcher(url_segura, bearer)
     elif metodo == "web_publica":
         status, payload, cabeceras = _fetch_https_texto(
             url_segura,
@@ -448,7 +513,7 @@ def sincronizar_fuente_oficial(
             last_modified=cache.get("last_modified"),
         )
     elif experimental:
-        status, payload = _fetch_https_json(url_segura, bearer, "x-access-key")
+        status, payload = _leer_hiker(url_segura, bearer, lambda u, b: _fetch_https_json(u, b, "x-access-key"))
     else:
         status, payload = _fetch_https_json(url_segura, bearer)
 

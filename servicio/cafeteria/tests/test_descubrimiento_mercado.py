@@ -33,7 +33,7 @@ def test_parseo_solo_datos_comerciales():
     negocios = parsear_overpass(RESPUESTA)
     assert [n["nombre"] for n in negocios] == ["Café Sur", "Pan Norte", "Sin web"]
     assert negocios[0]["sitio_web"] == "https://cafesur.example.com"
-    keys = {"osm_id", "nombre", "sitio_web", "ciudad", "direccion", "latitud", "longitud", "horarios"}
+    keys = {"osm_id", "nombre", "sitio_web", "ciudad", "direccion", "latitud", "longitud", "horarios", "instagram"}
     assert all(set(n) == keys for n in negocios)
 
 

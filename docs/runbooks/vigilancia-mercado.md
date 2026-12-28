@@ -37,3 +37,11 @@ Límites que se mantienen (RF-085): HTTPS, anti-SSRF, `robots.txt`, tamaño y ti
 ## Límite conocido del descubrimiento (probado en Chillán, 2026-12-23)
 OpenStreetMap encontró 25 cafeterías en Chillán y solo 1 con sitio web (una página de Facebook, que `robots.txt` no deja leer). El descubrimiento abierto da **nombres y ubicación**, no cartas. Para tener precios hace falta indicar los sitios: `MERCADO_URLS_SEMILLA` (carta propia de cada cafetería) o una fuente `api_oficial` / `osintgram_experimental` aprobada para sus cuentas sociales. Facebook, Instagram y los agregadores de delivery no se registran como fuente web.
 Entre categorías hay una pausa de 8 s: el servidor público de mapas devuelve 429/502 si se le consulta seguido, y se prueban tres servidores en orden.
+
+## Instagram de las cafeterías (proveedor OSINT con llave, #267)
+Variables: `OSINTGRAM_EXPERIMENTAL_HABILITADO=1` y `HIKERAPI_KEY`. Flujo, sin captura manual:
+1. El descubrimiento toma la cuenta de Instagram que el propio negocio publica en OpenStreetMap (`contact:instagram`) y la guarda como `cuenta_profesional`.
+2. En cada ciclo, el sistema registra la fuente `osintgram_experimental` de cada competidor con cuenta (`registrar_fuentes_sociales`), **pendiente** de aprobación humana (`aprobar-descubiertas`).
+3. Aprobada, cada franja resuelve la cuenta (`/v1/user/by/username`) y lee sus últimas publicaciones (`/v1/user/medias/chunk`): vistas, compartidos, guardados, duración, si es reel y si fue colaboración (sin nombrar con quién). Un 401/403/429 detiene o difiere, sin evadir.
+4. Con ≥ 8 publicaciones con vistas, Competencia → Reputación compara cada una con lo habitual de su cuenta.
+Nota: los endpoints de HikerAPI se implementaron según su documentación y se probaron con respuestas simuladas; la primera corrida con la llave real debe revisarse.

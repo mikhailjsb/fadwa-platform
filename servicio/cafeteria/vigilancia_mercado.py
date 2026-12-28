@@ -96,6 +96,39 @@ def cargar_semillas_archivo(ruta: Path | None = None) -> tuple[tuple[str, str], 
                      if (fila.get("registrar") or "").strip().lower() == "si" and fila.get("url", "").startswith("https://"))
 
 
+HOST_HIKER = "https://api.hikerapi.com"
+
+
+def redes_habilitadas() -> bool:
+    return "osintgram_experimental" in _metodos_habilitados()
+
+
+def registrar_fuentes_sociales(mi: InteligenciaMercado, actor: Actor, empresa_id: str) -> int:
+    """Instagram de cada competidor con cuenta comercial conocida (la publica el propio negocio, p. ej. en OpenStreetMap):
+    registra su fuente por el proveedor OSINT, PENDIENTE de aprobación humana. Solo si el proveedor está habilitado con llave."""
+    if not redes_habilitadas():
+        return 0
+    filas = mi.c.execute(
+        "SELECT c.id, c.cuenta_profesional FROM mi_competidores c WHERE c.empresa_id = %s AND c.activo "
+        "AND c.cuenta_profesional IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mi_fuentes f WHERE f.empresa_id = c.empresa_id "
+        "AND f.competidor_id = c.id AND f.metodo = 'osintgram_experimental') ORDER BY c.id LIMIT 50", (empresa_id,)).fetchall()
+    nuevas = 0
+    for cid, cuenta in filas:
+        handle = descubrimiento_mercado.handle_instagram(cuenta)
+        if not handle:
+            continue
+        try:
+            mi.registrar_fuente(
+                actor, empresa_id, cid, f"{HOST_HIKER}/v1/user/by/username?username={handle}", "osintgram_experimental",
+                "Inteligencia de negocio", "Cuenta comercial pública de Instagram vía proveedor OSINT con llave; aprobación humana pendiente",
+                uso_comercial=True, vigencia_hasta=date.today() + timedelta(days=180), cuota_diaria_items=60,
+                clave=f"social-{cid}")
+            nuevas += 1
+        except TransicionInvalida:
+            continue                       # duplicada o inválida: no frena el ciclo
+    return nuevas
+
+
 def registrar_semillas(mi: InteligenciaMercado, actor: Actor, empresa_id: str, semillas: tuple, zona: str) -> int:
     """Sitios de cafeterías indicados por configuración o por el archivo certificado. Complementan al descubrimiento abierto, que en
     zonas chicas casi no trae sitio web. Quedan como fuente **pendiente**: nada se recolecta sin aprobar. Cada elemento es una URL o
@@ -238,6 +271,10 @@ def ejecutar_ciclo(
             except Exception as e:  # noqa: BLE001 — aislar por categoría
                 resumen["errores"].append(f"descubrimiento {categoria}: {e}")
 
+    try:
+        resumen["fuentes_sociales_nuevas"] = registrar_fuentes_sociales(mi, actor, empresa_id)
+    except Exception as e:  # noqa: BLE001
+        resumen["errores"].append(f"fuentes sociales: {e}")
     pendientes = fuentes_vencidas_de_revision(mi, empresa_id, intervalo_horas)
     resumen["eficiencia"]["fuentes_total"] = len(pendientes)
     if on_progreso:

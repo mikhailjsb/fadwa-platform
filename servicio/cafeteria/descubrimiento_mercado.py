@@ -94,6 +94,13 @@ def construir_consulta(zona: str, categoria: str, limite: int) -> str:
     return f'[out:json][timeout:25];area["name"="{z}"]->.a;({partes});out tags center {int(limite)};'
 
 
+def handle_instagram(crudo: Any) -> str | None:
+    """`@cuenta`, `instagram.com/cuenta/` o `cuenta` → `cuenta` (solo letras, números, punto y guion bajo; 30 máx.)."""
+    t = str(crudo or "").strip().split("?")[0].rstrip("/")
+    t = re.sub(r"^https?://(www\.)?instagram\.com/", "", t, flags=re.I).lstrip("@")
+    return t.lower() if re.fullmatch(r"[A-Za-z0-9._]{2,30}", t) and t.lower() not in {"p", "reel", "explore", "accounts"} else None
+
+
 def parsear_overpass(payload: Any) -> list[dict[str, Any]]:
     """Extrae solo datos comerciales: nombre, sitio web, categoría, comuna y perfil público."""
     negocios: list[dict[str, Any]] = []
@@ -124,6 +131,7 @@ def parsear_overpass(payload: Any) -> list[dict[str, Any]]:
             "latitud": float(lat) if lat is not None else None,
             "longitud": float(lon) if lon is not None else None,
             "horarios": horarios,
+            "instagram": handle_instagram(tags.get("contact:instagram") or tags.get("instagram")),
         })
     return negocios
 
@@ -202,7 +210,7 @@ def descubrir_competidores(
             continue
         comp = mi.registrar_competidor(
             actor, empresa_id, n["nombre"], categoria_norm, zona_n,
-            url_publica=n["sitio_web"], clave=f"desc-{n['osm_id']}",
+            url_publica=n["sitio_web"], cuenta_profesional=n.get("instagram"), clave=f"desc-{n['osm_id']}",
         )
         nuevos += 1
         _guardar_perfil(mi, empresa_id, comp["competidor_id"], n)
