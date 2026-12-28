@@ -135,7 +135,13 @@ def cargar_desde_entorno() -> Configuracion:
         google_redirect_uri=os.environ.get("GOOGLE_REDIRECT_URI") or "http://localhost:8080/auth/google/callback",
         admin_email=os.environ.get("ADMIN_EMAIL"),
         front_url=os.environ.get("FRONT_URL", "http://localhost:3000"),
-        origen_landing=_normalizar_origenes(os.environ.get("ORIGEN_LANDING")),
+        # Landing pública del QR de mesa. Si falta ORIGEN_LANDING (p. ej. staging),
+        # reutilizar PUBLIC_ORIGIN o la URL del servicio web en Railway.
+        origen_landing=_normalizar_origenes(
+            os.environ.get("ORIGEN_LANDING")
+            or os.environ.get("PUBLIC_ORIGIN")
+            or os.environ.get("RAILWAY_SERVICE_WEB_URL")
+        ),
         public_api_token=(os.environ.get("PUBLIC_API_TOKEN") or "").strip() or None,
         public_sucursal_id=(os.environ.get("PUBLIC_SUCURSAL_ID") or "CENTRO").strip() or "CENTRO",
         mesa_qr_secret=(os.environ.get("MESA_QR_SECRET") or "").strip() or None,

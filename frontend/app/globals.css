@@ -222,26 +222,159 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
 }
 .membrete-fadwa-doc h2 { color: #362114; margin: .4rem 0; }
 .firma-responsable { margin-top: 1.5rem; color: #362114; }
+/* Tarjetón QR de mesa (A6 corporativo Fadwa). */
+.zona-impresion-qr { display: none; }
 .cartel-mesa-qr {
-  text-align: center; color: #362114; max-width: 140mm; margin: 0 auto;
+  --cartel-esmeralda: #0D6E6E;
+  --cartel-crema: #FAF7F0;
+  --cartel-dorado: #B58A3A;
+  --cartel-tinta: #362114;
+  box-sizing: border-box;
+  width: 105mm;
+  min-height: 148mm;
+  margin: 0 auto;
+  text-align: center;
+  color: var(--cartel-tinta);
+  background: var(--cartel-crema);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.cartel-mesa-qr .cartel-marco {
+  box-sizing: border-box;
+  min-height: 148mm;
+  padding: 8mm 7mm 6mm;
+  border: 2.5pt solid var(--cartel-esmeralda);
+  outline: 1pt solid var(--cartel-dorado);
+  outline-offset: -5mm;
+  background:
+    linear-gradient(180deg, rgba(13, 110, 110, 0.07), transparent 28%),
+    var(--cartel-crema);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.cartel-mesa-qr .cartel-logo {
+  display: block;
+  margin: 0 auto .35rem;
+  width: 22mm;
+  height: auto;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
 }
 .cartel-mesa-qr .cartel-marca {
-  font-family: var(--serif), Georgia, serif; font-size: 1.55rem; font-weight: 600; margin: .4rem 0 0;
+  font-family: var(--serif), Georgia, serif;
+  font-size: 1.45rem;
+  font-weight: 600;
+  margin: .15rem 0 0;
+  color: var(--cartel-esmeralda);
 }
 .cartel-mesa-qr .cartel-submarca {
-  margin: .15rem 0; font-size: .72rem; letter-spacing: .14em; color: #b69143; font-weight: 600;
+  margin: .12rem 0 0;
+  font-size: .68rem;
+  letter-spacing: .16em;
+  color: var(--cartel-dorado);
+  font-weight: 700;
 }
-.cartel-mesa-qr .cartel-razon { margin: .35rem 0 0; font-size: .85rem; color: #362114; }
-.cartel-mesa-qr .cartel-local { color: #307f80; margin: .2rem 0 .8rem; }
+.cartel-mesa-qr .cartel-razon { margin: .45rem 0 0; font-size: .78rem; color: var(--cartel-tinta); }
+.cartel-mesa-qr .cartel-local { color: var(--cartel-esmeralda); margin: .15rem 0 0; font-size: .8rem; font-weight: 600; }
 .cartel-mesa-qr .cartel-mesa {
-  font-family: var(--serif), Georgia, serif; font-size: 2rem; margin: .4rem 0;
+  font-family: var(--serif), Georgia, serif;
+  font-size: 1.85rem;
+  margin: .7rem 0 .35rem;
+  color: var(--cartel-tinta);
 }
-.cartel-mesa-qr .cartel-qr { margin: .6rem auto; image-rendering: pixelated; }
-.cartel-mesa-qr .cartel-pin { font-size: 1.5rem; letter-spacing: .18em; margin: .6rem 0; }
-.cartel-mesa-qr .cartel-bienvenida { color: #5a4a3a; max-width: 28rem; margin: .6rem auto 0; }
-.cartel-mesa-qr .cartel-emision { color: #5a4a3a; margin-top: .8rem; }
+.cartel-mesa-qr .cartel-qr-caja {
+  margin: .25rem auto;
+  padding: 3mm;
+  background: #fff;
+  border: 1pt solid #d9d0c0;
+  border-radius: 2mm;
+  line-height: 0;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.cartel-mesa-qr .cartel-qr {
+  display: block;
+  width: 50mm;
+  height: 50mm;
+  margin: 0;
+  background: #fff;
+  image-rendering: pixelated;
+}
+.cartel-mesa-qr .cartel-qr-faltante {
+  width: 50mm;
+  min-height: 30mm;
+  margin: 0;
+  padding: 4mm;
+  font-size: .75rem;
+  color: #8a3a2a;
+  line-height: 1.35;
+}
+.cartel-mesa-qr .cartel-pin-caja {
+  margin: .7rem 0 .35rem;
+  padding: .55rem 1.1rem .45rem;
+  min-width: 42mm;
+  border: 2pt solid var(--cartel-dorado);
+  background: #fff;
+  border-radius: 2mm;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.cartel-mesa-qr .cartel-pin-etiqueta {
+  display: block;
+  font-size: .65rem;
+  letter-spacing: .22em;
+  color: var(--cartel-esmeralda);
+  font-weight: 700;
+}
+.cartel-mesa-qr .cartel-pin-valor {
+  display: block;
+  font-size: 1.85rem;
+  letter-spacing: .28em;
+  margin-left: .28em;
+  color: var(--cartel-tinta);
+  line-height: 1.15;
+}
+.cartel-mesa-qr .cartel-bienvenida {
+  color: #5a4a3a;
+  max-width: 78mm;
+  margin: .55rem auto 0;
+  font-size: .78rem;
+  line-height: 1.35;
+}
+.cartel-mesa-qr .cartel-ref {
+  margin: .35rem 0 0;
+  font-size: .62rem;
+  color: #8a7a6a;
+  letter-spacing: .04em;
+}
+.cartel-mesa-qr .cartel-emision {
+  color: #5a4a3a;
+  margin-top: .45rem;
+  font-size: .68rem;
+}
+.cartel-mesa-qr .cartel-corte {
+  display: none;
+}
+.zona-impresion-qr-lote {
+  display: none;
+}
+.zona-impresion-qr-lote .carteles-qr-grilla {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6mm;
+  align-items: start;
+}
+.cartel-mesa-qr-lote {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
 @page doc-a4 { size: A4; margin: 12mm; }
 @page ticket-80 { size: 80mm auto; margin: 0; }
+@page qr-mesa { size: A4 portrait; margin: 10mm; }
 @media print {
   body { background: #fff; }
   .barra, .pestanas, .nav-grupos, .grupo-simulacion, .no-imprimir, .aviso, nextjs-portal { display: none !important; }
@@ -256,11 +389,54 @@ button.pilar-boton:hover, a.pilar-enlace:hover { background: var(--teal-light); 
   body.imprime-doc-a4 .imprimible {
     page: doc-a4;
   }
-  body.imprime-qr-mesa * { visibility: hidden; }
-  body.imprime-qr-mesa .cartel-mesa-qr, body.imprime-qr-mesa .cartel-mesa-qr * { visibility: visible; }
+  /* Una sola página: la zona va en portal a body; se ocultan hermanos.
+     visibility:hidden dejaba altura de tablas/mesas → ~21 páginas en blanco. */
+  body.imprime-qr-mesa > *:not(.zona-impresion-qr):not(.zona-impresion-qr-lote) {
+    display: none !important;
+  }
+  body.imprime-qr-mesa .zona-impresion-qr,
+  body.imprime-qr-mesa .zona-impresion-qr-lote {
+    display: flex !important;
+    position: relative;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
+    page: qr-mesa;
+    overflow: visible;
+  }
+  body.imprime-qr-mesa .zona-impresion-qr-lote {
+    align-items: flex-start;
+    justify-content: center;
+  }
+  body.imprime-qr-mesa .zona-impresion-qr-lote .carteles-qr-grilla {
+    display: grid !important;
+    width: 100%;
+  }
   body.imprime-qr-mesa .cartel-mesa-qr {
-    position: absolute; left: 0; top: 0; width: 100%;
-    page: doc-a4;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    position: relative;
+  }
+  body.imprime-qr-mesa .cartel-corte {
+    display: block !important;
+    position: absolute;
+    inset: 2mm;
+    border: 1pt dashed rgba(181, 138, 58, 0.55);
+    pointer-events: none;
+  }
+  body.imprime-qr-mesa .cartel-marco {
+    position: relative;
+  }
+  body.imprime-qr-mesa .cartel-qr-caja,
+  body.imprime-qr-mesa .cartel-pin-caja,
+  body.imprime-qr-mesa .cartel-logo,
+  body.imprime-qr-mesa .cartel-marco {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }
 

@@ -7,8 +7,9 @@ import { precioDeTexto, problemaPrecio, resumenImportacion, resumenPendiente, te
 import { nombreEstacion, pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { compararMesasNatural } from '../../lib/salon.js'
-import { fechaHoraDocumento, formatearRut, normalizarRazonSocial } from '../../lib/pos_rapido.js'
+import { resolverQrSvg } from '../../lib/qr_mesa.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
+import { CartelMesaQr } from './cartel_mesa_qr.js'
 import { CicloVida } from './ciclo_vida.js'
 import { ComercialCarta } from './comercial_carta.js'
 
@@ -86,7 +87,19 @@ export default function Carta() {
     try {
       const r = await api(`/cafeteria/mesas/${encodeURIComponent(m.mesa_id)}/qr`, { metodo: 'POST', cuerpo: { sucursal_id: sucursal, accion: 'emitir' } })
       if (r.estado === 200) {
-        setQr({ ...r.datos, nombre: m.nombre })
+        const origenLanding = (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_ORIGEN_LANDING) || ''
+        const resuelto = await resolverQrSvg({
+          token: r.datos.token,
+          enlace: r.datos.enlace,
+          origenLanding,
+          qrSvgApi: r.datos.qr_svg,
+        })
+        setQr({
+          ...r.datos,
+          nombre: m.nombre,
+          enlace: resuelto.enlace || r.datos.enlace || '',
+          qr_svg: resuelto.qr_svg || '',
+        })
         await cargar()
       } else {
         setAviso({ tipo: 'error', texto: r.estado === 503 ? 'El QR de mesa no está configurado en este servidor (MESA_QR_SECRET).' : mensajeError(r.estado, r.datos) })
@@ -233,39 +246,25 @@ export default function Carta() {
                   <h3>{qr.nombre}: QR nuevo</h3>
                   {qr.qr_svg
                     ? <img src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={200} height={200} />
-                    : <p className="chico alerta">Este servidor no tiene configurada la dirección de la web (ORIGEN_LANDING), así que no se puede dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
+                    : <p className="chico alerta">No hay dirección de la web pública (ORIGEN_LANDING) para dibujar el QR. Código de la mesa: <code>{qr.token}</code></p>}
                   <p style={{ fontSize: '1.6rem', margin: '.4rem 0' }}>PIN <strong style={{ letterSpacing: '.2em' }}>{qr.pin}</strong></p>
                   <p className="chico">Vence el {new Date(qr.expira * 1000).toLocaleDateString('es-CL', { timeZone: 'America/Santiago' })}. No se podrá ver de nuevo.</p>
                   <div className="fila">
-                    <button onClick={() => imprimirConClase('imprime-qr-mesa')}>Imprimir</button>
-                    <button onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
+                    <button type="button" disabled={!qr.qr_svg} onClick={() => imprimirConClase('imprime-qr-mesa')}>Imprimir</button>
+                    <button type="button" onClick={() => setQr(null)}>Ya lo imprimí, ocultar</button>
                   </div>
                 </div>
               )}
-              {qr && (() => {
-                const sucInfo = (ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}
-                const razon = normalizarRazonSocial(ambito?.empresa?.razon_social)
-                const rut = formatearRut(ambito?.empresa?.rut)
-                const localNombre = sucInfo.nombre || ''
-                const localidad = sucInfo.localidad || ''
-                const localLinea = [localNombre, localidad].filter(Boolean).join(' · ')
-                return (
-                  <div className="cartel-mesa-qr solo-imprimir" aria-hidden="true">
-                    <img src="/insignia-96.png" alt="" width={72} height={72} />
-                    <p className="cartel-marca">Cafetería Fadwa</p>
-                    <p className="cartel-submarca">CAFÉ CULTURA</p>
-                    <p className="cartel-razon">{razon}{rut ? ` · RUT ${rut}` : ''}</p>
-                    {localLinea ? <p className="cartel-local">{localLinea}</p> : null}
-                    <h2 className="cartel-mesa">{qr.nombre}</h2>
-                    {qr.qr_svg
-                      ? <img className="cartel-qr" src={qr.qr_svg} alt={`Código QR de ${qr.nombre}`} width={220} height={220} />
-                      : <p>Código: {qr.token}</p>}
-                    <p className="cartel-pin">PIN <strong>{qr.pin}</strong></p>
-                    <p className="cartel-bienvenida">Escanea el código, ingresa el PIN y pide desde tu mesa. Bienvenido.</p>
-                    <p className="cartel-emision chico">Emitido {fechaHoraDocumento()}</p>
-                  </div>
-                )
-              })()}
+              {qr && (
+                <CartelMesaQr
+                  nombreMesa={qr.nombre}
+                  pin={qr.pin}
+                  qrSvg={qr.qr_svg}
+                  token={qr.token}
+                  empresa={ambito?.empresa}
+                  sucursal={(ambito?.sucursales || []).find((x) => x.sucursal_id === sucursal) || {}}
+                />
+              )}
               {mesas && mesas.length === 0 && <p className="chico">Este local no tiene mesas.</p>}
               {mesas && mesas.length > 0 && (
                 <div className="tabla-scroll"><table className="tabla">

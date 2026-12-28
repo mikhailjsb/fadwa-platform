@@ -191,6 +191,8 @@ def test_normaliza_rut_y_razon_relleno():
     assert normalizar_razon_social("Empresa pendiente XYZ") == "Cafetería Fadwa"
     assert normalizar_razon_social("") == "Cafetería Fadwa"
     assert normalizar_razon_social("Cafetería Fadwa SpA") == "Cafetería Fadwa SpA"
+    assert normalizar_razon_social("Cafeter?a Fadwa") == "Cafetería Fadwa"
+    assert normalizar_razon_social("CafeterÃ­a Fadwa") == "Cafetería Fadwa"
     assert normalizar_rut("pendiente-abc") == ""
     assert normalizar_rut("sintetico-1") == ""
     assert normalizar_rut("76.123.456-7") == "76.123.456-7"

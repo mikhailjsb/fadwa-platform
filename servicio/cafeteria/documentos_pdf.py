@@ -69,9 +69,32 @@ class IdentidadDocumento:
     usuario_emisor: str | None = None
 
 
+def reparar_texto_empresa(texto: str | None) -> str:
+    """Sanea mojibake / `?` por acentos (Cafeter?a, Chill?n, CafeterÃ­a)."""
+    t = texto or ""
+    if not t:
+        return t
+    t = re.sub(r"Cafeter\?a", "Cafetería", t, flags=re.IGNORECASE)
+    t = re.sub(r"Chill\?n", "Chillán", t, flags=re.IGNORECASE)
+    for malo, bueno in (
+        ("CafeterÃ­a", "Cafetería"),
+        ("ChillÃ¡n", "Chillán"),
+        ("cafÃ©", "café"),
+        ("CafÃ©", "Café"),
+        ("Ã­", "í"),
+        ("Ã¡", "á"),
+        ("Ã©", "é"),
+        ("Ã³", "ó"),
+        ("Ãº", "ú"),
+        ("Ã±", "ñ"),
+    ):
+        t = t.replace(malo, bueno)
+    return t
+
+
 def normalizar_razon_social(razon: str | None) -> str:
     """Omite relleno «Empresa pendiente…»; fallback a Cafetería Fadwa."""
-    r = (razon or "").strip()
+    r = reparar_texto_empresa((razon or "").strip())
     if not r or r.lower().startswith("empresa pendiente"):
         return "Cafetería Fadwa"
     return r

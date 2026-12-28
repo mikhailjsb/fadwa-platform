@@ -172,6 +172,12 @@ test('normalizarRazonSocial omite relleno Empresa pendiente', () => {
   assert.equal(normalizarRazonSocial(''), 'Cafetería Fadwa')
 })
 
+test('normalizarRazonSocial repara Cafeter?a / mojibake sin romper acentos válidos', () => {
+  assert.equal(normalizarRazonSocial('Cafeter?a Fadwa'), 'Cafetería Fadwa')
+  assert.equal(normalizarRazonSocial('CafeterÃ­a Fadwa'), 'Cafetería Fadwa')
+  assert.equal(normalizarRazonSocial('Cafetería Fadwa'), 'Cafetería Fadwa')
+})
+
 test('timestampComprobante usa pago confirmado o apertura', () => {
   assert.equal(timestampComprobante({
     pagos: [
