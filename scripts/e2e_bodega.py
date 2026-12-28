@@ -9,6 +9,7 @@ Falla con código distinto de cero si algo no se comporta como se espera; deja c
 from __future__ import annotations
 
 import datetime as dt
+import re
 import os
 import sys
 import uuid
@@ -52,40 +53,47 @@ def entrar(page, usuario: str, con_totp: bool) -> None:
         ULTIMO_CODIGO[0] = totp.codigo(TOTP)
         recuerdo.write_text(ULTIMO_CODIGO[0])
         page.locator("input[pattern='[0-9]{6}']").fill(ULTIMO_CODIGO[0])
-        page.get_by_role("button", name="Ingresar").click()
+        page.get_by_test_id("confirmar-totp").click()
     page.wait_for_url(lambda u: urlsplit(u).path != "/")
     page.goto(FRONT + "/bodega")
     page.wait_for_selector("h1:has-text('Bodega')")
-    expect(page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab").nth(1)).to_be_visible()   # ya llegaron los roles y se pintaron los grupos
+    expect(page.locator(".lateral")).to_be_visible()   # ya llegaron los roles y se pintó el menú lateral (con el shell nuevo los grupos viven ahí)
     page.wait_for_load_state("networkidle")
 
 
-def hay_pestana(page, nombre: str) -> bool:
-    """¿Existe la vista en algún grupo? (Sin cambiar de pantalla: recorre los grupos y vuelve.)"""
-    for grupo in page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab").all():
-        grupo.click()
-        page.wait_for_timeout(250)   # el grupo repinta sus vistas
+# Hojas que, para algunos roles, son la única de su grupo: el grupo no muestra pestañas y basta con entrar a él.
+GRUPO_UNICO = {"Pedir": "compras", "Temperaturas": "sanitario", "Descongelación": "laboratorio"}
+GRUPOS = ("stock", "compras", "produccion", "sanitario", "alertas", "laboratorio")   # con el shell nuevo cada grupo es un acceso del menú lateral
+
+
+def _buscar(page, nombre: str) -> bool:
+    """Recorre los grupos (URL ?grupo=) hasta encontrar la hoja; deja la pantalla en el grupo donde está."""
+    for grupo in GRUPOS:
         if page.get_by_role("tab", name=nombre, exact=True).count():
             return True
-    return False
+        page.goto(f"{FRONT}/bodega?grupo={grupo}")
+        page.wait_for_selector(".lateral")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(400)
+    return bool(page.get_by_role("tab", name=nombre, exact=True).count())
 
 
-# Vistas que, para algunos roles, son la única de su grupo: el grupo no muestra subpestañas y basta con abrirlo.
-GRUPO_UNICO = {"Pedir": "Compras", "Temperaturas": "Control sanitario", "Descongelación": "Recetas y producción"}
+def hay_pestana(page, nombre: str) -> bool:
+    """¿Existe la hoja en algún grupo para este rol?"""
+    return _buscar(page, nombre)
 
 
 def pestana(page, nombre: str) -> None:
-    """Abre una vista por su nombre, entrando antes a su grupo si hace falta."""
-    if nombre in GRUPO_UNICO and not page.get_by_role("tab", name=nombre, exact=True).count():
-        page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab", name=GRUPO_UNICO[nombre], exact=True).click()
-        page.wait_for_timeout(250)
-        if not page.get_by_role("tab", name=nombre, exact=True).count():
-            return   # el grupo tiene solo esa vista: ya está abierta
-    for grupo in page.get_by_role("tablist", name="Grupos de bodega").get_by_role("tab").all():
-        if page.get_by_role("tab", name=nombre, exact=True).count():
-            break
-        grupo.click()
-        page.wait_for_timeout(250)
+    """Abre una hoja por su nombre, entrando antes a su grupo si hace falta."""
+    if not _buscar(page, nombre):
+        # Hoja única del grupo (p. ej. Temperaturas): el grupo no muestra pestañas; basta con entrar a su grupo.
+        grupo = GRUPO_UNICO.get(nombre)
+        if grupo:
+            page.goto(f"{FRONT}/bodega?grupo={grupo}")
+            page.wait_for_selector(".lateral")
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(400)
+        return
     page.get_by_role("tab", name=nombre, exact=True).first.click()
 
 
@@ -135,7 +143,7 @@ def bodega(nav, cafe: str) -> None:
     entrar(page, "bodega", False)
     print("\n== Bodega opera", flush=True)
     comprobar(not hay_pestana(page, "Insumos") and not hay_pestana(page, "Recetas y extras"), "bodega no ve las pestañas de gerencia")
-    for nombre in ("Qué tengo", "Pasar a cocina", "Recibir compra", "Contar stock", "Historial"):
+    for nombre in ("Qué tengo", "Pasar a cocina", "Recibir compra", "Contar stock", "Historial y mermas"):
         pestana(page, nombre)
         ayuda = page.get_by_test_id("ayuda-pestana").inner_text()
         comprobar(len(ayuda) > 20, f"«{nombre}» explica para qué sirve: {ayuda[:60]}…")
