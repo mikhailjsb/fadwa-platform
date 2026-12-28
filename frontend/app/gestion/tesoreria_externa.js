@@ -155,20 +155,24 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
         </div>
 
         {puedeOperar && (
-          <form className="fila" onSubmit={importarLote}>
-            <input type="date" value={lote.fecha_liquidacion} onChange={(e) => setLote({ ...lote, fecha_liquidacion: e.target.value })} />
-            <input placeholder="Referencia Getnet" value={lote.referencia} onChange={(e) => setLote({ ...lote, referencia: e.target.value })} />
-            <select value={lote.tipo} onChange={(e) => setLote({ ...lote, tipo: e.target.value })}>
-              <option value="venta">Venta</option>
-              <option value="reversa">Reversa</option>
-            </select>
-            <input placeholder="Monto CLP" value={lote.monto_clp} onChange={(e) => setLote({ ...lote, monto_clp: e.target.value })} />
-            <input placeholder="Comisión CLP" value={lote.comision_clp} onChange={(e) => setLote({ ...lote, comision_clp: e.target.value })} />
-            <select value={lote.estado} onChange={(e) => setLote({ ...lote, estado: e.target.value })}>
-              <option value="aprobada">Aprobada</option>
-              <option value="incierta">Incierta</option>
-            </select>
-            <button className="primario" type="submit" disabled={!lineaGetnetValida(lote)}>Importar lote simulado</button>
+          <form className="fila-campos" onSubmit={importarLote}>
+            <label>Fecha de liquidación<input type="date" value={lote.fecha_liquidacion} onChange={(e) => setLote({ ...lote, fecha_liquidacion: e.target.value })} /></label>
+            <label>Referencia Getnet<input placeholder="Ej. GN-10234" value={lote.referencia} onChange={(e) => setLote({ ...lote, referencia: e.target.value })} /></label>
+            <label>Tipo
+              <select value={lote.tipo} onChange={(e) => setLote({ ...lote, tipo: e.target.value })}>
+                <option value="venta">Venta</option>
+                <option value="reversa">Reversa</option>
+              </select>
+            </label>
+            <label>Monto (CLP)<input inputMode="numeric" placeholder="Ej. 125000" value={lote.monto_clp} onChange={(e) => setLote({ ...lote, monto_clp: e.target.value })} /></label>
+            <label>Comisión (CLP)<input inputMode="numeric" placeholder="Ej. 1900" value={lote.comision_clp} onChange={(e) => setLote({ ...lote, comision_clp: e.target.value })} /></label>
+            <label>Estado
+              <select value={lote.estado} onChange={(e) => setLote({ ...lote, estado: e.target.value })}>
+                <option value="aprobada">Aprobada</option>
+                <option value="incierta">Incierta</option>
+              </select>
+            </label>
+            <button className="primario" type="submit" disabled={!lineaGetnetValida(lote)} title={!lineaGetnetValida(lote) ? 'Completa fecha, referencia y monto' : undefined}>Importar lote simulado</button>
           </form>
         )}
 
@@ -226,18 +230,20 @@ export function PanelTesoreriaExterna({ sucursal, puedeOperar, ejecutar }) {
       <section className="panel bloque">
         <h2>Documentos de venta simulados</h2>
         {puedeOperar && (
-          <form className="fila" onSubmit={emitirDoc}>
-            <input placeholder="ID de pago (PAG-...)" value={pagoId} onChange={(e) => setPagoId(e.target.value)} />
-            <select value={resultadoEmisor} onChange={(e) => setResultadoEmisor(e.target.value)}>
-              <option value="emitido">Emisor simulado: emitido</option>
-              <option value="incierto">Emisor simulado: incierto</option>
-            </select>
-            <button className="primario" type="submit" disabled={!pagoId.trim()}>Emitir documento simulado</button>
+          <form className="fila-campos" onSubmit={emitirDoc}>
+            <label>ID de pago<input placeholder="PAG-…" value={pagoId} onChange={(e) => setPagoId(e.target.value)} /></label>
+            <label>Respuesta del emisor
+              <select value={resultadoEmisor} onChange={(e) => setResultadoEmisor(e.target.value)}>
+                <option value="emitido">Emitido</option>
+                <option value="incierto">Incierto</option>
+              </select>
+            </label>
+            <button className="primario" type="submit" disabled={!pagoId.trim()} title={!pagoId.trim() ? 'Escribe el ID del pago' : undefined}>Emitir documento simulado</button>
           </form>
         )}
-        <form className="fila" onSubmit={buscarDocs}>
-          <input placeholder="Consultar por ID de cuenta (CUE-...)" value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} />
-          <button type="submit" disabled={!cuentaId.trim()}>Buscar documentos</button>
+        <form className="fila-campos" onSubmit={buscarDocs}>
+          <label>Consultar por ID de cuenta<input placeholder="CUE-…" value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} /></label>
+          <button type="submit" disabled={!cuentaId.trim()} title={!cuentaId.trim() ? 'Escribe el ID de la cuenta' : undefined}>Buscar documentos</button>
         </form>
         {docsCuenta && (
           documentos.length === 0 ? <p className="chico">La cuenta no tiene documentos asociados.</p> : (

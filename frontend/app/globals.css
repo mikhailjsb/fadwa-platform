@@ -3084,3 +3084,8 @@ html { font-variant-numeric: lining-nums; }
   .cuenta-ancha a, .ingreso a.boton, a[data-testid="ir-inicio"] { min-height: 44px; display: inline-flex; align-items: center; padding-inline: .4rem; }
 }
 @media (pointer: coarse), (max-width: 1100px) { a[data-testid="ir-inicio"] { min-height: 44px; display: inline-flex; align-items: center; padding-inline: .4rem; } }
+
+/* Formularios de gestión: campos con etiqueta visible en una rejilla que se acomoda al ancho (antes: cada campo a todo el ancho y sin nombre). */
+.fila-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: .6rem .8rem; align-items: end; margin: .6rem 0; }
+.fila-campos > label { min-width: 0; }
+.fila-campos > button { align-self: end; justify-self: start; }

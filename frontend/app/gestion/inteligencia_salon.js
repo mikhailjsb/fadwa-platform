@@ -43,6 +43,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
   const [zona, setZona] = useState('')
   const [datos, setDatos] = useState(null)
   const [cargando, setCargando] = useState(false)
+  const [hoja, setHoja] = useState('resumen')
 
   const cargar = useCallback(async () => {
     if (!sucursal) return
@@ -94,7 +95,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
           Permanencia, rotación por zona y franja, ticket y Club Fadwa frente a clientes nuevos.
           Los tiempos se muestran como mediana (p50) y p90. Si la muestra es chica, lo avisamos.
         </p>
-        <div className="campos">
+        <div className="campos campos-en-fila">
           <div className="fila" style={{ flexWrap: 'wrap', gap: '.45rem' }}>
             <button type="button" onClick={() => preset(0)}>Hoy</button>
             <button type="button" onClick={() => preset(7)}>7 días</button>
@@ -130,7 +131,13 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </div>
       </section>
 
-      {k && (
+      <div className="pestanas pestanas-sub" role="tablist" aria-label="Vistas de inteligencia de salón" data-testid="salon-hojas">
+        {[['resumen', 'Resumen'], ['zonas', 'Zonas, mesas y equipo'], ['calor', 'Mapa de calor']].map(([id, nombre]) => (
+          <button key={id} type="button" role="tab" aria-selected={hoja === id} className={hoja === id ? 'primario' : ''} onClick={() => setHoja(id)}>{nombre}</button>
+        ))}
+      </div>
+
+      {hoja === 'resumen' && k && (
         <section className="panel resumen-diario" data-testid="kpis-salon">
           <h2>Indicadores del período</h2>
           <p className="chico">{datos.periodo.desde} → {datos.periodo.hasta} · {muestraNota(k.muestra)}</p>
@@ -170,7 +177,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {datos?.insights?.length > 0 && (
+      {hoja === 'resumen' && datos?.insights?.length > 0 && (
         <section className="panel bloque">
           <h3>Lecturas del período</h3>
           {datos.insights.map((ins, i) => (
@@ -179,7 +186,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {datos?.por_zona && (
+      {hoja === 'zonas' && datos?.por_zona && (
         <section className="panel bloque">
           <h3>Comparativa por zona</h3>
           <div className="tabla-scroll"><table className="tabla">
@@ -206,7 +213,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {calor && (
+      {hoja === 'calor' && calor && (
         <section className="panel bloque">
           <h3>Mapa de calor · día × hora</h3>
           <p className="chico">Rotación de mesas liquidadas. Intensidad = cantidad de visitas en esa franja.</p>
@@ -240,7 +247,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {canalesPeriodo && (
+      {hoja === 'resumen' && canalesPeriodo && (
         <section className="panel bloque" data-testid="canales-salon">
           <h3>Canales del período</h3>
           <div className="senales-dia">
@@ -255,7 +262,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {datos?.fidelizacion && (
+      {hoja === 'resumen' && datos?.fidelizacion && (
         <section className="panel bloque" data-testid="inteligencia-salon-club">
           <h3>Club Fadwa y clientes nuevos</h3>
           <div className="senales-dia">
@@ -309,7 +316,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {datos?.equipo && (
+      {hoja === 'zonas' && datos?.equipo && (
         <section className="panel bloque">
           <h3>Equipo · mesas atendidas</h3>
           <div className="tabla-scroll"><table className="tabla">
@@ -334,7 +341,7 @@ export function PanelInteligenciaSalon({ sucursal }) {
         </section>
       )}
 
-      {datos?.ranking_mesas?.length > 0 && (
+      {hoja === 'zonas' && datos?.ranking_mesas?.length > 0 && (
         <section className="panel bloque">
           <h3>Ranking de mesas</h3>
           <div className="tabla-scroll"><table className="tabla">
