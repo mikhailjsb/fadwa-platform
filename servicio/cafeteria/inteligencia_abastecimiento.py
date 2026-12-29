@@ -158,14 +158,23 @@ class InteligenciaAbastecimiento(Nucleo):
             return "bajo_minimo"
         return "ok"
 
+    # Recetas y nombres de insumos se cargan UNA vez por instancia (que vive lo que dura la petición): antes se pedían
+    # producto por producto (150 productos = 300 consultas extra en la matriz, la temporada y la predicción).
+    def _todos_los_insumos(self, empresa_id: str, exigir: set[str] | None = None) -> dict[str, dict]:
+        cache = self.__dict__.setdefault("_c_insumos", {})
+        if empresa_id in cache and exigir and not exigir <= cache[empresa_id].keys():
+            del cache[empresa_id]   # apareció un insumo después de la primera lectura (instancia reutilizada): recarga una vez
+        if empresa_id not in cache:
+            cache[empresa_id] = {i: {"insumo_id": i, "nombre": n, "unidad": u, "costo_referencia_clp": ref}
+                                 for i, n, u, ref in self.c.execute(
+                "SELECT id, nombre, unidad, costo_referencia_clp FROM insumos WHERE empresa_id = %s", (empresa_id,)).fetchall()}
+        return cache[empresa_id]
+
     def _nombres_insumos(self, empresa_id: str, ids: set[str]) -> dict[str, dict]:
         if not ids:
             return {}
-        filas = self.c.execute(
-            "SELECT id, nombre, unidad FROM insumos WHERE empresa_id = %s AND id = ANY(%s)",
-            (empresa_id, list(ids)),
-        ).fetchall()
-        return {i: {"insumo_id": i, "nombre": n, "unidad": u} for i, n, u in filas}
+        todos = self._todos_los_insumos(empresa_id, ids)
+        return {i: {k: v for k, v in todos[i].items() if k != "costo_referencia_clp"} for i in ids if i in todos}
 
     def _insumo_homonimo(
         self, empresa_id: str, nombre_producto: str | None, producto_id: str | None = None,
@@ -199,29 +208,29 @@ class InteligenciaAbastecimiento(Nucleo):
         return None
 
     def _receta_base(self, empresa_id: str, producto_id: str, version: int) -> list[tuple[str, Decimal]]:
-        return [
-            (ins, Decimal(cant))
-            for ins, cant in self.c.execute(
-                "SELECT insumo_id, cantidad FROM receta_lineas "
-                "WHERE empresa_id = %s AND producto_id = %s AND version = %s",
-                (empresa_id, producto_id, version),
-            ).fetchall()
-        ]
+        cache = self.__dict__.setdefault("_c_recetas", {})
+        if empresa_id not in cache:
+            por: dict[tuple, list] = {}
+            for pid, ver, ins, cant in self.c.execute(
+                    "SELECT producto_id, version, insumo_id, cantidad FROM receta_lineas WHERE empresa_id = %s", (empresa_id,)).fetchall():
+                por.setdefault((pid, ver), []).append((ins, Decimal(cant)))
+            cache[empresa_id] = por
+        return list(cache[empresa_id].get((producto_id, version), ()))
 
     def _receta_variante(
         self, empresa_id: str, producto_id: str, variante_id: str,
     ) -> list[tuple[str, Decimal]]:
-        return [
-            (ins, Decimal(cant))
-            for ins, cant in self.c.execute(
-                "SELECT r.insumo_id, r.cantidad FROM receta_variante_lineas r "
-                "WHERE r.empresa_id = %s AND r.producto_id = %s AND r.variante_id = %s "
-                "AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x "
-                "WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id "
-                "AND x.variante_id = r.variante_id)",
-                (empresa_id, producto_id, variante_id),
-            ).fetchall()
-        ]
+        cache = self.__dict__.setdefault("_c_recetas_var", {})
+        if empresa_id not in cache:
+            por: dict[tuple, list] = {}
+            for pid, vid, ins, cant in self.c.execute(
+                    "SELECT r.producto_id, r.variante_id, r.insumo_id, r.cantidad FROM receta_variante_lineas r "
+                    "WHERE r.empresa_id = %s AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x "
+                    "WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id AND x.variante_id = r.variante_id)",
+                    (empresa_id,)).fetchall():
+                por.setdefault((pid, vid), []).append((ins, Decimal(cant)))
+            cache[empresa_id] = por
+        return list(cache[empresa_id].get((producto_id, variante_id), ()))
 
     def _receta_efectiva(
         self, empresa_id: str, producto_id: str, version: int, variante_id: str | None = None,
@@ -557,20 +566,39 @@ class InteligenciaAbastecimiento(Nucleo):
         return out
 
     # ------------------------------------------------------------------ proveedores
+    def _precios_de_proveedores(self, empresa_id: str, insumo_id: str) -> tuple[list, list]:
+        """Último precio de compra y última cotización vigente por (insumo, proveedor), de toda la empresa en 2 consultas."""
+        cache = self.__dict__.setdefault("_c_precios_prov", {})
+        if empresa_id not in cache:
+            hoy = datetime.now(ZONA).date()
+            compras: dict[str, list] = {}
+            for fila in self.c.execute(
+                    "SELECT DISTINCT ON (pc.insumo_id, pc.proveedor_id) pc.insumo_id, "
+                    "pc.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
+                    "pc.costo_unitario_clp, pc.vigente_desde, pc.origen, pc.referencia, NULLIF(BTRIM(p.direccion), '') "
+                    "FROM precios_compra pc "
+                    "LEFT JOIN proveedores p ON p.empresa_id = pc.empresa_id AND p.id = pc.proveedor_id "
+                    "WHERE pc.empresa_id = %s AND pc.proveedor_id IS NOT NULL "
+                    "ORDER BY pc.insumo_id, pc.proveedor_id, pc.vigente_desde DESC, pc.id DESC", (empresa_id,)).fetchall():
+                compras.setdefault(fila[0], []).append(fila[1:])
+            cotizadas: dict[str, list] = {}
+            for fila in self.c.execute(
+                    "SELECT DISTINCT ON (c.insumo_id, c.proveedor_id) c.insumo_id, "
+                    "c.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
+                    "c.precio_clp, c.contenido, c.fecha, c.vigente_hasta, NULLIF(BTRIM(p.direccion), '') "
+                    "FROM cotizaciones_proveedor c "
+                    "LEFT JOIN proveedores p ON p.empresa_id = c.empresa_id AND p.id = c.proveedor_id "
+                    "WHERE c.empresa_id = %s AND (c.vigente_hasta IS NULL OR c.vigente_hasta >= %s) "
+                    "ORDER BY c.insumo_id, c.proveedor_id, c.fecha DESC, c.creado_en DESC", (empresa_id, hoy)).fetchall():
+                cotizadas.setdefault(fila[0], []).append(fila[1:])
+            cache[empresa_id] = (compras, cotizadas)
+        compras, cotizadas = cache[empresa_id]
+        return compras.get(insumo_id, []), cotizadas.get(insumo_id, [])
+
     def ranking_proveedores(self, empresa_id: str, insumo_id: str) -> dict:
         """Ranking: precios_compra + cotizaciones vigentes; referencia interna aparte."""
-        # Último precio de compra por proveedor
-        filas_pc = self.c.execute(
-            "SELECT DISTINCT ON (pc.proveedor_id) "
-            "pc.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
-            "pc.costo_unitario_clp, pc.vigente_desde, pc.origen, pc.referencia, "
-            "NULLIF(BTRIM(p.direccion), '') "
-            "FROM precios_compra pc "
-            "LEFT JOIN proveedores p ON p.empresa_id = pc.empresa_id AND p.id = pc.proveedor_id "
-            "WHERE pc.empresa_id = %s AND pc.insumo_id = %s AND pc.proveedor_id IS NOT NULL "
-            "ORDER BY pc.proveedor_id, pc.vigente_desde DESC, pc.id DESC",
-            (empresa_id, insumo_id),
-        ).fetchall()
+        # Último precio de compra por proveedor (cargado una vez para todos los insumos)
+        filas_pc, filas_cot = self._precios_de_proveedores(empresa_id, insumo_id)
         por_prov: dict[str, dict] = {}
         for pid, nombre, costo, vigente, origen, ref, direccion in filas_pc:
             por_prov[pid] = {
@@ -584,19 +612,6 @@ class InteligenciaAbastecimiento(Nucleo):
                 "fuente_precio": "precios_compra",
             }
 
-        hoy = datetime.now(ZONA).date()
-        filas_cot = self.c.execute(
-            "SELECT DISTINCT ON (c.proveedor_id) "
-            "c.proveedor_id, COALESCE(p.razon_social, 'Proveedor sin nombre'), "
-            "c.precio_clp, c.contenido, c.fecha, c.vigente_hasta, "
-            "NULLIF(BTRIM(p.direccion), '') "
-            "FROM cotizaciones_proveedor c "
-            "LEFT JOIN proveedores p ON p.empresa_id = c.empresa_id AND p.id = c.proveedor_id "
-            "WHERE c.empresa_id = %s AND c.insumo_id = %s "
-            "AND (c.vigente_hasta IS NULL OR c.vigente_hasta >= %s) "
-            "ORDER BY c.proveedor_id, c.fecha DESC, c.creado_en DESC",
-            (empresa_id, insumo_id, hoy),
-        ).fetchall()
         for pid, nombre, precio, contenido, fecha, _vh, direccion in filas_cot:
             # Precio unitario = precio / contenido (contenido en unidad del insumo)
             cont = Decimal(str(contenido or 1))
@@ -620,13 +635,10 @@ class InteligenciaAbastecimiento(Nucleo):
         comparativa.sort(key=lambda x: (x["precio_unitario_clp"], x["proveedor"].casefold()))
 
         ref_interna = None
-        fila_ref = self.c.execute(
-            "SELECT costo_referencia_clp FROM insumos WHERE empresa_id = %s AND id = %s",
-            (empresa_id, insumo_id),
-        ).fetchone()
-        if fila_ref and fila_ref[0] is not None:
+        costo_ref = self._todos_los_insumos(empresa_id, {insumo_id}).get(insumo_id, {}).get("costo_referencia_clp")
+        if costo_ref is not None:
             ref_interna = {
-                "precio_unitario_clp": float(fila_ref[0]),
+                "precio_unitario_clp": float(costo_ref),
                 "fuente": "referencia_interna",
                 "nota": "Costo de referencia interno; no es un proveedor.",
             }

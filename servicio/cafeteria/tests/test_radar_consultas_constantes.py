@@ -62,3 +62,13 @@ def test_alertas_de_costo_no_crece_con_la_carta(inv, c, sucursal):  # noqa: F811
     cont = Contador(c)
     AlertaMargen(cont)._carta_y_ventas(EMP, sucursal)
     assert cont.n <= 10
+
+
+def test_ranking_de_proveedores_no_consulta_por_insumo(inv, c, sucursal):  # noqa: F811
+    from servicio.cafeteria.inteligencia_abastecimiento import InteligenciaAbastecimiento
+    ids = [r[0] for r in c.execute("SELECT id FROM insumos WHERE empresa_id = %s", (EMP,)).fetchall()]
+    ia = InteligenciaAbastecimiento(Contador(c))
+    for i in ids * 3:
+        ia.ranking_proveedores(EMP, i)
+    # 2 consultas de precios + 1 de insumos para TODOS los insumos, no 4 por insumo
+    assert ia.c.n <= 3, f"{ia.c.n} consultas para {len(ids) * 3} rankings: volvió el N+1"

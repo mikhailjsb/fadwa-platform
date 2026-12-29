@@ -94,6 +94,11 @@ def main() -> None:
                 ("paridad", lambda r: r.paridad(actor, EMP, SUC)),
                 ("resumen (radar)", lambda r: r.resumen(actor, EMP, SUC)),
                 ("alertas_de_costo", lambda r: AlertaMargen(r.c).alertas_de_costo(actor, EMP, SUC)),
+                ("matriz", lambda r: r.matriz(actor, EMP, SUC)),
+                ("temporada", lambda r: r.temporada_comercial(actor, EMP, SUC)),
+                ("prediccion", lambda r: r.prediccion(actor, EMP, SUC)),
+                ("oportunidades", lambda r: r.oportunidades(actor, EMP, SUC)),
+                ("surtido", lambda r: r.surtido(actor, EMP, SUC)),
             ):
                 cont = Contador(c)
                 r = RadarComercial(cont)
