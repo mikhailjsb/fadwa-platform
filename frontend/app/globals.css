@@ -2645,6 +2645,39 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
   font-size: .72rem; padding: .15rem .4rem; white-space: nowrap;
 }
 /* Host en Bodega: mismas variables de color que .competencia, sin el fondo de papel. */
+/* Salud de inventario: reporte compacto bajo Existencias (no lista de compra). */
+.salud-inventario { margin-top: .85rem; }
+.salud-inventario-fila {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: .75rem 1.25rem;
+}
+.salud-inventario-izq { flex: 1; min-width: 16rem; display: grid; gap: .35rem; }
+.salud-inventario h2 { margin: 0; font-size: 1.05rem; }
+.salud-barra {
+  display: flex; width: 100%; max-width: 36rem; height: 12px;
+  border-radius: 999px; overflow: hidden; background: #ebe6da;
+  border: 1px solid #e0d8c8;
+}
+.salud-seg { display: block; min-width: 0; height: 100%; }
+.salud-seg.ok { background: #307f80; }
+.salud-seg.critico { background: #c8523f; }
+.salud-seg.sin-conteo { background: #9a9388; }
+.salud-leyenda {
+  list-style: none; margin: .15rem 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .82rem; color: #5c564c;
+}
+.salud-leyenda li { display: inline-flex; align-items: center; gap: .35rem; }
+.salud-punto {
+  width: .65rem; height: .65rem; border-radius: 50%; flex-shrink: 0;
+}
+.salud-punto.ok { background: #307f80; }
+.salud-punto.critico { background: #c8523f; }
+.salud-punto.sin-conteo { background: #9a9388; }
+.salud-enlace-abastecimiento {
+  flex-shrink: 0; font-size: .9rem; white-space: nowrap;
+  align-self: center;
+}
+
 .ci-abastecimiento-host {
   --ci-rojo: #c8523f; --ci-rojo-s: #f8e3de;
   --ci-amarillo: #c99a2e; --ci-amarillo-s: #faefcf;

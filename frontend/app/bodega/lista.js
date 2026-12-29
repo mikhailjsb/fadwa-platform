@@ -3,17 +3,79 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { fechaChile, pesos } from '../../lib/formato.js'
-import { cantidad, precioVisible } from '../../lib/bodega.js'
+import { cantidad, precioVisible, saludInventario } from '../../lib/bodega.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 const BASE = '/cafeteria/abastecimiento'
+const HREF_ABASTECIMIENTO = '/bodega?grupo=compras&pestana=abastecimiento'
 const ESTADO = { agotado: 'Agotado', bajo_minimo: 'En su mínimo o menos', justo: 'Justo: quedará en su mínimo al cerrar las cuentas abiertas', semana: 'No alcanza para lo que se usa en una semana' }
 const verMercado = (m, unidad) => { const p = precioVisible(m.neto_por_unidad, unidad); return p ? `${pesos(p.valor)} / ${p.unidad}` : '—' }
 const cifra = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-CL', { maximumFractionDigits: 2 }))
 
-// Lista de compras de la semana (RF-030, ADR-0014): sale del inventario total (bodega más cocina) y se guarda los lunes.
-// Lo que falta en la cocina pero está en la bodega se trae, no se compra (INV, ADR-0015).
-// Es informativa: lo que se pide se autoriza en «Compra sugerida».
+/**
+ * Reporte visual de salud del inventario en Existencias (no es lista de compra).
+ * Usa las existencias ya cargadas + mínimos de reposición si están disponibles.
+ */
+export function SaludInventario({ sucursal, existencias }) {
+  const [reposicion, setReposicion] = useState([])
+
+  useEffect(() => {
+    if (!sucursal) return
+    let vivo = true
+    api(`${BASE}/${sucursal}/reposicion`)
+      .then((r) => { if (vivo && r.estado === 200) setReposicion(r.datos || []) })
+      .catch(() => {})
+    return () => { vivo = false }
+  }, [sucursal])
+
+  const salud = saludInventario(existencias || [], reposicion)
+  const { ok, critico, sin_conteo: sinConteo, total } = salud
+  const vacio = !total
+
+  return (
+    <section className="panel bloque salud-inventario" data-testid="salud-inventario">
+      <div className="salud-inventario-fila">
+        <div className="salud-inventario-izq">
+          <h2>Salud de inventario</h2>
+          <p className="chico">
+            {vacio
+              ? 'Sin insumos registrados.'
+              : `Cobertura de los ${total.toLocaleString('es-CL')} insumos del local (reporte, no lista de compra).`}
+          </p>
+          {!vacio && (
+            <>
+              <div
+                className="salud-barra"
+                role="img"
+                aria-label={`Con stock OK ${ok.cuenta} (${ok.pct}%). Bajo mínimo o crítico ${critico.cuenta} (${critico.pct}%). Sin conteo inicial ${sinConteo.cuenta} (${sinConteo.pct}%).`}
+                data-testid="salud-barra-cobertura"
+              >
+                {ok.cuenta > 0 && <span className="salud-seg ok" style={{ flexGrow: ok.cuenta }} />}
+                {critico.cuenta > 0 && <span className="salud-seg critico" style={{ flexGrow: critico.cuenta }} />}
+                {sinConteo.cuenta > 0 && <span className="salud-seg sin-conteo" style={{ flexGrow: sinConteo.cuenta }} />}
+              </div>
+              <ul className="salud-leyenda" data-testid="salud-leyenda">
+                <li><span className="salud-punto ok" aria-hidden="true" /> Con stock OK · {ok.cuenta} ({ok.pct}%)</li>
+                <li><span className="salud-punto critico" aria-hidden="true" /> Bajo mínimo / Crítico · {critico.cuenta} ({critico.pct}%)</li>
+                <li><span className="salud-punto sin-conteo" aria-hidden="true" /> Sin conteo inicial · {sinConteo.cuenta} ({sinConteo.pct}%)</li>
+              </ul>
+            </>
+          )}
+        </div>
+        <a
+          className="enlace salud-enlace-abastecimiento"
+          href={HREF_ABASTECIMIENTO}
+          data-testid="ir-a-abastecimiento"
+        >
+          Ir a Abastecimiento →
+        </a>
+      </div>
+    </section>
+  )
+}
+
+// Lista de compras de la semana (legado exportado): el motor operativo vive en Abastecimiento.
+// Se conserva el componente y sus llamadas a lista-semanal para no romper callers/tests.
 export function ListaSemanal({ sucursal, prepara, ejecutar }) {
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState('')

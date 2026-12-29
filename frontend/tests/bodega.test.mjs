@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVencimiento, etiquetaUnidad, filtrarExistencias, periodoInicial, lineasCompraValidas } from '../lib/bodega.js'
+import { problemasLinea, cuerpoLinea, lineaVacia, cantidad, diasHasta, avisoVencimiento, etiquetaUnidad, filtrarExistencias, periodoInicial, lineasCompraValidas, saludInventario } from '../lib/bodega.js'
 import { problemaCorreccionCantidad, problemaCorreccionImporte, rangoPeriodo, precioVisible, contenidoInsumo, problemaPrecio, TIPOS_TEMPERATURA, rangoTemperatura } from '../lib/bodega.js'
 import { textoCambio, edicionEncargo, revisionEncargo } from '../lib/bodega.js'
 import { textoPedidoProveedor, enlaceWhatsapp, problemaPedidoProveedor } from '../lib/bodega.js'
@@ -350,6 +350,48 @@ test('carga de datos Bodega: modal 3 modos (Excel/CSV, manual, OCR) sin códigos
   assert.doesNotMatch(fuente, /RF-\d+|ADR-\d+|SDD-\d+/)
 })
 
+test('saludInventario parte OK, crítico/bajo mínimo y sin conteo', () => {
+  const existencias = [
+    { insumo_id: 'a', saldo: 10, no_apto: 0 },
+    { insumo_id: 'b', saldo: 1, no_apto: 0 },
+    { insumo_id: 'c', saldo: 0, no_apto: 0 },
+    { insumo_id: 'd', saldo: 0, no_apto: 0, sin_lote: 2 },
+    { insumo_id: 'e', saldo: 0, no_apto: 0 },
+  ]
+  const s = saludInventario(existencias, [{ insumo_id: 'b', minimo: 5 }])
+  assert.equal(s.total, 5)
+  assert.equal(s.ok.cuenta, 1) // solo a
+  assert.equal(s.critico.cuenta, 2) // b bajo mínimo + d con señal
+  assert.equal(s.sin_conteo.cuenta, 2) // c y e
+  assert.equal(s.ok.cuenta + s.critico.cuenta + s.sin_conteo.cuenta, 5)
+  assert.ok(s.ok.pct + s.critico.pct + s.sin_conteo.pct > 99)
+})
+
+test('Existencias muestra Salud de inventario (no lista de compra duplicada) y enlaza a Abastecimiento', () => {
+  const page = readFileSync(new URL('../app/bodega/page.js', import.meta.url), 'utf8')
+  const lista = readFileSync(new URL('../app/bodega/lista.js', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+  assert.match(page, /SaludInventario/)
+  assert.match(page, /pestana === 'existencias'/)
+  assert.doesNotMatch(page, /ListaSemanal/)
+  assert.doesNotMatch(page, /id="lista-semanal"/)
+  assert.doesNotMatch(page, /Plegable titulo="Lista semanal"/)
+  assert.match(lista, /export function SaludInventario/)
+  assert.match(lista, /export function ListaSemanal/)
+  assert.match(lista, /data-testid="salud-inventario"/)
+  assert.match(lista, /data-testid="salud-barra-cobertura"/)
+  assert.match(lista, /data-testid="ir-a-abastecimiento"/)
+  assert.match(lista, /Salud de inventario/)
+  assert.match(lista, /Ir a Abastecimiento →/)
+  assert.match(lista, /\/bodega\?grupo=compras&pestana=abastecimiento/)
+  assert.doesNotMatch(lista, /radar\/abastecimiento/)
+  assert.match(css, /\.salud-inventario/)
+  assert.match(css, /\.salud-barra/)
+  assert.match(css, /\.salud-seg\.ok/)
+  assert.match(css, /\.salud-seg\.critico/)
+  assert.match(css, /\.salud-seg\.sin-conteo/)
+})
+
 test('Abastecimiento vive en Compras y pagos, no como pestaña de Competencia', () => {
   const page = readFileSync(new URL('../app/bodega/page.js', import.meta.url), 'utf8')
   const panel = readFileSync(new URL('../app/bodega/panel_abastecimiento.js', import.meta.url), 'utf8')
@@ -361,6 +403,11 @@ test('Abastecimiento vive en Compras y pagos, no como pestaña de Competencia', 
   assert.match(panel, /export function PanelAbastecimiento/)
   assert.match(panel, /export function VistaAbastecimiento/)
   assert.match(panel, /data-testid="panel-abastecimiento"/)
+  assert.match(panel, /Qué comprar y mejor proveedor/)
+  assert.match(panel, /paginar\(/)
+  assert.match(panel, /paginacion-lista-compra-insumo/)
+  assert.doesNotMatch(panel, /Abastecimiento · Lista semanal/)
+  assert.doesNotMatch(panel, /actualizar-lista-semanal/)
   assert.match(panel, /documentoListaCompraHtml/)
   assert.match(panel, /imprimirHtmlAislado/)
   assert.match(panel, /ingresar-comprados-bodega/)
