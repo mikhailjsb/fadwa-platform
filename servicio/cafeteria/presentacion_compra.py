@@ -2,7 +2,9 @@
 
 Convierte sugerencias absurdas de receta (2 g Tahini, 10 ml aceite) en packs
 reales de compra para cafetería. Conserva cantidad_base + unidad_base para la
-matemática interna; expone cantidad_compra_texto limpio para WhatsApp / UI / PDF.
+matemática interna; expone cantidad_compra_texto limpio para WhatsApp / UI / PDF
+y cantidad_compra_base (pack comercial expresado en unidad_base) para costear
+el pack exacto (p. ej. Palta 1 kg = 1000 g × $/g).
 """
 from __future__ import annotations
 
@@ -68,7 +70,7 @@ def presentacion_compra(
     Returns dict con:
       cantidad_base, unidad_base,
       cantidad_compra, unidad_compra, presentacion_compra,
-      cantidad_compra_texto
+      cantidad_compra_texto, cantidad_compra_base
     """
     nombre_s = (nombre or "").strip()
     unidad_base = (unidad or "u").strip().lower() or "u"
@@ -90,6 +92,7 @@ def presentacion_compra(
             "unidad_compra": "bandeja",
             "presentacion_compra": "bandeja_30u",
             "cantidad_compra_texto": texto,
+            "cantidad_compra_base": float(total_u),
         }
 
     # —— Gramos → frasco 500 g o 1 kg ——
@@ -103,6 +106,7 @@ def presentacion_compra(
                 "unidad_compra": "frasco",
                 "presentacion_compra": "frasco_500g",
                 "cantidad_compra_texto": "1 frasco (500 g)",
+                "cantidad_compra_base": 500.0,
             }
         if cant_base >= 1000:
             kilos = _ceil_packs(cant_base, Decimal(1000))
@@ -113,6 +117,7 @@ def presentacion_compra(
                 "unidad_compra": "kg",
                 "presentacion_compra": "kg",
                 "cantidad_compra_texto": "1 kg" if kilos == 1 else f"{kilos} kg",
+                "cantidad_compra_base": float(kilos * 1000),
             }
         # < 500 g: especialidad → frasco 500 g; vega/bulk → 1 kg
         es_frasco = bool(_FRASCO_500.search(nombre_s)) or rubro == "especialidad_arabe"
@@ -125,6 +130,7 @@ def presentacion_compra(
                 "unidad_compra": "kg",
                 "presentacion_compra": "kg",
                 "cantidad_compra_texto": "1 kg",
+                "cantidad_compra_base": 1000.0,
             }
         # Default especialidad / especias / resto: frasco 500 g
         return {
@@ -134,6 +140,7 @@ def presentacion_compra(
             "unidad_compra": "frasco",
             "presentacion_compra": "frasco_500g",
             "cantidad_compra_texto": "1 frasco (500 g)",
+            "cantidad_compra_base": 500.0,
         }
 
     # —— ml → botella 1 L ——
@@ -149,6 +156,7 @@ def presentacion_compra(
                     "unidad_compra": "botella",
                     "presentacion_compra": "botella_1l",
                     "cantidad_compra_texto": texto,
+                    "cantidad_compra_base": float(litros * 1000),
                 }
             return {
                 "cantidad_base": float(cant_base),
@@ -157,6 +165,7 @@ def presentacion_compra(
                 "unidad_compra": "L",
                 "presentacion_compra": "litro",
                 "cantidad_compra_texto": "1 L" if litros == 1 else f"{litros} L",
+                "cantidad_compra_base": float(litros * 1000),
             }
         # < 1000 ml → 1 botella (1 L)
         return {
@@ -166,6 +175,7 @@ def presentacion_compra(
             "unidad_compra": "botella",
             "presentacion_compra": "botella_1l",
             "cantidad_compra_texto": "1 botella (1 L)",
+            "cantidad_compra_base": 1000.0,
         }
 
     # —— kg / L / u ya comerciales ——
@@ -178,6 +188,7 @@ def presentacion_compra(
             "unidad_compra": "kg",
             "presentacion_compra": "kg",
             "cantidad_compra_texto": f"{n} kg",
+            "cantidad_compra_base": float(n),
         }
     if unidad_base in ("l", "lt", "litro", "litros"):
         n = max(1, int(math.ceil(float(cant_base or 1))))
@@ -190,6 +201,7 @@ def presentacion_compra(
                 "unidad_compra": "botella",
                 "presentacion_compra": "botella_1l",
                 "cantidad_compra_texto": texto,
+                "cantidad_compra_base": float(n),
             }
         return {
             "cantidad_base": float(cant_base),
@@ -198,6 +210,7 @@ def presentacion_compra(
             "unidad_compra": "L",
             "presentacion_compra": "litro",
             "cantidad_compra_texto": f"{n} L",
+            "cantidad_compra_base": float(n),
         }
 
     # Unidades / porciones: mantener u (envases comerciales ya tipificados)
@@ -211,11 +224,16 @@ def presentacion_compra(
         "unidad_compra": "u",
         "presentacion_compra": "unidad",
         "cantidad_compra_texto": texto,
+        "cantidad_compra_base": float(n),
     }
 
 
 def enriquecer_item_compra(item: dict) -> dict:
-    """Añade campos de presentación comercial al ítem de lista/panel."""
+    """Añade campos de presentación comercial al ítem de lista/panel.
+
+    Incluye cantidad_compra_base: cantidad del pack comercial en unidad_base
+    (p. ej. «1 kg» con unidad_base=g → 1000) para costear el pack exacto.
+    """
     if not item:
         return item
     pres = presentacion_compra(

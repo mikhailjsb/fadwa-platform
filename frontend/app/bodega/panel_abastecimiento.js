@@ -428,6 +428,8 @@ export function PanelAbastecimiento({
     const logoAbs = typeof window !== 'undefined'
       ? new URL('/logo-fadwa.png', window.location.origin).href
       : '/logo-fadwa.png'
+    // documentoListaCompraHtml pone <title>Lista-de-compra-Fadwa-YYYY-MM-DD</title>
+    // (hora Chile) para que el PDF se guarde con fecha; Emitido va en cabecera/pie.
     const html = documentoListaCompraHtml(panel, {
       local: localNombre || 'Chillán',
       logoUrl: logoAbs,
