@@ -78,12 +78,24 @@ function sinTildes(s) {
   return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-/** Filtra la carta por texto (nombre), categoría comercial y/o estación. */
-export function filtrarCarta(carta, { texto = '', estacion = '', categoria = '' } = {}) {
+/** Menús presentes en la carta operativa con al menos un producto disponible. */
+export function menusCarta(carta) {
+  const vistos = new Set()
+  for (const p of carta || []) {
+    if (!p.disponible) continue
+    vistos.add(p.menu || 'carta')
+  }
+  return ['carta', 'interludio'].filter((m) => vistos.has(m))
+}
+
+/** Filtra la carta por menú, texto (nombre), categoría comercial y/o estación. */
+export function filtrarCarta(carta, { texto = '', estacion = '', categoria = '', menu = '' } = {}) {
   const q = sinTildes(String(texto || '').trim())
   const est = String(estacion || '').trim()
   const cat = String(categoria || '').trim()
+  const men = String(menu || '').trim()
   return (carta || []).filter((p) => {
+    if (men && (p.menu || 'carta') !== men) return false
     if (est && p.estacion !== est) return false
     if (cat) {
       const id = p.categoria_id || `estacion:${p.estacion || 'otros'}`
@@ -107,11 +119,14 @@ export function porEstacion(carta) {
 
 const FALLBACK_ESTACION = { cocina: 'Cocina', barra: 'Barra', vitrina: 'Vitrina' }
 
-/** Categorías comerciales de la carta (pills de caja), con fallback a estación si aún no hay categoría. */
-export function categoriasCarta(carta) {
+/** Categorías comerciales de la carta (pills de caja), con fallback a estación si aún no hay categoría.
+ *  Con `menu`, solo las del menú activo (evita chips homónimos Carta/Interludio). */
+export function categoriasCarta(carta, { menu = '' } = {}) {
   const mapa = new Map()
+  const men = String(menu || '').trim()
   for (const p of carta || []) {
     if (!p.disponible) continue
+    if (men && (p.menu || 'carta') !== men) continue
     const id = p.categoria_id || `estacion:${p.estacion || 'otros'}`
     if (mapa.has(id)) {
       mapa.get(id).n += 1
@@ -123,14 +138,15 @@ export function categoriasCarta(carta) {
       titulo,
       orden: p.categoria_id ? (p.categoria_orden ?? 9999) : 10000 + (['cocina', 'barra', 'vitrina'].indexOf(p.estacion) + 1 || 9),
       n: 1,
+      menu: p.menu || 'carta',
     })
   }
   return [...mapa.values()].sort((a, b) => a.orden - b.orden || a.titulo.localeCompare(b.titulo, 'es'))
 }
 
 /** Productos de una categoría (o todos si `categoria` es vacío), solo disponibles. */
-export function productosDeCategoria(carta, categoria = '') {
-  return filtrarCarta(carta, { categoria }).filter((p) => p.disponible)
+export function productosDeCategoria(carta, categoria = '', { menu = '' } = {}) {
+  return filtrarCarta(carta, { categoria, menu }).filter((p) => p.disponible)
 }
 
 /** Unidades del carrito que pertenecen a una categoría comercial (por `categoria_id` de la carta). */
