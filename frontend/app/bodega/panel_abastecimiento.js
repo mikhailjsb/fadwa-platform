@@ -8,6 +8,7 @@ import { paginar } from '../../lib/paginar.js'
 import { Paginacion } from '../../lib/Paginacion.js'
 import {
   claseBadgeStock, textoChipProveedor, textoCantidadCompra,
+  cantidadCompraParaPayload,
   textoDesbloqueaProductos, textoListaCompraWhatsApp,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra,
@@ -738,7 +739,7 @@ export function VistaAbastecimiento({ sucursal, puedeGestionar = false, onInvent
             proveedor_id: item.mejor_proveedor.proveedor_id,
             lineas: [{
               insumo_id: item.insumo_id,
-              cantidad: Number(item.cantidad_sugerida),
+              cantidad: cantidadCompraParaPayload(item),
               precio_unitario_clp: item.mejor_precio_unitario_clp ?? null,
             }],
           },
@@ -866,7 +867,7 @@ export function VistaAbastecimiento({ sucursal, puedeGestionar = false, onInvent
       .filter((it) => compradosMap[it.insumo_id])
       .map((it) => ({
         insumo_id: it.insumo_id,
-        cantidad: Number(it.cantidad_sugerida) || 1,
+        cantidad: cantidadCompraParaPayload(it),
         precio_unitario_clp: preciosMap[it.insumo_id] !== '' && preciosMap[it.insumo_id] != null
           ? Number(preciosMap[it.insumo_id])
           : (it.mejor_precio_unitario_clp ?? null),

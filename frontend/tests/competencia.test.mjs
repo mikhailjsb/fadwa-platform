@@ -14,6 +14,7 @@ import {
   textoAplicarSugerencia, textoProyeccionCategoria, filtrarFilasMatriz,
   chipsCompetidoresSurtido, textoPenetracionSurtido, etiquetaTendenciaIndice,
   textoBadgeStock, claseBadgeStock, textoChipProveedor, textoCantidadCompra,
+  cantidadCompraParaPayload,
   presentacionCompraLocal, tituloGrupoListaCompra, tituloSeccionListaCompra,
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
   documentoListaCompraHtml, cssDocumentoListaCompra,
@@ -420,6 +421,15 @@ test('helpers stock/receta y mejor proveedor', () => {
     nombre: 'Burma', cantidad_sugerida: 2, unidad: 'u', cantidad_compra_texto: '2 u',
   }), '2 u')
   assert.match(presentacionCompraLocal({ nombre: 'Zatar', cantidad_sugerida: 2, unidad: 'g' }), /500 g/)
+  // T-92: payloads de OC / ingresar-comprados usan pack comercial, no demanda cruda.
+  assert.equal(cantidadCompraParaPayload({
+    nombre: 'Palta', cantidad_sugerida: 200, unidad: 'g', cantidad_compra_base: 1000,
+  }), 1000)
+  assert.equal(cantidadCompraParaPayload({
+    nombre: 'Palta', cantidad_sugerida: 200, unidad: 'g',
+  }), 200)
+  assert.equal(cantidadCompraParaPayload({ cantidad_sugerida: 0 }), 1)
+  assert.equal(cantidadCompraParaPayload(null), 1)
   assert.match(textoDesbloqueaProductos([{ producto: 'Latte avena' }]), /Desbloquea: Latte avena/)
   assert.match(resumenPanelAbastecimiento({
     resumen: { insumos_a_comprar: 2, productos_en_alerta: 1, con_proveedor: 1, sin_proveedor: 1 },
@@ -639,6 +649,10 @@ test('UI panel qué comprar vive en Bodega › Compras (Abastecimiento)', () => 
   assert.match(fuente, /preparar-ordenes-lote/)
   assert.match(fuente, /conteo-rapido/)
   assert.match(fuente, /donde-comprar/)
+  assert.match(fuente, /cantidadCompraParaPayload/)
+  assert.match(fuente, /cantidad: cantidadCompraParaPayload\(/)
+  assert.doesNotMatch(fuente, /cantidad: Number\(item\.cantidad_sugerida\)/)
+  assert.doesNotMatch(fuente, /cantidad: Number\(it\.cantidad_sugerida\)/)
   assert.match(fuente, /logo-fadwa\.png/)
   assert.match(fuente, /documentoListaCompraHtml/)
   assert.match(fuente, /imprimirHtmlAislado/)
