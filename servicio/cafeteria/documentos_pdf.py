@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
+from .. import formato_numerico
+
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -212,7 +214,7 @@ def formato_pesos(valor: Any) -> str:
             n = int(Decimal(str(valor)).to_integral_value())
     except (InvalidOperation, ValueError, TypeError):
         return str(valor)
-    return f"${n:,}".replace(",", ".")
+    return formato_numerico.moneda_pantalla(n, formato_numerico.actual())
 
 
 def _a_numero(valor: Any) -> int | float | None:

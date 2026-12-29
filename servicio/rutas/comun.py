@@ -15,7 +15,7 @@ from typing import Iterator
 import psycopg
 from fastapi import Depends, HTTPException, Request, Response
 
-from .. import roles, seguridad
+from .. import formato_numerico, roles, seguridad
 
 NOMBRE_COOKIE_SESION = "sid"
 # SEC-A05 (#330): transacción OAuth atada al navegador que inició el login.
@@ -126,6 +126,7 @@ def requerir_sesion(
             )
         raise seguridad.ErrorPermiso("empresa ajena a la del servicio")
     request.state.actor, request.state.rol = sesion.nombre, sesion.rol  # para los logs (nunca la clave ni la cookie)
+    formato_numerico.registrar(conn, sesion.empresa_id)  # formato de números de las exportaciones: se consulta solo si alguien lo pide
     if sesion.rol == roles.ASEO and not any(p.match(request.url.path) for p in _WHITELIST_ASEO):
         raise seguridad.ErrorPermiso("el rol aseo no tiene acceso a esta operación")
     if _exige_enrolado(sesion.rol) and not _RUTAS_SIN_ELEVAR.match(request.url.path):

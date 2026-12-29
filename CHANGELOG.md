@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Formato y moneda configurables** (*Gestión › Seguridad y sistema › Formato y moneda*; migración `0179`, reversible): separador decimal y de miles, símbolo, código y decimales de la moneda, y posición del símbolo; y, para los archivos descargables (CSV), el separador de campos y el decimal. Dos ajustes listos (Chile e Internacional), ejemplo en vivo y rechazo de combinaciones que romperían las cifras (decimal igual a miles; separador de campos igual al decimal). Lo ven todos; lo cambian administración y gerencia; queda auditado. Cambiarlo **no modifica ningún monto guardado**. Sin configurar rige el chileno (`$1.234`, coma decimal, CSV con `;`). `GET/PUT /cafeteria/formato`; `/cafeteria/yo` entrega `formato`.
+- **Un solo lector de números escritos por personas** (`leerNumero`/`aNumero`, con pruebas): «1.500» es 1500 y «1,5» es 1,5, también con la configuración inversa. Antes había 18 lectores distintos y un precio escrito «1.500» se guardaba como 1,5.
+
+### Cambiado
+- Los CSV escriben los decimales con la coma elegida (antes, siempre punto: Excel en Chile los leía como texto o fecha), sin notación científica y sin separador de miles; los PDF usan la moneda configurada. El exportador de *Inteligencia interna* tenía una copia propia: ahora comparte el formato.
+
 ### Corregido
 - **Salón: «Agregar mesa» suma al salón la siguiente mesa pendiente, en orden.** Antes cada *agregar* creaba una mesa nueva (y con ids altos, `M26`, la llamaba «Mesa 27»), aunque hubiera otras guardadas o sin ubicar. Ahora *agregar* pone en el plano la primera pendiente (Mesa 1, 2, 3…; las juntadas no cuentan) y **solo si no queda ninguna crea una nueva**, con el primer «Mesa N» libre. *Agregar varias* hace lo mismo en lote. La pantalla dice cuáles sumó y cuáles tuvo que crear. *Crear* (`asegurar`, Mesa 1…N de una vez) no cambia.
 - **Salón: limpieza de mesas sobre la 11** (migración `0178`, **elimina datos y no se puede deshacer**): borra las «Mesa N» con N > 11 que no tengan cuentas, QR en uso ni historial; las que sí lo tienen se conservan guardadas fuera del salón. Fadwa parte con 8 mesas. **No se aplica sin orden del dueño.**

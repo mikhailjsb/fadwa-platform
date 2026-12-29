@@ -62,6 +62,7 @@ export const MODOS = [
           { id: 'sis-accesos', nombre: 'Accesos y roles', ruta: '/accesos', roles: ['administracion'], soloAdminPlataforma: true },
           { id: 'sis-seguridad', nombre: 'Seguridad del canal público', ruta: '/gestion', query: 'seccion=sistema&pestana=seguridad', roles: ['administracion', 'gerencia', 'auditoria'] },
           { id: 'sis-integraciones', nombre: 'Integraciones', ruta: '/gestion', query: 'seccion=sistema&pestana=operabilidad', roles: R_GESTION },
+          { id: 'sis-formato', nombre: 'Formato y moneda', ruta: '/gestion', query: 'seccion=sistema&pestana=formato', roles: R_GESTION },
         ],
       },
     ],

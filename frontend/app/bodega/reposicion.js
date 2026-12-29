@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { edicionEncargo, enlaceWhatsapp, factorValido, revisionEncargo, textoCambio, textoPedidoProveedor } from '../../lib/bodega.js'
-import { fechaChile, pesos } from '../../lib/formato.js'
+import { fechaChile, pesos, aNumero } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/abastecimiento'
 const CAMINO = { directo: 'Directo al proveedor', compras: 'Por el encargado de compras' }
@@ -30,7 +30,7 @@ export function Sugerencia({ sucursal, autoriza, ejecutar, version, alAutorizar 
 
   useEffect(() => { cargar() }, [cargar, version])
 
-  const lineas = (filas || []).map((x) => ({ insumo_id: x.insumo_id, cantidad: Number(String(cantidades[x.insumo_id] ?? '').replace(',', '.')) }))
+  const lineas = (filas || []).map((x) => ({ insumo_id: x.insumo_id, cantidad: aNumero(cantidades[x.insumo_id] ?? '') }))
   const validas = lineas.length > 0 && lineas.every((l) => Number.isFinite(l.cantidad) && l.cantidad >= 0) && lineas.some((l) => l.cantidad > 0)
 
   async function autorizar() {
@@ -90,7 +90,7 @@ export function ConfigReposicion({ sucursal, insumos, ejecutar, alGuardar }) {
   useEffect(() => { cargar() }, [cargar])
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
-  const n = (v) => Number(String(v).replace(',', '.'))
+  const n = (v) => aNumero(v)
   const unidad = (insumos.find((x) => x.insumo_id === f.insumo_id) || {}).unidad || ''
   const valida = f.insumo_id && f.minimo !== '' && n(f.minimo) >= 0 && n(f.objetivo) > 0 && n(f.objetivo) >= n(f.minimo) &&
     factorValido(f.factor_compra) !== null && (f.minimo_operativa === '' || n(f.minimo_operativa) >= 0) && (f.canal === 'compras' || f.proveedor_id)

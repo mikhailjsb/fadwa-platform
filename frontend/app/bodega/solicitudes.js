@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api.js'
 import { lineasSolicitudValidas } from '../../lib/bodega.js'
-import { fechaChile } from '../../lib/formato.js'
+import { fechaChile, aNumero } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/abastecimiento'
-const num = (v) => Number(String(v).replace(',', '.'))
+const num = (v) => aNumero(v)
 const lineaNueva = () => ({ insumo_id: '', cantidad: '' })
 const ESTADO = { pendiente: 'Pendiente', convertida: 'Pedida al proveedor', rechazada: 'Rechazada' }
 

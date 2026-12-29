@@ -1,3 +1,4 @@
+import { aNumero } from './formato.js'
 // Alta de insumos desde la pantalla: un insumo es lo que se compra y se guarda (café, leche, vasos). Su unidad base no se cambia después.
 
 export const UNIDADES_INSUMO = [
@@ -23,7 +24,7 @@ export function validarInsumo({ nombre, unidad, costo }) {
   const insumo = { nombre: n, unidad }
   const c = String(costo ?? '').trim()
   if (c !== '') {
-    const v = Number(c.replace(',', '.'))
+    const v = aNumero(c)
     if (!Number.isFinite(v) || v < 0) return { error: `El costo de «${n}» debe ser un número de cero o más.` }
     insumo.costo_referencia_clp = v
   }

@@ -1,3 +1,4 @@
+import { aNumero, leerNumero } from './formato.js'
 // Reglas de presentación de la pantalla de bodega. No calculan stock ni costos:
 // eso lo decide el servicio. Solo validan lo que la persona escribe antes de enviarlo
 // y traducen fechas y cantidades a texto.
@@ -60,7 +61,7 @@ export function siguienteGuardado(actual) {
 
 function numero(v) {
   if (v === '' || v === null || v === undefined) return 0
-  const n = Number(String(v).replace(',', '.'))
+  const n = aNumero(v)
   return Number.isFinite(n) ? n : NaN
 }
 
@@ -205,9 +206,9 @@ export function periodoInicial(hoy = new Date()) {
 export function lineasCompraValidas(lineas, { precioObligatorio = false } = {}) {
   if (!lineas.length) return false
   return lineas.every((l) => {
-    const q = Number(String(l.cantidad).replace(',', '.'))
+    const q = aNumero(l.cantidad)
     const vacio = l.precio_unitario_clp === '' || l.precio_unitario_clp === undefined
-    const p = Number(String(l.precio_unitario_clp).replace(',', '.'))
+    const p = aNumero(l.precio_unitario_clp)
     return l.insumo_id && l.cantidad !== '' && q > 0 && (vacio ? !precioObligatorio : p >= 0)
   })
 }
@@ -238,10 +239,8 @@ export function problemasPago({ comprobante, monto, aplicaciones }) {
 
 /** Factor de unidad de un ítem facturado (unidades de compra que trae una unidad facturada): número mayor que cero o null. */
 export function factorValido(texto) {
-  const limpio = String(texto ?? '').trim().replace(',', '.')
-  if (!/^\d+(\.\d+)?$/.test(limpio)) return null
-  const n = Number(limpio)
-  return n > 0 ? n : null
+  const n = leerNumero(texto)
+  return Number.isFinite(n) && n > 0 ? n : null
 }
 
 /** Líneas de una solicitud de compra: al menos una, insumo elegido, cantidad mayor que cero y sin insumos repetidos. */
@@ -249,7 +248,7 @@ export function lineasSolicitudValidas(lineas) {
   if (!lineas.length) return false
   const ids = lineas.map((l) => l.insumo_id)
   if (new Set(ids).size !== ids.length) return false
-  return lineas.every((l) => l.insumo_id && Number(String(l.cantidad).replace(',', '.')) > 0)
+  return lineas.every((l) => l.insumo_id && aNumero(l.cantidad) > 0)
 }
 
 // RF-075: precios por litro, kilo o unidad, que es como se miran en el comercio (el insumo se lleva en ml y g).
@@ -316,7 +315,7 @@ export function revisionEncargo(encargo, edicion, motivo) {
   const problemas = []
   const lineas = encargo.lineas.map((l) => {
     const e = edicion[l.insumo_id] || {}
-    const cantidad = Number(String(e.cantidad ?? '').replace(',', '.'))
+    const cantidad = aNumero(e.cantidad ?? '')
     if (!Number.isFinite(cantidad) || cantidad <= 0) problemas.push(`${l.insumo}: la cantidad debe ser mayor que cero.`)
     return { insumo_id: l.insumo_id, cantidad, ...(e.destino ? { proveedor_id: e.destino } : {}) }
   })

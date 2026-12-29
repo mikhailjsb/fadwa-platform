@@ -19,6 +19,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
+from .. import formato_numerico
 from .fidelizacion_ledger import saldo_vigente_sql
 from ..core.permisos import Actor, NoEncontrado
 from .operacion import Nucleo, TransicionInvalida
@@ -35,8 +36,10 @@ def _celda(valor) -> str:
         return ""
     if isinstance(valor, bool):
         return "Sí" if valor else "No"
+    if isinstance(valor, (int, float, Decimal)):
+        return formato_numerico.numero_archivo(valor, formato_numerico.actual())
     texto = str(valor)
-    if not isinstance(valor, (int, float, Decimal)) and texto[:1] in INICIO_FORMULA:
+    if texto[:1] in INICIO_FORMULA:
         return "'" + texto
     return texto
 
@@ -535,7 +538,7 @@ class InteligenciaInterna(Nucleo):
                        "cobertura_costo_pct": rep["metadatos"]["cobertura_costo_pct"]},
             )
         buf = io.StringIO()
-        w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        w = csv.writer(buf, delimiter=formato_numerico.actual().archivo_separador, lineterminator="\r\n")
         w.writerow([_celda("# origen"), _celda(rep["metadatos"]["origen"])])
         w.writerow([_celda("# periodo"), _celda(f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}")])
         w.writerow([_celda("# denominador"), _celda(rep["metadatos"]["denominador"])])

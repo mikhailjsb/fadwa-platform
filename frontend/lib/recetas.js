@@ -1,3 +1,4 @@
+import { aNumero } from './formato.js'
 // Edición de recetas por tamaño y de extras: conversión entre lo que se ve en pantalla (filas) y lo que recibe el servicio.
 
 export const filaVacia = () => ({ insumo_id: '', cantidad: '' })
@@ -12,7 +13,7 @@ export function filasAReceta(filas) {
   const receta = {}
   for (const f of filas) {
     if (!f.insumo_id && String(f.cantidad).trim() === '') continue   // fila en blanco: se ignora
-    const n = Number(String(f.cantidad).replace(',', '.'))
+    const n = aNumero(f.cantidad)
     if (!f.insumo_id) return { error: 'Cada fila necesita un insumo.' }
     if (!Number.isFinite(n) || n <= 0) return { error: 'La cantidad de cada insumo debe ser mayor que cero.' }
     if (f.insumo_id in receta) return { error: 'Un insumo aparece dos veces; junta las cantidades en una fila.' }
@@ -27,7 +28,7 @@ export function filasExtraALineas(filas) {
   const lineas = []
   for (const f of filas) {
     if (!f.insumo_id && String(f.cantidad).trim() === '') continue
-    const n = Number(String(f.cantidad).replace(',', '.'))
+    const n = aNumero(f.cantidad)
     if (!f.insumo_id) return { error: 'Cada fila necesita un insumo.' }
     if (!Number.isFinite(n) || n <= 0) return { error: 'La cantidad debe ser mayor que cero.' }
     if (f.modo === 'reemplaza') {

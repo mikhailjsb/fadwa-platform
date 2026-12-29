@@ -5,9 +5,10 @@ import { api, urlApi } from '../../lib/api.js'
 import { TIPOS_TEMPERATURA, periodoInicial, rangoTemperatura } from '../../lib/bodega.js'
 import { fechaHoraDocumento, formatearRut, normalizarRazonSocial } from '../../lib/pos_rapido.js'
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
+import { aNumero } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/abastecimiento'
-const num = (v) => Number(String(v).replace(',', '.'))
+const num = (v) => aNumero(v)
 
 // Registro sanitario de temperaturas: toda lectura queda guardada con fecha, hora, equipo y
 // responsable; no se edita ni se borra. Un error se corrige con otra lectura enlazada y su

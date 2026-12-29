@@ -20244,6 +20244,99 @@
         ]
       }
     },
+    "/cafeteria/formato": {
+      "get": {
+        "description": "Cualquier sesión. Sin configurar rige el chileno: `$1.234`, coma decimal, CSV con `;` y coma decimal.",
+        "operationId": "ver_formato_cafeteria_formato_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ver Formato Cafeteria Formato Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          }
+        },
+        "security": [
+          {
+            "cookieSesion": []
+          }
+        ],
+        "summary": "Formato de números y moneda vigente",
+        "tags": [
+          "Configuración"
+        ]
+      },
+      "put": {
+        "description": "Exige `configurar_estructura` (administración y gerencia); queda auditado. Rechaza (422) un decimal igual al separador de miles, o un separador de campos del archivo igual a su decimal. No toca ningún monto guardado.",
+        "operationId": "cambiar_formato_cafeteria_formato_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Datos",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cambiar Formato Cafeteria Formato Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "cookieSesion": []
+          }
+        ],
+        "summary": "Cambiar el formato de números y moneda",
+        "tags": [
+          "Configuración"
+        ]
+      }
+    },
     "/cafeteria/inteligencia/sucursales/{sucursal_id}/comercial": {
       "get": {
         "description": "Reporte Comercial",
@@ -34439,7 +34532,7 @@
     },
     "/cafeteria/yo": {
       "get": {
-        "description": "Roles, sucursales visibles, empresa y `admin_plataforma`. El front construye el menú con esto.",
+        "description": "Roles, sucursales visibles, empresa, `admin_plataforma` y `formato` (cómo se ven los montos). El front construye el menú y los montos con esto.",
         "operationId": "yo_cafeteria_yo_get",
         "responses": {
           "200": {
@@ -38941,6 +39034,10 @@
       "name": "Compras y abastecimiento"
     },
     {
+      "description": "Formato de números y moneda: separadores, símbolo y formato de los archivos descargables.",
+      "name": "Configuración"
+    },
+    {
       "description": "Boletas y facturas de venta (DTE).",
       "name": "Contabilidad"
     },
@@ -39001,7 +39098,7 @@
       "name": "Seguridad"
     },
     {
-      "description": "Contexto del usuario: roles, sucursales, empresa.",
+      "description": "Contexto del usuario: roles, sucursales, empresa y formato de números.",
       "name": "Sesión y acceso"
     },
     {

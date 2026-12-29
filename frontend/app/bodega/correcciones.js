@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { cantidad, problemaCorreccionCantidad, problemaCorreccionImporte, rangoPeriodo } from '../../lib/bodega.js'
-import { pesos } from '../../lib/formato.js'
+import { pesos, leerNumero } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 const BASE = '/cafeteria/correcciones'
@@ -149,7 +149,7 @@ function CorregirRecibido({ recepciones, hacer }) {
     e.preventDefault()
     if (problema) return
     const ok = await hacer('corregir-recepcion', `${BASE}/recepciones/${fila.recepcion_id}/lineas/${fila.linea}`,
-      { nueva: nueva.replace(',', '.'), motivo: motivo.trim() },
+      { nueva: Number.isFinite(leerNumero(nueva)) ? String(leerNumero(nueva)) : nueva, motivo: motivo.trim() },
       (d) => `Corregido: ${fila.nombre} pasó de ${Number(d.anterior).toLocaleString('es-CL')} a ${Number(d.nueva).toLocaleString('es-CL')}. El inventario se ajustó en ${cantidad(d.movimiento, fila.unidad)}.`)
     if (ok) { setElegida(''); setNueva(''); setMotivo('') }
   }

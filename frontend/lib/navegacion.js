@@ -135,6 +135,7 @@ export const SECCIONES_GESTION = [
     nombre: 'Sistema',
     pestanas: [
       ['operabilidad', 'Integraciones'],
+      ['formato', 'Formato y moneda'],
       ['seguridad', 'Seguridad'],
     ],
   },

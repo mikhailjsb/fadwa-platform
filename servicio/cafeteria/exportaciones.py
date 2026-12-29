@@ -21,6 +21,7 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from .. import formato_numerico
 from .documentos_pdf import (
     IdentidadDocumento,
     documento_corte_pdf,
@@ -56,7 +57,8 @@ def celda(valor: Any) -> str:
     if isinstance(valor, bool):
         return "Sí" if valor else "No"
     if isinstance(valor, (int, float, Decimal)) and not isinstance(valor, bool):
-        return format(valor, "f") if isinstance(valor, Decimal) else str(valor)
+        # Número: con el decimal elegido en la configuración (coma por defecto: Excel en Chile lo abre como número) y sin notación científica.
+        return formato_numerico.numero_archivo(valor, formato_numerico.actual())
     texto = str(valor)
     if texto[:1] in INICIO_FORMULA:
         return "'" + texto
@@ -154,7 +156,8 @@ def _es_sumable(encabezado: str) -> bool:
     return False
 
 
-def planilla_csv(nombre: str, encabezado: list[str], filas: list[list], *, separador: str = ";") -> Response:
+def planilla_csv(nombre: str, encabezado: list[str], filas: list[list], *, separador: str | None = None) -> Response:
+    separador = separador or formato_numerico.actual().archivo_separador
     salida = io.StringIO()
     w = csv.writer(salida, delimiter=separador, lineterminator=FIN_LINEA)
     w.writerow([celda(x) for x in encabezado])

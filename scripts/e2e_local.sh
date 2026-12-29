@@ -50,7 +50,7 @@ paso "Flujo de venta de punta a punta (turno, mostrador, comanda, cobro, inventa
 if [[ " $* " == *" --acciones "* ]]; then
   if "$PY" -c "import playwright" >/dev/null 2>&1; then
     export FADWA_FRONT="http://127.0.0.1:$PUERTO_FRONT"
-    for e in ${E2E_ACCIONES:-e2e_bodega e2e_bodega_ciclo e2e_bodega_complementos e2e_cierre e2e_efectivo}; do
+    for e in ${E2E_ACCIONES:-e2e_bodega e2e_bodega_ciclo e2e_bodega_complementos e2e_cierre e2e_efectivo e2e_formato}; do
       paso "E2E de acciones: $e"
       "$PY" -u "scripts/$e.py" 2>&1 | sed -n '/^FALLA/p;/Traceback/,$p;/TODO OK/p' | tail -15
       [[ ${PIPESTATUS[0]} -eq 0 ]] || falla "$e"

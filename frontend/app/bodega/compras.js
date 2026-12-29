@@ -6,9 +6,10 @@ import { Plegable } from './plegable.js'
 import { lineasCompraValidas, problemaPedidoProveedor } from '../../lib/bodega.js'
 import { Reclamos } from './reclamos.js'
 import { PedidosContabilidad } from './reposicion.js'
+import { aNumero } from '../../lib/formato.js'
 
 const BASE = '/cafeteria/abastecimiento'
-const num = (v) => Number(String(v).replace(',', '.'))
+const num = (v) => aNumero(v)
 const lineaNueva = () => ({ insumo_id: '', cantidad: '', precio_unitario_clp: '' })
 
 function cuerpoLineas(lineas) {
@@ -268,7 +269,7 @@ function NuevaFactura({ proveedores, ordenes, insumos, hacer }) {
   const [lineas, setLineas] = useState([lineaNueva()])
   const intento = useRef(crypto.randomUUID())
   // El total es lo que se paga: sin él la factura queda «sin dato» en Pagar y no se puede cubrir con un pago.
-  const total = Number(String(f.monto_total_clp).replace(/\./g, '').replace(',', '.'))
+  const total = aNumero(f.monto_total_clp).replace(/\./g, '')
   const sumaNeta = lineas.reduce((s, l) => s + (num(l.cantidad) || 0) * (num(l.precio_unitario_clp) || 0), 0)
   const valida = f.proveedor_id && f.folio.trim() && Number.isFinite(total) && total > 0 && lineasCompraValidas(lineas, { precioObligatorio: true })
   const del = ordenes.filter((o) => o.proveedor_id === f.proveedor_id)

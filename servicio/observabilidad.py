@@ -32,7 +32,7 @@ import uuid
 from contextvars import ContextVar
 
 from fastapi.responses import JSONResponse
-from . import medicion_db
+from . import formato_numerico, medicion_db
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
 _PATRON_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -218,6 +218,7 @@ def instalar(app) -> None:
         rid = entrante if _PATRON_REQUEST_ID.match(entrante) else uuid.uuid4().hex[:16]
         token = _request_id.set(rid)
         medida = medicion_db.abrir()
+        formato_numerico.abrir_contexto()
         inicio = time.perf_counter()
         ruta = request.url.path
         ip = ip_visible(request)

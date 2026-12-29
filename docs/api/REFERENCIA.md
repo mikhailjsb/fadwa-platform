@@ -1,6 +1,6 @@
 # Referencia de la API (generada)
 
-> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.17.0 · OpenAPI 3.1.0 · **463 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
+> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.17.0 · OpenAPI 3.1.0 · **465 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
 
 Convenciones: 🔒 sesión (cookie `sid`) · 🔑 token de servicio del borde (Bearer) · ✍️ firma HMAC del cuerpo · 🌐 sin autenticación. Las mutaciones llevan `Idempotency-Key`. Los permisos finos (rol y sucursal) los aplica el servidor; esta referencia no los lista porque dependen del rol de cada sesión.
 
@@ -11,6 +11,7 @@ Convenciones: 🔒 sesión (cookie `sid`) · 🔑 token de servicio del borde (B
 - [Carta y catálogo](#carta-y-catálogo) — 39 operaciones
 - [Cierre de caja](#cierre-de-caja) — 17 operaciones
 - [Compras y abastecimiento](#compras-y-abastecimiento) — 56 operaciones
+- [Configuración](#configuración) — 2 operaciones
 - [Contabilidad](#contabilidad) — 8 operaciones
 - [Crédito y cobranza](#crédito-y-cobranza) — 9 operaciones
 - [Efectivo y depósitos](#efectivo-y-depósitos) — 4 operaciones
@@ -2294,6 +2295,27 @@ Aplicar Anticipo
 | Campo | Tipo | Obligatorio | Descripción |
 |---|---|---|---|
 | `aplicaciones` | lista de servicio__cafeteria__rutas_pagos_proveedores__Aplicacion | sí | Aplicaciones |
+
+Respuestas: 200, 401, 403, 409, 422
+
+
+## Configuración
+
+Formato de números y moneda: separadores, símbolo y formato de los archivos descargables.
+
+### 🔒 `GET /cafeteria/formato`
+
+Formato de números y moneda vigente
+
+Cualquier sesión. Sin configurar rige el chileno: `$1.234`, coma decimal, CSV con `;` y coma decimal.
+
+Respuestas: 200, 401, 403
+
+### 🔒 `PUT /cafeteria/formato`
+
+Cambiar el formato de números y moneda
+
+Exige `configurar_estructura` (administración y gerencia); queda auditado. Rechaza (422) un decimal igual al separador de miles, o un separador de campos del archivo igual a su decimal. No toca ningún monto guardado.
 
 Respuestas: 200, 401, 403, 409, 422
 
@@ -5411,7 +5433,7 @@ Respuestas: 200, 401, 403, 422
 
 ## Sesión y acceso
 
-Contexto del usuario: roles, sucursales, empresa.
+Contexto del usuario: roles, sucursales, empresa y formato de números.
 
 ### 🔒 `GET /accesos`
 
@@ -5489,7 +5511,7 @@ Respuestas: 200, 409, 422
 
 Contexto del usuario
 
-Roles, sucursales visibles, empresa y `admin_plataforma`. El front construye el menú con esto.
+Roles, sucursales visibles, empresa, `admin_plataforma` y `formato` (cómo se ven los montos). El front construye el menú y los montos con esto.
 
 Respuestas: 200, 401, 403
 

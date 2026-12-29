@@ -10,6 +10,7 @@ import { leerParamsGestion, pestanaEsSimulacion, seccionDePestana, seccionesGest
 const PanelInteligencia = dynamic(() => import('./inteligencia.js').then((m) => m.PanelInteligencia), { loading: () => <p className="chico">Cargando…</p> })
 import { InicioEjecutivo } from './inicio_ejecutivo.js'
 const PanelInteligenciaSalon = dynamic(() => import('./inteligencia_salon.js').then((m) => m.PanelInteligenciaSalon), { loading: () => <p className="chico">Cargando…</p> })
+const PanelFormato = dynamic(() => import('./formato.js').then((m) => m.PanelFormato), { loading: () => <p className="chico">Cargando…</p> })
 const PanelFidelizacion = dynamic(() => import('./fidelizacion.js').then((m) => m.PanelFidelizacion), { loading: () => <p className="chico">Cargando…</p> })
 const PanelFinanciamiento = dynamic(() => import('./financiamiento.js').then((m) => m.PanelFinanciamiento), { loading: () => <p className="chico">Cargando…</p> })
 const PanelMercado = dynamic(() => import('./mercado.js').then((m) => m.PanelMercado), { loading: () => <p className="chico">Cargando…</p> })
@@ -96,6 +97,7 @@ export default function Gestion() {
     ['credito', 'Crédito empresas'],
     ...(veContabilidad ? [['contabilidad', 'Nubox y personal']] : []),
     ['operabilidad', 'Integraciones'],
+    ['formato', 'Formato y moneda'],
     ...(veSeguridad ? [['seguridad', 'Seguridad']] : []),
   ]
   const secciones = seccionesGestionVisibles(pestanasPlanas)
@@ -213,6 +215,7 @@ export default function Gestion() {
                 <PanelOperabilidad sucursal={sucursal} puedeReintentar={puedeReintentar} ejecutar={ejecutar} />
               </>
             )}
+            {pestana === 'formato' && <PanelFormato puedeEditar={['administracion', 'gerencia'].some((r) => roles.includes(r))} />}
             {pestana === 'seguridad' && veSeguridad && (
               <PanelSeguridad puedeGestionar={gestionaSeguridad} ejecutar={ejecutar} />
             )}

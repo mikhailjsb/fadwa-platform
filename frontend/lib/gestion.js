@@ -1,3 +1,4 @@
+import { leerNumero } from './formato.js'
 // Validaciones y etiquetas de la pantalla de Gestión (RF-005, RF-051, RF-053, RF-063, RF-075..085).
 // El front nunca calcula totales, márgenes ni saldos: solo valida la forma antes de llamar al servicio.
 
@@ -10,9 +11,8 @@ export function enteroPositivo(texto, permitirCero = false) {
 }
 
 export function decimalEnRango(texto, min, max, exclusivoMin = false, exclusivoMax = false) {
-  const limpio = String(texto ?? '').trim().replace(',', '.')
-  if (!limpio || !/^-?\d+(\.\d+)?$/.test(limpio)) return null
-  const n = Number(limpio)
+  if (!String(texto ?? '').trim()) return null
+  const n = leerNumero(texto)
   if (!Number.isFinite(n)) return null
   if (exclusivoMin ? n <= min : n < min) return null
   if (exclusivoMax ? n >= max : n > max) return null

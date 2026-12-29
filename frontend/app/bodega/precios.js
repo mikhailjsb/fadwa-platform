@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, urlApi } from '../../lib/api.js'
 import { contenidoInsumo, precioVisible, problemaPrecio } from '../../lib/bodega.js'
-import { pesos } from '../../lib/formato.js'
+import { pesos, aNumero } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 
 const BASE = '/cafeteria/precios'
@@ -150,7 +150,7 @@ function NuevaReferencia({ sucursal, insumos, hacer }) {
     e.preventDefault()
     if (problema) return
     const ok = await hacer(`precio:${sucursal}:${f.insumo}:${f.comercio}:${f.producto}:${f.precio}:${f.fecha}`, `${BASE}/${sucursal}/referencias`,
-      { insumo_id: f.insumo, comercio: f.comercio.trim(), producto: f.producto.trim(), precio_clp: Number(String(f.precio).replace(',', '.')),
+      { insumo_id: f.insumo, comercio: f.comercio.trim(), producto: f.producto.trim(), precio_clp: aNumero(f.precio),
         contenido: contenidoInsumo(f.contenido, unidad), tipo_precio: f.tipo, fecha_consulta: f.fecha, incluye_iva: true,
         fuente: f.fuente.trim() || null }, 'Precio de mercado anotado.')
     if (ok) setF({ ...vacio, comercio: f.comercio, fecha: f.fecha })
@@ -189,7 +189,7 @@ function NuevaCotizacion({ sucursal, insumos, proveedores, hacer }) {
     e.preventDefault()
     if (problema) return
     const ok = await hacer(`cotizacion:${sucursal}:${f.proveedor}:${f.insumo}:${f.precio}:${f.fecha}`, `${BASE}/${sucursal}/cotizaciones`,
-      { proveedor_id: f.proveedor, insumo_id: f.insumo, precio_clp: Number(String(f.precio).replace(',', '.')),
+      { proveedor_id: f.proveedor, insumo_id: f.insumo, precio_clp: aNumero(f.precio),
         contenido: contenidoInsumo(f.contenido, unidad), incluye_iva: f.iva, fecha: f.fecha, vigente_hasta: f.hasta || null,
         nota: f.nota.trim() || null }, 'Cotización guardada.')
     if (ok) setF({ ...vacio, proveedor: f.proveedor })

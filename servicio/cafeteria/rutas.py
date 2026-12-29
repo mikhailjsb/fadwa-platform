@@ -12,7 +12,7 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 
-from .. import idempotencia, roles as roles_plataforma
+from .. import formato_numerico, idempotencia, roles as roles_plataforma
 from ..core.permisos import Denegado, NoEncontrado, SegundoFactorRequerido, cargar_actor, exigir_segundo_factor
 from ..rutas import comun
 from ..public import mesa_qr
@@ -341,6 +341,8 @@ def yo(sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) 
             "sucursales": visibles,
             # Quién puede abrir «Accesos y roles»: la administración de la plataforma no es un rol de la cafetería, así que el menú lo necesita aparte.
             "admin_plataforma": roles_plataforma.es_admin_plataforma(sesion.rol),
+            # Cómo se ven los montos y los archivos de esta empresa (se aplica en toda la pantalla al cargar).
+            "formato": formato_numerico.cargar(conexion, empresa).como_dict(),
             "empresa": {
                 "id": emp[0] if emp else empresa,
                 "rut": emp[1] if emp else None,

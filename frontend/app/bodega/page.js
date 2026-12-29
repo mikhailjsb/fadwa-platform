@@ -8,7 +8,7 @@ import {
   factorValido, filtrarExistencias, lineaVacia, lineasDePedido, prellenarConteoDesdeFoto,
   prellenarRecepcionDesdeDocumento, problemasLinea, resumenEntrada, tieneDetalles,
 } from '../../lib/bodega.js'
-import { fechaChile } from '../../lib/formato.js'
+import { fechaChile, aNumero } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
 import { SHELL_V2 } from '../../lib/shell.js'
 import { AYUDA_BODEGA, grupoDePestanaBodega, gruposBodegaVisibles, leerParamsBodega, pestanaEsSimulacion } from '../../lib/navegacion.js'
@@ -613,7 +613,7 @@ function Contar({ sucursal, insumos, ejecutar }) {
   useEffect(() => { if (!donde && lugares.length) setDonde((lugares.find((u) => u.tipo === 'almacen' && u.principal) || lugares[0]).ubicacion_id) }, [lugares, donde])
   const elegidoInsumo = insumos.find((x) => x.insumo_id === insumo)
   const intento = useRef(crypto.randomUUID())
-  const valido = donde && insumo && fisica !== '' && Number(fisica.replace(',', '.')) >= 0 && causa.trim()
+  const valido = donde && insumo && fisica !== '' && aNumero(fisica) >= 0 && causa.trim()
 
   async function escanearConteo(archivo) {
     if (!archivo || !sucursal) return
@@ -648,7 +648,7 @@ function Contar({ sucursal, insumos, ejecutar }) {
 
   async function registrar() {
     const ok = await ejecutar(`conteo:${intento.current}`, `${BASE}/${sucursal}/conteos`,
-      { insumo_id: insumo, ubicacion_id: donde, cantidad_fisica: Number(fisica.replace(',', '.')), causa: causa.trim() },
+      { insumo_id: insumo, ubicacion_id: donde, cantidad_fisica: aNumero(fisica), causa: causa.trim() },
       (d) => (Number(d.diferencia) === 0 ? 'Conteo registrado: coincide con el sistema.'
         : `Conteo registrado con diferencia de ${Number(d.diferencia)}. Administración revisará el ajuste.`))
     if (ok) {
@@ -661,7 +661,7 @@ function Contar({ sucursal, insumos, ejecutar }) {
   async function registrarPropuesta(fila) {
     if (!donde || !fila.insumo_id || fila.cantidad === '') return
     const ok = await ejecutar(`conteo:${fila.insumo_id}:${intento.current}`, `${BASE}/${sucursal}/conteos`,
-      { insumo_id: fila.insumo_id, ubicacion_id: donde, cantidad_fisica: Number(String(fila.cantidad).replace(',', '.')), causa: causa.trim() || 'conteo desde foto' },
+      { insumo_id: fila.insumo_id, ubicacion_id: donde, cantidad_fisica: aNumero(fila.cantidad), causa: causa.trim() || 'conteo desde foto' },
       (d) => (Number(d.diferencia) === 0 ? `Conteo de ${fila.insumo_nombre || fila.insumo_id}: coincide.`
         : `Conteo de ${fila.insumo_nombre || fila.insumo_id} con diferencia ${Number(d.diferencia)}.`))
     if (ok) {

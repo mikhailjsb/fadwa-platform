@@ -12,7 +12,7 @@ test('Seguridad es pestaña de Sistema junto a Integraciones (sin menú lateral 
   const sistema = SECCIONES_GESTION.find((s) => s.id === 'sistema')
   assert.ok(sistema)
   const ids = sistema.pestanas.map(([id]) => id)
-  assert.deepEqual(ids, ['operabilidad', 'seguridad'])
+  assert.deepEqual(ids, ['operabilidad', 'formato', 'seguridad'])
   assert.equal(sistema.pestanas.find(([id]) => id === 'seguridad')[1], 'Seguridad')
   assert.equal(seccionDePestanaGestion('seguridad'), 'sistema')
 })

@@ -7,7 +7,7 @@ import { mensajeError } from './mensajes.js'
 import { hrefDeItem, pilarActivo, pilaresPara } from './roles.js'
 import { Avisos } from './avisos.js'
 import { contadores, contadorWeb, descripcionContador } from './estaciones.js'
-import { nombreEstacion } from './formato.js'
+import { nombreEstacion, configurarFormato } from './formato.js'
 import { Lateral, SHELL_V2 } from './shell.js'
 
 // Varios componentes de una misma pantalla piden el ámbito (página, paneles, barra): una sola consulta compartida por 15 s.
@@ -33,6 +33,7 @@ export function useAmbito() {
     // RF-062 (ADR-0018): sin internet, la pantalla sigue con el último usuario y sucursales conocidos en este equipo.
     const memo = 'fadwa-ambito'
     const usar = (datos) => {
+      configurarFormato(datos.formato)   // cómo se ven los montos de esta empresa, antes de pintar nada
       setAmbito(datos)
       if (datos.sucursales.length) setSucursal(datos.sucursales[0].sucursal_id)
     }
