@@ -24,6 +24,7 @@ from .mesas_constantes import (
     exigir_nombres_mesa_unicos,
     nombre_mesa_disponible,
     nombre_mesa_ocupado,
+    siguiente_nombre_mesa,
     reparar_nombres_duplicados,
     reservar_nombres_temporales,
 )
@@ -297,7 +298,7 @@ def agregar_mesa(sucursal_id: str, datos: MesaNueva, sesion=Depends(comun.requer
             if datos.nombre:
                 nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, datos.nombre)
             else:
-                nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, f"Mesa {numero}")
+                nombre = siguiente_nombre_mesa(conexion, empresa, sucursal_id)
             conexion.execute(
                 "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (empresa, sucursal_id, mesa_id, nombre, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm, datos.forma, datos.asientos))
@@ -324,7 +325,7 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
                 if d.nombre:
                     nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, d.nombre)
                 else:
-                    nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, f"Mesa {numero}")
+                    nombre = siguiente_nombre_mesa(conexion, empresa, sucursal_id)
                 conexion.execute(
                     "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (empresa, sucursal_id, mesa_id, nombre, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm, d.forma, d.asientos))

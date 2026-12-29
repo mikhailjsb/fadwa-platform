@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 ## [Sin publicar]
 
 ### Corregido
+- **Salón: «Agregar mesa» suma la siguiente en orden.** El nombre automático salía del id interno (con ids altos, `M26`, la nueva se llamaba «Mesa 27» aunque faltara la 3). Ahora *agregar* suma una mesa más al espacio con el primer «Mesa N» libre (contando también las guardadas), y *agregar varias* sigue en orden saltando las ocupadas; la pantalla dice qué mesa sumó. *Crear* (`asegurar`, Mesa 1…N de una vez) no cambia.
 - **Salón: mesas con nombres repetidos** (Mesa 1–8 aparecían dos veces, entre «Mesas sin ubicar» y las guardadas). «Numerar en orden» solo renombraba las del plano y dejaba intactas las guardadas. Migración `0177` (reversible): renombra los duplicados (conserva la mesa activa y ubicada; las copias reciben el siguiente nombre libre; no borra mesas ni cierra cuentas) y crea un índice único por local que ignora mayúsculas y espacios de más. El servicio rechaza un nombre repetido y permite intercambiar nombres en un mismo guardado; «Numerar en orden» también renombra las de fuera del plano; el listado separa *Mesas sin ubicar* de *Mesas guardadas*; salón y caja devuelven cada mesa una sola vez. **La migración no se aplica en producción sin orden.**
 
 ## [0.17.0] - 2026-12-29

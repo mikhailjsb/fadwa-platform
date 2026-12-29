@@ -442,6 +442,7 @@ export default function Salon() {
     setDatos((d) => ({ ...d, mesas: [...d.mesas, nueva] }))
     setMesas((ms) => [...ms, nueva])
     setSel(nueva.mesa_id)
+    setAviso({ tipo: 'ok', texto: `Sumé «${nueva.nombre}», la siguiente en orden. Arrástrala a su lugar y pulsa «Guardar».` })
   }
 
   async function agregarVarias() {
@@ -452,7 +453,7 @@ export default function Salon() {
     setDatos((d) => ({ ...d, mesas: [...d.mesas, ...r.creadas] }))
     setMesas((ms) => [...ms, ...r.creadas])
     setSels(r.creadas.map((m) => m.mesa_id))
-    setAviso({ tipo: 'ok', texto: `Agregué ${r.creadas.length} mesas. Arrástralas a su lugar y pulsa «Guardar».` })
+    setAviso({ tipo: 'ok', texto: `Sumé ${r.creadas.length} mesas en orden (${r.creadas.map((m) => m.nombre).join(', ')}). Arrástralas a su lugar y pulsa «Guardar».` })
   }
 
   async function juntar() {

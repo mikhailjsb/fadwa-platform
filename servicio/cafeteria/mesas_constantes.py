@@ -93,6 +93,14 @@ def nombre_mesa_disponible(conexion, empresa: str, sucursal: str, preferido: str
         k += 1
 
 
+def siguiente_nombre_mesa(conexion, empresa: str, sucursal: str) -> str:
+    """Nombre de la mesa que se SUMA al salón: el primer «Mesa N» libre, en orden (Mesa 1, 2, 3…).
+
+    No depende del id interno (M26): ese solo es una llave. Cuenta también las mesas guardadas (inactivas), para no repetir.
+    «Agregar» suma una mesa más al espacio; «crear» (`asegurar`) deja Mesa 1…N de una vez."""
+    return nombre_mesa_disponible(conexion, empresa, sucursal, "Mesa 1")
+
+
 def reservar_nombres_temporales(conexion, empresa: str, sucursal: str, mesa_ids: list[str]) -> None:
     """Pasa los nombres a un valor temporal único para poder intercambiar o renumerar sin chocar el índice único."""
     for mesa_id in mesa_ids:

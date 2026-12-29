@@ -257,3 +257,29 @@ def test_no_se_repiten_nombres_y_el_salon_lista_cada_mesa_una_vez(clientes):
     assert ids == list(dict.fromkeys(ids))
     assert len({n.casefold() for n in nombres}) == len(nombres)
     assert {m["mesa_id"]: m["nombre"] for m in mesas} == {"M1": "Mesa 2", "M2": "Mesa 1"}
+
+
+@pytest.mark.rf("RF-050")
+def test_agregar_suma_la_siguiente_mesa_en_orden_sin_depender_del_id(clientes):
+    """«Agregar» pone UNA mesa más en el salón con el siguiente número libre en orden (Mesa 1, 2, 3…): el nombre no sale del id interno.
+    (Distinto de «crear»: `asegurar` deja Mesa 1…N.) Antes, con ids altos (M26) la nueva se llamaba «Mesa 27» aunque faltara la 3."""
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, activa) VALUES "
+            "(%s, 'A', 'M1', 'Mesa 1', 100, 100, true), (%s, 'A', 'M2', 'Mesa 2', 220, 100, true), (%s, 'A', 'M26', 'Mesa 5', 340, 100, true)",
+            (EMP, EMP, EMP),
+        )
+    una = gerente.post(f"{S}/mesas", json={"pos_x": 100, "pos_y": 300})
+    assert una.status_code == 200, una.text
+    assert una.json()["nombre"] == "Mesa 3"
+    lote = gerente.post(f"{S}/mesas/lote", json={"mesas": [{"pos_x": 220, "pos_y": 300}, {"pos_x": 340, "pos_y": 300}, {"pos_x": 460, "pos_y": 300}]})
+    assert lote.status_code == 200, lote.text
+    assert [m["nombre"] for m in lote.json()["creadas"]] == ["Mesa 4", "Mesa 6", "Mesa 7"], "salta la 5 que ya existe y sigue en orden"
+    # una mesa guardada (inactiva) también ocupa su número: no se repite
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("UPDATE mesas SET activa = false WHERE empresa_id = %s AND sucursal_id = 'A' AND nombre = 'Mesa 7'", (EMP,))
+    otra = gerente.post(f"{S}/mesas", json={"pos_x": 460, "pos_y": 500})
+    assert otra.json()["nombre"] == "Mesa 8"
