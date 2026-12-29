@@ -4,6 +4,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+Nada por ahora.
+
+## [0.18.0] - 2026-12-29
+
+> **Resumen.** Formato y moneda configurables y un lector único de números; correcciones del concilio de revisión (corte Z, doble cobro de crédito, seguridad de archivos y log); arreglos del salón (mesas únicas y «Agregar» en orden); lote B/C de caja, bodega, precios y pasarelas; y el primer corte de #384 (no se cierra turno ni día con cuentas abiertas).
+>
+> **Migraciones nuevas: `0177`, `0178`, `0179`** (las tres con reversión en `servicio/migraciones/reversiones/`). **`0178` borra datos y no se puede deshacer: no se aplica en producción sin orden del dueño**, ni `0177` ni `0179`. Total: 103 migraciones.
+>
+> **Cambio de contrato:** un webhook de pasarela con firma ausente responde **403** (antes 401). OpenAPI 3.1: 466 operaciones; nueva `POST /cafeteria/cuentas/{id}/anular`; `GET/PUT /cafeteria/formato`.
+>
+> **Sin variables de entorno nuevas.** Verificación local (`scripts/verificar.sh --completo`, Node 24): backend 1255 pasadas y 1 omitida, front 319 pasadas, `next build` y contrato al día. `e2e_bodega_ciclo` sigue rojo (ya lo estaba en `0f47e33`).
+>
+> **Despliegue:** este corte está en `main` pero **no desplegado**; staging sigue en 0.17.0 hasta que el dueño lo ordene.
+
 ### Agregado
 - **Formato y moneda configurables** (*Gestión › Seguridad y sistema › Formato y moneda*; migración `0179`, reversible): separador decimal y de miles, símbolo, código y decimales de la moneda, y posición del símbolo; y, para los archivos descargables (CSV), el separador de campos y el decimal. Dos ajustes listos (Chile e Internacional), ejemplo en vivo y rechazo de combinaciones que romperían las cifras (decimal igual a miles; separador de campos igual al decimal). Lo ven todos; lo cambian administración y gerencia; queda auditado. Cambiarlo **no modifica ningún monto guardado**. Sin configurar rige el chileno (`$1.234`, coma decimal, CSV con `;`). `GET/PUT /cafeteria/formato`; `/cafeteria/yo` entrega `formato`.
 - **Un solo lector de números escritos por personas** (`leerNumero`/`aNumero`, con pruebas): «1.500» es 1500 y «1,5» es 1,5, también con la configuración inversa. Antes había 18 lectores distintos y un precio escrito «1.500» se guardaba como 1,5.
