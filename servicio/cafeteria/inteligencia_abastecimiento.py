@@ -1297,6 +1297,127 @@ class InteligenciaAbastecimiento(Nucleo):
             for pid, nombre, ver, u in filas
         ])
 
+    def _cantidad_compra_pack(self, empresa_id: str, ln: dict) -> Decimal:
+        """Pack comercial en unidad_base vía enriquecer_item_compra (fuente de verdad).
+
+        La cantidad del cliente se trata como demanda (cantidad_sugerida); el pack
+        se deriva en servidor. Si no hay conversión, se usa la cantidad enviada.
+        """
+        from .presentacion_compra import enriquecer_item_compra
+        from .rutas_compra import clasificar_rubro_compra
+
+        iid = ln.get("insumo_id")
+        if not iid:
+            raise TransicionInvalida("cada línea necesita insumo_id")
+        fila = self.c.execute(
+            "SELECT nombre, unidad FROM insumos WHERE empresa_id = %s AND id = %s",
+            (empresa_id, iid),
+        ).fetchone()
+        if fila is None:
+            raise NoEncontrado("recurso no encontrado")
+        cant_raw = ln.get("cantidad")
+        if cant_raw is None:
+            cant_raw = ln.get("cantidad_recibida")
+        if cant_raw is None:
+            cant_raw = ln.get("cantidad_sugerida")
+        if cant_raw is None:
+            raise TransicionInvalida("cada línea necesita cantidad")
+        item = enriquecer_item_compra({
+            "nombre": fila[0],
+            "unidad": fila[1],
+            "cantidad_sugerida": cant_raw,
+            "rubro_compra": clasificar_rubro_compra(fila[0]),
+        })
+        base = item.get("cantidad_compra_base")
+        return _dec(base if base is not None else cant_raw)
+
+    def _lineas_con_pack_compra(self, empresa_id: str, lineas: list[dict]) -> list[dict]:
+        """Normaliza cantidades de líneas al pack comercial sin cambiar el esquema.
+
+        Devuelve `cantidad` como float (idempotencia / JSON) aunque el cálculo sea Decimal.
+        """
+        out = []
+        for ln in lineas:
+            cant = self._cantidad_compra_pack(empresa_id, ln)
+            if cant <= 0:
+                raise TransicionInvalida("la cantidad debe ser mayor que cero")
+            out.append({**ln, "cantidad": float(cant)})
+        return out
+
+    def _ingreso_aditivo_sin_proveedor(
+        self,
+        actor: Actor,
+        empresa_id: str,
+        sucursal_id: str,
+        lineas: list[dict],
+    ) -> dict:
+        """Suma stock comprado (checklist sin proveedor) con lote + kardex de ingreso.
+
+        No usa conteo físico: un conteo sobrescribiría el saldo. Cada línea crea
+        un lote y un movimiento de causa «recepcion» (grupo ingresos).
+        """
+        from . import lotes
+
+        resultado = []
+        with self.c.transaction():
+            for ln in lineas:
+                iid = ln["insumo_id"]
+                cant = _dec(ln.get("cantidad") or ln.get("cantidad_recibida"))
+                if cant <= 0:
+                    raise TransicionInvalida("la cantidad debe ser mayor que cero")
+                plazo = self.c.execute(
+                    "SELECT plazo_interno_dias, se_guarda_en_bodega, costo_referencia_clp "
+                    "FROM insumos WHERE empresa_id = %s AND id = %s",
+                    (empresa_id, iid),
+                ).fetchone()
+                if plazo is None:
+                    raise NoEncontrado("recurso no encontrado")
+                destino = lotes.ubicacion_valida(
+                    self.c, empresa_id, sucursal_id, None,
+                    "almacen" if plazo[1] else "operativa",
+                )
+                costo = ln.get("precio_unitario_clp")
+                if costo is None:
+                    costo = plazo[2]
+                if costo is None:
+                    costo = lotes.costo_vigente(self.c, empresa_id, iid)
+                costo_d = None if costo is None else _dec(costo)
+                hoy = lotes.hoy()
+                lote_id, _limite = lotes.crear_lote(
+                    self.c, empresa_id, sucursal_id, iid,
+                    unidades_compra=cant,
+                    fecha_recepcion=hoy,
+                    lote_proveedor="compra checklist",
+                    plazo_interno_dias=plazo[0],
+                    factor=Decimal(1),
+                    costo_unitario=costo_d,
+                )
+                self.c.execute(
+                    "INSERT INTO movimientos_kardex ("
+                    " empresa_id, sucursal_id, insumo_id, cantidad, causa, lote_id, "
+                    " costo_unitario_clp, actor, ubicacion_id"
+                    ") VALUES (%s, %s, %s, %s, 'recepcion', %s, %s, %s, %s)",
+                    (empresa_id, sucursal_id, iid, cant, lote_id, costo_d,
+                     actor.usuario_id, destino),
+                )
+                self._auditar(
+                    actor, empresa_id, sucursal_id, "ingresar_comprados", "lote", lote_id,
+                    motivo="ingreso compra checklist sin proveedor",
+                    datos={"insumo_id": iid, "cantidad": str(cant)},
+                )
+                resultado.append({
+                    "insumo_id": iid,
+                    "cantidad": float(cant),
+                    "lote_id": lote_id,
+                    "ubicacion_id": destino,
+                })
+        return {
+            "modo": "ingresos",
+            "lineas": len(resultado),
+            "detalle": resultado,
+            "proveedor_id": None,
+        }
+
     def conteo_rapido(
         self,
         actor: Actor,
@@ -1353,25 +1474,31 @@ class InteligenciaAbastecimiento(Nucleo):
         self._verificar_sucursal(empresa_id, sucursal_id)
         if not lineas:
             raise TransicionInvalida("indica al menos un insumo comprado")
+        lineas_pack = self._lineas_con_pack_compra(empresa_id, lineas)
         from .abastecimiento import Abastecimiento
         a = Abastecimiento(self.c)
         if not proveedor_id:
-            # Sin proveedor: inventario inicial / ajuste por cada línea sin recepción formal.
-            for ln in lineas:
-                self.conteo_rapido(
-                    actor, empresa_id, sucursal_id,
-                    insumo_id=ln["insumo_id"],
-                    cantidad=ln.get("cantidad") or ln.get("cantidad_recibida"),
-                    clave=None,
+            # Sin proveedor: ingreso aditivo (no conteo físico que sobrescribe stock).
+            def operacion_sin_prov():
+                return self._ingreso_aditivo_sin_proveedor(
+                    actor, empresa_id, sucursal_id, lineas_pack,
                 )
-            return {"modo": "conteos", "lineas": len(lineas), "proveedor_id": None}
+
+            return self._ejecutar(
+                actor, empresa_id, clave, "ingresar_comprados_sin_proveedor",
+                {"sucursal": sucursal_id, "lineas": [
+                    {"insumo_id": ln["insumo_id"], "cantidad": float(ln["cantidad"])}
+                    for ln in lineas_pack
+                ]},
+                operacion_sin_prov,
+            )
         payload = [
             {
                 "insumo_id": ln["insumo_id"],
-                "recibida": ln.get("cantidad") or ln.get("cantidad_recibida"),
+                "recibida": ln["cantidad"],
                 "costo_unitario_clp": ln.get("precio_unitario_clp"),
             }
-            for ln in lineas
+            for ln in lineas_pack
         ]
         return a.registrar_recepcion(
             actor, empresa_id, sucursal_id, proveedor_id, payload, clave=clave,
@@ -1461,6 +1588,8 @@ class InteligenciaAbastecimiento(Nucleo):
         self._verificar_sucursal(empresa_id, sucursal_id)
         if not lineas:
             raise TransicionInvalida("la orden necesita al menos una línea")
+        # Pack comercial en servidor (no confiar ciegamente en la cantidad del cliente).
+        lineas_pack = self._lineas_con_pack_compra(empresa_id, lineas)
         abast = Abastecimiento(self.c)
         with self.c.transaction():
             # Candado por empresa+sucursal+día para el tope acumulado
@@ -1472,14 +1601,14 @@ class InteligenciaAbastecimiento(Nucleo):
 
             def operacion():
                 orden_id = abast._insertar_orden(
-                    actor, empresa_id, sucursal_id, proveedor_id, lineas,
+                    actor, empresa_id, sucursal_id, proveedor_id, lineas_pack,
                     canal="directo", origen="sugerida",
                 )
                 return {"orden_id": orden_id, "estado": "borrador"}
 
             resultado = abast._ejecutar(
                 actor, empresa_id, clave, "crear_orden",
-                {"sucursal": sucursal_id, "proveedor": proveedor_id, "lineas": lineas,
+                {"sucursal": sucursal_id, "proveedor": proveedor_id, "lineas": lineas_pack,
                  "desde": "inteligencia_comercial"},
                 operacion,
             )
@@ -1526,9 +1655,13 @@ class InteligenciaAbastecimiento(Nucleo):
                 continue
             pid = mp["proveedor_id"]
             nombres[pid] = mp.get("proveedor") or pid
+            # Items ya pasan por enriquecer_item_compra en _armar_items_compra.
+            cant_pack = it.get("cantidad_compra_base")
+            if cant_pack is None:
+                cant_pack = it["cantidad_sugerida"]
             por_prov.setdefault(pid, []).append({
                 "insumo_id": it["insumo_id"],
-                "cantidad": it["cantidad_sugerida"],
+                "cantidad": cant_pack,
                 "precio_unitario_clp": it.get("mejor_precio_unitario_clp"),
             })
         if not por_prov:

@@ -864,6 +864,16 @@ export function presentacionCompraLocal(item) {
   return `${n.toLocaleString('es-CL', { maximumFractionDigits: 2 })} ${item.unidad || u}`.trim()
 }
 
+/**
+ * Cantidad a enviar en OC / ingreso a bodega: pack comercial en unidad_base
+ * (`cantidad_compra_base`), con fallback a la demanda cruda.
+ */
+export function cantidadCompraParaPayload(item) {
+  const n = Number(item?.cantidad_compra_base ?? item?.cantidad_sugerida)
+  if (Number.isFinite(n) && n > 0) return n
+  return 1
+}
+
 export function textoCantidadCompra(item) {
   if (!item) return '—'
   const comercial = presentacionCompraLocal(item)
