@@ -20,7 +20,7 @@ test('bodega se organiza en como máximo 5 grupos operativos más el laboratorio
 test('grupos de bodega filtran pestañas del rol sin perder ids', () => {
   const admin = [
     'existencias', 'registro', 'recibir', 'contar', 'temperaturas', 'descongelacion', 'recetas', 'insumos',
-    'reportes', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
+    'reportes', 'abastecimiento', 'pedir', 'compras', 'pagar', 'aprobar', 'precios', 'correcciones',
   ]
   const grupos = gruposBodegaVisibles(admin)
   assert.equal(grupos.length, 6)
@@ -71,7 +71,7 @@ test('leerParamsGestion y bodega interpretan query de pilares', () => {
     pestana: 'pagar',
   })
   // ?grupo= sin pestana entra a la primera hoja del grupo (no a «Qué tengo»).
-  assert.deepEqual(leerParamsBodega('?grupo=compras'), { grupo: 'compras', pestana: 'pedir' })
+  assert.deepEqual(leerParamsBodega('?grupo=compras'), { grupo: 'compras', pestana: 'abastecimiento' })
   assert.deepEqual(leerParamsBodega('?grupo=produccion'), { grupo: 'produccion', pestana: 'insumos' })
   assert.deepEqual(leerParamsBodega('?grupo=sanitario'), { grupo: 'sanitario', pestana: 'temperaturas' })
   assert.deepEqual(leerParamsBodega('?grupo=alertas'), { grupo: 'alertas', pestana: 'aprobar' })
@@ -88,6 +88,6 @@ test('cada vista de bodega tiene su línea de ayuda y los nombres son llanos', a
 test('las hojas de bodega siguen el orden de trabajo y la descongelación no mezcla con las recetas', () => {
   const ids = (g) => GRUPOS_BODEGA.find((x) => x.id === g).pestanas.map(([id]) => id)
   assert.deepEqual(ids('stock'), ['existencias', 'contar', 'recibir', 'registro', 'reportes'])
-  assert.deepEqual(ids('compras'), ['pedir', 'compras', 'recibidos', 'pagar', 'precios'])
+  assert.deepEqual(ids('compras'), ['abastecimiento', 'pedir', 'compras', 'recibidos', 'pagar', 'precios'])
   assert.deepEqual(ids('produccion'), ['insumos', 'recetas'])
 })

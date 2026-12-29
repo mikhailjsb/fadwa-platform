@@ -28,6 +28,7 @@ import { Recetas } from './recetas.js'
 import { Insumos } from './insumos.js'
 import { Plegable } from './plegable.js'
 import { ImportarCsv } from './importar_csv.js'
+import { VistaAbastecimiento } from './panel_abastecimiento.js'
 
 const BASE = '/cafeteria/abastecimiento'
 
@@ -137,6 +138,7 @@ export default function Bodega() {
     ['temperaturas', 'Temperaturas'],
     ...(descongela ? [['descongelacion', 'Descongelación']] : []),
     ['reportes', 'Reportes'],
+    ...(pide || configura || compras || encargaCompras ? [['abastecimiento', 'Abastecimiento']] : []),
     ...(pide || configura ? [['pedir', 'Pedir compra']] : []),
     ...(compras ? [['compras', 'Compras y facturas'], ['pagar', 'Pagar a proveedores']] : []),
     ...(administra ? [['aprobar', 'Por aprobar']] : []),
@@ -186,16 +188,6 @@ export default function Bodega() {
       <main className="pagina">
         <div className="cabecera-pantalla">
           <h1 className="titulo-pantalla">Bodega y compras</h1>
-          {puedeCargaMasiva && sucursal && (
-            <button
-              type="button"
-              className="primario"
-              data-testid="abrir-carga-masiva-csv-main"
-              onClick={() => setCargaMasivaAbierta(true)}
-            >
-              Carga de datos
-            </button>
-          )}
         </div>
         <ImportarCsv
           abierto={cargaMasivaAbierta}
@@ -251,6 +243,13 @@ export default function Bodega() {
         {existencias !== null && pestana === 'recetas' && defineRecetas && <Recetas sucursal={sucursal} insumos={existencias} />}
         {existencias !== null && pestana === 'descongelacion' && descongela && (
           <Descongelacion sucursal={sucursal} insumos={existencias} ejecutar={ejecutar} />
+        )}
+        {ambito && sucursal && pestana === 'abastecimiento' && (pide || configura || compras || encargaCompras) && (
+          <VistaAbastecimiento
+            sucursal={sucursal}
+            puedeGestionar={compras || administra}
+            onInventarioCambiado={() => { cargar(); setVersionReposicion((v) => v + 1) }}
+          />
         )}
         {existencias !== null && pestana === 'pedir' && (pide || configura) && (
           <div className="bloque">

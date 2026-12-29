@@ -2162,6 +2162,23 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
   font-family: var(--serif), Georgia, serif; font-size: 1.55rem; display: block; color: #fff;
 }
 .ci-hero-accion .ci-hero-row span { font-size: 12px; color: #bfe0de; }
+.ci-pill-enlace {
+  margin: 0 0 .85rem;
+  display: flex;
+}
+.ci-pill-enlace a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .35rem .75rem;
+  border-radius: 999px;
+  font-size: .85rem;
+  text-decoration: none;
+  color: var(--ci-teal, #0f5a44);
+  background: color-mix(in srgb, var(--ci-teal, #0f5a44) 10%, #fff);
+  border: 1px solid color-mix(in srgb, var(--ci-teal, #0f5a44) 28%, var(--ci-line, #e6ddd0));
+}
+.ci-pill-enlace a:hover { background: color-mix(in srgb, var(--ci-teal, #0f5a44) 16%, #fff); }
 .ci-btn-gold {
   display: inline-block; background: var(--ci-gold); color: #2b1a0e; font-weight: 600;
   padding: 9px 16px; border-radius: 10px; margin-top: 1rem; font-size: 13px;
@@ -2627,17 +2644,30 @@ button.ci-badge-stock { cursor: pointer; font: inherit; }
 .ci-badge-corta {
   font-size: .72rem; padding: .15rem .4rem; white-space: nowrap;
 }
+/* Host en Bodega: mismas variables de color que .competencia, sin el fondo de papel. */
+.ci-abastecimiento-host {
+  --ci-rojo: #c8523f; --ci-rojo-s: #f8e3de;
+  --ci-amarillo: #c99a2e; --ci-amarillo-s: #faefcf;
+  --ci-verde: #3f8a5c; --ci-verde-s: #dff0e4;
+  --ci-teal: #307f80; --ci-teal-d: #245f60; --ci-teal-s: #e3f0ef;
+  --ci-gold: #b69143; --ci-gold-s: #f5ecd6;
+  --ci-brown: #362114; --ci-muted: #7a6a5a;
+  --ci-paper: #faf6ee; --ci-card: #fffdf9; --ci-line: #e9dfcd;
+}
 .ci-abastecimiento {
   margin-top: 1rem;
   border-left: 0;
-  background: var(--ci-card);
+  background: var(--ci-card, #fffdf9);
+  border: 1px solid var(--ci-line, #e9dfcd);
+  border-radius: 16px;
+  padding: 1.15rem 1.2rem .85rem;
+  box-shadow: 0 1px 2px rgba(54, 33, 20, .04), 0 8px 24px -12px rgba(54, 33, 20, .10);
   position: relative;
   max-height: 620px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: .55rem;
-  padding-bottom: .35rem;
 }
 .ci-abastecimiento::before {
   content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px;

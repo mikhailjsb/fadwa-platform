@@ -596,10 +596,23 @@ test('matriz: semáforo solo en Fadwa y competencia neutra', () => {
   assert.match(css, /\.ci-mtx-sug/)
 })
 
-test('UI stock/recetas y panel qué comprar en competencia', () => {
+test('UI stock/recetas: Competencia enlaza a Abastecimiento en Bodega', () => {
   const fuente = readFileSync(new URL('../app/gestion/competencia.js', import.meta.url), 'utf8')
-  assert.match(fuente, /data-testid="panel-abastecimiento"/)
   assert.match(fuente, /data-testid="badge-stock"/)
+  assert.match(fuente, /BadgeStock/)
+  assert.match(fuente, /enlace-abastecimiento-compras/)
+  assert.match(fuente, /HREF_ABASTECIMIENTO_BODEGA/)
+  assert.match(fuente, /\/bodega\?grupo=compras&pestana=abastecimiento/)
+  assert.match(fuente, /aviso-abastecimiento-movido/)
+  assert.doesNotMatch(fuente, /PanelAbastecimiento/)
+  assert.doesNotMatch(fuente, /\['abastecimiento', 'Abastecimiento'\]/)
+  assert.doesNotMatch(fuente, /hojaR === 'abastecimiento'/)
+  assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
+})
+
+test('UI panel qué comprar vive en Bodega › Compras (Abastecimiento)', () => {
+  const fuente = readFileSync(new URL('../app/bodega/panel_abastecimiento.js', import.meta.url), 'utf8')
+  assert.match(fuente, /data-testid="panel-abastecimiento"/)
   assert.match(fuente, /data-testid="maestro-detalle-compra"/)
   assert.match(fuente, /data-testid="tabla-lista-compra"/)
   assert.match(fuente, /data-testid="filtros-lista-compra"/)
@@ -629,8 +642,8 @@ test('UI stock/recetas y panel qué comprar en competencia', () => {
   assert.match(fuente, /logo-fadwa\.png/)
   assert.match(fuente, /documentoListaCompraHtml/)
   assert.match(fuente, /imprimirHtmlAislado/)
-  assert.match(fuente, /PanelAbastecimiento/)
-  assert.match(fuente, /BadgeStock/)
+  assert.match(fuente, /export function PanelAbastecimiento/)
+  assert.match(fuente, /export function VistaAbastecimiento/)
   assert.doesNotMatch(fuente, /RF-\d+|IN-\d+|CA-\d+|ADR-\d+|VT-\d+/)
   assert.doesNotMatch(fuente, /ci-compra-lista/)
   assert.doesNotMatch(fuente, /Sin proveedor registrado \(grupo\)/)
