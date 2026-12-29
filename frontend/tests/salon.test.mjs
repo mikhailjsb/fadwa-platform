@@ -440,3 +440,22 @@ test('vista estudio del salón: inspector con 3 pestañas y layout de viewport',
   assert.match(galeria, /ocultarTitulos/)
 })
 
+
+test('agregar: una mesa pendiente que se suma al plano reemplaza a la existente y nunca se duplica', async () => {
+  const { conMesa, textoAgregado } = await import('../lib/salon.js')
+  const lista = [{ mesa_id: 'M1', nombre: 'Mesa 1', activa: true }, { mesa_id: 'M2', nombre: 'Mesa 2', activa: false }]
+  const sumada = conMesa(lista, { mesa_id: 'M2', nombre: 'Mesa 2', activa: true, pos_x: 10 })
+  assert.equal(sumada.length, 2)
+  assert.equal(sumada[1].activa, true)
+  assert.equal(conMesa(lista, { mesa_id: 'M3', nombre: 'Mesa 3' }).length, 3)
+  assert.equal(conMesa(null, { mesa_id: 'M1' }).length, 1)
+})
+
+test('agregar: el aviso dice qué mesas sumó y cuáles tuvo que crear', async () => {
+  const { textoAgregado } = await import('../lib/salon.js')
+  assert.match(textoAgregado({ nombre: 'Mesa 2', origen: 'pendiente' }), /Sumé al salón «Mesa 2» \(ya existía\)/)
+  assert.match(textoAgregado({ nombre: 'Mesa 9', origen: 'nueva' }), /Creé «Mesa 9» \(no quedaban pendientes\)/)
+  const mixto = textoAgregado([{ nombre: 'Mesa 4', origen: 'pendiente' }, { nombre: 'Mesa 5', origen: 'nueva' }], 'Guarda.')
+  assert.match(mixto, /Sumé al salón «Mesa 4» \(ya existía\) y creé «Mesa 5»/)
+  assert.match(mixto, /Guarda\.$/)
+})

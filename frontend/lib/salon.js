@@ -832,3 +832,23 @@ export function textoConfirmarEliminar(mesas = []) {
   return `¿Eliminar ${quien}? Es definitivo y no se puede deshacer. Si tiene una cuenta abierta o historial no se eliminará nada; en ese caso quítala del plano y déjala inactiva.`
 }
 
+
+/** Pone `nueva` en la lista de mesas: si ya estaba (una pendiente que «Agregar» sumó al plano) la reemplaza; si no, la agrega. Nunca duplica. */
+export function conMesa(lista, nueva) {
+  const base = lista || []
+  return base.some((m) => m.mesa_id === nueva.mesa_id)
+    ? base.map((m) => (m.mesa_id === nueva.mesa_id ? { ...m, ...nueva } : m))
+    : [...base, nueva]
+}
+
+/** Texto de lo que hizo «Agregar»: sumó mesas que estaban pendientes o creó nuevas. */
+export function textoAgregado(mesas, sufijo = '') {
+  const lista = Array.isArray(mesas) ? mesas : [mesas]
+  const nombres = (l) => l.map((m) => `«${m.nombre}»`).join(', ')
+  const sumadas = lista.filter((m) => m.origen === 'pendiente')
+  const nuevas = lista.filter((m) => m.origen !== 'pendiente')
+  const partes = []
+  if (sumadas.length) partes.push(`Sumé al salón ${nombres(sumadas)} (ya existía${sumadas.length > 1 ? 'n' : ''})`)
+  if (nuevas.length) partes.push(`${sumadas.length ? 'y creé' : 'Creé'} ${nombres(nuevas)} (no quedaban pendientes)`)
+  return `${partes.join(' ')}.${sufijo ? ' ' + sufijo : ''}`
+}

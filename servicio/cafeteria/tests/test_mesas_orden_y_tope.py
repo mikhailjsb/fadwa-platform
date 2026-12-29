@@ -99,8 +99,8 @@ def _llenar_hasta(clientes, total: int) -> int:
         c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
         for i in range(1, total + 1):
             c.execute(
-                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) VALUES (%s, 'A', %s, %s)",
-                (EMP, f"M{i}", f"Mesa {i}"),
+                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, activa) VALUES (%s, 'A', %s, %s, 100, 100, true)",
+                (EMP, f"M{i}", f"Mesa {i}"),   # ya puestas en el plano: sin mesas pendientes que sumar, el tope aplica a las que se crean
             )
         return c.execute(
             "SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,),
@@ -278,8 +278,55 @@ def test_agregar_suma_la_siguiente_mesa_en_orden_sin_depender_del_id(clientes):
     lote = gerente.post(f"{S}/mesas/lote", json={"mesas": [{"pos_x": 220, "pos_y": 300}, {"pos_x": 340, "pos_y": 300}, {"pos_x": 460, "pos_y": 300}]})
     assert lote.status_code == 200, lote.text
     assert [m["nombre"] for m in lote.json()["creadas"]] == ["Mesa 4", "Mesa 6", "Mesa 7"], "salta la 5 que ya existe y sigue en orden"
-    # una mesa guardada (inactiva) también ocupa su número: no se repite
+    # una mesa guardada (inactiva) conserva su número y es la siguiente que «agregar» vuelve a sumar (no se crea otra)
     with psycopg.connect(clientes["url"], autocommit=True) as c:
         c.execute("UPDATE mesas SET activa = false WHERE empresa_id = %s AND sucursal_id = 'A' AND nombre = 'Mesa 7'", (EMP,))
     otra = gerente.post(f"{S}/mesas", json={"pos_x": 460, "pos_y": 500})
-    assert otra.json()["nombre"] == "Mesa 8"
+    assert (otra.json()["nombre"], otra.json()["origen"]) == ("Mesa 7", "pendiente")
+    siguiente = gerente.post(f"{S}/mesas", json={"pos_x": 580, "pos_y": 500})
+    assert (siguiente.json()["nombre"], siguiente.json()["origen"]) == ("Mesa 8", "nueva")
+
+
+@pytest.mark.rf("RF-050")
+def test_agregar_primero_suma_las_pendientes_en_orden_y_solo_despues_crea(clientes):
+    """Fadwa tiene pocas mesas: «agregar» pone en el plano las que ya existen y están pendientes (guardadas o sin ubicar), en orden;
+    solo cuando no queda ninguna crea una nueva. Antes cada «agregar» creaba una mesa más aunque hubiera otras sin ubicar."""
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, activa) VALUES "
+            "(%s, 'A', 'M1', 'Mesa 1', 100, 100, true), (%s, 'A', 'M2', 'Mesa 2', NULL, NULL, true), "
+            "(%s, 'A', 'M3', 'Mesa 3', 220, 100, false), (%s, 'A', 'M4', 'Mesa 4', NULL, NULL, false)",
+            (EMP, EMP, EMP, EMP),
+        )
+        total0 = c.execute("SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,)).fetchone()[0]
+    r1 = gerente.post(f"{S}/mesas", json={"pos_x": 340, "pos_y": 100})
+    assert (r1.json()["nombre"], r1.json()["origen"], r1.json()["activa"], r1.json()["pos_x"]) == ("Mesa 2", "pendiente", True, 340)
+    r2 = gerente.post(f"{S}/mesas", json={"pos_x": 460, "pos_y": 100})
+    assert (r2.json()["nombre"], r2.json()["origen"]) == ("Mesa 3", "pendiente")
+    lote = gerente.post(f"{S}/mesas/lote", json={"mesas": [{"pos_x": 100, "pos_y": 300}, {"pos_x": 220, "pos_y": 300}]})
+    assert [(m["nombre"], m["origen"]) for m in lote.json()["creadas"]] == [("Mesa 4", "pendiente"), ("Mesa 5", "nueva")]
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        total = c.execute("SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,)).fetchone()[0]
+        sin_ubicar = c.execute("SELECT count(*) FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A' AND (NOT activa OR pos_x IS NULL)", (EMP,)).fetchone()[0]
+    assert total == total0 + 1, "de 4 mesas, 3 se sumaron y solo 1 se creó"
+    assert sin_ubicar == 0
+    r3 = gerente.post(f"{S}/mesas", json={"pos_x": 340, "pos_y": 300})
+    assert (r3.json()["nombre"], r3.json()["origen"]) == ("Mesa 6", "nueva"), "sin pendientes, crea la siguiente en orden"
+
+
+@pytest.mark.rf("RF-050")
+def test_una_mesa_juntada_no_cuenta_como_pendiente(clientes):
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, activa, fusionada_en) VALUES "
+            "(%s, 'A', 'M1', 'Mesa 1', 100, 100, false, 'M9'), (%s, 'A', 'M9', 'Mesa 1 + 2', 100, 100, true, NULL)",
+            (EMP, EMP),
+        )
+    r = gerente.post(f"{S}/mesas", json={"pos_x": 500, "pos_y": 500})
+    assert r.json()["origen"] == "nueva" and r.json()["mesa_id"] not in ("M1", "M9")

@@ -7,7 +7,7 @@ import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, ESTADOS_MANUALES_CUENTA, FORMAS, MEDIDA_OBJETO, MODOS_PLANO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
-  etiquetaMesa, lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento, textoConfirmarEliminar,
+  conMesa, etiquetaMesa, lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento, textoAgregado, textoConfirmarEliminar,
   resumenCargaGarzon, siguientePasoCiclo, textoMinutos,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
@@ -439,10 +439,10 @@ export default function Salon() {
     const pos = lugarLibre(puestas, elementos, plano, base.ancho_cm, base.alto_cm)
     const nueva = await llamar('POST', '/mesas', { ...pos, ...base, forma: 'cuadrada', asientos: 2 }, null)
     if (!nueva) return
-    setDatos((d) => ({ ...d, mesas: [...d.mesas, nueva] }))
-    setMesas((ms) => [...ms, nueva])
+    setDatos((d) => ({ ...d, mesas: conMesa(d.mesas, nueva) }))
+    setMesas((ms) => conMesa(ms, nueva))
     setSel(nueva.mesa_id)
-    setAviso({ tipo: 'ok', texto: `Sumé «${nueva.nombre}», la siguiente en orden. Arrástrala a su lugar y pulsa «Guardar».` })
+    setAviso({ tipo: 'ok', texto: textoAgregado(nueva, 'Arrástrala a su lugar y pulsa «Guardar».') })
   }
 
   async function agregarVarias() {
@@ -450,10 +450,10 @@ export default function Salon() {
     const lugares = lugaresLibres(n, puestas, elementos, plano)
     const r = await llamar('POST', '/mesas/lote', { mesas: lugares.map((p) => ({ ...p, ancho_cm: 80, alto_cm: 80, forma: 'cuadrada', asientos: 2 })) }, null)
     if (!r) return
-    setDatos((d) => ({ ...d, mesas: [...d.mesas, ...r.creadas] }))
-    setMesas((ms) => [...ms, ...r.creadas])
+    setDatos((d) => ({ ...d, mesas: r.creadas.reduce(conMesa, d.mesas) }))
+    setMesas((ms) => r.creadas.reduce(conMesa, ms))
     setSels(r.creadas.map((m) => m.mesa_id))
-    setAviso({ tipo: 'ok', texto: `Sumé ${r.creadas.length} mesas en orden (${r.creadas.map((m) => m.nombre).join(', ')}). Arrástralas a su lugar y pulsa «Guardar».` })
+    setAviso({ tipo: 'ok', texto: textoAgregado(r.creadas, 'Arrástralas a su lugar y pulsa «Guardar».') })
   }
 
   async function juntar() {

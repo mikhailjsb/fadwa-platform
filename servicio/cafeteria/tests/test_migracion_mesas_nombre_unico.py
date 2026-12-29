@@ -50,3 +50,31 @@ def test_repara_duplicados_como_los_de_staging_y_deja_el_indice_unico():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as a:
             a.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_0178_elimina_las_mesas_sobre_la_11_pero_conserva_las_que_tienen_historial():
+    sql = (Path(__file__).resolve().parents[2] / "migraciones" / "0178_depurar_mesas_sobre_11.sql").read_text(encoding="utf-8")
+    nombre = f"fadwa_mig178_{uuid.uuid4().hex[:8]}_test"
+    with psycopg.connect(_url("postgres"), autocommit=True) as a:
+        a.execute(f'CREATE DATABASE "{nombre}"')
+    try:
+        url = _url(nombre)
+        aplicar_migraciones(url)
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute("INSERT INTO empresas (id, rut, razon_social) VALUES ('E', '76000009-9', 'E') ON CONFLICT DO NOTHING")
+            c.execute("INSERT INTO unidades_negocio VALUES ('E', 'CAFETERIA', 'F') ON CONFLICT DO NOTHING")
+            c.execute("INSERT INTO sucursales (empresa_id, id, unidad_id, nombre) VALUES ('E', 'S', 'CAFETERIA', 'S')")
+            for i in (1, 8, 11, 12, 13, 26, 30):
+                c.execute("INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, activa) VALUES ('E','S',%s,%s,true)", (f"M{i}", f"Mesa {i}"))
+            c.execute("INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, activa) VALUES ('E','S','MX','Barra',true)")
+            # la 13 tiene una cuenta cobrada (historial): se conserva, guardada
+            c.execute("INSERT INTO usuarios (id, empresa_id, nombre, rol, clave_hash) VALUES ('u','E','u','caja','x')")
+            c.execute("INSERT INTO cuentas (empresa_id, sucursal_id, id, mesa_id, estado, abierta_por, modalidad) VALUES ('E','S','C1','M13','liquidada','u','ordinaria')")
+            c.execute(sql)
+            quedan = {i: (n, a) for i, n, a in c.execute("SELECT id, nombre, activa FROM mesas WHERE empresa_id = 'E'").fetchall()}
+        assert set(quedan) == {"M1", "M8", "M11", "M13", "MX"}, quedan
+        assert quedan["M13"][1] is False, "la que tiene historial no se borra: queda guardada fuera del salón"
+        assert quedan["M11"][1] is True and quedan["MX"][1] is True, "las ≤ 11 y las de otro nombre no se tocan"
+    finally:
+        with psycopg.connect(_url("postgres"), autocommit=True) as a:
+            a.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

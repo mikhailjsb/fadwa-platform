@@ -211,6 +211,22 @@ def _dentro(plano, x, y, ancho, alto) -> bool:
     return plano is None or (x + ancho <= plano["ancho_cm"] + 1 and y + alto <= plano["alto_cm"] + 1)
 
 
+def _pendientes(conexion, empresa, sucursal) -> list[str]:
+    """Mesas que ya existen pero no están en el plano, en orden (Mesa 1, 2, 3…): las guardadas (inactivas) y las activas sin ubicar.
+    Las juntadas o que son parte de una junta no cuentan: vuelven al separarlas."""
+    return [f[0] for f in conexion.execute(
+        "SELECT m.id FROM mesas m WHERE m.empresa_id = %s AND m.sucursal_id = %s AND cardinality(m.fusion_de) = 0 AND m.fusionada_en IS NULL "
+        "AND (NOT m.activa OR m.pos_x IS NULL OR m.pos_y IS NULL) "
+        f"ORDER BY {ORDEN_NATURAL_MESAS_SQL}, m.id", (empresa, sucursal)).fetchall()]
+
+
+def _sumar_pendiente(conexion, empresa, sucursal, mesa_id, pos_x, pos_y, ancho, alto) -> None:
+    """Pone en el plano una mesa que estaba pendiente (conserva su nombre, forma y asientos)."""
+    conexion.execute(
+        "UPDATE mesas SET activa = true, pos_x = %s, pos_y = %s, ancho_cm = %s, alto_cm = %s "
+        "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s", (pos_x, pos_y, ancho, alto, empresa, sucursal, mesa_id))
+
+
 def _siguiente_id(conexion, empresa, sucursal) -> int:
     ids = [f[0] for f in conexion.execute("SELECT id FROM mesas WHERE empresa_id = %s AND sucursal_id = %s", (empresa, sucursal)).fetchall()]
     return max([int(m.group(1)) for i in ids if (m := re.fullmatch(r"M(\d+)", i))] + [0]) + 1
@@ -292,18 +308,28 @@ def agregar_mesa(sucursal_id: str, datos: MesaNueva, sesion=Depends(comun.requer
             raise HTTPException(status_code=422, detail="la mesa queda fuera del local")
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
-            exigir_cupo_mesas(conexion, empresa, sucursal_id, 1)
-            numero = _siguiente_id(conexion, empresa, sucursal_id)
-            mesa_id = f"M{numero}"
-            if datos.nombre:
-                nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, datos.nombre)
+            # AGREGAR suma al salón una mesa que ya existe y está pendiente (la siguiente en orden). Solo si no queda ninguna
+            # se CREA una nueva: así no se multiplican mesas mientras hay otras sin ubicar.
+            pendientes = [] if datos.nombre else _pendientes(conexion, empresa, sucursal_id)
+            if pendientes:
+                mesa_id = pendientes[0]
+                _sumar_pendiente(conexion, empresa, sucursal_id, mesa_id, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm)
+                _auditar(conexion, empresa, sucursal_id, actor, "sumar_mesa", "mesa", mesa_id, {"pos": [datos.pos_x, datos.pos_y]})
+                origen = "pendiente"
             else:
-                nombre = siguiente_nombre_mesa(conexion, empresa, sucursal_id)
-            conexion.execute(
-                "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (empresa, sucursal_id, mesa_id, nombre, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm, datos.forma, datos.asientos))
-            _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesa", "mesa", mesa_id, {"nombre": nombre, "pos": [datos.pos_x, datos.pos_y]})
-        return next(m for m in _mesas(conexion, empresa, sucursal_id) if m["mesa_id"] == mesa_id)
+                exigir_cupo_mesas(conexion, empresa, sucursal_id, 1)
+                numero = _siguiente_id(conexion, empresa, sucursal_id)
+                mesa_id = f"M{numero}"
+                if datos.nombre:
+                    nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, datos.nombre)
+                else:
+                    nombre = siguiente_nombre_mesa(conexion, empresa, sucursal_id)
+                conexion.execute(
+                    "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (empresa, sucursal_id, mesa_id, nombre, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm, datos.forma, datos.asientos))
+                _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesa", "mesa", mesa_id, {"nombre": nombre, "pos": [datos.pos_x, datos.pos_y]})
+                origen = "nueva"
+        return {**next(m for m in _mesas(conexion, empresa, sucursal_id) if m["mesa_id"] == mesa_id), "origen": origen}
 
 
 @router.post("/mesas/lote")
@@ -315,12 +341,21 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
         for d in datos.mesas:
             if not _dentro(plano, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm):
                 raise HTTPException(status_code=422, detail="alguna mesa queda fuera del local")
-        creadas = []
+        creadas, sumadas = [], []
         with conexion.transaction():
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
-            exigir_cupo_mesas(conexion, empresa, sucursal_id, len(datos.mesas))
+            # Primero se suman las pendientes, en orden; solo las que faltan se crean.
+            pendientes = _pendientes(conexion, empresa, sucursal_id)
+            por_sumar = [d for d in datos.mesas if not d.nombre][:len(pendientes)]
+            exigir_cupo_mesas(conexion, empresa, sucursal_id, len(datos.mesas) - len(por_sumar))
             numero = _siguiente_id(conexion, empresa, sucursal_id)
             for d in datos.mesas:
+                if not d.nombre and pendientes:
+                    mesa_id = pendientes.pop(0)
+                    _sumar_pendiente(conexion, empresa, sucursal_id, mesa_id, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm)
+                    sumadas.append(mesa_id)
+                    creadas.append(mesa_id)
+                    continue
                 mesa_id = f"M{numero}"
                 if d.nombre:
                     nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, d.nombre)
@@ -331,9 +366,9 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
                     (empresa, sucursal_id, mesa_id, nombre, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm, d.forma, d.asientos))
                 creadas.append(mesa_id)
                 numero += 1
-            _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesas", "mesas", sucursal_id, {"creadas": creadas})
+            _auditar(conexion, empresa, sucursal_id, actor, "agregar_mesas", "mesas", sucursal_id, {"creadas": [i for i in creadas if i not in sumadas], "sumadas": sumadas})
         todas = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
-        return {"creadas": [todas[i] for i in creadas]}
+        return {"creadas": [{**todas[i], "origen": "pendiente" if i in sumadas else "nueva"} for i in creadas]}
 
 
 @router.post("/mesas/eliminar")

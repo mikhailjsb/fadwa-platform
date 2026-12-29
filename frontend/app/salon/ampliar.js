@@ -6,7 +6,7 @@ import { pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
   cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  etiquetaMesa, lugaresLibres, mensajeSalon, mesasEnChoque, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento,
+  conMesa, etiquetaMesa, lugaresLibres, mensajeSalon, mesasEnChoque, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento, textoAgregado,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -167,20 +167,20 @@ export default function AmpliarPlano({
     const pos = lugarLibre(puestas, elementos, plano, 80, 80)
     const nueva = await llamar('POST', '/mesas', { ...pos, ancho_cm: 80, alto_cm: 80, forma: 'cuadrada', asientos: 2 })
     if (!nueva) return
-    setOriginal((o) => ({ ...o, mesas: [...(o.mesas || []), nueva] }))
-    setMesas((ms) => [...ms, nueva])
+    setOriginal((o) => ({ ...o, mesas: conMesa(o.mesas, nueva) }))
+    setMesas((ms) => conMesa(ms, nueva))
     setSels([nueva.mesa_id])
-    setAviso({ tipo: 'ok', texto: `Sumé «${nueva.nombre}», la siguiente en orden. Arrástrala y pulsa «Guardar».` })
+    setAviso({ tipo: 'ok', texto: textoAgregado(nueva, 'Arrástrala y pulsa «Guardar».') })
   }
 
   async function agregarVarias(n = 4) {
     const lugares = lugaresLibres(n, puestas, elementos, plano)
     const r = await llamar('POST', '/mesas/lote', { mesas: lugares.map((p) => ({ ...p, ancho_cm: 80, alto_cm: 80, forma: 'cuadrada', asientos: 2 })) })
     if (!r) return
-    setOriginal((o) => ({ ...o, mesas: [...(o.mesas || []), ...r.creadas] }))
-    setMesas((ms) => [...ms, ...r.creadas])
+    setOriginal((o) => ({ ...o, mesas: r.creadas.reduce(conMesa, o.mesas || []) }))
+    setMesas((ms) => r.creadas.reduce(conMesa, ms))
     setSels(r.creadas.map((m) => m.mesa_id))
-    setAviso({ tipo: 'ok', texto: `Sumé ${r.creadas.length} mesas en orden (${r.creadas.map((m) => m.nombre).join(', ')}). Arrástralas y pulsa «Guardar».` })
+    setAviso({ tipo: 'ok', texto: textoAgregado(r.creadas, 'Arrástralas y pulsa «Guardar».') })
   }
 
   async function juntar() {
