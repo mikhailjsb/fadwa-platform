@@ -234,13 +234,18 @@ class DondeComprar(Nucleo):
     def precios_mercado_locales(
         self, empresa_id: str, insumo_id: str, *, localidad: str = "Chillán",
     ) -> list[dict]:
-        filas = self.c.execute(
-            "SELECT DISTINCT ON (comercio) comercio, producto, precio_clp, fecha_consulta, fuente, contenido "
-            "FROM precios_mercado "
-            "WHERE empresa_id = %s AND insumo_id = %s AND lower(localidad) = lower(%s) "
-            "ORDER BY comercio, fecha_consulta DESC, creado_en DESC",
-            (empresa_id, insumo_id, localidad),
-        ).fetchall()
+        # Una consulta por localidad para TODOS los insumos (antes una por insumo: la predicción pedía 40).
+        cache = self.__dict__.setdefault("_c_precios_mercado", {})
+        clave = (empresa_id, localidad.lower())
+        if clave not in cache:
+            por: dict[str, list] = {}
+            for fila in self.c.execute(
+                    "SELECT DISTINCT ON (insumo_id, comercio) insumo_id, comercio, producto, precio_clp, fecha_consulta, fuente, contenido "
+                    "FROM precios_mercado WHERE empresa_id = %s AND lower(localidad) = lower(%s) "
+                    "ORDER BY insumo_id, comercio, fecha_consulta DESC, creado_en DESC", (empresa_id, localidad)).fetchall():
+                por.setdefault(fila[0], []).append(fila[1:])
+            cache[clave] = por
+        filas = cache[clave].get(insumo_id, [])
         out = []
         for comercio, producto, precio, fecha, fuente, contenido in filas:
             out.append({

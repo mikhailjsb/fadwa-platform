@@ -1057,7 +1057,7 @@ class InteligenciaAbastecimiento(Nucleo):
         self, empresa_id, sucursal_id, insumo_id, nombre, ranking, *, incluir_osm=False,
     ) -> dict:
         from .donde_comprar import DondeComprar, consultar_tiendas_chillan, enlaces_comerciales
-        dc = DondeComprar(self.c)
+        dc = self.__dict__.setdefault("_c_dc", DondeComprar(self.c))   # una instancia por petición: comparte su caché de precios
         nivel1 = []
         mejor = ranking.get("mejor_proveedor")
         comps = ranking.get("comparativa") or []
