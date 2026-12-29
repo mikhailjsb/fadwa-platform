@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { api } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import { mensajeError } from '../../lib/mensajes.js'
+import { paginar } from '../../lib/paginar.js'
+import { Paginacion } from '../../lib/Paginacion.js'
 import {
   claseBadgeStock, textoChipProveedor, textoCantidadCompra,
   textoDesbloqueaProductos, textoListaCompraWhatsApp,
@@ -14,6 +16,7 @@ import {
 import { imprimirHtmlAislado } from '../../lib/voucher_imprimible.js'
 
 const BASE_MERCADO = '/cafeteria/mercado'
+const POR_PAGINA_INSUMO = 10
 
 function BarraPreciosProveedor({ barra }) {
   if (!barra || !barra.length) return null
@@ -363,12 +366,15 @@ export function PanelAbastecimiento({
   const [paradaId, setParadaId] = useState(null)
   const [comprados, setComprados] = useState({})
   const [preciosPaid, setPreciosPaid] = useState({})
+  const [paginaInsumo, setPaginaInsumo] = useState(1)
 
   const items = panel?.items || []
   const conProv = (panel?.resumen?.con_proveedor ?? panel?.resumen?.con_mejor_proveedor) || 0
   const sinProv = panel?.resumen?.sin_proveedor ?? Math.max(0, items.length - conProv)
   const chipsCab = chipsResumenListaCompra(panel)
   const filtrados = filtrarItemsListaCompra(items, { filtro, busqueda })
+  const paginaInfo = paginar(filtrados, paginaInsumo, POR_PAGINA_INSUMO)
+  const visibles = paginaInfo.items
   const paradas = paradasRutaCompra(panel)
   const mapsUrl = panel?.google_maps_url || panel?.ruta_compra?.google_maps_url
   const paradasEnRuta = panel?.ruta_compra?.paradas_en_ruta
@@ -380,14 +386,18 @@ export function PanelAbastecimiento({
   const puedeAbrirMaps = Boolean(mapsUrl) && paradasEnRuta > 0
 
   useEffect(() => {
-    if (!filtrados.length) {
-      setSeleccionadoId(null)
+    setPaginaInsumo(1)
+  }, [filtro, busqueda])
+
+  useEffect(() => {
+    if (!visibles.length) {
+      if (!filtrados.length) setSeleccionadoId(null)
       return
     }
-    if (!filtrados.some((it) => it.insumo_id === seleccionadoId)) {
-      setSeleccionadoId(filtrados[0].insumo_id)
+    if (!visibles.some((it) => it.insumo_id === seleccionadoId)) {
+      setSeleccionadoId(visibles[0].insumo_id)
     }
-  }, [filtrados, seleccionadoId])
+  }, [visibles, filtrados.length, seleccionadoId])
 
   useEffect(() => {
     if (!paradas.length) {
@@ -401,7 +411,10 @@ export function PanelAbastecimiento({
 
   if (!panel) return null
 
-  const seleccionado = filtrados.find((it) => it.insumo_id === seleccionadoId) || filtrados[0] || null
+  const seleccionado = filtrados.find((it) => it.insumo_id === seleccionadoId)
+    || visibles[0]
+    || filtrados[0]
+    || null
   const paradaActiva = paradas.find((p) => p.parada_id === paradaId) || paradas[0] || null
 
   function copiarWhatsApp() {
@@ -625,7 +638,7 @@ export function PanelAbastecimiento({
                     <td colSpan={4} className="chico">Ningún insumo coincide con el filtro.</td>
                   </tr>
                 )}
-                {filtrados.map((item) => {
+                {visibles.map((item) => {
                   const activo = item.insumo_id === (seleccionado?.insumo_id)
                   return (
                     <tr
@@ -662,6 +675,9 @@ export function PanelAbastecimiento({
                 })}
               </tbody>
             </table>
+            <div data-testid="paginacion-lista-compra-insumo">
+              <Paginacion info={paginaInfo} onCambiar={setPaginaInsumo} />
+            </div>
           </div>
           <DetalleInsumoCompra
             item={seleccionado}

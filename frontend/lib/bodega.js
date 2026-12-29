@@ -478,3 +478,50 @@ export function textoPropuesta(p) {
   return partes.join(' ')
 }
 
+function pctEntero(parte, total) {
+  if (!total) return 0
+  return Math.round((1000 * parte) / total) / 10
+}
+
+/**
+ * Reporte de salud del inventario (Existencias): parte los insumos en
+ * OK / crítico-bajo mínimo / sin conteo. No arma lista de compra.
+ * `reposicion` es opcional: si trae mínimos, «bajo mínimo» entra en crítico.
+ */
+export function saludInventario(existencias = [], reposicion = []) {
+  const minPorId = Object.fromEntries(
+    (reposicion || [])
+      .filter((r) => r && r.insumo_id != null && r.minimo != null && r.minimo !== '')
+      .map((r) => [r.insumo_id, Number(r.minimo)]),
+  )
+  let ok = 0
+  let critico = 0
+  let sinConteo = 0
+  for (const x of existencias || []) {
+    const disponible = Number(x.saldo) - Number(x.no_apto || 0)
+    const minimo = minPorId[x.insumo_id]
+    const tieneMinimo = minimo != null && Number.isFinite(minimo)
+    const senal = Number(x.sin_lote || 0) > 0
+      || Number(x.en_cuarentena || 0) > 0
+      || Number(x.no_apto || 0) > 0
+      || Number(x.vencido_con_saldo || 0) > 0
+      || Boolean(x.proximo_vencimiento)
+      || (x.ubicaciones || []).some((u) => Number(u.saldo) !== 0 || Number(u.disponible) !== 0)
+
+    if (disponible <= 0 && !senal && !tieneMinimo) {
+      sinConteo += 1
+    } else if (disponible <= 0 || (tieneMinimo && disponible <= minimo)) {
+      critico += 1
+    } else {
+      ok += 1
+    }
+  }
+  const total = (existencias || []).length
+  return {
+    total,
+    ok: { cuenta: ok, pct: pctEntero(ok, total) },
+    critico: { cuenta: critico, pct: pctEntero(critico, total) },
+    sin_conteo: { cuenta: sinConteo, pct: pctEntero(sinConteo, total) },
+  }
+}
+

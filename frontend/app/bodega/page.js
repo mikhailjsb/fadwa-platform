@@ -20,7 +20,7 @@ import { Compras } from './compras.js'
 import { Correcciones } from './correcciones.js'
 import { Precios } from './precios.js'
 import { Pagar } from './pagar.js'
-import { ListaSemanal } from './lista.js'
+import { SaludInventario } from './lista.js'
 import { Pedir, SolicitudesPorAprobar } from './solicitudes.js'
 import { ConfigReposicion, Encargos, PedidosRecibidos, Sugerencia } from './reposicion.js'
 import { Descongelacion } from './descongelacion.js'
@@ -226,9 +226,7 @@ export default function Bodega() {
         {existencias !== null && pestana === 'existencias' && (
           <div className="bloque">
             <Existencias sucursal={sucursal} existencias={existencias} />
-            <Plegable titulo="Lista semanal" ayuda="lo que se prepara esta semana" id="lista-semanal">
-              <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
-            </Plegable>
+            <SaludInventario sucursal={sucursal} existencias={existencias} />
           </div>
         )}
         {ambito && sucursal && pestana === 'registro' && <BodegaYTraslados sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
