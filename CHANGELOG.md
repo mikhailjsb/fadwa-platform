@@ -73,12 +73,16 @@ Nada por ahora.
 - El club público (`/publico/club/mis-puntos` y `/consentimiento`) no pide autenticación: issue **#373**. Hallazgos de modelo e índices: #375, #376, #377, #379 (migraciones solo con orden del dueño).
 
 ### Agregado (otros frentes de esta versión)
-- **Bodega**: carga masiva de arranque por CSV y estudio de 3 modos de carga (Excel Fadwa, grilla manual, OCR) (#349, #350); **Abastecimiento** pasa a *Bodega › Compras y pagos* con reportería «Salud de inventario» en Existencias (#365, #366); subtotales y órdenes sobre el pack comercial real (#367, #380).
-- **Cocina**: el KDS separa *Activos* del *Histórico* paginado (#351). **Caja**: el selector *Carta | Interludio* ya no repite categorías homónimas (#381).
-- **Integraciones seguras + outbox transaccional** (T-88): migración `0176` (`integraciones_config`, `integraciones_outbox`, `integraciones_webhooks_log`); cliente con cifrado Fernet, anti-SSRF, circuit breaker y HMAC anti-replay; conectores Getnet / SII-DTE / Nubox / Google OAuth / eventos web; `GET /publico/eventos` con `Cache-Control` + ETag; panel en `/gestion` › Sistema › Integraciones (sin menú nuevo).
+- **Bodega**: carga masiva de arranque por CSV y estudio de 3 modos de carga (Excel Fadwa, grilla manual, OCR) (#349, #350); **Abastecimiento** pasa a *Bodega › Compras y pagos* (#365) con reportería «Salud de inventario» en Existencias (#366).
+- **Cocina**: el KDS separa *Activos* del *Histórico* paginado (#351).
+- **Integraciones seguras + outbox transaccional** (#364): migración `0176` (`integraciones_config`, `integraciones_outbox`, `integraciones_webhooks_log`); cliente con cifrado Fernet, anti-SSRF, circuit breaker y HMAC anti-replay; conectores Getnet / SII-DTE / Nubox / Google OAuth / eventos web; `GET /publico/eventos` con `Cache-Control` + ETag; panel en `/gestion` › Sistema › Integraciones (sin menú nuevo).
 
 ### Corregido (otros frentes de esta versión)
-- **Lista de compra (PDF / Imprimir)** (T-87): documento A4 aislado en iframe (sin chrome de `/gestion`), tablas ejecutivas por parada con checkbox, sin spam «Sin proveedor registrado (grupo)», filas que no se parten entre páginas; rubros ampliados (especialidad árabe, pastelería/producción, vega, supermercado) y WhatsApp limpio.
+- **Exportador PNG Canvas 2D** (#362): atril y tríptico a escala real de papel (A6/A4/Carta y tríptico de 2 caras); lista de compra en presentaciones comerciales, agrupada por parada.
+- **Lista de compra (PDF / Imprimir)** (#363): documento A4 aislado en iframe (sin chrome de `/gestion`), tablas ejecutivas por parada con checkbox, sin spam «Sin proveedor registrado (grupo)», filas que no se parten entre páginas; rubros ampliados (especialidad árabe, pastelería/producción, vega, supermercado) y WhatsApp limpio.
+- **Subtotales y PDF fechado sobre pack comercial** (#367): recalcula subtotales con la presentación comercial real y fecha el PDF de la lista de compra.
+- **Órdenes e ingreso a Bodega usan pack comercial** (#380): órdenes de compra (individual y lote) e «Ingresar comprados a Bodega» usan la cantidad del pack comercial (`cantidad_compra_base`, derivada en servidor con `enriquecer_item_compra`); sin proveedor registrado, el ingreso ahora suma al stock (lote + kardex `recepcion` + auditoría) en vez de registrar un conteo físico con `conteo_rapido`.
+- **Caja: categorías homónimas Carta / Interludio** (#381, #382): en `/caja` las categorías homónimas (Salado, Fríos) se agrupan en un solo chip por nombre normalizado; todos los productos visibles; distintivo «Interludio»; el selector Carta|Interludio de #381 fue retirado en #382.
 
 ## [0.16.0] - 2026-12-28
 
