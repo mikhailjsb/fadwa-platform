@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  cuadroUnion, numerarMesas, lugaresLibres, ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre,
+  cuadroUnion, numerarMesas, mesasUnicas, partesMesasSalon, etiquetaMesa, lugaresLibres, ajustar, limitar, mover, chocan, mesasEnChoque, lugarLibre,
   lugarLibreElemento, cambios, estadoMesa, mensajeSalon, PLANTILLA_OFICINA_14, PLANTILLA_EXPANSION,
   ALTO_ETIQUETA_ZONA, esZona, esPiso, sinChoqueConMesas, colorAmbiente, COLORES_AMBIENTE, PLANTILLAS_ZONA,
   TIPOS_OBJETO, CATALOGO, etiquetaLegible, redimensionar, MEDIDA_OBJETO, quitarElemento, payloadPlano,
@@ -179,6 +179,38 @@ test('numerar deja «Mesa 1…n» en orden de lectura y no toca las guardadas ni
     mesa({ mesa_id: 'D', nombre: 'guardada', activa: false }), mesa({ mesa_id: 'E', nombre: 'Mesa 1 + 2', fusion_de: ['A', 'B'] })]
   const r = Object.fromEntries(numerarMesas(ms).map((m) => [m.mesa_id, m.nombre]))
   assert.deepEqual([r.B, r.A, r.C, r.D, r.E], ['Mesa 1', 'Mesa 2', 'Mesa 3', 'guardada', 'Mesa 1 + 2'])
+})
+
+test('numerar no deja nombres repetidos en mesas fuera del plano', () => {
+  const ms = [
+    mesa({ mesa_id: 'M1', nombre: 'Mesa 1', pos_x: 80, pos_y: 80 }),
+    mesa({ mesa_id: 'M2', nombre: 'Mesa 2', pos_x: 180, pos_y: 80 }),
+    mesa({ mesa_id: 'M11', nombre: 'Mesa 1', activa: false, pos_x: null, pos_y: null }),
+    mesa({ mesa_id: 'M12', nombre: 'Mesa 2', pos_x: null, pos_y: null }),
+  ]
+  const r = Object.fromEntries(numerarMesas(ms).map((m) => [m.mesa_id, m.nombre]))
+  assert.equal(r.M1, 'Mesa 1')
+  assert.equal(r.M2, 'Mesa 2')
+  assert.notEqual(r.M11, 'Mesa 1')
+  assert.notEqual(r.M12, 'Mesa 2')
+  assert.equal(new Set(Object.values(r).map((n) => n.toLowerCase())).size, 4)
+})
+
+test('mesasUnicas deja una fila por id y partesMesasSalon separa guardadas', () => {
+  const unicas = mesasUnicas([
+    mesa({ mesa_id: 'M1' }),
+    mesa({ mesa_id: 'M1', nombre: 'otra' }),
+    mesa({ mesa_id: 'M2', pos_x: null, pos_y: null }),
+  ])
+  assert.deepEqual(unicas.map((m) => m.mesa_id), ['M1', 'M2'])
+  const partes = partesMesasSalon([
+    mesa({ mesa_id: 'M1' }),
+    mesa({ mesa_id: 'M7', nombre: 'Mesa 7', pos_x: null, pos_y: null }),
+    mesa({ mesa_id: 'M17', nombre: 'Mesa 17', activa: false, pos_x: null, pos_y: null }),
+  ])
+  assert.deepEqual(partes.sinUbicar.map((m) => m.mesa_id), ['M7'])
+  assert.deepEqual(partes.guardadas.map((m) => m.mesa_id), ['M17'])
+  assert.equal(etiquetaMesa(partes.guardadas[0]), 'Mesa 17 · guardada')
 })
 
 test('varias mesas nuevas no se pisan entre sí', () => {

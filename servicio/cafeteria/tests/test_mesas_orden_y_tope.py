@@ -227,3 +227,33 @@ def test_sin_configurar_estructura_responde_403(clientes):
     assert caja.post(f"{S}/mesas/lote", json={"mesas": [{"pos_x": 50, "pos_y": 50}]}).status_code == 403
     assert caja.post(f"{S}/mesas/fusionar", json={"mesa_ids": ["M1", "M2"]}).status_code == 403
     assert caja.post("/cafeteria/sucursales/A/mesas/asegurar", json={"cantidad": 3}).status_code == 403
+
+
+@pytest.mark.rf("RF-050")
+def test_no_se_repiten_nombres_y_el_salon_lista_cada_mesa_una_vez(clientes):
+    gerente = clientes["gerente"]
+    _plano(gerente)
+    with psycopg.connect(clientes["url"], autocommit=True) as c:
+        c.execute("DELETE FROM mesas WHERE empresa_id = %s AND sucursal_id = 'A'", (EMP,))
+        c.execute(
+            "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, activa) VALUES "
+            "(%s, 'A', 'M1', 'Mesa 1', 100, 100, true), (%s, 'A', 'M2', 'Mesa 2', 220, 100, true)",
+            (EMP, EMP),
+        )
+    repetida = gerente.post(f"{S}/mesas", json={"pos_x": 340, "pos_y": 100, "nombre": "mesa  1"})
+    assert repetida.status_code == 409, repetida.text
+    choque = gerente.put(f"{S}/mesas", json={"mesas": [{"mesa_id": "M2", "nombre": "Mesa 1"}]})
+    assert choque.status_code == 409, choque.text
+    intercambio = gerente.put(
+        f"{S}/mesas",
+        json={"mesas": [{"mesa_id": "M1", "nombre": "Mesa 2"}, {"mesa_id": "M2", "nombre": "Mesa 1"}]},
+    )
+    assert intercambio.status_code == 200, intercambio.text
+    salon = gerente.get(S)
+    assert salon.status_code == 200, salon.text
+    mesas = salon.json()["mesas"]
+    ids = [m["mesa_id"] for m in mesas]
+    nombres = [m["nombre"] for m in mesas]
+    assert ids == list(dict.fromkeys(ids))
+    assert len({n.casefold() for n in nombres}) == len(nombres)
+    assert {m["mesa_id"]: m["nombre"] for m in mesas} == {"M1": "Mesa 2", "M2": "Mesa 1"}

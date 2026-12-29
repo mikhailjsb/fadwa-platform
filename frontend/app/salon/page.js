@@ -6,8 +6,8 @@ import { Barra, useAmbito } from '../../lib/ambito.js'
 import { minutosDesde, pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, ESTADOS_MANUALES_CUENTA, FORMAS, MEDIDA_OBJETO, MODOS_PLANO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, compararMesasNatural, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, numerarMesas, ordenarSalonFadwa, quitarElemento, textoConfirmarEliminar,
+  cambios, colorAmbiente, cuadroUnion, esZona, estadoOperativo, etiquetaOperativo, fichaSocioRapida, lugarLibre, lugarLibreElemento,
+  etiquetaMesa, lugaresLibres, mensajeSalon, mesasConCuenta, mesasEnChoque, mesasLibresDestino, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento, textoConfirmarEliminar,
   resumenCargaGarzon, siguientePasoCiclo, textoMinutos,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
@@ -70,16 +70,17 @@ export default function Salon() {
     try {
       const r = await api(`/cafeteria/sucursales/${sucursal}/salon`)
       if (r.estado !== 200) return setAviso({ tipo: 'error', texto: mensajeSalon(r.estado, r.datos) })
-      setDatos(r.datos)
+      const mesasCargadas = mesasUnicas(r.datos.mesas)
+      setDatos({ ...r.datos, mesas: mesasCargadas })
       setResumen(r.datos.resumen || null)
       if (!conservar) {
-        setMesas(r.datos.mesas)
+        setMesas(mesasCargadas)
         setElementos(r.datos.plano ? r.datos.plano.elementos : [])
         if (r.datos.plano) setMedidas({ ancho_cm: r.datos.plano.ancho_cm, alto_cm: r.datos.plano.alto_cm })
       } else {
         // Conserva posiciones en edición; actualiza señales en vivo.
         setMesas((prev) => {
-          const viva = new Map((r.datos.mesas || []).map((m) => [m.mesa_id, m]))
+          const viva = new Map(mesasUnicas(r.datos.mesas).map((m) => [m.mesa_id, m]))
           return prev.map((m) => {
             const live = viva.get(m.mesa_id)
             if (!live) return m
@@ -324,9 +325,7 @@ export default function Salon() {
 
   const enChoque = mesasEnChoque(mesas, elementos)
   const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const fuera = mesas
-    .filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined) && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
-    .sort(compararMesasNatural)
+  const { sinUbicar, guardadas } = partesMesasSalon(mesas)
   const fijo = selFijo !== null ? elementos[selFijo] : null
   const zonas = elementos.filter((e) => esZona(e.tipo))
 
@@ -540,7 +539,7 @@ export default function Salon() {
     : filtroMobiliario === 'zonas'
       ? ['espacios']
       : ['operacion', 'arquitectura']
-  const sinUbicar = fuera.filter((m) => !m.cuenta_id)
+  const sinUbicarEliminables = sinUbicar.filter((m) => !m.cuenta_id)
 
   return (
     <>
@@ -1207,7 +1206,7 @@ export default function Salon() {
                       data-testid="pestana-mesas"
                       onClick={() => setPestanaInspector('mesas')}>
                       Mesas
-                      {fuera.length > 0 && <span className="salon-badge" aria-label={`${fuera.length} sin ubicar`}>{fuera.length}</span>}
+                      {sinUbicar.length > 0 && <span className="salon-badge" aria-label={`${sinUbicar.length} sin ubicar`}>{sinUbicar.length}</span>}
                     </button>
                     <button type="button" role="tab" aria-selected={pestanaInspector === 'local'}
                       className={pestanaInspector === 'local' ? 'activo' : ''}
@@ -1262,23 +1261,23 @@ export default function Salon() {
                           Elegir varias mesas al tocar (para juntarlas)
                         </label>
                         <div data-testid="mesas-sin-ubicar">
-                          <h3>Mesas sin ubicar {fuera.length > 0 ? `(${fuera.length})` : ''}</h3>
-                          {fuera.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
-                          {fuera.length > 0 && (
+                          <h3>Mesas sin ubicar {sinUbicar.length > 0 ? `(${sinUbicar.length})` : ''}</h3>
+                          {sinUbicar.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
+                          {sinUbicar.length > 0 && (
                             <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano.</p>
                           )}
-                          {fuera.length > 1 && sinUbicar.length > 0 && (
+                          {sinUbicarEliminables.length > 1 && (
                             <button type="button" className="peligro"
-                              onClick={() => eliminarMesas(sinUbicar)} disabled={ocupado}
+                              onClick={() => eliminarMesas(sinUbicarEliminables)} disabled={ocupado}
                               data-testid="eliminar-todas-sin-ubicar">
-                              Eliminar las {sinUbicar.length} sin ubicar
+                              Eliminar las {sinUbicarEliminables.length} sin ubicar
                             </button>
                           )}
-                          {fuera.length > 0 && (
+                          {sinUbicar.length > 0 && (
                             <ul className="salon-lista-fuera">
-                              {fuera.map((m) => (
+                              {sinUbicar.map((m) => (
                                 <li key={m.mesa_id}>
-                                  <span>{m.nombre}</span>
+                                  <span>{etiquetaMesa(m)}</span>
                                   <button type="button" onClick={() => {
                                     const p = lugarLibre(puestas, elementos, plano, m.ancho_cm, m.alto_cm)
                                     cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y })
@@ -1291,6 +1290,26 @@ export default function Salon() {
                             </ul>
                           )}
                         </div>
+                        {guardadas.length > 0 && (
+                          <div data-testid="mesas-guardadas">
+                            <h3>Mesas guardadas ({guardadas.length})</h3>
+                            <p className="chico">Están fuera del salón. Conservan QR e historial; puedes volver a ponerlas.</p>
+                            <ul className="salon-lista-fuera">
+                              {guardadas.map((m) => (
+                                <li key={m.mesa_id}>
+                                  <span>{etiquetaMesa(m)}</span>
+                                  <button type="button" onClick={() => {
+                                    const p = lugarLibre(puestas, elementos, plano, m.ancho_cm, m.alto_cm)
+                                    cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y })
+                                    setSel(m.mesa_id)
+                                  }}>Poner</button>
+                                  <button type="button" className="peligro" onClick={() => eliminarMesas([m])}
+                                    disabled={ocupado || !!m.cuenta_id} data-testid={`eliminar-guardada-${m.mesa_id}`}>Eliminar</button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -1331,13 +1350,24 @@ export default function Salon() {
                 </section>
               ) : (
                 <>
-                  {fuera.length > 0 && (
+                  {sinUbicar.length > 0 && (
                     <section className="panel salon-panel-mesa-compacto" data-testid="mesas-sin-ubicar">
                       <h3>Mesas sin ubicar</h3>
                       <p className="chico">Siguen existiendo con su QR e historial; solo faltan en el plano.</p>
                       <ul className="salon-lista-fuera">
-                        {fuera.map((m) => (
-                          <li key={m.mesa_id}><span>{m.nombre}</span></li>
+                        {sinUbicar.map((m) => (
+                          <li key={m.mesa_id}><span>{etiquetaMesa(m)}</span></li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  {guardadas.length > 0 && (
+                    <section className="panel salon-panel-mesa-compacto" data-testid="mesas-guardadas">
+                      <h3>Mesas guardadas</h3>
+                      <p className="chico">Están fuera del salón. Conservan QR e historial.</p>
+                      <ul className="salon-lista-fuera">
+                        {guardadas.map((m) => (
+                          <li key={m.mesa_id}><span>{etiquetaMesa(m)}</span></li>
                         ))}
                       </ul>
                     </section>

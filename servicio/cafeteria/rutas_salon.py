@@ -17,7 +17,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from ..rutas import comun
-from .mesas_constantes import ORDEN_NATURAL_MESAS_SQL, exigir_cupo_mesas
+from .mesas_constantes import (
+    ORDEN_NATURAL_MESAS_SQL,
+    exigir_cupo_mesas,
+    exigir_nombre_mesa_libre,
+    exigir_nombres_mesa_unicos,
+    nombre_mesa_disponible,
+    nombre_mesa_ocupado,
+    reparar_nombres_duplicados,
+    reservar_nombres_temporales,
+)
 from .rutas import _nucleo
 
 router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/salon")
@@ -131,11 +140,16 @@ def _auditar(conexion, empresa, sucursal, actor, accion, entidad, entidad_id, da
 
 
 def _mesas(conexion, empresa, sucursal) -> list[dict]:
+    # DISTINCT ON: una mesa no se duplica aunque hubiera más de una cuenta abierta (dato sucio).
     filas = conexion.execute(
         "SELECT m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, "
-        "m.fusion_de, m.fusionada_en, m.por_limpiar, c.id, c.total_clp - c.pagado_clp FROM mesas m "
+        "m.fusion_de, m.fusionada_en, m.por_limpiar, m.cuenta_id, m.saldo_clp FROM ("
+        "SELECT DISTINCT ON (m.id) m.id, m.nombre, m.pos_x, m.pos_y, m.ancho_cm, m.alto_cm, m.forma, m.rotacion, m.asientos, m.activa, "
+        "m.fusion_de, m.fusionada_en, m.por_limpiar, c.id AS cuenta_id, c.total_clp - c.pagado_clp AS saldo_clp FROM mesas m "
         "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id AND c.estado = 'abierta' "
-        f"WHERE m.empresa_id = %s AND m.sucursal_id = %s ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
+        "WHERE m.empresa_id = %s AND m.sucursal_id = %s "
+        "ORDER BY m.id, c.abierta_en DESC NULLS LAST"
+        f") m ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
         (empresa, sucursal)).fetchall()
     return [dict(zip(COLUMNAS + EXTRA + ("cuenta_id", "saldo_clp"), f)) for f in filas]
 
@@ -241,11 +255,20 @@ def mover_mesas(sucursal_id: str, datos: MesasIn, sesion=Depends(comun.requerir_
         if len({c.mesa_id for c in datos.mesas}) != len(datos.mesas):
             raise HTTPException(status_code=422, detail="una mesa aparece más de una vez")
         with conexion.transaction():
+            nombres_finales = {mid: m["nombre"] for mid, m in actuales.items()}
             for c in datos.mesas:
                 if c.mesa_id not in actuales:
                     raise HTTPException(status_code=404, detail=f"la mesa {c.mesa_id} no existe en este local")
+                if c.nombre is not None:
+                    nombres_finales[c.mesa_id] = " ".join(c.nombre.split())[:40]
+            exigir_nombres_mesa_unicos(nombres_finales)
+            cambiaron = [c.mesa_id for c in datos.mesas if nombres_finales[c.mesa_id] != actuales[c.mesa_id]["nombre"]]
+            if cambiaron:
+                reservar_nombres_temporales(conexion, empresa, sucursal_id, cambiaron)
+            for c in datos.mesas:
                 m = actuales[c.mesa_id]
                 nuevo = {k: getattr(c, k) if getattr(c, k) is not None else m[k] for k in ("nombre", "ancho_cm", "alto_cm", "forma", "rotacion", "asientos", "activa")}
+                nuevo["nombre"] = nombres_finales[c.mesa_id]
                 x, y = (None, None) if c.quitar_posicion else ((c.pos_x, c.pos_y) if c.pos_x is not None else (m["pos_x"], m["pos_y"]))
                 if x is not None and not _dentro(plano, x, y, nuevo["ancho_cm"], nuevo["alto_cm"]):
                     raise HTTPException(status_code=422, detail=f"la mesa «{nuevo['nombre']}» queda fuera del local")
@@ -270,7 +293,11 @@ def agregar_mesa(sucursal_id: str, datos: MesaNueva, sesion=Depends(comun.requer
             conexion.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", (empresa, sucursal_id))
             exigir_cupo_mesas(conexion, empresa, sucursal_id, 1)
             numero = _siguiente_id(conexion, empresa, sucursal_id)
-            mesa_id, nombre = f"M{numero}", datos.nombre or f"Mesa {numero}"
+            mesa_id = f"M{numero}"
+            if datos.nombre:
+                nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, datos.nombre)
+            else:
+                nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, f"Mesa {numero}")
             conexion.execute(
                 "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (empresa, sucursal_id, mesa_id, nombre, datos.pos_x, datos.pos_y, datos.ancho_cm, datos.alto_cm, datos.forma, datos.asientos))
@@ -293,7 +320,11 @@ def agregar_mesas(sucursal_id: str, datos: MesasNuevas, sesion=Depends(comun.req
             exigir_cupo_mesas(conexion, empresa, sucursal_id, len(datos.mesas))
             numero = _siguiente_id(conexion, empresa, sucursal_id)
             for d in datos.mesas:
-                mesa_id, nombre = f"M{numero}", d.nombre or f"Mesa {numero}"
+                mesa_id = f"M{numero}"
+                if d.nombre:
+                    nombre = exigir_nombre_mesa_libre(conexion, empresa, sucursal_id, d.nombre)
+                else:
+                    nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, f"Mesa {numero}")
                 conexion.execute(
                     "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, asientos) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (empresa, sucursal_id, mesa_id, nombre, d.pos_x, d.pos_y, d.ancho_cm, d.alto_cm, d.forma, d.asientos))
@@ -358,7 +389,8 @@ def fusionar_mesas(sucursal_id: str, datos: FusionIn, sesion=Depends(comun.reque
             numero = _siguiente_id(conexion, empresa, sucursal_id)
             nuevo_id = f"M{numero}"
             numeros = [m["nombre"][5:] for m in elegidas]
-            nombre = (datos.nombre or ("Mesa " + " + ".join(numeros) if all(m["nombre"].startswith("Mesa ") for m in elegidas) else f"Mesas juntas {numero}"))[:40]
+            preferido = (datos.nombre or ("Mesa " + " + ".join(numeros) if all(m["nombre"].startswith("Mesa ") for m in elegidas) else f"Mesas juntas {numero}"))[:40]
+            nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, preferido)
             conexion.execute(
                 "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre, pos_x, pos_y, ancho_cm, alto_cm, forma, rotacion, asientos, fusion_de) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'rectangular', 0, %s, %s)",
                 (empresa, sucursal_id, nuevo_id, nombre, x0, y0, max(ancho, 30), max(alto, 30), min(sum(m["asientos"] for m in elegidas), 30), [m["mesa_id"] for m in elegidas]))
@@ -420,6 +452,10 @@ def aplicar_distribucion(sucursal_id: str, distribucion_id: str, sesion=Depends(
         existentes = {m["mesa_id"]: m for m in _mesas(conexion, empresa, sucursal_id)}
         aplicadas, omitidas = 0, []
         with conexion.transaction():
+            ids_foto = [g["mesa_id"] for g in foto if g.get("mesa_id") in existentes]
+            if ids_foto:
+                reservar_nombres_temporales(conexion, empresa, sucursal_id, ids_foto)
+            restauradas = []
             for g in foto:
                 m = existentes.get(g["mesa_id"])
                 if m is None:
@@ -430,10 +466,23 @@ def aplicar_distribucion(sucursal_id: str, distribucion_id: str, sesion=Depends(
                     omitidas.append({"mesa": m["nombre"], "motivo": "tiene una cuenta abierta"})
                     activa = True
                 conexion.execute(
-                    "UPDATE mesas SET nombre = %s, pos_x = %s, pos_y = %s, ancho_cm = %s, alto_cm = %s, forma = %s, rotacion = %s, asientos = %s, activa = %s "
+                    "UPDATE mesas SET pos_x = %s, pos_y = %s, ancho_cm = %s, alto_cm = %s, forma = %s, rotacion = %s, asientos = %s, activa = %s "
                     "WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
-                    (g["nombre"], g["pos_x"], g["pos_y"], g["ancho_cm"], g["alto_cm"], g["forma"], g["rotacion"], g["asientos"], activa, empresa, sucursal_id, g["mesa_id"]))
+                    (g["pos_x"], g["pos_y"], g["ancho_cm"], g["alto_cm"], g["forma"], g["rotacion"], g["asientos"], activa, empresa, sucursal_id, g["mesa_id"]))
+                restauradas.append(g)
                 aplicadas += 1
+            for g in restauradas:
+                preferido = " ".join(str(g.get("nombre") or "").split())[:40] or existentes[g["mesa_id"]]["nombre"]
+                nombre_final = (
+                    preferido
+                    if not nombre_mesa_ocupado(conexion, empresa, sucursal_id, preferido, excepto_id=g["mesa_id"])
+                    else nombre_mesa_disponible(conexion, empresa, sucursal_id, preferido)
+                )
+                conexion.execute(
+                    "UPDATE mesas SET nombre = %s WHERE empresa_id = %s AND sucursal_id = %s AND id = %s",
+                    (nombre_final, empresa, sucursal_id, g["mesa_id"]),
+                )
+            reparar_nombres_duplicados(conexion, empresa, sucursal_id)
             # coherencia de las uniones: una mesa activa ya no está «dentro» de otra, y las originales de una unión activa quedan guardadas
             conexion.execute("UPDATE mesas SET fusionada_en = NULL WHERE empresa_id = %s AND sucursal_id = %s AND activa AND fusionada_en IS NOT NULL", (empresa, sucursal_id))
             conexion.execute("UPDATE mesas o SET activa = false, fusionada_en = u.id FROM mesas u WHERE u.empresa_id = %s AND u.sucursal_id = %s AND u.activa "

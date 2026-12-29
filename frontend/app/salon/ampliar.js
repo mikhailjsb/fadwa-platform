@@ -5,8 +5,8 @@ import { api, ApiCaida } from '../../lib/api.js'
 import { pesos } from '../../lib/formato.js'
 import {
   COLORES_AMBIENTE, FORMAS, MEDIDA_OBJETO, PLANTILLA_EXPANSION, PLANTILLA_OFICINA_14, TIPOS_OBJETO,
-  cambios, colorAmbiente, compararMesasNatural, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
-  lugaresLibres, mensajeSalon, mesasEnChoque, numerarMesas, ordenarSalonFadwa, quitarElemento,
+  cambios, colorAmbiente, cuadroUnion, esZona, estadoMesa, lugarLibre, lugarLibreElemento,
+  etiquetaMesa, lugaresLibres, mensajeSalon, mesasEnChoque, mesasUnicas, numerarMesas, ordenarSalonFadwa, partesMesasSalon, quitarElemento,
 } from '../../lib/salon.js'
 import AccionesRapidas from './acciones.js'
 import GaleriaAgregar from './galeria.js'
@@ -36,7 +36,7 @@ export default function AmpliarPlano({
   useEffect(() => {
     if (!abierto || !salonInicial) return
     setOriginal(salonInicial)
-    setMesas(salonInicial.mesas || [])
+    setMesas(mesasUnicas(salonInicial.mesas || []))
     setElementos(salonInicial.plano ? salonInicial.plano.elementos : [])
     if (salonInicial.plano) setMedidas({ ancho_cm: salonInicial.plano.ancho_cm, alto_cm: salonInicial.plano.alto_cm })
     setEditar(false)
@@ -69,10 +69,8 @@ export default function AmpliarPlano({
   const union = elegidas.length >= 2 ? cuadroUnion(elegidas) : null
   const enChoque = mesasEnChoque(mesas, elementos)
   const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const fuera = mesas
-    .filter((m) => (m.activa === false || m.pos_x === null || m.pos_x === undefined)
-      && !m.fusionada_en && !(m.activa === false && m.fusion_de && m.fusion_de.length))
-    .sort(compararMesasNatural)
+  const { sinUbicar, guardadas } = partesMesasSalon(mesas)
+  const fuera = [...sinUbicar, ...guardadas]
 
   const cambiar = (id, parche) => setMesas((ms) => ms.map((m) => (m.mesa_id === id ? { ...m, ...parche } : m)))
   const tocar = (id, junta) => {
@@ -156,7 +154,7 @@ export default function AmpliarPlano({
 
   function descartar() {
     if (!original) return
-    setMesas(original.mesas || [])
+    setMesas(mesasUnicas(original.mesas || []))
     setElementos(original.plano ? original.plano.elementos : [])
     if (original.plano) setMedidas({ ancho_cm: original.plano.ancho_cm, alto_cm: original.plano.alto_cm })
     setSels([])
@@ -271,10 +269,10 @@ export default function AmpliarPlano({
           <aside className="salon-lateral">
             <section className="bandeja-mesas" data-testid="bandeja-sin-ubicar">
               <h3>Mesas sin ubicar</h3>
-              {fuera.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
-              {fuera.length > 0 && (
+              {sinUbicar.length === 0 && <p className="chico">Todas las mesas activas están en el plano.</p>}
+              {sinUbicar.length > 0 && (
                 <div className="grilla">
-                  {fuera.map((m) => (
+                  {sinUbicar.map((m) => (
                     <button key={m.mesa_id} type="button" className={`mesa ${estadoMesa(m) === 'ocupada' ? 'ocupada' : ''}`}
                       disabled={ocupado || (editar ? false : !cuentaDeMesa)}
                       onClick={() => {
@@ -284,13 +282,33 @@ export default function AmpliarPlano({
                           setSels([m.mesa_id])
                         } else if (onSeleccionarVista) onSeleccionarVista(m.mesa_id)
                       }}>
-                      <strong>{m.nombre}</strong>
+                      <strong>{etiquetaMesa(m)}</strong>
                       <span className="chico">{editar ? 'Poner en el salón' : (m.cuenta_id ? `Saldo ${pesos(m.saldo_clp)}` : 'Abrir')}</span>
                     </button>
                   ))}
                 </div>
               )}
             </section>
+            {guardadas.length > 0 && (
+              <section className="bandeja-mesas" data-testid="bandeja-guardadas">
+                <h3>Mesas guardadas</h3>
+                <div className="grilla">
+                  {guardadas.map((m) => (
+                    <button key={m.mesa_id} type="button" className="mesa"
+                      disabled={ocupado || !editar}
+                      onClick={() => {
+                        if (!editar) return
+                        const p = lugarLibre(puestas, elementos, plano, m.ancho_cm || 80, m.alto_cm || 80)
+                        cambiar(m.mesa_id, { activa: true, pos_x: p.pos_x, pos_y: p.pos_y })
+                        setSels([m.mesa_id])
+                      }}>
+                      <strong>{etiquetaMesa(m)}</strong>
+                      <span className="chico">{editar ? 'Poner en el salón' : 'Guardada'}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {editar && elegida && detalleAbierto && (
               <section className="panel salon-editor" data-testid="detalle-mesa">

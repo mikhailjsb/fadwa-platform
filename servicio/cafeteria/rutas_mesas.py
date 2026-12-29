@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from ..rutas import comun
-from .mesas_constantes import MAX_MESAS_POR_SUCURSAL, exigir_cupo_mesas
+from .mesas_constantes import MAX_MESAS_POR_SUCURSAL, exigir_cupo_mesas, nombre_mesa_disponible
 from .rutas import _nucleo
 
 router = APIRouter(prefix="/cafeteria/sucursales/{sucursal_id}/mesas")
@@ -41,9 +41,10 @@ def asegurar_mesas(sucursal_id: str, datos: AsegurarMesas, sesion=Depends(comun.
             creadas = []
             for mesa_id in faltantes:
                 i = int(mesa_id[1:])
+                nombre = nombre_mesa_disponible(conexion, empresa, sucursal_id, f"Mesa {i}")
                 conexion.execute(
                     "INSERT INTO mesas (empresa_id, sucursal_id, id, nombre) VALUES (%s, %s, %s, %s)",
-                    (empresa, sucursal_id, mesa_id, f"Mesa {i}"),
+                    (empresa, sucursal_id, mesa_id, nombre),
                 )
                 creadas.append(mesa_id)
             if creadas:

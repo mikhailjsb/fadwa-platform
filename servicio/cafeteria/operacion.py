@@ -1187,9 +1187,13 @@ class Nucleo:
         """Mesas con su cuenta abierta, si tiene. Las cuentas abiertas quedan visibles al cierre (RF-012)."""
         actor.exigir("ver", empresa_id, sucursal_id)
         filas = self.c.execute(
-            "SELECT m.id, m.nombre, c.id, c.total_clp - c.pagado_clp, c.version FROM mesas m "
+            "SELECT m.id, m.nombre, m.cuenta_id, m.saldo_clp, m.version FROM ("
+            "SELECT DISTINCT ON (m.id) m.id, m.nombre, c.id AS cuenta_id, c.total_clp - c.pagado_clp AS saldo_clp, c.version "
+            "FROM mesas m "
             "LEFT JOIN cuentas c ON c.empresa_id = m.empresa_id AND c.sucursal_id = m.sucursal_id AND c.mesa_id = m.id "
-            f"AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.activa ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
+            "AND c.estado = 'abierta' WHERE m.empresa_id = %s AND m.sucursal_id = %s AND m.activa "
+            "ORDER BY m.id, c.abierta_en DESC NULLS LAST"
+            f") m ORDER BY {ORDEN_NATURAL_MESAS_SQL}",
             (empresa_id, sucursal_id),
         ).fetchall()
         return [dict(zip(("mesa_id", "nombre", "cuenta_id", "saldo_clp", "version"), f)) for f in filas]

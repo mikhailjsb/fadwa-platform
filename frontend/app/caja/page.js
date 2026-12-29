@@ -18,6 +18,7 @@ import { CatalogoPos } from './catalogo_pos.js'
 import { TicketPos, BarraMovilCobro, avisoPuntosGanados, puedeImprimir } from './ticket_pos.js'
 import { VistaMesas, VistaPedidosWeb, MenuMas, ChipConexion } from './vistas_caja.js'
 import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
+import { mesasUnicas } from '../../lib/salon.js'
 
 const PESTANAS = [
   ['mostrador', 'Mostrador'],
@@ -102,8 +103,8 @@ export default function Caja() {
         api(`/cafeteria/sucursales/${sucursal}/salon`),
       ])
       if (w.estado === 200) setPedidosWeb(w.datos)
-      if (sl.estado === 200) setSalon(sl.datos)
-      if (m.estado === 200) setMesas(m.datos)
+      if (sl.estado === 200) setSalon({ ...sl.datos, mesas: mesasUnicas(sl.datos.mesas) })
+      if (m.estado === 200) setMesas(mesasUnicas(m.datos))
       if (c.estado === 200) setCarta(c.datos)
       if (a.estado === 200) setAbiertas(a.datos)
       if (m.estado === 200 && c.estado === 200) window.localStorage.setItem(memo, JSON.stringify({ mesas: m.datos, carta: c.datos }))
@@ -113,7 +114,7 @@ export default function Caja() {
       setSinRed(true)
       const copia = JSON.parse(window.localStorage.getItem(memo) || 'null')
       if (copia) {
-        setMesas((x) => (x.length ? x : copia.mesas))
+        setMesas((x) => (x.length ? x : mesasUnicas(copia.mesas)))
         setCarta((x) => (x.length ? x : copia.carta))
       }
     }

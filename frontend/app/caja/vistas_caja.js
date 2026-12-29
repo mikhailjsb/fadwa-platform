@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { pesos } from '../../lib/formato.js'
 import { estadoPedidoWebLegible } from '../../lib/pos_rapido.js'
-import { compararMesasNatural } from '../../lib/salon.js'
+import { compararMesasNatural, mesasUnicas } from '../../lib/salon.js'
 import PlanoSalon from '../salon/plano.js'
 
 const AVISO_ESTADO = { pendiente: 'pendiente', enviado: 'enviado', manual: 'manual' }
@@ -13,12 +13,14 @@ export function VistaMesas({
   mesas, salon, abiertas, pedidosWeb, cuentaId, ocupado, vistaMesas, setVistaMesas,
   cuentaDeMesa, localDeMesa, onAbrirMesa, onSeleccionarCuenta, onAmpliarPlano, puedeOrdenarSalon, sinMesa,
 }) {
-  const conPlano = !!salon && !!salon.plano && salon.mesas.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
-  const mesasOrdenadas = [...mesas].sort(compararMesasNatural)
+  const mesasSalon = mesasUnicas(salon?.mesas)
+  const mesasCaja = mesasUnicas(mesas)
+  const conPlano = !!salon && !!salon.plano && mesasSalon.some((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined)
+  const mesasOrdenadas = [...mesasCaja].sort(compararMesasNatural)
   const mesasSinUbicar = conPlano
-    ? salon.mesas.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)).sort(compararMesasNatural)
+    ? mesasSalon.filter((m) => m.activa !== false && (m.pos_x === null || m.pos_x === undefined)).sort(compararMesasNatural)
     : []
-  const mesasPlano = conPlano ? salon.mesas.map((m) => {
+  const mesasPlano = conPlano ? mesasSalon.map((m) => {
     const lista = mesas.find((x) => x.mesa_id === m.mesa_id)
     const cuenta = lista ? cuentaDeMesa(lista) : m.cuenta_id
     return {
@@ -46,9 +48,9 @@ export function VistaMesas({
             plano={salon.plano}
             mesas={mesasPlano}
             elementos={salon.plano.elementos}
-            seleccionadas={mesas.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
+            seleccionadas={mesasCaja.filter((m) => cuentaDeMesa(m) && cuentaDeMesa(m) === cuentaId).map((m) => m.mesa_id)}
             onSeleccionar={(id) => {
-              const m = mesas.find((x) => x.mesa_id === id)
+              const m = mesasCaja.find((x) => x.mesa_id === id)
               if (m && !ocupado) onAbrirMesa(m)
             }}
           />
@@ -66,7 +68,7 @@ export function VistaMesas({
           <h3>Mesas sin ubicar</h3>
           <div className="grilla">
             {mesasSinUbicar.map((sm) => {
-              const m = mesas.find((x) => x.mesa_id === sm.mesa_id) || sm
+              const m = mesasCaja.find((x) => x.mesa_id === sm.mesa_id) || sm
               return (
                 <button
                   key={m.mesa_id}

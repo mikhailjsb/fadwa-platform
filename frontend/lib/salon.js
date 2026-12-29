@@ -311,12 +311,76 @@ export function cuadroUnion(mesas) {
   return { x, y, ancho, alto, cabe: ancho <= 400 && alto <= 400 }
 }
 
-/** Nombres «Mesa 1…n» por orden de lectura (de arriba abajo y de izquierda a derecha, por filas de ~60 cm). Solo cambia el nombre. */
+export function claveNombreMesa(nombre) {
+  return String(nombre || '').trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** Una fila por mesa_id. Si el servicio devolviera la misma mesa dos veces, se queda la primera. */
+export function mesasUnicas(mesas) {
+  const vistos = new Set()
+  const salida = []
+  for (const m of mesas || []) {
+    const id = m?.mesa_id
+    if (!id || vistos.has(id)) continue
+    vistos.add(id)
+    salida.push(m)
+  }
+  return salida
+}
+
+export function etiquetaMesa(m) {
+  if (!m) return ''
+  return m.activa === false ? `${m.nombre} · guardada` : m.nombre
+}
+
+/** Mesas activas sin posición y mesas guardadas, cada una en su lista. No oculta mesas reales. */
+export function partesMesasSalon(mesas) {
+  const sinUbicar = []
+  const guardadas = []
+  for (const m of mesasUnicas(mesas)) {
+    if (m.fusionada_en) continue
+    if (m.activa === false && m.fusion_de && m.fusion_de.length) continue
+    if (m.activa === false) guardadas.push(m)
+    else if (m.pos_x === null || m.pos_x === undefined) sinUbicar.push(m)
+  }
+  sinUbicar.sort(compararMesasNatural)
+  guardadas.sort(compararMesasNatural)
+  return { sinUbicar, guardadas }
+}
+
+function nombreLibre(usados, preferido) {
+  const base = String(preferido || '').trim().replace(/\s+/g, ' ').slice(0, 40) || 'Mesa'
+  if (!usados.has(claveNombreMesa(base))) return base
+  for (let i = 1; i <= 120; i++) {
+    const candidato = `Mesa ${i}`
+    if (!usados.has(claveNombreMesa(candidato))) return candidato
+  }
+  let k = 2
+  while (true) {
+    const candidato = `${base} · ${k}`.slice(0, 40)
+    if (!usados.has(claveNombreMesa(candidato))) return candidato
+    k += 1
+  }
+}
+
+/** Nombres «Mesa 1…n» por orden de lectura. Las mesas fuera del plano conservan su nombre si no choca; si choca, reciben el siguiente libre. */
 export function numerarMesas(mesas) {
-  const puestas = mesas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined && !(m.fusion_de && m.fusion_de.length))
+  const unicas = mesasUnicas(mesas)
+  const puestas = unicas.filter((m) => m.activa !== false && m.pos_x !== null && m.pos_x !== undefined && !(m.fusion_de && m.fusion_de.length))
   const orden = [...puestas].sort((a, b) => Math.round(a.pos_y / 60) - Math.round(b.pos_y / 60) || a.pos_x - b.pos_x || a.mesa_id.localeCompare(b.mesa_id))
   const nuevo = new Map(orden.map((m, i) => [m.mesa_id, `Mesa ${i + 1}`]))
-  return mesas.map((m) => (nuevo.has(m.mesa_id) ? { ...m, nombre: nuevo.get(m.mesa_id) } : m))
+  const usados = new Set([...nuevo.values()].map(claveNombreMesa))
+  return unicas.map((m) => {
+    if (nuevo.has(m.mesa_id)) return { ...m, nombre: nuevo.get(m.mesa_id) }
+    const clave = claveNombreMesa(m.nombre)
+    if (clave && !usados.has(clave)) {
+      usados.add(clave)
+      return m
+    }
+    const nombre = nombreLibre(usados, m.nombre)
+    usados.add(claveNombreMesa(nombre))
+    return { ...m, nombre }
+  })
 }
 
 /** Posiciones para `cantidad` mesas nuevas, una tras otra en lugares libres. */
