@@ -39,10 +39,13 @@ def fecha_limite(fecha_recepcion: date, vencimiento_proveedor: date | None, plaz
 
 
 def costo_vigente(c, empresa_id: str, insumo_id: str) -> Decimal | None:
-    """Último precio de compra comparable (RF-025); si no hay, el de referencia; si no, NULL."""
+    """Último precio de compra comparable (RF-025); si no hay, el de referencia; si no, NULL.
+
+    «Último» es el último REGISTRADO (id mayor, una secuencia que solo crece), no la marca de tiempo más alta: `vigente_desde` sale del reloj
+    del servidor y, si este retrocede, un precio más viejo quedaba como vigente (visto: costo gerencial −150 en vez de −750)."""
     fila = c.execute(
         "SELECT costo_unitario_clp FROM precios_compra WHERE empresa_id = %s AND insumo_id = %s "
-        "ORDER BY vigente_desde DESC, id DESC LIMIT 1", (empresa_id, insumo_id)).fetchone()
+        "ORDER BY id DESC LIMIT 1", (empresa_id, insumo_id)).fetchone()
     if fila:
         return fila[0]
     fila = c.execute("SELECT costo_referencia_clp FROM insumos WHERE empresa_id = %s AND id = %s",
@@ -108,6 +111,17 @@ def con_saldo(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, *, aptos: boo
     return [f for f in filas if f[2] > 0]
 
 
+def vencidas_con_saldo(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, *, fecha: date | None = None) -> list[tuple]:
+    """[(lote_id, costo, saldo)] de lo VENCIDO con saldo en la ubicación (incluye lo vencido aunque esté bloqueado o en cuarentena: el filtro es solo la fecha límite), lo más vencido primero."""
+    filas = c.execute(
+        "SELECT l.id, l.costo_unitario_clp, (SELECT COALESCE(sum(k.cantidad), 0) FROM movimientos_kardex k "
+        "  WHERE k.empresa_id = l.empresa_id AND k.lote_id = l.id AND k.ubicacion_id = %s) "
+        "FROM lotes l WHERE l.empresa_id = %s AND l.sucursal_id = %s AND l.insumo_id = %s AND l.fecha_limite < %s "
+        "ORDER BY l.fecha_limite, l.fecha_recepcion, l.id",
+        (ubicacion_id, empresa_id, sucursal_id, insumo_id, hoy() if fecha is None else fecha)).fetchall()
+    return [f for f in filas if f[2] > 0]
+
+
 def disponible_en(c, empresa_id, sucursal_id, insumo_id, ubicacion_id) -> Decimal:
     """Lo que se puede usar o trasladar desde esa ubicación: su saldo sin lo vencido ni lo bloqueado."""
     (saldo,) = c.execute("SELECT COALESCE(sum(cantidad), 0) FROM movimientos_kardex WHERE empresa_id = %s AND sucursal_id = %s "
@@ -133,12 +147,15 @@ def regularizar(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, actor_id) -
 
 def consumir(c, empresa_id, sucursal_id, insumo_id, cantidad: Decimal, causa: str, actor_id: str, *,
              salida_id=None, ajuste_id=None, baja_id=None, ubicacion_id: str | None = None, aptos: bool = True,
-             fecha: date | None = None) -> list[dict]:
+             fecha: date | None = None, solo_vencidas: bool = False) -> list[dict]:
     """Descuenta `cantidad` por FEFO de la ubicación (por defecto, donde se vende). Devuelve el reparto
     [{lote_id, cantidad, costo}]. `aptos=False` descuenta de lo vencido o bloqueado (bajas)."""
     ubicacion_id = ubicacion_id or ubicacion_principal(c, empresa_id, sucursal_id)
     bloquear(c, empresa_id, sucursal_id, insumo_id)
-    lotes = con_saldo(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, aptos=aptos, fecha=fecha)
+    if solo_vencidas:   # un ajuste de conteo que falta atribuye primero a lo vencido (ver `resolver_conteo`)
+        lotes = vencidas_con_saldo(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, fecha=fecha)
+    else:
+        lotes = con_saldo(c, empresa_id, sucursal_id, insumo_id, ubicacion_id, aptos=aptos, fecha=fecha)
     restante, reparto = Decimal(cantidad), []
     for lote_id, costo, saldo in lotes:
         if restante <= 0:

@@ -5,6 +5,8 @@ import { pesos, nombreEstado } from '../../lib/formato.js'
 import { puedeImprimir } from '../../lib/comprobante.js'
 import { avisoPuntosGanados, etiquetaClub } from '../../lib/clientes.js'
 import { crearPoolReferencias, resumenTicketRapido, tituloTicket } from '../../lib/pos_rapido.js'
+import { crearCandado } from '../../lib/candado.js'
+import { puedeAnularCuenta } from '../../lib/anular_cuenta.js'
 import { totalReferencia } from '../../lib/carrito.js'
 import { ClienteClubDrawer } from './cliente_club.js'
 import { ComprobanteFadwa } from './membrete_fadwa.js'
@@ -37,6 +39,7 @@ export function TicketPos({
   onRestar,
   onQuitarLinea,
   onCancelar,
+  onAnularCuenta,
   onRevertirPago,
   onEnviar,
   onCobrarRapido,
@@ -145,6 +148,12 @@ export function TicketPos({
               data-testid="toggle-para-llevar"
             >
               {paraLlevar ? 'Para llevar' : 'En local'}
+            </button>
+          )}
+          {onAnularCuenta && puedeAnularCuenta(detalle) && (
+            <button type="button" className="peligro-suave" onClick={onAnularCuenta} disabled={ocupado} data-testid="anular-cuenta"
+              title="La cuenta no tiene consumo ni cobros: se anula y la mesa queda libre">
+              Anular cuenta
             </button>
           )}
           <button type="button" className="chip-club" onClick={() => setClubAbierto(true)} data-testid="abrir-cliente-club">
@@ -272,6 +281,7 @@ function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club, 
   const [voucher, setVoucher] = useState('')
   const [mostrarVoucher, setMostrarVoucher] = useState(false)
   const poolRef = useRef(crearPoolReferencias())
+  const candado = useRef(crearCandado())   // un solo cobro en vuelo: el botón y F8/F9 comparten el mismo candado
   const saldoEfectivo = saldo !== null && saldo !== undefined ? saldo : totalCarrito
   const valor = monto === '' ? saldoEfectivo : Number(monto)
   const vuelto = medio === 'efectivo' && saldoEfectivo !== null && valor > saldoEfectivo ? valor - saldoEfectivo : 0
@@ -288,14 +298,20 @@ function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club, 
       if (e.key === 'F8') {
         e.preventDefault()
         if (!ocupado && puede) {
-          const ref = poolRef.current.obtener('efectivo')
-          onCobrar('efectivo', saldoEfectivo, ref).then((ok) => { if (ok) poolRef.current.rotar('efectivo') })
+          candado.current.correr(async () => {
+            const ref = poolRef.current.obtener('efectivo')
+            const ok = await onCobrar('efectivo', saldoEfectivo, ref)
+            if (ok) poolRef.current.rotar('efectivo')
+          })
         }
       } else if (e.key === 'F9') {
         e.preventDefault()
         if (!ocupado && puede) {
-          const ref = poolRef.current.obtener('tarjeta', voucher)
-          onCobrar('tarjeta', saldoEfectivo, ref).then((ok) => { if (ok) poolRef.current.rotar('tarjeta') })
+          candado.current.correr(async () => {
+            const ref = poolRef.current.obtener('tarjeta', voucher)
+            const ok = await onCobrar('tarjeta', saldoEfectivo, ref)
+            if (ok) poolRef.current.rotar('tarjeta')
+          })
         }
       }
     }
@@ -306,15 +322,17 @@ function CobroRapido({ saldo, totalCarrito, ocupado, destacado, onCobrar, club, 
   async function cobrarMedio(m, montoForzado) {
     const mto = montoForzado != null ? montoForzado : valor
     if (!(mto > 0)) return
-    const ref = poolRef.current.obtener(m, m === 'efectivo' ? '' : voucher)
-    const ok = await onCobrar(m, mto, ref)
-    if (ok) {
-      poolRef.current.rotar(m)
-      setMonto('')
-      setVoucher('')
-      setMostrarVoucher(false)
-    }
-    // Si falló, se reutiliza la misma ref en el próximo intento (idempotencia).
+    await candado.current.correr(async () => {
+      const ref = poolRef.current.obtener(m, m === 'efectivo' ? '' : voucher)
+      const ok = await onCobrar(m, mto, ref)
+      if (ok) {
+        poolRef.current.rotar(m)
+        setMonto('')
+        setVoucher('')
+        setMostrarVoucher(false)
+      }
+      // Si falló, se reutiliza la misma ref en el próximo intento (idempotencia).
+    })
   }
 
   return (

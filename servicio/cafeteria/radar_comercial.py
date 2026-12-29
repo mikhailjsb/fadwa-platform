@@ -542,7 +542,7 @@ class RadarComercial(Nucleo):
             "SELECT id, costo_referencia_clp FROM insumos WHERE empresa_id = %s", (empresa_id,)).fetchall()}
         costos.update({i: c for i, c in self.c.execute(
             "SELECT DISTINCT ON (insumo_id) insumo_id, costo_unitario_clp FROM precios_compra WHERE empresa_id = %s "
-            "ORDER BY insumo_id, vigente_desde DESC, id DESC", (empresa_id,)).fetchall()})
+            "ORDER BY insumo_id, id DESC", (empresa_id,)).fetchall()})
         variantes: dict[str, list] = {}
         for pid, vid, vnombre, vprecio in self.c.execute(
                 "SELECT producto_id, id, name, precio_clp FROM producto_variantes WHERE empresa_id = %s AND activo "

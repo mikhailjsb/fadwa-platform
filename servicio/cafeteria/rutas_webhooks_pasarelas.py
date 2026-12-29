@@ -2,7 +2,8 @@
 
 Ruta copiable en `/gestion`: `/api/v1/public/webhooks/pasarelas/{proveedor}`.
 No usa el Bearer de la API pública: autentica por firma HMAC del cuerpo.
-Respuestas: 400 proveedor inválido, 401 sin firma, 403 firma/inactiva, nunca 404.
+Respuestas: 400 proveedor inválido, 403 firma ausente/inválida o pasarela inactiva, nunca 404.
+Los rechazos no actualizan «último webhook» de la pasarela.
 """
 from __future__ import annotations
 
@@ -59,6 +60,4 @@ async def recibir_webhook(
     except TransicionInvalida as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     except PermissionError as error:
-        mensaje = str(error)
-        codigo = 401 if "ausente" in mensaje else 403
-        raise HTTPException(status_code=codigo, detail=mensaje) from error
+        raise HTTPException(status_code=403, detail=str(error)) from error

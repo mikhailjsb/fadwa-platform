@@ -24,7 +24,7 @@ class AlertaMargen(RadarComercial):
         params = (empresa_id, antes_de) if antes_de else (empresa_id,)
         return {i: Decimal(c) for i, c in self.c.execute(
             "SELECT DISTINCT ON (insumo_id) insumo_id, costo_unitario_clp FROM precios_compra "
-            f"WHERE empresa_id = %s {filtro} ORDER BY insumo_id, vigente_desde DESC, id DESC", params).fetchall()}
+            f"WHERE empresa_id = %s {filtro} ORDER BY insumo_id, id DESC", params).fetchall()}
 
     @staticmethod
     def _lineas(recetas: dict, recetas_var: dict, producto_id: str, version: int, variante_id: str | None) -> list[tuple[str, Decimal]]:

@@ -370,6 +370,8 @@ class Inventario(Abastecimiento):
                     hay = sum((s for _, _, s in lotes.con_saldo(self.c, empresa_id, sucursal_id, insumo_id, donde, aptos=False)), Decimal(0))
                 else:
                     hay = max(lotes.disponible_en(self.c, empresa_id, sucursal_id, insumo_id, donde), Decimal(0))
+                # Las porciones de un descarte ya salieron del stock. Una baja distinta, aunque sea de igual o menor
+                # cantidad, usa lo que queda. Pedir más de lo disponible es intentar sacar otra vez lo ya dado de baja.
                 if total > hay:
                     raise TransicionInvalida(f"no hay tanto {nombre} {'vencido' if tipo == 'vencido' else 'disponible'}: "
                                              f"quedan {_cifra(hay)} {unidad}. Si falta, regístralo como conteo")

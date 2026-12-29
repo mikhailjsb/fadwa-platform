@@ -7889,7 +7889,7 @@
         ]
       },
       "post": {
-        "description": "Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido, 401 sin firma, 403 firma inválida o pasarela inactiva.",
+        "description": "Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido y 403 si la firma falta o es inválida o la pasarela está inactiva; un rechazo no actualiza el último webhook.",
         "operationId": "recibir_webhook_api_v1_public_webhooks_pasarelas__proveedor__post",
         "parameters": [
           {
@@ -7947,8 +7947,8 @@
             },
             "description": "Successful Response"
           },
-          "401": {
-            "$ref": "#/components/responses/Error401"
+          "403": {
+            "$ref": "#/components/responses/Error403"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -16855,6 +16855,93 @@
           }
         ],
         "summary": "Ver Cuenta",
+        "tags": [
+          "Salón y pedidos"
+        ]
+      }
+    },
+    "/cafeteria/cuentas/{cuenta_id}/anular": {
+      "post": {
+        "description": "Solo una cuenta abierta sin consumo ni cobros (total 0): la mesa queda libre. Exige `motivo` (mínimo 5 caracteres) y `Idempotency-Key`; queda auditada. No mueve dinero ni stock; una cuenta con consumo se cancela por unidad y una con cobros se revierte.",
+        "operationId": "anular_cuenta_cafeteria_cuentas__cuenta_id__anular_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cuenta_id",
+            "required": true,
+            "schema": {
+              "title": "Cuenta Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Datos",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Anular Cuenta Cafeteria Cuentas  Cuenta Id  Anular Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "cookieSesion": []
+          }
+        ],
+        "summary": "Anular una cuenta vacía",
         "tags": [
           "Salón y pedidos"
         ]

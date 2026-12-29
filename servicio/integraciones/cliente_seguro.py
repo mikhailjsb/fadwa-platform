@@ -354,9 +354,7 @@ def verificar_webhook_hmac(
     except (TypeError, ValueError) as exc:
         raise FirmaWebhookInvalida("timestamp inválido") from exc
     if abs(ahora_ts - ts) > WEBHOOK_MAX_AGE_S:
-        _registrar_webhook(
-            conexion, empresa_id, proveedor, nonce, False, ip_origen, raw_body, 401,
-        )
+        _rechazar_webhook(proveedor, "timestamp fuera de ventana", ip_origen)
         raise FirmaWebhookInvalida("timestamp fuera de ventana (anti-replay)")
 
     # Mensaje canónico: f"{timestamp}.{raw_body}" (timestamp tal cual lo envió el proveedor).
@@ -366,11 +364,7 @@ def verificar_webhook_hmac(
     if recibida.lower().startswith("sha256="):
         recibida = recibida[7:]
     if not recibida or not hmac.compare_digest(esperado, recibida):
-        _registrar_webhook(
-            conexion, empresa_id, proveedor,
-            nonce or f"invalid-{hashlib.sha256(raw_body).hexdigest()[:12]}",
-            False, ip_origen, raw_body, 401,
-        )
+        _rechazar_webhook(proveedor, "firma inválida o ausente", ip_origen)
         raise FirmaWebhookInvalida("firma HMAC inválida")
 
     if not nonce:
@@ -394,21 +388,10 @@ def verificar_webhook_hmac(
     return None
 
 
-def _registrar_webhook(conexion, empresa_id, proveedor, nonce, firma_valida, ip, raw_body, estado_http) -> None:
-    if conexion is None or not nonce:
-        return
-    try:
-        conexion.execute(
-            "INSERT INTO integraciones_webhooks_log "
-            "(empresa_id, proveedor, nonce, firma_valida, ip_origen, payload_hash, estado_http) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (proveedor, nonce) DO NOTHING",
-            (
-                empresa_id, proveedor, nonce, firma_valida, ip,
-                hashlib.sha256(raw_body or b"").hexdigest(), estado_http,
-            ),
-        )
-    except Exception:  # noqa: BLE001 — auditoría best-effort
-        _log.debug("no se pudo registrar webhook log", exc_info=True)
+def _rechazar_webhook(proveedor: str, motivo: str, ip: str | None) -> None:
+    """Un webhook con firma o fecha inválidas NO se guarda: ni su nonce (lo elige quien lo manda y, al ser único por proveedor, permitiría
+    «quemar» un nonce legítimo y obtener un 409) ni una fila de «recibido». Solo queda una línea en el log, sin el cuerpo ni el nonce."""
+    _log.warning("webhook rechazado", extra={"proveedor": proveedor, "motivo": motivo, "ip": ip})
 
 
 def payload_hash(raw_body: bytes) -> str:

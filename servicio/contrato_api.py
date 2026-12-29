@@ -157,6 +157,7 @@ TEXTOS: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/cafeteria/caja/{sucursal_id}/dia/cierre"): ("Cerrar el día", "Se rechaza si el día ya está cerrado, si aún no llega o si queda algún turno abierto de la sucursal (también uno olvidado de un día anterior)."),
     ("POST", "/cafeteria/caja/{sucursal_id}/dia/reapertura"): ("Reabrir un día cerrado", "Solo el rol gerencia (permiso `reabrir_dia`); exige `motivo` y queda en el historial."),
     ("POST", "/cafeteria/cuentas"): ("Abrir una cuenta", "Cuenta de mesa, para llevar o mostrador. Todo cobro, línea y comanda cuelga de una cuenta."),
+    ("POST", "/cafeteria/cuentas/{cuenta_id}/anular"): ("Anular una cuenta vacía", "Solo una cuenta abierta sin consumo ni cobros (total 0): la mesa queda libre. Exige `motivo` (mínimo 5 caracteres) y `Idempotency-Key`; queda auditada. No mueve dinero ni stock; una cuenta con consumo se cancela por unidad y una con cobros se revierte."),
     ("POST", "/cafeteria/cuentas/{cuenta_id}/lineas"): ("Agregar líneas a la cuenta", "Congela el precio y la versión de la receta de cada línea y crea una unidad de consumo por cantidad."),
     ("POST", "/cafeteria/cuentas/{cuenta_id}/comandas"): ("Enviar comanda a cocina", "Envía las unidades registradas a su estación: una comanda por estación y por envío."),
     ("POST", "/cafeteria/cuentas/{cuenta_id}/pagos"): ("Registrar un pago", "Medios: efectivo, tarjeta o transferencia. Solo un pago confirmado reduce el saldo; uno pendiente o rechazado no lo cambia. Una referencia externa no puede repetirse en otro pago."),
@@ -175,7 +176,7 @@ TEXTOS: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/integraciones/outbox/procesar"): ("Procesar la cola de salida", "Despacha hasta 100 eventos pendientes por llamada con reintentos; el circuito de un proveedor se abre tras 5 fallos y espera 60 s."),
     ("POST", "/integraciones/outbox/{outbox_id}/reintentar"): ("Reintentar un evento", "Vuelve a poner un evento fallido en la cola."),
     ("POST", "/integraciones/webhooks/getnet"): ("Webhook de Getnet", "Verifica HMAC, marca de tiempo (máx. 300 s de antigüedad) y nonce; un nonce repetido responde 409. Luego concilia la venta."),
-    ("POST", "/api/v1/public/webhooks/pasarelas/{proveedor}"): ("Webhook de pasarela de pago", "Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido, 401 sin firma, 403 firma inválida o pasarela inactiva."),
+    ("POST", "/api/v1/public/webhooks/pasarelas/{proveedor}"): ("Webhook de pasarela de pago", "Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido y 403 si la firma falta o es inválida o la pasarela está inactiva; un rechazo no actualiza el último webhook."),
     ("GET", "/api/v1/public/catalog"): ("Carta pública vigente", "Solo la última revisión publicada; sin datos internos ni personales."),
     ("POST", "/api/v1/public/orders"): ("Crear un pedido web", "Idempotente; con límite por IP y por mesa. Devuelve token privado y código de retiro de 5 caracteres."),
     ("GET", "/publico/club/mis-puntos"): ("Consultar puntos del club", "**Sin autenticación**: identifica al socio por celular, RUN o código. Solo límite por IP: ver el issue de seguridad del club."),
@@ -291,7 +292,9 @@ def enriquecer(app: FastAPI, esquema: dict[str, Any]) -> dict[str, Any]:
             if metodo in _MUTACIONES:
                 op["responses"].setdefault("409", {"$ref": "#/components/responses/Error409"})
             if op["security"] and not con_sesion:
-                op["responses"].setdefault("401", {"$ref": "#/components/responses/Error401"})
+                # El webhook de pasarelas responde 403 (no 401) cuando la firma falta o es inválida.
+                codigo = "403" if op["security"] == [{"firmaHmacPasarelas": []}] else "401"
+                op["responses"].setdefault(codigo, {"$ref": f"#/components/responses/Error{codigo}"})
             if ruta.startswith("/api/v1/public") or ruta == "/sesion":
                 op["responses"].setdefault("429", {"$ref": "#/components/responses/Error429"})
             texto = TEXTOS.get((metodo.upper(), ruta))

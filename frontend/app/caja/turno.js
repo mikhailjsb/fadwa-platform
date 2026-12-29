@@ -13,6 +13,7 @@ import {
 import { imprimirConClase } from '../../lib/voucher_imprimible.js'
 import { PanelCortes } from './corte.js'
 import { DatosCierre } from './cierre.js'
+import { accionDeCuenta, etiquetaDeCuenta, hayCuentasPorCerrar } from '../../lib/cuentas_por_cerrar.js'
 import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
 
 const BASE = '/cafeteria/caja'
@@ -21,7 +22,7 @@ const BASE = '/cafeteria/caja'
 // arqueo y cierre con cuadratura. Lo esperado y las diferencias los calcula el servicio.
 // Sin internet (RF-062, ADR-0018) todo sigue: abrir, movimientos y cierre quedan guardados en el equipo y se
 // envían al volver la conexión; mientras tanto se ve una estimación y el cuadre real lo hace el servicio al recibirlos.
-export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
+export function Turno({ sucursal, roles, cola, enCola, refrescarCola, onIrACuenta }) {
   const { ambito } = useAmbito()
   const empresa = ambito?.empresa || null
   const sucursalInfo = (ambito?.sucursales || []).find((s) => s.sucursal_id === sucursal) || null
@@ -174,7 +175,7 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
               }
               return d
             }} />}
-            {opera && <Cierre turno={turno} denominaciones={estado.denominaciones || DENOMINACIONES} onCerrar={async (cuerpo) => {
+            {opera && <Cierre turno={turno} cuentas={estado.cuentas_por_cerrar || []} onIrACuenta={onIrACuenta} denominaciones={estado.denominaciones || DENOMINACIONES} onCerrar={async (cuerpo) => {
               const d = await guardarOEnviar(`turno:cierre:${ref}:${JSON.stringify(cuerpo)}`, `${BASE}/turnos/${ref}/cierre`,
                 cuerpo, 'Turno cerrado.', 'turno_cierre')
               if (d && !d.guardado) {
@@ -214,7 +215,7 @@ export function Turno({ sucursal, roles, cola, enCola, refrescarCola }) {
           roles={roles}
         />
       )}
-      <ResumenDia sucursal={sucursal} turnoId={turno && turno.turno_id} cerrado={cerrado} roles={roles} ejecutar={ejecutar} />
+      <ResumenDia sucursal={sucursal} turnoId={turno && turno.turno_id} cerrado={cerrado} roles={roles} ejecutar={ejecutar} onIrACuenta={onIrACuenta} />
     </div>
   )
 }
@@ -321,7 +322,23 @@ function Movimiento({ turno, onRegistrar }) {
   )
 }
 
-function Cierre({ turno, denominaciones, onCerrar }) {
+/** Las cuentas abiertas que impiden cerrar: cada una lleva a cobrarla o, si está vacía, a anularla. */
+function CuentasPorCerrar({ lista, onIrACuenta }) {
+  if (!hayCuentasPorCerrar(lista)) return null
+  return (
+    <div className="aviso error" role="alert" data-testid="cuentas-por-cerrar">
+      <strong>No se puede cerrar: hay {lista.length} cuenta(s) abierta(s).</strong> Cóbralas, o anula las que están vacías.
+      <ul>
+        {lista.map((x) => (
+          <li key={x.cuenta_id}>{etiquetaDeCuenta(x)}{x.saldo_clp > 0 && ` · saldo ${pesos(x.saldo_clp)}`}{' '}
+            {onIrACuenta && <button type="button" onClick={() => onIrACuenta(x.cuenta_id)} data-testid={`ir-${accionDeCuenta(x)}`}>{accionDeCuenta(x) === 'anular' ? 'Anular' : 'Cobrar'}</button>}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function Cierre({ turno, cuentas, onIrACuenta, denominaciones, onCerrar }) {
   const vacio = { conteo: {}, tarjeta: '', transferencia: '', justificacion: '', retiro: '', receptor: '', respaldo: '' }
   const [f, setF] = useState(vacio)
   const [enviado, setEnviado] = useState(false)
@@ -356,8 +373,9 @@ function Cierre({ turno, denominaciones, onCerrar }) {
         <label>Quién recibe el retiro<input maxLength={120} {...campo('receptor')} /></label>
         <label>Respaldo del retiro<input maxLength={120} {...campo('respaldo')} /></label>
       </div>
+      <CuentasPorCerrar lista={cuentas} onIrACuenta={onIrACuenta} />
       {enviado && <Problemas lista={problemas} />}
-      <button className="primario">Cerrar turno</button>
+      <button className="primario" disabled={hayCuentasPorCerrar(cuentas)}>Cerrar turno</button>
     </form>
   )
 }
@@ -385,7 +403,7 @@ function ResultadoCierre({ turno }) {
 const minimoTexto = 10
 
 // Resumen del día con su cierre definitivo: Administración cierra (todos los turnos cerrados), Gerencia reabre con motivo.
-function ResumenDia({ sucursal, turnoId, cerrado, roles, ejecutar }) {
+function ResumenDia({ sucursal, turnoId, cerrado, roles, ejecutar, onIrACuenta }) {
   const [dia, setDia] = useState(null)
   const [version, setVersion] = useState(0)
   const [texto, setTexto] = useState('')
@@ -433,7 +451,8 @@ function ResumenDia({ sucursal, turnoId, cerrado, roles, ejecutar }) {
           <label>Observación (opcional si no hay pendientes)
             <textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={1000} />
           </label>
-          <div><button className="primario" disabled={dia.turnos_abiertos > 0} onClick={cerrarDia}>Cerrar el día</button>
+          <CuentasPorCerrar lista={dia.cuentas_por_cerrar} onIrACuenta={onIrACuenta} />
+          <div><button className="primario" disabled={dia.turnos_abiertos > 0 || hayCuentasPorCerrar(dia.cuentas_por_cerrar)} onClick={cerrarDia}>Cerrar el día</button>
             {dia.turnos_abiertos > 0 && <span className="chico"> Primero cierra el turno abierto.</span>}</div>
         </div>
       )}

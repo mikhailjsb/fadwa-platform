@@ -417,3 +417,9 @@ test('Abastecimiento vive en Compras y pagos, no como pestaña de Competencia', 
   assert.match(competencia, /HREF_ABASTECIMIENTO_BODEGA/)
   assert.match(competencia, /\/bodega\?grupo=compras&pestana=abastecimiento/)
 })
+
+test('el texto de descartar dice que las porciones ya salen del stock', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const desc = await readFile(new URL('../app/bodega/descongelacion.js', import.meta.url), 'utf8')
+  assert.match(desc, /salen del stock/)
+})

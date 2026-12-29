@@ -210,6 +210,16 @@ def registrar_pago(cuenta_id: str, datos: dict = Body(...), idempotency_key: str
                                 str(datos.get("referencia_externa", "")), datos.get("estado", "confirmado"), clave=clave)
 
 
+@router.post("/cuentas/{cuenta_id}/anular")
+def anular_cuenta(cuenta_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
+                  sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:
+    """Anula una cuenta abierta sin consumo ni cobros (la mesa queda libre). Exige motivo; queda auditada."""
+    clave = comun.clave_idempotencia_o_400(idempotency_key)
+    motivo = comun.texto_de(datos, "motivo")
+    with _nucleo(sesion, conexion) as (n, actor, empresa):
+        return n.anular_cuenta(actor, empresa, cuenta_id, motivo, clave=clave)
+
+
 @router.post("/cuentas/{cuenta_id}/guias")
 def registrar_guia(cuenta_id: str, datos: dict = Body(...), idempotency_key: str | None = Header(default=None),
                    sesion=Depends(comun.requerir_sesion), conexion=Depends(comun.conexion)) -> dict:

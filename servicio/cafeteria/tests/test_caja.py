@@ -234,6 +234,10 @@ def test_cp0203_fondo_cobros_devolucion_retiro_y_cierre_con_diferencia_y_relevo(
     c3 = cuenta_con(n, c, sucursal, [{"producto_id": "cafe", "cantidad": 1}], mesa="M1")
     p3 = cobrar(n, c, c3, "efectivo", 4000)
     n.revertir_pago(actor(c, "u-admin"), EMP, p3["pago_id"], "Devolución: café frío", clave=k())  # devolución en efectivo
+    # #384: la cuenta devuelta queda abierta con saldo y bloquearía el cierre; se cancela su café y se anula (no mueve dinero).
+    (unidad3,) = c.execute("SELECT id FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s", (EMP, c3)).fetchone()
+    n.cancelar_unidad(caja, EMP, unidad3, "Devuelto: café frío", clave=k())
+    n.anular_cuenta(caja, EMP, c3, "Cuenta devuelta y sin consumo", clave=k())
     n.registrar_movimiento(caja, EMP, tid, "ingreso", 5000, "Sencillo traído del banco", respaldo="vale 12", clave=k())
     n.registrar_movimiento(caja, EMP, tid, "egreso", 3000, "Compra de hielo", respaldo="boleta 991", clave=k())
     retiro = n.registrar_movimiento(caja, EMP, tid, "retiro", 10000, "Retiro para depósito", custodio_receptor="Enrique",
@@ -396,7 +400,7 @@ def test_cobro_simultaneo_con_el_cierre_queda_en_un_solo_lugar(url, n, c, sucurs
         tid = n.abrir_turno(actor(c, "u-caja"), EMP, sucursal, recibir(), clave=k())["turno_id"]
         cuenta = cuenta_con(n, c, sucursal, [{"producto_id": "cafe", "cantidad": 1}])
         barrera = threading.Barrier(2)
-        errores = []
+        errores, rechazado = [], []
 
         def cobrar_en_paralelo():
             with psycopg.connect(url, autocommit=True) as conexion:
@@ -412,6 +416,10 @@ def test_cobro_simultaneo_con_el_cierre_queda_en_un_solo_lugar(url, n, c, sucurs
                 try:
                     Caja(conexion).cerrar_turno(cargar_actor(conexion, "u-caja"), EMP, tid, {"10": 0},
                                                 justificacion="Cierre de prueba concurrente", clave=k())
+                except TransicionInvalida as error:
+                    if "cuenta(s) abierta(s)" not in str(error):   # #384: si el cierre llegó antes que el cobro, no cierra
+                        errores.append(error)
+                    rechazado.append(error)
                 except Exception as error:  # noqa: BLE001 - se reporta abajo
                     errores.append(error)
 
@@ -419,6 +427,8 @@ def test_cobro_simultaneo_con_el_cierre_queda_en_un_solo_lugar(url, n, c, sucurs
         [h.start() for h in hilos]
         [h.join() for h in hilos]
         assert errores == []
+        if rechazado:   # el cobro entró con el turno abierto; ahora que la cuenta está cobrada, el cierre procede
+            n.cerrar_turno(actor(c, "u-caja"), EMP, tid, {"10": 0}, justificacion="Cierre de prueba concurrente", clave=k())
         turno_del_cobro = c.execute("SELECT m.turno_id FROM caja_movimientos m JOIN pagos p ON p.empresa_id = m.empresa_id "
                                     "AND p.id = m.pago_id WHERE p.cuenta_id = %s AND m.tipo = 'cobro'", (cuenta,)).fetchall()
         assert len(turno_del_cobro) == 1
@@ -496,13 +506,18 @@ def test_cierre_diario_congela_el_dia_y_solo_gerencia_lo_reabre_con_motivo(n, c,
 def test_cierre_diario_con_pendientes_exige_observacion(n, c, sucursal):
     adm = actor(c, "u-admin")
     hoy = lotes.hoy()
-    # Un cobro sin turno y una cuenta con saldo: el cierre pide explicarlo.
-    cobrar(n, c, cuenta_con(n, c, sucursal, [{"producto_id": "cafe", "cantidad": 2}]), "efectivo", 4000)
+    # #384: una cuenta con saldo ya NO se puede cerrar con observación: hay que cobrarla (o anularla si está vacía).
+    pendiente = cuenta_con(n, c, sucursal, [{"producto_id": "cafe", "cantidad": 2}])
+    cobrar(n, c, pendiente, "efectivo", 4000)
+    with pytest.raises(TransicionInvalida, match="no se puede cerrar el día"):
+        n.cerrar_dia(adm, EMP, sucursal, hoy, observacion="Mesa 1 paga mañana; la caja no se abrió", clave=k())
+    cobrar(n, c, pendiente, "efectivo", 4000)
+    # Un cobro sin turno y un día sin turnos: el cierre pide explicarlo.
     with pytest.raises(DatoInvalido) as error:
         n.cerrar_dia(adm, EMP, sucursal, hoy, clave=k())
-    assert "cobros sin turno" in str(error.value) and "saldo pendiente" in str(error.value)
-    cierre = n.cerrar_dia(adm, EMP, sucursal, hoy, observacion="Mesa 1 paga mañana; la caja no se abrió", clave=k())
-    assert len(cierre["pendientes"]) == 3  # sin turnos, cobro sin turno y cuenta con saldo
+    assert "cobros sin turno" in str(error.value)
+    cierre = n.cerrar_dia(adm, EMP, sucursal, hoy, observacion="Todo cobrado; la caja no se abrió", clave=k())
+    assert len(cierre["pendientes"]) == 2  # sin turnos y cobro sin turno
 
 
 @pytest.mark.rf("RF-040")

@@ -214,7 +214,10 @@ def test_aviso_en_la_aplicacion_llega_solo_a_compras_y_se_marca_leido(n, c, sucu
     mov = retirar(n, c, sucursal, 12000)
     mios = av.mis_avisos(enrique, EMP)
     assert mios["sin_leer"] == antes + 1
-    aviso = mios["avisos"][0]
+    # No se toma «el primero»: otros retiros de la misma base (o un reloj que retrocede) pueden ordenarlo distinto. Se busca el de $12.000.
+    propios = [a for a in mios["avisos"] if "$12.000" in a["texto"]]
+    assert len(propios) == 1, [(a["titulo"], a["texto"]) for a in mios["avisos"]]
+    aviso = propios[0]
     assert aviso["titulo"] == "Retiro de efectivo por recoger" and aviso["enlace"] == "/efectivo" and not aviso["leido"]
     assert "$12.000" in aviso["texto"] and "Banco Santander" in aviso["texto"]
     # Ni la caja ni administración reciben el aviso de compras; tampoco pueden marcarlo.
@@ -225,7 +228,7 @@ def test_aviso_en_la_aplicacion_llega_solo_a_compras_y_se_marca_leido(n, c, sucu
     assert av.marcar_leido(enrique, EMP, aviso["aviso_id"]) == {"aviso_id": aviso["aviso_id"], "leido": True}
     av.marcar_leido(enrique, EMP, aviso["aviso_id"])  # dos veces no cambia nada
     despues = av.mis_avisos(enrique, EMP)
-    assert despues["sin_leer"] == antes and despues["avisos"][0]["leido"]
+    assert despues["sin_leer"] == antes and next(a for a in despues["avisos"] if a["aviso_id"] == aviso["aviso_id"])["leido"]
     vista = {r["movimiento_id"]: r for r in Custodia(c).custodia(enrique, EMP)["retiros"]}
     assert vista[mov]["aviso"] == "leido"
 

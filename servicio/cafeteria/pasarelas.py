@@ -346,34 +346,43 @@ class Pasarelas(Nucleo):
             raise TransicionInvalida("proveedor de pasarela no admitido")
         activa, tiene, blob = fila
         if not activa:
-            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="pasarela inactiva")
+            self._rechazar_webhook(empresa_id, proveedor, "pasarela inactiva")
             raise PermissionError("pasarela inactiva")
         if not firma or not str(firma).strip():
-            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="firma ausente")
+            self._rechazar_webhook(empresa_id, proveedor, "firma ausente")
             raise PermissionError("firma ausente")
         creds = descifrar_credenciales(blob)
         secreto = (
             creds.get("api_secret") or creds.get("access_token") or creds.get("secret") or ""
         ).strip()
         if not secreto or not tiene:
-            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="sin credenciales")
+            self._rechazar_webhook(empresa_id, proveedor, "sin credenciales")
             raise PermissionError("pasarela sin credenciales para verificar firma")
         esperada = hmac.new(secreto.encode("utf-8"), cuerpo or b"", hashlib.sha256).hexdigest()
         recibida = str(firma).strip()
         if recibida.lower().startswith("sha256="):
             recibida = recibida.split("=", 1)[1].strip()
         if not hmac.compare_digest(esperada, recibida):
-            self._registrar_webhook(empresa_id, proveedor, ok=False, detalle="firma inválida")
+            self._rechazar_webhook(empresa_id, proveedor, "firma inválida")
             raise PermissionError("firma inválida")
         self._registrar_webhook(empresa_id, proveedor, ok=True, detalle="recibido")
         return {"ok": True, "proveedor": proveedor, "recibido": True}
 
     def _registrar_webhook(self, empresa_id: str, proveedor: str, *, ok: bool, detalle: str) -> None:
+        """Solo un webhook con firma VÁLIDA actualiza «último webhook»: ese dato lo ve el administrador como señal de que la pasarela
+        está conectada, y cualquiera que conozca la URL pública podría pisarlo con peticiones sin firma."""
         self.c.execute(
             "UPDATE pasarelas_pago SET ultimo_webhook_en = clock_timestamp(), "
             "ultimo_webhook_ok = %s, ultimo_webhook_detalle = %s WHERE empresa_id = %s AND proveedor = %s",
             (ok, detalle[:240], empresa_id, proveedor),
         )
+        self._auditar_webhook(empresa_id, proveedor, ok, detalle)
+
+    def _rechazar_webhook(self, empresa_id: str, proveedor: str, detalle: str) -> None:
+        """Un webhook rechazado deja auditoría, pero NO toca `ultimo_webhook_*`."""
+        self._auditar_webhook(empresa_id, proveedor, False, detalle)
+
+    def _auditar_webhook(self, empresa_id: str, proveedor: str, ok: bool, detalle: str) -> None:
         self.c.execute(
             "INSERT INTO pasarelas_auditoria (empresa_id, proveedor, actor_id, accion, detalle) "
             "VALUES (%s, %s, NULL, 'webhook', %s)",

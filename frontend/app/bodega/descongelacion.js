@@ -63,7 +63,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
       `cerrar-desc:${descId}:${estado}:${Date.now()}`,
       `${BASE}/${encodeURIComponent(descId)}/cierre`,
       { estado, ...(motivo ? { motivo } : {}) },
-      estado === 'usada' ? 'Porción marcada como usada.' : 'Porción descartada con motivo.',
+      estado === 'usada' ? 'Porción marcada como usada.' : 'Porciones descartadas: salen del stock, no hace falta dar de baja aparte.',
     )
     if (ok) cargar()
   }
@@ -129,7 +129,7 @@ export function Descongelacion({ sucursal, insumos, ejecutar }) {
                             <button onClick={() => cerrar(d.id, 'usada')}>Usada</button>
                             <input placeholder="Motivo descarte" value={motivos[d.id] || ''}
                               onChange={(e) => setMotivos((m) => ({ ...m, [d.id]: e.target.value }))} style={{ maxWidth: 160 }} />
-                            <button onClick={() => cerrar(d.id, 'descartada')}>Descartar</button>
+                            <button onClick={() => cerrar(d.id, 'descartada')} title="Las porciones salen del stock al descartar; no hace falta dar de baja aparte.">Descartar</button>
                           </span>
                         )}
                       </div>

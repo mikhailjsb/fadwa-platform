@@ -293,6 +293,31 @@ class Caja(Nucleo):
                 "efectivo_esperado_clp": self.totales(empresa_id, turno)["efectivo_esperado_clp"]}
 
     # ------------------------------------------------------------------ cierre
+    # Cuentas que impiden cerrar el turno o el día (#384, primer corte). Las de crédito y las virtuales no se cobran en caja.
+    def cuentas_por_cerrar(self, empresa_id: str, sucursal_id: str) -> list[dict]:
+        """Cuentas abiertas de la sucursal que hay que cobrar (saldo o consumo pendiente) o anular (vacías) antes de cerrar."""
+        filas = self.c.execute(
+            "SELECT c.id, c.mesa_id, c.modalidad, c.total_clp, c.pagado_clp, c.abierta_en, "
+            "(SELECT count(*) FROM unidades_consumo u WHERE u.empresa_id = c.empresa_id AND u.cuenta_id = c.id "
+            " AND u.estado NOT IN ('cancelada', 'baja')) "
+            "FROM cuentas c WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.estado = 'abierta' AND c.modalidad = 'ordinaria' "
+            "ORDER BY c.abierta_en, c.id", (empresa_id, sucursal_id)).fetchall()
+        return [{"cuenta_id": i, "mesa_id": mesa, "total_clp": int(total), "pagado_clp": int(pagado),
+                 "saldo_clp": int(total - pagado), "unidades": int(unidades), "vacia": total == 0 and pagado == 0 and unidades == 0,
+                 "abierta_en": _iso(abierta)}
+                for i, mesa, _modalidad, total, pagado, abierta, unidades in filas]
+
+    def _exigir_sin_cuentas_abiertas(self, empresa_id: str, sucursal_id: str, que: str) -> None:
+        cuentas = self.cuentas_por_cerrar(empresa_id, sucursal_id)
+        if not cuentas:
+            return
+        saldo = sum(x["saldo_clp"] for x in cuentas if x["saldo_clp"] > 0)
+        vacias = sum(1 for x in cuentas if x["vacia"])
+        detalle = ", ".join(f"{x['cuenta_id']}" + (f" (mesa {x['mesa_id']})" if x["mesa_id"] else "") for x in cuentas[:5])
+        raise TransicionInvalida(
+            f"no se puede cerrar {que}: hay {len(cuentas)} cuenta(s) abierta(s) ({detalle}{'…' if len(cuentas) > 5 else ''}). "
+            f"Cóbralas{f' (saldo {_pesos(saldo)})' if saldo else ''}" + (f" o anula las {vacias} vacía(s)" if vacias else "") + " antes de cerrar")
+
     def cerrar_turno(self, actor: Actor, empresa_id: str, turno_id: str, arqueo: dict, *, declarado: dict | None = None,
                      justificacion: str | None = None, retiro_al_cierre: dict | None = None, clave: str | None = None) -> dict:
         """Cierre con arqueo por denominación y cuadratura por medio (CP-02.03).
@@ -320,6 +345,7 @@ class Caja(Nucleo):
             def operacion():
                 if turno["estado"] != "abierto":
                     raise TransicionInvalida("el turno ya está cerrado")
+                self._exigir_sin_cuentas_abiertas(empresa_id, turno["sucursal_id"], "el turno")
                 if turno["abierto_por"] != actor.usuario_id:
                     try:
                         actor.exigir("cerrar_turno_ajeno", empresa_id, turno["sucursal_id"])
@@ -399,6 +425,7 @@ class Caja(Nucleo):
                 # Cobros con la caja cerrada que absorberá el próximo turno.
                 "cobros_sin_turno": None if turno else {"monto_clp": int(sin_turno[0]), "cantidad": sin_turno[1]},
                 "denominaciones": list(DENOMINACIONES),
+                "cuentas_por_cerrar": self.cuentas_por_cerrar(empresa_id, sucursal_id),
             }
 
     def turnos(self, actor: Actor, empresa_id: str, sucursal_id: str, desde: date, hasta: date) -> list[dict]:
@@ -470,6 +497,7 @@ class Caja(Nucleo):
             "turnos_en_revision": sum(1 for t in turnos if t["requiere_revision"]),
             "cobros_sin_turno": {"monto_clp": int(sin_turno[0]), "cantidad": sin_turno[1]},
             "saldos_pendientes": {"cuentas": pendientes[0], "monto_clp": int(pendientes[1])},
+            "cuentas_por_cerrar": self.cuentas_por_cerrar(empresa_id, sucursal_id),
         }
 
     def cerrar_dia(self, actor: Actor, empresa_id: str, sucursal_id: str, fecha: date, *, observacion: str | None = None,
@@ -496,6 +524,7 @@ class Caja(Nucleo):
                 "AND fecha_negocio <= %s", (empresa_id, sucursal_id, fecha)).fetchone()[0]
             if abiertos:
                 raise TransicionInvalida("hay turnos de caja abiertos: ciérralos antes de cerrar el día")
+            self._exigir_sin_cuentas_abiertas(empresa_id, sucursal_id, "el día")
             resumen = self._calcular_dia(actor, empresa_id, sucursal_id, fecha)
             pendientes = []
             if not resumen["turnos"]:

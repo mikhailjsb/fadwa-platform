@@ -64,7 +64,7 @@ def abrir_sesion(
     ip = ip_visible(request)
     freno: seguridad.FrenoDeLogins = request.app.state.freno_logins
     if freno.bloqueado(ip, credenciales.usuario, time.time()) or \
-            freno.bloqueado_usuario(credenciales.usuario, time.time()):
+            freno.bloqueado_usuario(credenciales.usuario, time.time(), ip):
         # Antes el bloqueo era mudo: ni log ni auditoría del intento frenado.
         observabilidad.evento_seguridad("login_frenado", ip=ip, actor=credenciales.usuario[:64], ruta="/sesion")
         seguridad.auditar(conexion, credenciales.usuario, "login", "/sesion", "frenado", ip=ip)
@@ -296,7 +296,7 @@ def completar_login_google_totp(
     nombre = pendiente["nombre"]
     freno: seguridad.FrenoDeLogins = request.app.state.freno_logins
     ahora = time.time()
-    if freno.bloqueado(ip, nombre, ahora) or freno.bloqueado_usuario(nombre, ahora):
+    if freno.bloqueado(ip, nombre, ahora) or freno.bloqueado_usuario(nombre, ahora, ip):
         observabilidad.evento_seguridad("login_frenado", ip=ip, actor=nombre[:64], ruta="/auth/google/totp")
         seguridad.auditar(conexion, nombre, "login", "/auth/google/totp", "frenado", ip=ip)
         conexion.commit()

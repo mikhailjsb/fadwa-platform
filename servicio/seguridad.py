@@ -367,49 +367,112 @@ def auditar(
 
 
 class FrenoDeLogins:
-    """Freno de fuerza bruta en memoria por proceso: 5 fallos en 5 minutos bloquean 5 minutos.
+    """Freno de fuerza bruta en memoria por proceso (se reinicia con el proceso).
 
-    Doble contador: por (ip, usuario) y por usuario solo (este último
-    sobrevive a proxies de borde que rotan la IP vista por el proceso,
-    test_preh7_seguridad «no depende de la ip»)."""
+    Dos contadores:
+      * por (ip, usuario): 5 fallos en 5 minutos bloquean esa IP para ese usuario. El bloqueo es **progresivo**: 5, luego 15 y luego 60 minutos
+        si la misma IP vuelve a pasarse del límite dentro de las 24 horas siguientes;
+      * por usuario, de cualquier IP (defensa ante un ataque repartido en muchas IPs o detrás de un proxy que las rota): se activa con 3 veces
+        el límite (15 fallos) y también escala. Una IP desde la que ese usuario **ya ingresó bien** (IP conocida) nunca queda fuera por este
+        contador: antes, 6 claves malas de un tercero dejaban fuera al titular aunque escribiera la correcta.
+    Lo vencido se purga solo, para que un escaneo de nombres de usuario no haga crecer la memoria sin límite."""
 
-    def __init__(self, max_intentos: int = 5, ventana_segundos: int = 300) -> None:
+    ESCALA = (1, 3, 12)               # múltiplos de la ventana: 5, 15 y 60 minutos con la ventana por defecto
+    OLVIDO_NIVEL_S = 24 * 3600        # sin nuevos bloqueos en un día, el nivel vuelve a empezar
+    CONOCIDA_S = 30 * 24 * 3600       # cuánto se recuerda una IP desde la que el titular ingresó bien
+    MAX_CONOCIDAS = 10                # IPs recordadas por usuario
+    MAX_ENTRADAS = 20_000             # tope duro de cada diccionario
+
+    def __init__(self, max_intentos: int = 5, ventana_segundos: int = 300, max_usuario: int | None = None) -> None:
         self._max = max_intentos
+        self._max_usuario = max_usuario or 3 * max_intentos
         self._ventana = ventana_segundos
         self._fallos: dict[tuple[str, str], list[float]] = {}
         self._fallos_usuario: dict[str, list[float]] = {}
+        self._bloqueos: dict[object, list[float]] = {}     # clave -> [hasta, nivel, instante del último bloqueo]
+        self._conocidas: dict[str, dict[str, float]] = {}  # usuario -> {ip: instante del último ingreso correcto}
+        self._registros = 0
         self._cerrojo = threading.Lock()
 
     def _contar(self, fallos: list[float], ahora: float) -> list[float]:
         return [t for t in fallos if ahora - t < self._ventana]
 
+    def _frenado(self, clave, fallos: list[float], limite: int, ahora: float) -> bool:
+        """¿Hay un bloqueo vigente? Si los fallos de la ventana alcanzan el límite, abre uno (más largo si hubo otros recientes)."""
+        previo = self._bloqueos.get(clave)
+        if previo and ahora < previo[0]:
+            return True
+        if len(fallos) < limite:
+            return False
+        nivel = previo[1] + 1 if previo and ahora - previo[2] < self.OLVIDO_NIVEL_S else 0
+        nivel = min(int(nivel), len(self.ESCALA) - 1)
+        self._bloqueos[clave] = [ahora + self._ventana * self.ESCALA[nivel], nivel, ahora]
+        fallos.clear()   # los fallos ya se «pagaron» con este bloqueo
+        return True
+
+    # ---- por (ip, usuario)
     def bloqueado(self, ip: str, usuario: str, ahora: float) -> bool:
         with self._cerrojo:
             fallos = self._contar(self._fallos.get((ip, usuario), []), ahora)
             self._fallos[(ip, usuario)] = fallos
-            return len(fallos) >= self._max
+            return self._frenado((ip, usuario), fallos, self._max, ahora)
 
     def registrar_fallo(self, ip: str, usuario: str, ahora: float) -> None:
         with self._cerrojo:
             self._fallos.setdefault((ip, usuario), []).append(ahora)
+            self._purgar_si_toca(ahora)
 
-    def reiniciar(self, ip: str, usuario: str) -> None:
+    def reiniciar(self, ip: str, usuario: str, ahora: float | None = None) -> None:
+        """Ingreso correcto (autenticación completa): borra los fallos de esa IP y la recuerda como habitual del titular."""
+        ahora = time.time() if ahora is None else ahora
         with self._cerrojo:
             self._fallos.pop((ip, usuario), None)
+            self._bloqueos.pop((ip, usuario), None)
+            conocidas = self._conocidas.setdefault(usuario, {})
+            conocidas[ip] = ahora
+            if len(conocidas) > self.MAX_CONOCIDAS:
+                for vieja in sorted(conocidas, key=conocidas.get)[: len(conocidas) - self.MAX_CONOCIDAS]:
+                    del conocidas[vieja]
 
-    def bloqueado_usuario(self, usuario: str, ahora: float) -> bool:
+    # ---- por usuario (de cualquier IP)
+    def bloqueado_usuario(self, usuario: str, ahora: float, ip: str | None = None) -> bool:
         with self._cerrojo:
             fallos = self._contar(self._fallos_usuario.get(usuario, []), ahora)
             self._fallos_usuario[usuario] = fallos
-            return len(fallos) >= self._max
+            frenado = self._frenado(("usuario", usuario), fallos, self._max_usuario, ahora)
+            if not frenado:
+                return False
+            vista = self._conocidas.get(usuario, {}).get(ip) if ip else None
+            return not (vista is not None and ahora - vista < self.CONOCIDA_S)
 
     def registrar_fallo_usuario(self, usuario: str, ahora: float) -> None:
         with self._cerrojo:
             self._fallos_usuario.setdefault(usuario, []).append(ahora)
+            self._purgar_si_toca(ahora)
 
     def reiniciar_usuario(self, usuario: str) -> None:
         with self._cerrojo:
             self._fallos_usuario.pop(usuario, None)
+            self._bloqueos.pop(("usuario", usuario), None)
+
+    # ---- mantenimiento
+    def _purgar_si_toca(self, ahora: float) -> None:
+        self._registros += 1
+        if self._registros % 200 and len(self._fallos) < 5000 and len(self._fallos_usuario) < 5000:
+            return
+        self._fallos = {k: v for k, v in ((k, self._contar(v, ahora)) for k, v in self._fallos.items()) if v}
+        self._fallos_usuario = {k: v for k, v in ((k, self._contar(v, ahora)) for k, v in self._fallos_usuario.items()) if v}
+        self._bloqueos = {k: v for k, v in self._bloqueos.items() if ahora < v[0] or ahora - v[2] < self.OLVIDO_NIVEL_S}
+        for usuario in list(self._conocidas):
+            vigentes = {ip: t for ip, t in self._conocidas[usuario].items() if ahora - t < self.CONOCIDA_S}
+            if vigentes:
+                self._conocidas[usuario] = vigentes
+            else:
+                del self._conocidas[usuario]
+        for diccionario in (self._fallos, self._fallos_usuario):   # tope duro: si aun así hay demasiados, se descartan los más viejos
+            if len(diccionario) > self.MAX_ENTRADAS:
+                for clave in sorted(diccionario, key=lambda c: diccionario[c][-1])[: len(diccionario) - self.MAX_ENTRADAS]:
+                    del diccionario[clave]
 
 
 def revocar_sesion(conexion: psycopg.Connection, sid: str) -> None:

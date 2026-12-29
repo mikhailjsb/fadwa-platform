@@ -1,6 +1,6 @@
 # Referencia de la API (generada)
 
-> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.17.0 · OpenAPI 3.1.0 · **465 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
+> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.17.0 · OpenAPI 3.1.0 · **466 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
 
 Convenciones: 🔒 sesión (cookie `sid`) · 🔑 token de servicio del borde (Bearer) · ✍️ firma HMAC del cuerpo · 🌐 sin autenticación. Las mutaciones llevan `Idempotency-Key`. Los permisos finos (rol y sucursal) los aplica el servidor; esta referencia no los lista porque dependen del rol de cada sesión.
 
@@ -25,7 +25,7 @@ Convenciones: 🔒 sesión (cookie `sid`) · 🔑 token de servicio del borde (B
 - [Personal](#personal) — 5 operaciones
 - [Promociones y experimentos](#promociones-y-experimentos) — 17 operaciones
 - [Público](#público) — 9 operaciones
-- [Salón y pedidos](#salón-y-pedidos) — 12 operaciones
+- [Salón y pedidos](#salón-y-pedidos) — 13 operaciones
 - [Seguridad](#seguridad) — 8 operaciones
 - [Sesión y acceso](#sesión-y-acceso) — 29 operaciones
 - [Sucursales](#sucursales) — 42 operaciones
@@ -5201,6 +5201,19 @@ Ver Cuenta
 
 Respuestas: 200, 401, 403, 422
 
+### 🔒 `POST /cafeteria/cuentas/{cuenta_id}/anular`
+
+Anular una cuenta vacía
+
+Solo una cuenta abierta sin consumo ni cobros (total 0): la mesa queda libre. Exige `motivo` (mínimo 5 caracteres) y `Idempotency-Key`; queda auditada. No mueve dinero ni stock; una cuenta con consumo se cancela por unidad y una con cobros se revierte.
+
+| Parámetro | En | Tipo | Obligatorio | Descripción |
+|---|---|---|---|---|
+| `cuenta_id` | path | string | sí |  |
+| `idempotency-key` | header | null \| string | no |  |
+
+Respuestas: 200, 401, 403, 409, 422
+
 ### 🔒 `POST /cafeteria/cuentas/{cuenta_id}/canje-fidelizacion`
 
 Canje Fidelizacion Cuenta
@@ -6418,7 +6431,7 @@ Respuestas: 200, 422, 429
 
 Webhook de pasarela de pago
 
-Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido, 401 sin firma, 403 firma inválida o pasarela inactiva.
+Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inválido y 403 si la firma falta o es inválida o la pasarela está inactiva; un rechazo no actualiza el último webhook.
 
 | Parámetro | En | Tipo | Obligatorio | Descripción |
 |---|---|---|---|---|
@@ -6426,4 +6439,4 @@ Verifica `X-Fadwa-Signature` sobre el cuerpo exacto. Responde 400 proveedor inv�
 | `x-fadwa-signature` | header | null \| string | no |  |
 | `x-signature` | header | null \| string | no |  |
 
-Respuestas: 200, 401, 409, 422, 429
+Respuestas: 200, 403, 409, 422, 429

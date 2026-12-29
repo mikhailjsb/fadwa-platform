@@ -10,7 +10,7 @@ import { MOTIVO_MAXIMO, motivoLimpio, motivoValido } from '../../lib/motivo.js'
  */
 export function useDialogoMotivo() {
   const [peticion, setPeticion] = useState(null)
-  const pedirMotivo = useCallback((titulo, ayuda = '') => new Promise((resolver) => setPeticion({ titulo, ayuda, resolver })), [])
+  const pedirMotivo = useCallback((titulo, ayuda = '', { minimo } = {}) => new Promise((resolver) => setPeticion({ titulo, ayuda, minimo, resolver })), [])
   const cerrar = useCallback((valor) => { setPeticion((p) => { p?.resolver(valor); return null }) }, [])
   return [pedirMotivo, peticion ? <DialogoMotivo peticion={peticion} onCerrar={cerrar} /> : null]
 }
@@ -19,7 +19,7 @@ function DialogoMotivo({ peticion, onCerrar }) {
   const [texto, setTexto] = useState('')
   const campo = useRef(null)
   useEffect(() => { campo.current?.focus() }, [])
-  const valido = motivoValido(texto)
+  const valido = motivoValido(texto, peticion.minimo)
 
   function enviar(e) {
     e.preventDefault()

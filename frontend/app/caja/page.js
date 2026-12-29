@@ -16,6 +16,7 @@ import { useDialogoMotivo } from './dialogo_motivo.js'
 import AmpliarPlano from '../salon/ampliar.js'
 import { CatalogoPos } from './catalogo_pos.js'
 import { TicketPos, BarraMovilCobro, avisoPuntosGanados, puedeImprimir } from './ticket_pos.js'
+import { MOTIVO_ANULAR_MINIMO, anularUnaVez } from '../../lib/anular_cuenta.js'
 import { VistaMesas, VistaPedidosWeb, MenuMas, ChipConexion } from './vistas_caja.js'
 import { VoucherImprimibleFadwa } from './membrete_fadwa.js'
 import { mesasUnicas } from '../../lib/salon.js'
@@ -403,6 +404,28 @@ export default function Caja() {
     })
   }
 
+  // Anular una cuenta vacía (sin consumo ni cobros): libera la mesa. Un doble clic manda una sola anulación (candado síncrono); el servidor exige además la
+  // clave de idempotencia. `enviarAnulacion` se reasigna en cada render para usar siempre el `hacer` vigente (el candado se crea una sola vez).
+  const enviarAnulacion = useRef(null)
+  enviarAnulacion.current = async ({ id, motivo }) => {
+    const r = await hacer(`anular-cuenta:${id}`, `/cafeteria/cuentas/${id}/anular`, { motivo }, () => 'Cuenta anulada: la mesa quedó libre.')
+    if (r && !r.encolado) {
+      setCuentaId('')
+      setDetalle(null)
+      await cargarSucursal().catch(() => {})
+    }
+    return r
+  }
+  const anularUnaVezRef = useRef(null)
+  if (!anularUnaVezRef.current) anularUnaVezRef.current = anularUnaVez((peticion) => enviarAnulacion.current(peticion))
+  async function anularCuenta() {
+    if (!cuentaId || esLocal(cuentaId)) return
+    const motivo = await pedirMotivo('Anular cuenta',
+      'La cuenta no tiene consumo ni cobros: se anula y la mesa queda libre. Queda registrado con tu nombre y la hora.', { minimo: MOTIVO_ANULAR_MINIMO })
+    if (!motivo) return
+    await anularUnaVezRef.current({ id: cuentaId, motivo })
+  }
+
   async function cancelar(unidadId) {
     const motivo = await pedirMotivo('Motivo de la anulación')
     if (!motivo) return
@@ -729,7 +752,8 @@ export default function Caja() {
         </div>
 
         {pestana === 'turno' && ambito && (
-          <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola} />
+          <Turno sucursal={sucursal} roles={ambito.roles} cola={cola} enCola={enCola} refrescarCola={refrescarCola}
+            onIrACuenta={(id) => { setCuentaId(id); setPestana('mesas') }} />
         )}
 
         {enVenta && (
@@ -816,6 +840,7 @@ export default function Caja() {
                 onRestar={(clave) => setCarrito((c) => quitar(c, clave))}
                 onQuitarLinea={quitarLineaCompleta}
                 onCancelar={cancelar}
+                onAnularCuenta={anularCuenta}
                 onRevertirPago={puedeRevertirPago ? revertirPago : undefined}
                 onEnviar={enviarACocina}
                 onCobrarRapido={cobrarRapido}

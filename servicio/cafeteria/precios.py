@@ -179,7 +179,7 @@ class Precios(Abastecimiento):
                    for i, costo, prov, cuando, origen in self.c.execute(
                        "SELECT DISTINCT ON (pc.insumo_id) pc.insumo_id, pc.costo_unitario_clp, p.razon_social, pc.vigente_desde, pc.origen "
                        "FROM precios_compra pc LEFT JOIN proveedores p ON p.empresa_id = pc.empresa_id AND p.id = pc.proveedor_id "
-                       "WHERE pc.empresa_id = %s AND pc.origen = 'recepcion' ORDER BY pc.insumo_id, pc.vigente_desde DESC, pc.id DESC",
+                       "WHERE pc.empresa_id = %s AND pc.origen = 'recepcion' ORDER BY pc.insumo_id, pc.id DESC",
                        (empresa_id,)).fetchall()}
         mercado: dict[str, dict] = {}
         for i, comercio, producto, precio, cont, iva, tipo, fecha in self.c.execute(

@@ -198,9 +198,9 @@ def test_webhook_pasarela_valida_firma_y_nunca_404(clientes):
     assert pub.get("/api/v1/public/webhooks/pasarelas/flow").status_code == 200
     assert pub.get("/api/v1/public/webhooks/pasarelas/desconocida").status_code == 400
     cuerpo = b'{"evento":"pago.ok","id":"1"}'
-    # Sin firma → 401
+    # Sin firma → 403 (antes 401; el dueño pidió 403 para ausente e inválida)
     sin = pub.post("/api/v1/public/webhooks/pasarelas/flow", content=cuerpo)
-    assert sin.status_code == 401
+    assert sin.status_code == 403
     # Firma inválida → 403
     mala = pub.post(
         "/api/v1/public/webhooks/pasarelas/flow",
@@ -222,3 +222,42 @@ def test_webhook_pasarela_valida_firma_y_nunca_404(clientes):
         content=cuerpo,
         headers={"X-Fadwa-Signature": f"sha256={firma}"},
     ).status_code == 403
+
+
+def test_webhook_invalido_no_pisa_el_ultimo_webhook_valido(clientes):
+    """C4: con firma ausente o inválida → 403 y `ultimo_webhook_*` queda como lo dejó el último válido."""
+    import hashlib
+    import hmac
+
+    adm = clientes["adm-a"]
+    secreto = "webhook-secret-flow-c4x777"
+    r = adm.post(f"{BASE}/flow", headers=h(), json={
+        "activa": True, "entorno": "sandbox", "credenciales": {"api_key": "flow-key-abcdef", "api_secret": secreto}})
+    assert r.status_code == 200, r.text
+    url = "/api/v1/public/webhooks/pasarelas/flow"
+    cuerpo = b'{"evento":"pago.ok","id":"c4"}'
+
+    def estado():
+        return next(p for p in adm.get(BASE).json()["pasarelas"] if p["proveedor"] == "flow")
+
+    firma = hmac.new(secreto.encode(), cuerpo, hashlib.sha256).hexdigest()
+    assert adm.post(url, content=cuerpo, headers={"X-Fadwa-Signature": f"sha256={firma}"}).status_code == 200
+    antes = estado()
+    assert antes["ultimo_webhook_ok"] is True
+    assert adm.post(url, content=cuerpo).status_code == 403
+    assert adm.post(url, content=cuerpo, headers={"X-Fadwa-Signature": "sha256=deadbeef"}).status_code == 403
+    despues = estado()
+    assert despues["ultimo_webhook_ok"] is True, "un rechazo no pisa al último webhook válido"
+    assert (despues["ultimo_webhook_en"], despues["ultimo_webhook_detalle"]) == (antes["ultimo_webhook_en"], antes["ultimo_webhook_detalle"])
+
+
+def test_el_contrato_documenta_que_la_firma_ausente_responde_403():
+    """Fase 1 (a): el webhook de pasarelas ya no responde 401 sin firma; el contrato publicado lo dice."""
+    import json
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parents[3]
+    op = json.loads((raiz / "docs/api/openapi.json").read_text(encoding="utf-8"))["paths"]["/api/v1/public/webhooks/pasarelas/{proveedor}"]["post"]
+    texto = op["description"]
+    assert "403" in texto and "401" not in texto, texto
+    assert "403" in op["responses"], list(op["responses"])
+    assert "401" not in op["responses"], list(op["responses"])

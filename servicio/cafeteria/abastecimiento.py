@@ -792,8 +792,17 @@ class Abastecimiento(Nucleo):
                 (empresa_id, ajuste_id, conteo_id, decision, diferencia if decision == "aprobado" else 0,
                  None if costo is None or decision != "aprobado" else costo * diferencia, motivo, actor.usuario_id))
             if decision == "aprobado" and diferencia < 0:
-                lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, -diferencia, "ajuste", actor.usuario_id,
-                               ajuste_id=ajuste_id, ubicacion_id=donde)
+                # Lo que falta en el conteo se atribuye PRIMERO a lo vencido (lo que más probablemente se botó sin registrar la baja) y
+                # solo el resto a lo vigente, en orden FEFO. Antes se descontaba solo de lo vigente: el kardex por lote quedaba con lo vencido
+                # «existente» y el FEFO veía menos stock vendible del real. Sin lotes vencidos, nada cambia.
+                faltan = Decimal(-diferencia)
+                de_vencidas = min(faltan, sum((f[2] for f in lotes.vencidas_con_saldo(self.c, empresa_id, sucursal_id, insumo_id, donde)), Decimal(0)))
+                if de_vencidas > 0:
+                    lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, de_vencidas, "ajuste", actor.usuario_id,
+                                   ajuste_id=ajuste_id, ubicacion_id=donde, aptos=False, solo_vencidas=True)
+                if faltan - de_vencidas > 0:
+                    lotes.consumir(self.c, empresa_id, sucursal_id, insumo_id, faltan - de_vencidas, "ajuste", actor.usuario_id,
+                                   ajuste_id=ajuste_id, ubicacion_id=donde)
             elif decision == "aprobado" and diferencia > 0:
                 lote_id, _ = lotes.crear_lote(self.c, empresa_id, sucursal_id, insumo_id, fecha_recepcion=lotes.hoy(),
                                               lote_proveedor="ajuste de conteo", costo_unitario=costo)

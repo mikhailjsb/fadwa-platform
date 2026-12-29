@@ -579,7 +579,7 @@ class InteligenciaAbastecimiento(Nucleo):
                     "FROM precios_compra pc "
                     "LEFT JOIN proveedores p ON p.empresa_id = pc.empresa_id AND p.id = pc.proveedor_id "
                     "WHERE pc.empresa_id = %s AND pc.proveedor_id IS NOT NULL "
-                    "ORDER BY pc.insumo_id, pc.proveedor_id, pc.vigente_desde DESC, pc.id DESC", (empresa_id,)).fetchall():
+                    "ORDER BY pc.insumo_id, pc.proveedor_id, pc.id DESC", (empresa_id,)).fetchall():
                 compras.setdefault(fila[0], []).append(fila[1:])
             cotizadas: dict[str, list] = {}
             for fila in self.c.execute(

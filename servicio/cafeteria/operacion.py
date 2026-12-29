@@ -754,6 +754,36 @@ class Nucleo:
 
             return self._ejecutar(actor, empresa_id, clave, "cancelar_unidad", {"unidad": unidad_id, "motivo": motivo}, operacion)
 
+    def anular_cuenta(self, actor: Actor, empresa_id: str, cuenta_id: str, motivo: str, *, clave: str | None = None) -> dict:
+        """Anula una cuenta abierta SIN consumo ni cobros (total 0): libera la mesa y queda auditada con su motivo.
+
+        Una cuenta a la que se le canceló todo quedaba abierta en 0 y bloqueaba la mesa para siempre. No sirve para cuentas con consumo
+        (eso se cancela unidad por unidad), con cobros (eso es una reversa) ni para dar cortesías: no mueve dinero ni stock."""
+        motivo_limpio = (motivo or "").strip() if isinstance(motivo, str) else ""
+        if len(motivo_limpio) < 5:
+            raise TransicionInvalida("anular una cuenta exige un motivo (mínimo 5 caracteres)")
+        with self.c.transaction():
+            cuenta = self._cuenta(actor, empresa_id, cuenta_id, "cancelar_unidad")
+
+            def operacion():
+                if cuenta["estado"] != "abierta":
+                    raise TransicionInvalida("solo se anula una cuenta abierta")
+                if cuenta["total_clp"] != 0 or cuenta["pagado_clp"] != 0:
+                    raise TransicionInvalida("la cuenta tiene consumo o cobros: cancela sus unidades o revierte el pago antes de anularla")
+                pendiente = self.c.execute(
+                    "SELECT 1 FROM unidades_consumo WHERE empresa_id = %s AND cuenta_id = %s AND estado NOT IN ('cancelada', 'baja') LIMIT 1",
+                    (empresa_id, cuenta_id)).fetchone()
+                pagos = self.c.execute("SELECT 1 FROM pagos WHERE empresa_id = %s AND cuenta_id = %s AND estado = 'pendiente' LIMIT 1",
+                                       (empresa_id, cuenta_id)).fetchone()
+                if pendiente or pagos:
+                    raise TransicionInvalida("la cuenta aún tiene consumo o un pago pendiente: no se puede anular")
+                self._tocar_cuenta(empresa_id, cuenta_id, estado="anulada")
+                self._auditar(actor, empresa_id, cuenta["sucursal_id"], "anular_cuenta", "cuenta", cuenta_id, motivo_limpio)
+                self._evento(empresa_id, "CuentaAnulada", cuenta_id, cuenta_id, {"cuenta_id": cuenta_id, "mesa_id": cuenta["mesa_id"]})
+                return {"cuenta_id": cuenta_id, "estado": "anulada"}
+
+            return self._ejecutar(actor, empresa_id, clave, "anular_cuenta", {"cuenta": cuenta_id, "motivo": motivo_limpio}, operacion)
+
     def marcar_preparada(self, actor: Actor, empresa_id: str, unidad_id: str) -> dict:
         with self.c.transaction():
             unidad, cuenta = self._unidad_y_cuenta(actor, empresa_id, unidad_id, "marcar_preparada")
