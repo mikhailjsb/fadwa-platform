@@ -262,6 +262,19 @@ def _resumen_mercado(valores: list[int]) -> dict:
 _HUELLAS_CATALOGO: dict[tuple[str, str], str] = {}
 
 
+def _costo_de(lineas, costos: dict) -> int | None:
+    """Costo de una receta con los costos ya cargados; None si no hay receta o a algún insumo le falta costo."""
+    if not lineas:
+        return None
+    total = Decimal(0)
+    for insumo_id, cantidad in lineas:
+        costo = costos.get(insumo_id)
+        if costo is None:
+            return None
+        total += Decimal(cantidad) * Decimal(costo)
+    return _entero(total)
+
+
 class RadarComercial(Nucleo):
     """Motor del radar: catálogo, emparejamientos, KPIs y series temporales."""
 
@@ -285,6 +298,7 @@ class RadarComercial(Nucleo):
     def _sincronizar_catalogo_desde_carta(self, empresa_id: str) -> int:
         """Idempotente: cada producto real de Fadwa entra al catálogo canónico y a sinónimos."""
         creados = 0
+        lote_sin: list[tuple] = []
         for _pid, nombre, categoria in self._productos_reales_carta(empresa_id):
             existe = self.c.execute(
                 "SELECT id FROM mi_catalogo_canonico WHERE empresa_id = %s AND lower(nombre) = lower(%s)",
@@ -325,12 +339,13 @@ class RadarComercial(Nucleo):
             for sin in sinonimos:
                 if not (sin or "").strip():
                     continue
-                self.c.execute(
+                lote_sin.append((empresa_id, _id("SIN"), cid, sin[:120], empresa_id, sin[:120]))
+        if lote_sin:
+            with self.c.cursor() as cur:
+                cur.executemany(
                     "INSERT INTO mi_sinonimos (empresa_id, id, catalogo_id, texto) "
                     "SELECT %s, %s, %s, %s WHERE NOT EXISTS ("
-                    "  SELECT 1 FROM mi_sinonimos WHERE empresa_id = %s AND lower(texto) = lower(%s))",
-                    (empresa_id, _id("SIN"), cid, sin[:120], empresa_id, sin[:120]),
-                )
+                    "  SELECT 1 FROM mi_sinonimos WHERE empresa_id = %s AND lower(texto) = lower(%s))", lote_sin)
         return creados
 
     def _sembrar_catalogo_extractor(self, empresa_id: str) -> int:
@@ -514,6 +529,39 @@ class RadarComercial(Nucleo):
             total += Decimal(cantidad) * Decimal(costo)
         return _entero(total)
 
+    def _cargar_costeo(self, empresa_id: str, sucursal_id: str, desde):
+        """Recetas, costo vigente por insumo, variantes y ventas por variante de TODA la carta en 5 consultas."""
+        recetas: dict[tuple, list] = {}
+        for pid, version, insumo_id, cantidad in self.c.execute(
+                "SELECT r.producto_id, r.version, r.insumo_id, r.cantidad FROM receta_lineas r "
+                "JOIN carta_sucursal cs ON cs.empresa_id = r.empresa_id AND cs.producto_id = r.producto_id AND cs.version = r.version "
+                "WHERE r.empresa_id = %s AND cs.sucursal_id = %s", (empresa_id, sucursal_id)).fetchall():
+            recetas.setdefault((pid, version), []).append((insumo_id, cantidad))
+        # Igual que lotes.costo_vigente: último precio de compra; si no hay, el costo de referencia del insumo.
+        costos = {i: c for i, c in self.c.execute(
+            "SELECT id, costo_referencia_clp FROM insumos WHERE empresa_id = %s", (empresa_id,)).fetchall()}
+        costos.update({i: c for i, c in self.c.execute(
+            "SELECT DISTINCT ON (insumo_id) insumo_id, costo_unitario_clp FROM precios_compra WHERE empresa_id = %s "
+            "ORDER BY insumo_id, vigente_desde DESC, id DESC", (empresa_id,)).fetchall()})
+        variantes: dict[str, list] = {}
+        for pid, vid, vnombre, vprecio in self.c.execute(
+                "SELECT producto_id, id, name, precio_clp FROM producto_variantes WHERE empresa_id = %s AND activo "
+                "ORDER BY producto_id, orden, id", (empresa_id,)).fetchall():
+            variantes.setdefault(pid, []).append((vid, vnombre, vprecio))
+        recetas_var: dict[tuple, list] = {}
+        for pid, vid, insumo_id, cantidad in self.c.execute(
+                "SELECT r.producto_id, r.variante_id, r.insumo_id, r.cantidad FROM receta_variante_lineas r "
+                "WHERE r.empresa_id = %s AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x WHERE x.empresa_id = r.empresa_id "
+                "AND x.producto_id = r.producto_id AND x.variante_id = r.variante_id)", (empresa_id,)).fetchall():
+            recetas_var.setdefault((pid, vid), []).append((insumo_id, cantidad))
+        ventas_var = {(pid, vid): int(n) for pid, vid, n in self.c.execute(
+            "SELECT l.producto_id, l.variante_id, sum(l.cantidad) FROM lineas_cuenta l "
+            "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
+            "WHERE l.empresa_id = %s AND l.variante_id IS NOT NULL AND cu.sucursal_id = %s AND cu.estado = 'liquidada' "
+            "AND cu.modalidad <> 'credito' AND COALESCE(cu.liquidada_en, l.creado_en) >= %s "
+            "GROUP BY l.producto_id, l.variante_id", (empresa_id, sucursal_id, desde)).fetchall()}
+        return recetas, costos, variantes, recetas_var, ventas_var
+
     def _carta_y_ventas(self, empresa_id: str, sucursal_id: str, dias: int = DIAS_VENTAS) -> list[dict]:
         """Productos de la carta con precio, costo de receta y unidades vendidas en el POS."""
         desde = datetime.now(ZONA) - timedelta(days=dias)
@@ -538,21 +586,17 @@ class RadarComercial(Nucleo):
         ).fetchall()
         salida = []
         tasa_iva = iva.tasa(self.c)
+        # Todo lo que antes se pedía producto por producto (receta, costo de cada insumo, variantes, recetas y ventas por
+        # tamaño) se carga una sola vez: el número de consultas ya no crece con el tamaño de la carta.
+        recetas, costos, variantes, recetas_var, ventas_var = self._cargar_costeo(empresa_id, sucursal_id, desde)
         for pid, nombre, version, precio, categoria, unidades in filas:
-            costo = self._costo_producto(empresa_id, pid, version)
+            costo = _costo_de(recetas.get((pid, version)), costos)
             vars_ = []
-            for vid, vnombre, vprecio in self.c.execute(
-                    "SELECT id, name, precio_clp FROM producto_variantes "
-                    "WHERE empresa_id = %s AND producto_id = %s AND activo ORDER BY orden, id",
-                    (empresa_id, pid)).fetchall():
-                vcosto = self._costo_variante(empresa_id, pid, version, vid)
+            for vid, vnombre, vprecio in variantes.get(pid, ()):
+                propia = recetas_var.get((pid, vid))
+                vcosto = _costo_de(propia, costos) if propia else costo
                 vneto = iva.neto_desde_precio(int(vprecio), tasa_iva) if vprecio else 0
-                vunidades = self.c.execute(
-                    "SELECT COALESCE(sum(l.cantidad), 0) FROM lineas_cuenta l "
-                    "JOIN cuentas cu ON cu.empresa_id = l.empresa_id AND cu.id = l.cuenta_id "
-                    "WHERE l.empresa_id = %s AND l.producto_id = %s AND l.variante_id = %s "
-                    "AND cu.sucursal_id = %s AND cu.estado = 'liquidada' AND cu.modalidad <> 'credito' "
-                    "AND COALESCE(cu.liquidada_en, l.creado_en) >= %s", (empresa_id, pid, vid, sucursal_id, desde)).fetchone()[0]
+                vunidades = ventas_var.get((pid, vid), 0)
                 vmargen = (vneto - vcosto) if vcosto is not None else None
                 vars_.append({"variante_id": vid, "nombre": vnombre, "precio_clp": vprecio, "precio_neto_clp": vneto,
                               "costo_receta_clp": vcosto, "margen_clp": vmargen,
@@ -632,6 +676,7 @@ class RadarComercial(Nucleo):
     def _precios_para_cruce(
         self, empresa_id: str, mercado: dict[str, list[dict]], cats: dict[str, dict],
         *, catalogo_id: str | None, clave_producto: str, categoria_producto: str = "",
+        sinonimos: list | None = None,
     ) -> list[dict]:
         """Precios de mercado afines al producto (catálogo, sinónimo o nombre observado).
 
@@ -648,10 +693,9 @@ class RadarComercial(Nucleo):
             if _cruce_comparable(clave_producto, nom, categoria_a=cat_p, categoria_b=info.get("categoria") or ""):
                 if cid not in ids:
                     ids.append(cid)
-        for cid, texto in self.c.execute(
-            "SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s",
-            (empresa_id,),
-        ).fetchall():
+        if sinonimos is None:   # quien llama en bucle los carga una vez y los pasa
+            sinonimos = self.c.execute("SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s", (empresa_id,)).fetchall()
+        for cid, texto in sinonimos:
             if not (texto or "").strip():
                 continue
             info = cats.get(cid) or {}
@@ -769,6 +813,7 @@ class RadarComercial(Nucleo):
         # índice inverso producto → catálogo confirmado
         por_producto = {v["producto_id"]: (cid, v) for cid, v in emp.items()}
         filas = []
+        sinonimos = self.c.execute("SELECT catalogo_id, texto FROM mi_sinonimos WHERE empresa_id = %s", (empresa_id,)).fetchall()
         for p in carta:
             cid, meta = por_producto.get(p["producto_id"], (None, None))
             if cid is None:
@@ -779,7 +824,7 @@ class RadarComercial(Nucleo):
                         break
             precios = self._precios_para_cruce(
                 empresa_id, mercado, cats, catalogo_id=cid,
-                clave_producto=p["nombre"], categoria_producto=p.get("categoria") or "",
+                clave_producto=p["nombre"], categoria_producto=p.get("categoria") or "", sinonimos=sinonimos,
             )
             valores = [x["precio_clp"] for x in precios]
             est = _resumen_mercado(valores)
@@ -1471,6 +1516,7 @@ class RadarComercial(Nucleo):
             ).fetchall()
         }
         creados = 0
+        nuevos: list[tuple] = []
         nombres_prod = {pid: nom for pid, nom in productos}
         pares = [(pid, None, nom) for pid, nom in productos] + [
             (pid, vid, f"{nombres_prod.get(pid, '')} {nom}") for pid, vid, nom in variantes
@@ -1488,14 +1534,16 @@ class RadarComercial(Nucleo):
                     if llave in ya:
                         continue
                     conf = Decimal("0.95") if any(clave_p == c for c in claves) else Decimal("0.75")
-                    self.c.execute(
-                        "INSERT INTO mi_emparejamientos "
-                        "(empresa_id, id, catalogo_id, producto_id, variante_id, estado, confianza, origen) "
-                        "VALUES (%s, %s, %s, %s, %s, 'sugerido', %s, 'automatico')",
-                        (empresa_id, _id("EMP"), cid, pid, vid, conf),
-                    )
+                    nuevos.append((empresa_id, _id("EMP"), cid, pid, vid, conf))
                     ya.add(llave)
                     creados += 1
+        if nuevos:
+            # Una sola ida y vuelta a la base (modo pipeline de psycopg 3) en vez de una por fila.
+            with self.c.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO mi_emparejamientos "
+                    "(empresa_id, id, catalogo_id, producto_id, variante_id, estado, confianza, origen) "
+                    "VALUES (%s, %s, %s, %s, %s, 'sugerido', %s, 'automatico')", nuevos)
         return creados
 
     def confirmar_emparejamiento(

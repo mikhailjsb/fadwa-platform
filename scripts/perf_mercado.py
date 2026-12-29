@@ -30,9 +30,11 @@ EMP, SUC = "EMP-PERF", "S1"
 class Contador:
     """Envuelve la conexión y cuenta las consultas ejecutadas."""
     def __init__(self, c):
-        self._c, self.n = c, 0
+        self._c, self.n, self.sql = c, 0, {}
     def execute(self, *a, **k):
         self.n += 1
+        clave = " ".join(str(a[0]).split())[:110] if a else "?"
+        self.sql[clave] = self.sql.get(clave, 0) + 1
         return self._c.execute(*a, **k)
     def __getattr__(self, x):
         return getattr(self._c, x)
@@ -99,6 +101,9 @@ def main() -> None:
                 fn(r)
                 ms = (time.perf_counter() - t0) * 1000
                 print(f"{nombre_op:20s} consultas {cont.n:5d}   {ms:8.0f} ms")
+                if os.environ.get("PERFIL_SQL") and cont.n > 50:
+                    for sql, veces in sorted(cont.sql.items(), key=lambda x: -x[1])[:5]:
+                        print(f"      {veces:5d} × {sql}")
     finally:
         with psycopg.connect(admin_url, autocommit=True) as a:
             a.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')

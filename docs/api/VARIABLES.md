@@ -2,7 +2,7 @@
 
 > Generado por `scripts/exportar_variables.py` leyendo `servicio/` con `ast`: es lo que el código **realmente** lee. No editar a mano. 🔐 = secreta: solo en el servidor, nunca en el repo, en un log ni en el front. `NEXT_PUBLIC_*` son del front y sí viajan al navegador (ver `frontend/`).
 
-**117 variables.** El .env de ejemplo (`.env.example`) trae solo las de uso habitual.
+**118 variables.** El .env de ejemplo (`.env.example`) trae solo las de uso habitual.
 
 ## Base de datos
 
@@ -163,6 +163,7 @@
 | `GOOGLE_REVIEWS_URL` |  | sin valor (apagada o vacía) | `servicio/cafeteria/rutas_carta_atril.py` |
 | `JWT_SECRET` | 🔐 | sin valor (apagada o vacía) | `servicio/integraciones/cliente_seguro.py` |
 | `LOG_NIVEL` |  | `INFO` | `servicio/observabilidad.py` |
+| `MEDIR_RESPUESTA` |  | sin valor (apagada o vacía) | `servicio/observabilidad.py` |
 | `NEXT_PUBLIC_GOOGLE_REVIEWS_URL` |  | sin valor (apagada o vacía) | `servicio/cafeteria/rutas_carta_atril.py` |
 | `PERIMETRO_MODO` |  | calculado | `servicio/core_perimetro.py` |
 | `PREVIRED_INTEGRACION_APROBADA` |  | sin valor (apagada o vacía) | `servicio/cafeteria/personal_simulado.py` |

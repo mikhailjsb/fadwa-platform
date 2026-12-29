@@ -113,7 +113,7 @@ export default function Salon() {
   // Polling en vivo (cada 10 s) y tick de minutos cada 30 s.
   useEffect(() => {
     if (!sucursal || editar) return undefined
-    const poll = setInterval(() => cargar(true), 10000)
+    const poll = setInterval(() => { if (document.visibilityState !== 'hidden') cargar(true) }, 10000)  // pestaña oculta: no sondea
     const tick = setInterval(() => setAhora(Date.now()), 30000)
     return () => { clearInterval(poll); clearInterval(tick) }
   }, [sucursal, editar, cargar])

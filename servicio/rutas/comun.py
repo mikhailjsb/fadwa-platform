@@ -45,7 +45,9 @@ def conexion(request: Request) -> Iterator[psycopg.Connection]:
             finally:
                 db_pool.preparar_devolucion(conn)
         return
-    with psycopg.connect(database_url) as conn:
+    from ..medicion_db import CursorMedido
+
+    with psycopg.connect(database_url, cursor_factory=CursorMedido) as conn:
         yield conn
 
 

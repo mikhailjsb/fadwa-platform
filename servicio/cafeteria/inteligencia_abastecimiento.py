@@ -56,6 +56,15 @@ def _fmt_clp(valor) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+def exigir_lectura_abastecimiento(actor, empresa_id: str, sucursal_id: str | None) -> None:
+    """La lista de compra la leen quienes compran y reponen (compras, bodega, producción) además de quienes ven la
+    inteligencia de mercado. `ver_abastecimiento` NO da acceso al resto del radar (precios de la competencia, etc.)."""
+    try:
+        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+    except Denegado:
+        actor.exigir("ver_abastecimiento", empresa_id, sucursal_id)
+
+
 class InteligenciaAbastecimiento(Nucleo):
     """Stock + explosión de receta + ranking de proveedores para Inteligencia Comercial."""
 
@@ -1108,7 +1117,7 @@ class InteligenciaAbastecimiento(Nucleo):
         productos_contexto: list[dict] | None = None,
     ) -> dict:
         """Bloque «Qué comprar y mejor proveedor»."""
-        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        exigir_lectura_abastecimiento(actor, empresa_id, sucursal_id)
         self._verificar_sucursal(empresa_id, sucursal_id)
         items, alertas_producto, meta = self._armar_items_compra(
             empresa_id, sucursal_id,
@@ -1190,7 +1199,7 @@ class InteligenciaAbastecimiento(Nucleo):
         incluir_osm: bool = False,
     ) -> dict:
         """Una sola lista consolidada y priorizada, agrupada por proveedor."""
-        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        exigir_lectura_abastecimiento(actor, empresa_id, sucursal_id)
         self._verificar_sucursal(empresa_id, sucursal_id)
         items, _alertas, meta = self._armar_items_compra(
             empresa_id, sucursal_id,

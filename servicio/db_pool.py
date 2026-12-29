@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 from psycopg_pool import ConnectionPool
 
+from .medicion_db import CursorMedido
+
 if TYPE_CHECKING:
     import psycopg
 
@@ -74,7 +76,7 @@ def crear_pool(database_url: str) -> ConnectionPool | None:
         max_size=max_size,
         timeout=timeout,
         max_idle=max_idle,
-        kwargs={"connect_timeout": connect_timeout},
+        kwargs={"connect_timeout": connect_timeout, "cursor_factory": CursorMedido},
         open=False,
         name="fadwa",
     )

@@ -268,7 +268,8 @@ class DondeComprar(Nucleo):
         fetcher: Fetcher | None = None,
     ) -> dict:
         """Respuesta estructurada con niveles 1–3 (el 3 indica la acción disponible)."""
-        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        from .inteligencia_abastecimiento import exigir_lectura_abastecimiento
+        exigir_lectura_abastecimiento(actor, empresa_id, sucursal_id)
         self._verificar_sucursal(empresa_id, sucursal_id)
         fila = self.c.execute(
             "SELECT id, nombre, unidad, costo_referencia_clp FROM insumos "
@@ -374,7 +375,8 @@ class DondeComprar(Nucleo):
         fetcher: Fetcher | None = None,
     ) -> dict:
         """Endpoint `donde-comprar?q=...`: resuelve insumo por id o nombre y arma niveles."""
-        actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
+        from .inteligencia_abastecimiento import exigir_lectura_abastecimiento
+        exigir_lectura_abastecimiento(actor, empresa_id, sucursal_id)
         self._verificar_sucursal(empresa_id, sucursal_id)
         q = (q or "").strip()
         if not q:

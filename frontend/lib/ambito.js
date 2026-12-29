@@ -66,8 +66,8 @@ export function ResumenEstaciones({ sucursal }) {
   useEffect(() => {
     if (!sucursal) return undefined
     let vivo = true
-    const cargar = () => api(`/cafeteria/sucursales/${encodeURIComponent(sucursal)}/estaciones/resumen`)
-      .then((r) => { if (vivo && r.estado === 200) setResumen(r.datos) }).catch(() => {})
+    const cargar = () => (typeof document !== 'undefined' && document.visibilityState === 'hidden' ? Promise.resolve() : api(`/cafeteria/sucursales/${encodeURIComponent(sucursal)}/estaciones/resumen`))
+      .then((r) => { if (vivo && r && r.estado === 200) setResumen(r.datos) }).catch(() => {})
     cargar()
     const t = setInterval(cargar, 10000)
     return () => { vivo = false; clearInterval(t) }

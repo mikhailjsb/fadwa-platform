@@ -32,6 +32,7 @@ import uuid
 from contextvars import ContextVar
 
 from fastapi.responses import JSONResponse
+from . import medicion_db
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
 _PATRON_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -216,6 +217,7 @@ def instalar(app) -> None:
         entrante = request.headers.get("x-request-id", "")
         rid = entrante if _PATRON_REQUEST_ID.match(entrante) else uuid.uuid4().hex[:16]
         token = _request_id.set(rid)
+        medida = medicion_db.abrir()
         inicio = time.perf_counter()
         ruta = request.url.path
         ip = ip_visible(request)
@@ -240,6 +242,9 @@ def instalar(app) -> None:
             estado = respuesta.status_code
             ms = round((time.perf_counter() - inicio) * 1000, 1)
             respuesta.headers["X-Request-ID"] = rid
+            db_ms = round(medida["db_s"] * 1000, 1)
+            if os.environ.get("MEDIR_RESPUESTA") == "1":
+                respuesta.headers["Server-Timing"] = f"db;dur={db_ms};desc=\"{medida['consultas']} consultas\", total;dur={ms}"
 
             sonda = bool(_RUTAS_SONDA.search(ruta))
             if sonda:
@@ -291,6 +296,8 @@ def instalar(app) -> None:
                         "ruta": ruta[:200],
                         "estado": estado,
                         "ms": ms,
+                        "consultas": medida["consultas"],
+                        "db_ms": db_ms,
                         "ip": ip,
                         "agente": (request.headers.get("user-agent") or "")[:120],
                         **({"actor": actor, "rol": rol} if actor else {}),

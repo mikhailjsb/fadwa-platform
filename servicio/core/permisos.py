@@ -27,11 +27,13 @@ PERMISOS: dict[str, frozenset[str]] = {
                        # Identificación de clientes / Club Fadwa en POS (sin editar reglas ni ajustes arbitrarios).
                        "identificar_cliente", "canjear_en_caja"}),
     "produccion": frozenset({"ver", "marcar_preparada", "confirmar_entrega", "registrar_temperatura", "solicitar_compra",
+                             # Lista de compra operativa (Bodega › Compras › Abastecimiento): qué falta y dónde comprarlo.
+                             "ver_abastecimiento",
                              "trasladar_inventario",
                              # RF-071 (SDD-08): descongela porciones de un lote congelado.
                              "descongelar"}),
     "bodega": frozenset({"ver", "inventario_inicial", "registrar_recepcion", "registrar_conteo", "registrar_temperatura",
-                         "solicitar_compra", "trasladar_inventario", "descongelar"}),
+                         "solicitar_compra", "ver_abastecimiento", "trasladar_inventario", "descongelar"}),
     "administracion": frozenset({
         # RF-042 (SDD-02, simulado hasta VT-01): documento de venta por pago.
         "emitir_documento_venta", "conciliar_documento_venta", "ver_documentos_venta",
@@ -106,7 +108,7 @@ PERMISOS: dict[str, frozenset[str]] = {
                            "operar_salon"}),
     "auditoria": frozenset({"ver_credito", "ver_documentos_venta", "ver", "ver_caja", "ver_compras", "ver_custodia", "ver_correcciones", "ver_precios", "ver_operabilidad", "ver_experiencias", "ver_experimentos", "ver_promociones", "ver_ciclo_vida_catalogo", "ver_inteligencia_interna", "ver_inteligencia_mercado", "ver_fidelizacion"}),
     # Encargado de compras (Enrique): recibe los pedidos que autoriza el administrador del local; no aprueba.
-    "compras": frozenset({"ver", "ver_compras", "ver_pedidos_compras", "ver_custodia", "custodiar_efectivo",
+    "compras": frozenset({"ver", "ver_compras", "ver_abastecimiento", "ver_pedidos_compras", "ver_custodia", "custodiar_efectivo",
                           "trasladar_inventario",
                           # RF-075: Enrique anota precios vistos en el comercio y cotizaciones de proveedores.
                           "ver_precios", "registrar_precio_mercado", "registrar_cotizacion",

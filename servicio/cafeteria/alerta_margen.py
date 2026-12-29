@@ -26,17 +26,11 @@ class AlertaMargen(RadarComercial):
             "SELECT DISTINCT ON (insumo_id) insumo_id, costo_unitario_clp FROM precios_compra "
             f"WHERE empresa_id = %s {filtro} ORDER BY insumo_id, vigente_desde DESC, id DESC", params).fetchall()}
 
-    def _lineas(self, empresa_id: str, producto_id: str, version: int, variante_id: str | None) -> list[tuple[str, Decimal]]:
-        if variante_id:
-            propias = self.c.execute(
-                "SELECT r.insumo_id, r.cantidad FROM receta_variante_lineas r WHERE r.empresa_id = %s AND r.producto_id = %s AND r.variante_id = %s "
-                "AND r.rev = (SELECT max(x.rev) FROM receta_variante_lineas x WHERE x.empresa_id = r.empresa_id AND x.producto_id = r.producto_id "
-                "AND x.variante_id = r.variante_id)", (empresa_id, producto_id, variante_id)).fetchall()
-            if propias:
-                return [(i, Decimal(q)) for i, q in propias]
-        return [(i, Decimal(q)) for i, q in self.c.execute(
-            "SELECT insumo_id, cantidad FROM receta_lineas WHERE empresa_id = %s AND producto_id = %s AND version = %s",
-            (empresa_id, producto_id, version)).fetchall()]
+    @staticmethod
+    def _lineas(recetas: dict, recetas_var: dict, producto_id: str, version: int, variante_id: str | None) -> list[tuple[str, Decimal]]:
+        """Insumos de la receta de un tamaño (la propia si existe) o de la base del producto, desde lo ya cargado."""
+        propias = recetas_var.get((producto_id, variante_id)) if variante_id else None
+        return [(i, Decimal(q)) for i, q in (propias or recetas.get((producto_id, version), ()))]
 
     def alertas_de_costo(self, actor: Actor, empresa_id: str, sucursal_id: str, *, dias: int = 30, umbral_pp: float = UMBRAL_PP) -> dict:
         actor.exigir("ver_inteligencia_mercado", empresa_id, sucursal_id)
@@ -49,6 +43,7 @@ class AlertaMargen(RadarComercial):
         medianas = {f["producto_id"]: f.get("mediana_mercado_clp") for f in self.paridad(actor, empresa_id, sucursal_id)["filas"]} if cambios else {}
         tasa = iva.tasa(self.c)
         alertas = []
+        recetas, _c, _v, recetas_var, _vv = self._cargar_costeo(empresa_id, sucursal_id, ahora) if cambios else ({}, {}, {}, {}, {})
         for p in (self._carta_y_ventas(empresa_id, sucursal_id) if cambios else []):
             costo, neto = p["costo_receta_clp"], p["precio_neto_clp"]
             if costo is None or not neto:
@@ -58,7 +53,7 @@ class AlertaMargen(RadarComercial):
             delta, tocados = Decimal(0), {}
             for v, w in zip(tamanos, pesos):
                 d = Decimal(0)
-                for ins, cant in self._lineas(empresa_id, p["producto_id"], p["version"], v["variante_id"]):
+                for ins, cant in self._lineas(recetas, recetas_var, p["producto_id"], p["version"], v["variante_id"]):
                     if ins in cambios:
                         d += cant * (cambios[ins][1] - cambios[ins][0])
                         tocados[ins] = cambios[ins]

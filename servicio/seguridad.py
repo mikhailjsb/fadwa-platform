@@ -169,7 +169,23 @@ def crear_sesion(conexion: psycopg.Connection, usuario_id: str, empresa_id: str,
         "INSERT INTO sesiones (id, usuario_id, empresa_id, expira_en) VALUES (%s, %s, %s, now() + (%s || ' hours')::interval)",
         (sid, usuario_id, empresa_id, str(horas_vigencia)),
     )
+    purgar_sesiones_viejas(conexion)
     return sid
+
+
+DIAS_RETENCION_SESIONES = 30
+
+
+def purgar_sesiones_viejas(conexion: psycopg.Connection, limite: int = 500) -> int:
+    """Borra sesiones vencidas o revocadas hace más de 30 días (tope por llamada: el borrado nunca frena un inicio de sesión).
+
+    La tabla solo crecía: cada inicio de sesión agregaba una fila y ninguna se borraba. Una sesión vencida ya no autentica
+    (`obtener_sesion_activa` exige `expira_en > now()` y `revocada_en IS NULL`), así que borrarla no cambia ningún acceso."""
+    return conexion.execute(
+        "DELETE FROM sesiones WHERE id IN (SELECT id FROM sesiones WHERE "
+        "COALESCE(revocada_en, expira_en) < now() - make_interval(days => %s) LIMIT %s)",
+        (DIAS_RETENCION_SESIONES, limite),
+    ).rowcount
 
 
 def iniciar_alta_totp(conexion: psycopg.Connection, usuario_id: str) -> str:
