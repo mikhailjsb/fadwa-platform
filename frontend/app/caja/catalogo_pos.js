@@ -3,21 +3,18 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   cantidadEnCarrito, cantidadEnCarritoVariante, categoriasCarta, claveLinea,
-  filtrarCarta, menusCarta, precioDesde,
+  filtrarCarta, precioDesde,
 } from '../../lib/carrito.js'
 import { pesos } from '../../lib/formato.js'
 import { requiereSelector } from '../../lib/pos_rapido.js'
 
-const ETIQUETA_MENU = { carta: 'Carta', interludio: 'Interludio' }
-
 /**
  * Columna izquierda del POS: buscador (F2), más vendidos con selector de tamaño/extras,
- * selector de menú (Carta | Interludio), chips de categoría y grilla táctil abierta.
+ * chips de categoría (homónimos Carta/Interludio fusionados) y grilla táctil abierta.
  */
 export function CatalogoPos({
   carta, carrito, sucursal, ocupado, onSumar, onRestar, busqueda, setBusqueda, buscarRef,
 }) {
-  const [menu, setMenu] = useState('carta')
   const [categoria, setCategoria] = useState('')
   const [favoritos, setFavoritos] = useState([])
   const [selector, setSelector] = useState(null) // producto pendiente de tamaño/extras
@@ -31,32 +28,18 @@ export function CatalogoPos({
     })
   }, [sucursal])
 
-  const menus = menusCarta(carta)
-  const menusClave = menus.join(',')
-  useEffect(() => {
-    if (!menusClave) return
-    const disponibles = menusClave.split(',')
-    if (!disponibles.includes(menu)) {
-      setMenu(disponibles[0])
-      setCategoria('')
-    }
-  }, [menusClave, menu])
-
-  function elegirMenu(id) {
-    if (id === menu) return
-    setMenu(id)
-    setCategoria('')
-  }
-
-  const categorias = categoriasCarta(carta, { menu })
+  // Misma agrupación para chips y grilla: un chip = sus productos (Todos = carta disponible).
+  const categorias = categoriasCarta(carta)
   const buscando = busqueda.trim().length > 0
   const base = buscando
-    ? filtrarCarta(carta, { texto: busqueda, menu }).filter((p) => p.disponible)
-    : filtrarCarta(carta, { categoria, menu }).filter((p) => p.disponible)
+    ? filtrarCarta(carta, { texto: busqueda }).filter((p) => p.disponible)
+    : categoria
+      ? (categorias.find((c) => c.id === categoria)?.productos || [])
+      : (carta || []).filter((p) => p.disponible)
   const mapaCarta = new Map(carta.map((p) => [p.producto_id, p]))
   const favoritosVisibles = favoritos
     .map((f) => mapaCarta.get(f.producto_id) || f)
-    .filter((p) => p.disponible !== false && (p.menu || 'carta') === menu)
+    .filter((p) => p.disponible !== false)
     .slice(0, 10)
 
   function tocarProducto(p) {
@@ -92,6 +75,9 @@ export function CatalogoPos({
                 onClick={() => tocarProducto(p)}
               >
                 <strong>{p.nombre}</strong>
+                {(p.menu || 'carta') === 'interludio' && (
+                  <span className="badge-menu-interludio">Interludio</span>
+                )}
                 <span className="chico">
                   {requiereSelector(p) && (p.variantes || []).length
                     ? `desde ${pesos(precioDesde(p) ?? p.precio_clp)}`
@@ -104,24 +90,6 @@ export function CatalogoPos({
       )}
 
       <div className="carta-caja" data-testid="carta-caja">
-        {menus.length > 1 && (
-          <div className="chips-menu" role="tablist" aria-label="Menú" data-testid="chips-menu">
-            {menus.map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={menu === id}
-                className={menu === id ? 'primario' : ''}
-                onClick={() => elegirMenu(id)}
-                data-testid={`menu-${id}`}
-              >
-                {ETIQUETA_MENU[id] || id}
-              </button>
-            ))}
-          </div>
-        )}
-
         {!buscando && (
           <div className="chips-categoria" role="tablist" aria-label="Categorías" data-testid="chips-categoria">
             <button
@@ -184,6 +152,11 @@ export function CatalogoPos({
   )
 }
 
+function BadgeInterludio({ producto }) {
+  if ((producto.menu || 'carta') !== 'interludio') return null
+  return <span className="badge-menu-interludio" data-testid={`badge-interludio-${producto.producto_id}`}>Interludio</span>
+}
+
 function TarjetaProducto({ producto, carrito, onSumar, onRestar, onAbrirSelector }) {
   const n = cantidadEnCarrito(carrito, producto.producto_id)
   const necesita = requiereSelector(producto)
@@ -202,6 +175,7 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar, onAbrirSelector
           aria-label={`Elegir el tamaño de ${producto.nombre}`}
         >
           <strong>{producto.nombre}</strong>
+          <BadgeInterludio producto={producto} />
           <span className="chico">desde {pesos(precioDesde(producto))}</span>
           {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
         </button>
@@ -218,6 +192,7 @@ function TarjetaProducto({ producto, carrito, onSumar, onRestar, onAbrirSelector
         aria-label={`Agregar ${producto.nombre}`}
       >
         <strong>{producto.nombre}</strong>
+        <BadgeInterludio producto={producto} />
         <span className="chico">{pesos(producto.precio_clp)}</span>
         {n > 0 && <span className="badge-cant" aria-live="polite">{n}</span>}
       </button>
