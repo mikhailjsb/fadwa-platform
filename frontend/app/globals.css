@@ -1789,13 +1789,6 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .catalogo-pos { display: grid; gap: .85rem; min-width: 0; }
 .catalogo-buscar { max-width: none; }
 .catalogo-seccion-titulo { margin: 0 0 .4rem; font-size: 1.05rem; }
-.chips-menu {
-  display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .35rem;
-}
-.chips-menu button {
-  flex: none; white-space: nowrap; min-height: 40px; padding: .35rem .85rem;
-  border-radius: 8px; font-size: .9rem; font-weight: 600;
-}
 .chips-categoria {
   display: flex; flex-wrap: nowrap; gap: .35rem; overflow-x: auto;
   -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: .25rem;
@@ -1804,6 +1797,13 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
   flex: none; white-space: nowrap; min-height: 46px; padding: .45rem .9rem;
   border-radius: 999px; font-size: .92rem;
 }
+.badge-menu-interludio {
+  display: inline-block; margin-top: .15rem; padding: .05rem .4rem;
+  font-size: .68rem; font-weight: 600; letter-spacing: .02em;
+  color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-radius: 4px; line-height: 1.3; width: fit-content;
+}
+.fav-pos .badge-menu-interludio { margin-top: .1rem; }
 .grilla-carta-abierta { max-height: min(62vh, 720px); }
 
 .ticket-pos {

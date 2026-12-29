@@ -73,37 +73,71 @@ export function precioDesde(producto) {
   return v.length ? Math.min(...v.map((x) => x.precio_clp)) : null
 }
 
-/** Quita tildes para buscar «sand» y encontrar «Sándwich». */
+/** Quita tildes / marca diacrítica y pasa a minúsculas. */
 function sinTildes(s) {
   return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-/** Menús presentes en la carta operativa con al menos un producto disponible. */
-export function menusCarta(carta) {
-  const vistos = new Set()
-  for (const p of carta || []) {
-    if (!p.disponible) continue
-    vistos.add(p.menu || 'carta')
-  }
-  return ['carta', 'interludio'].filter((m) => vistos.has(m))
+/**
+ * Clave de chip de categoría: casefold + sin tildes + espacios colapsados.
+ * Fusiona homónimos entre Carta e Interludio (p. ej. «Salado» / «  SALADO »).
+ */
+export function normalizarTituloCategoria(titulo) {
+  return sinTildes(String(titulo || '').trim()).replace(/\s+/g, ' ')
 }
 
-/** Filtra la carta por menú, texto (nombre), categoría comercial y/o estación. */
-export function filtrarCarta(carta, { texto = '', estacion = '', categoria = '', menu = '' } = {}) {
+const FALLBACK_ESTACION = { cocina: 'Cocina', barra: 'Barra', vitrina: 'Vitrina' }
+
+function tituloCategoriaDe(p) {
+  return p.categoria || FALLBACK_ESTACION[p.estacion] || 'Otros'
+}
+
+function ordenCategoriaDe(p) {
+  return p.categoria_id
+    ? (p.categoria_orden ?? 9999)
+    : 10000 + (['cocina', 'barra', 'vitrina'].indexOf(p.estacion) + 1 || 9)
+}
+
+/**
+ * Única fuente de chips y grilla del POS: agrupa productos disponibles por
+ * título de categoría normalizado (homónimos Carta/Interludio = un chip).
+ * `id` es la clave normalizada; `titulo` y `orden` ganan en la primera aparición;
+ * `productos` conserva el orden de la carta.
+ */
+export function categoriasCarta(carta) {
+  const mapa = new Map()
+  for (const p of carta || []) {
+    if (!p.disponible) continue
+    const titulo = tituloCategoriaDe(p)
+    const id = normalizarTituloCategoria(titulo)
+    let g = mapa.get(id)
+    if (!g) {
+      g = { id, titulo, orden: ordenCategoriaDe(p), n: 0, productos: [] }
+      mapa.set(id, g)
+    }
+    g.productos.push(p)
+    g.n += 1
+  }
+  return [...mapa.values()].sort((a, b) => a.orden - b.orden || a.titulo.localeCompare(b.titulo, 'es'))
+}
+
+/** Filtra la carta por texto (nombre) y/o estación. La categoría va por `categoriasCarta`. */
+export function filtrarCarta(carta, { texto = '', estacion = '' } = {}) {
   const q = sinTildes(String(texto || '').trim())
   const est = String(estacion || '').trim()
-  const cat = String(categoria || '').trim()
-  const men = String(menu || '').trim()
   return (carta || []).filter((p) => {
-    if (men && (p.menu || 'carta') !== men) return false
     if (est && p.estacion !== est) return false
-    if (cat) {
-      const id = p.categoria_id || `estacion:${p.estacion || 'otros'}`
-      if (id !== cat) return false
-    }
     if (q && !sinTildes(p.nombre).includes(q)) return false
     return true
   })
+}
+
+/** Productos del chip (o todos los disponibles si `categoria` es vacío). Reusa `categoriasCarta`. */
+export function productosDeCategoria(carta, categoria = '') {
+  const cat = String(categoria || '').trim()
+  if (!cat) return (carta || []).filter((p) => p.disponible)
+  const g = categoriasCarta(carta).find((c) => c.id === cat)
+  return g ? g.productos : []
 }
 
 /** Agrupa la carta por estación, en el orden cocina, barra, vitrina. */
@@ -117,44 +151,8 @@ export function porEstacion(carta) {
   return orden.filter((e) => grupos[e]).map((e) => ({ estacion: e, productos: grupos[e] }))
 }
 
-const FALLBACK_ESTACION = { cocina: 'Cocina', barra: 'Barra', vitrina: 'Vitrina' }
-
-/** Categorías comerciales de la carta (pills de caja), con fallback a estación si aún no hay categoría.
- *  Con `menu`, solo las del menú activo (evita chips homónimos Carta/Interludio). */
-export function categoriasCarta(carta, { menu = '' } = {}) {
-  const mapa = new Map()
-  const men = String(menu || '').trim()
-  for (const p of carta || []) {
-    if (!p.disponible) continue
-    if (men && (p.menu || 'carta') !== men) continue
-    const id = p.categoria_id || `estacion:${p.estacion || 'otros'}`
-    if (mapa.has(id)) {
-      mapa.get(id).n += 1
-      continue
-    }
-    const titulo = p.categoria || FALLBACK_ESTACION[p.estacion] || 'Otros'
-    mapa.set(id, {
-      id,
-      titulo,
-      orden: p.categoria_id ? (p.categoria_orden ?? 9999) : 10000 + (['cocina', 'barra', 'vitrina'].indexOf(p.estacion) + 1 || 9),
-      n: 1,
-      menu: p.menu || 'carta',
-    })
-  }
-  return [...mapa.values()].sort((a, b) => a.orden - b.orden || a.titulo.localeCompare(b.titulo, 'es'))
-}
-
-/** Productos de una categoría (o todos si `categoria` es vacío), solo disponibles. */
-export function productosDeCategoria(carta, categoria = '', { menu = '' } = {}) {
-  return filtrarCarta(carta, { categoria, menu }).filter((p) => p.disponible)
-}
-
-/** Unidades del carrito que pertenecen a una categoría comercial (por `categoria_id` de la carta). */
+/** Unidades del carrito en un chip (clave normalizada de categoría). */
 export function cantidadCarritoEnCategoria(carrito, carta, categoriaId) {
-  const ids = new Set(
-    (carta || [])
-      .filter((p) => (p.categoria_id || `estacion:${p.estacion || 'otros'}`) === categoriaId)
-      .map((p) => p.producto_id),
-  )
+  const ids = new Set(productosDeCategoria(carta, categoriaId).map((p) => p.producto_id))
   return (carrito || []).reduce((s, x) => (ids.has(x.producto_id) ? s + x.cantidad : s), 0)
 }

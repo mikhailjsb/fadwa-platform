@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   agregar, quitar, totalReferencia, aItems, cantidadEnCarrito, filtrarCarta, porEstacion,
-  categoriasCarta, cantidadCarritoEnCategoria, menusCarta,
+  categoriasCarta, cantidadCarritoEnCategoria, normalizarTituloCategoria, productosDeCategoria,
 } from '../lib/carrito.js'
 
 const cafe = { producto_id: 'P1', nombre: 'Café', precio_clp: 2500, estacion: 'barra', disponible: true, categoria_id: 'calientes', categoria: 'Calientes', categoria_orden: 5, menu: 'carta' }
@@ -54,50 +54,95 @@ test('categoriasCarta usa las categorías comerciales en orden', () => {
   assert.equal(cats[0].titulo, 'Salado')
 })
 
-test('filtrarCarta busca por nombre y categoría', () => {
+test('filtrarCarta busca por nombre', () => {
   const carta = [cafe, sand, sopa, { ...cafe, producto_id: 'P4', nombre: 'Café con leche' }]
   assert.equal(filtrarCarta(carta, { texto: 'café' }).length, 2)
-  assert.equal(filtrarCarta(carta, { categoria: 'sandwiches' }).length, 1)
-  assert.equal(filtrarCarta(carta, { texto: 'sand', categoria: 'calientes' }).length, 0)
+  assert.equal(filtrarCarta(carta, { texto: 'sand' }).length, 1)
   assert.equal(filtrarCarta(carta, { texto: '  SAND  ' })[0].producto_id, 'P2')
+  assert.equal(filtrarCarta(carta, { estacion: 'barra' }).length, 2)
 })
 
-test('sin filtro de menú, Salado y Fríos se duplican entre Carta e Interludio', () => {
+test('normalizarTituloCategoria unifica acentos, mayúsculas y espacios', () => {
+  assert.equal(normalizarTituloCategoria('Salado'), 'salado')
+  assert.equal(normalizarTituloCategoria('  SALADO  '), 'salado')
+  assert.equal(normalizarTituloCategoria('Fríos'), 'frios')
+  assert.equal(normalizarTituloCategoria('FRIOS'), 'frios')
+  assert.equal(normalizarTituloCategoria('Bocados   dulces'), 'bocados dulces')
+  assert.equal(normalizarTituloCategoria('Sándwiches'), normalizarTituloCategoria('Sandwiches'))
+})
+
+test('categoriasCarta fusiona homónimos entre menús y conserva orden de primera aparición', () => {
   const carta = [sopa, sand, friosCarta, pizzaInter, friosInter, cafeInter]
-  const titulos = categoriasCarta(carta).map((c) => c.titulo)
-  assert.deepEqual(titulos.filter((t) => t === 'Salado'), ['Salado', 'Salado'])
-  assert.deepEqual(titulos.filter((t) => t === 'Fríos'), ['Fríos', 'Fríos'])
+  const cats = categoriasCarta(carta)
+  assert.deepEqual(cats.map((c) => c.titulo), ['Salado', 'Café', 'Sándwiches', 'Fríos'])
+  assert.equal(cats.filter((c) => c.titulo === 'Salado').length, 1)
+  assert.equal(cats.filter((c) => c.titulo === 'Fríos').length, 1)
+  const salado = cats.find((c) => c.id === 'salado')
+  assert.equal(salado.n, 2)
+  assert.deepEqual(salado.productos.map((p) => p.producto_id), ['P3', 'interludio-salado-1'])
+  assert.equal(salado.orden, 0, 'gana el orden de la primera aparición (Carta)')
+  const frios = cats.find((c) => c.id === 'frios')
+  assert.equal(frios.n, 2)
+  assert.equal(frios.orden, 4, 'Fríos de Carta aparece antes que el de Interludio')
 })
 
-test('con menú activo, los chips de /caja tienen títulos únicos', () => {
-  const carta = [sopa, sand, friosCarta, pizzaInter, friosInter, cafeInter]
-  assert.deepEqual(menusCarta(carta), ['carta', 'interludio'])
-
-  const chipsCarta = categoriasCarta(carta, { menu: 'carta' })
-  const chipsInter = categoriasCarta(carta, { menu: 'interludio' })
-  assert.deepEqual(chipsCarta.map((c) => c.titulo), ['Salado', 'Sándwiches', 'Fríos'])
-  assert.deepEqual(chipsInter.map((c) => c.titulo), ['Salado', 'Café', 'Fríos'])
-  assert.equal(new Set(chipsCarta.map((c) => c.titulo)).size, chipsCarta.length)
-  assert.equal(new Set(chipsInter.map((c) => c.titulo)).size, chipsInter.length)
-
-  assert.deepEqual(
-    filtrarCarta(carta, { menu: 'interludio', categoria: 'interludio-salado' }).map((p) => p.nombre),
-    ['Sándwich pizza'],
-  )
-  assert.deepEqual(
-    filtrarCarta(carta, { menu: 'carta', categoria: 'salado' }).map((p) => p.nombre),
-    ['Sopa del día'],
-  )
+test('variantes de tipografía del título caen en el mismo chip', () => {
+  const a = { ...sopa, categoria: '  SALADO ' }
+  const b = { ...pizzaInter, categoria: 'Salado' }
+  const c = { ...friosCarta, categoria: 'FRIOS' }
+  const d = { ...friosInter, categoria: 'Fríos' }
+  const cats = categoriasCarta([a, b, c, d])
+  assert.equal(cats.length, 2)
+  assert.equal(cats.find((x) => x.id === 'salado').n, 2)
+  assert.equal(cats.find((x) => x.id === 'frios').n, 2)
 })
 
-test('el POS de /caja separa Carta e Interludio antes de los chips de categoría', () => {
+test('/caja: un solo Salado con 12 ítems y Todas cuenta todos los activos', () => {
+  const saladoCarta = [
+    { producto_id: 'salado-1', nombre: 'Sopa del día', disponible: true, categoria_id: 'salado', categoria: 'Salado', categoria_orden: 0, menu: 'carta', estacion: 'cocina', precio_clp: 1500 },
+    { producto_id: 'salado-2', nombre: 'Empanada árabe', disponible: true, categoria_id: 'salado', categoria: 'Salado', categoria_orden: 0, menu: 'carta', estacion: 'cocina', precio_clp: 3500 },
+    { producto_id: 'salado-4', nombre: 'Hummus con galletas/ pan pita', disponible: true, categoria_id: 'salado', categoria: 'Salado', categoria_orden: 0, menu: 'carta', estacion: 'cocina', precio_clp: 4500 },
+    { producto_id: 'salado-6', nombre: 'Shakshuka', disponible: true, categoria_id: 'salado', categoria: 'Salado', categoria_orden: 0, menu: 'carta', estacion: 'cocina', precio_clp: 5000 },
+    { producto_id: 'hojas', nombre: 'Hojas de Parra', disponible: true, categoria_id: 'salado', categoria: 'Salado', categoria_orden: 0, menu: 'carta', estacion: 'cocina', precio_clp: 6590 },
+  ]
+  const saladoInter = [
+    'Sándwich pizza', 'Selladito', 'Sándwich árabe', 'Sándwich Avocado',
+    'Fadwich', 'Fajita Fadwa', 'Fajita palestina',
+  ].map((nombre, i) => ({
+    producto_id: `interludio-salado-${i + 1}`, nombre, disponible: true,
+    categoria_id: 'interludio-salado', categoria: 'Salado', categoria_orden: 0,
+    menu: 'interludio', estacion: 'cocina', precio_clp: 2000 + i,
+  }))
+  const otros = [
+    { ...sand },
+    { ...cafe },
+    { ...friosCarta },
+    { ...friosInter },
+    { ...cafeInter },
+  ]
+  const carta = [...saladoCarta, ...saladoInter, ...otros]
+  const cats = categoriasCarta(carta)
+  const salado = cats.filter((c) => c.titulo === 'Salado')
+  assert.equal(salado.length, 1)
+  assert.equal(salado[0].n, 12)
+  assert.equal(salado[0].productos.length, 12)
+  assert.deepEqual(
+    productosDeCategoria(carta, 'salado').map((p) => p.nombre),
+    [...saladoCarta, ...saladoInter].map((p) => p.nombre),
+  )
+  const todos = productosDeCategoria(carta, '')
+  assert.equal(todos.length, carta.filter((p) => p.disponible).length)
+  assert.equal(todos.length, cats.reduce((s, c) => s + c.n, 0))
+})
+
+test('el POS no tiene selector de menú y reusa categoriasCarta para chips y grilla', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const src = readFileSync(join(root, 'app/caja/catalogo_pos.js'), 'utf8')
-  assert.match(src, /menusCarta/)
-  assert.match(src, /categoriasCarta\(carta, \{ menu \}\)/)
-  assert.match(src, /data-testid="chips-menu"/)
+  assert.doesNotMatch(src, /menusCarta|chips-menu|ETIQUETA_MENU|setMenu/)
+  assert.match(src, /categoriasCarta\(carta\)/)
+  assert.match(src, /categorias\.find\(\(c\) => c\.id === categoria\)\?\.productos/)
+  assert.match(src, /badge-menu-interludio/)
   assert.match(src, /data-testid="chips-categoria"/)
-  assert.match(src, /ETIQUETA_MENU/)
 })
 
 test('cantidadEnCarrito y por categoría reflejan lo elegido', () => {
