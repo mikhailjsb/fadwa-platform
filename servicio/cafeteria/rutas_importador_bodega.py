@@ -1,6 +1,7 @@
 """API de carga de datos en Bodega: plantillas CSV/XLSX, importación, OCR de documentos."""
 from __future__ import annotations
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -113,12 +114,12 @@ async def importar_csv(
         archivo = form.get("archivo")
         if archivo is None or not hasattr(archivo, "read"):
             raise HTTPException(status_code=400, detail="envía el archivo CSV o Excel en el campo archivo")
-        bruto = await archivo.read()
+        bruto = await archivo.read(1_048_577)   # nunca más de 1 MB + 1 en memoria
         if len(bruto) > 1_048_576:
             raise HTTPException(status_code=400, detail="el archivo supera 1 MB")
         nombre = getattr(archivo, "filename", None)
         try:
-            texto = contenido_a_csv_texto(bruto, nombre)
+            texto = await run_in_threadpool(contenido_a_csv_texto, bruto, nombre)   # no bloquea el servidor mientras se lee el archivo
         except ImportacionInvalida as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
     else:

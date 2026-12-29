@@ -24,10 +24,13 @@ from .importar_inventario import _clave
 from .operacion import Nucleo, TransicionInvalida
 from .. import documento
 from ..core.permisos import Actor, Denegado, NoEncontrado
+from .exportaciones import escritor_csv
 
 TIPOS = ("stock", "proveedores", "recetas")
 MAX_BYTES = 1 * 1024 * 1024
 MAX_FILAS = 500
+MAX_FILAS_LEIDAS = MAX_FILAS + 100   # filas que se recorren como máximo en un Excel (datos + sello + cabecera + holgura)
+MAX_COLUMNAS = 60
 BOM = "\ufeff"
 FIN_LINEA = "\r\n"
 INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -283,7 +286,7 @@ def plantilla_csv(conexion, actor: Actor, empresa_id: str, sucursal_id: str, tip
     if tipo not in TIPOS:
         raise ImportacionInvalida("tipo de plantilla no válido")
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow([SELLO_CSV])
     w.writerow(CABECERAS[tipo])
     for fila in _filas_plantilla(conexion, empresa_id, sucursal_id, tipo):
@@ -392,8 +395,15 @@ def parsear_xlsx(contenido: bytes) -> tuple[list[str], list[dict[str, str]]]:
         raise ImportacionInvalida("no se pudo leer el Excel (.xlsx)") from error
     ws = libro["Datos"] if "Datos" in libro.sheetnames else libro[libro.sheetnames[0]]
     filas_raw: list[list[str]] = []
+    recorridas = 0
     for fila in ws.iter_rows(values_only=True):
-        celdas = [("" if v is None else str(v).strip()) for v in fila]
+        # Un .xlsx de 150 KB puede declarar un millón de filas: se corta apenas se pasa del máximo (con holgura para sello y cabecera),
+        # antes de acumular nada (antes se leía todo y bloqueaba el servidor decenas de segundos).
+        recorridas += 1
+        if recorridas > MAX_FILAS_LEIDAS:
+            libro.close()
+            raise ImportacionInvalida(f"el Excel tiene demasiadas filas (el máximo es {MAX_FILAS} de datos)")
+        celdas = [("" if v is None else str(v).strip()) for v in fila[:MAX_COLUMNAS]]
         if any(celdas):
             filas_raw.append(celdas)
     libro.close()
@@ -434,7 +444,7 @@ def parsear_xlsx(contenido: bytes) -> tuple[list[str], list[dict[str, str]]]:
 def texto_csv_desde_filas(cabeceras: list[str], filas: list[dict[str, str]]) -> str:
     """Serializa filas ya parseadas a CSV `;` para reutilizar el pipeline de importar()."""
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow(cabeceras)
     for fila in filas:
         w.writerow([fila.get(h, "") for h in cabeceras])

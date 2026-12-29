@@ -16,6 +16,7 @@ from .caja import DatoInvalido
 from .pagos_proveedores import CuentasPorPagar
 from .rutas import _nucleo
 from .rutas_abastecimiento import BOM, FIN_LINEA, _celda
+from .exportaciones import escritor_csv
 
 router = APIRouter(prefix="/cafeteria/pagos-proveedores")
 MAXIMO_CLP = 1_000_000_000
@@ -77,7 +78,7 @@ def movimientos_csv(desde: date = Query(...), hasta: date = Query(...), sesion=D
     with _pagos(sesion, conexion) as (p, actor, empresa):
         filas = p.movimientos(actor, empresa, desde, hasta)
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow([t for _, t in COLUMNAS])
     for f in filas:
         w.writerow([_celda(f[k]) for k, _ in COLUMNAS])

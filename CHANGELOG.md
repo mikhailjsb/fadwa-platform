@@ -8,6 +8,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Formato y moneda configurables** (*Gestión › Seguridad y sistema › Formato y moneda*; migración `0179`, reversible): separador decimal y de miles, símbolo, código y decimales de la moneda, y posición del símbolo; y, para los archivos descargables (CSV), el separador de campos y el decimal. Dos ajustes listos (Chile e Internacional), ejemplo en vivo y rechazo de combinaciones que romperían las cifras (decimal igual a miles; separador de campos igual al decimal). Lo ven todos; lo cambian administración y gerencia; queda auditado. Cambiarlo **no modifica ningún monto guardado**. Sin configurar rige el chileno (`$1.234`, coma decimal, CSV con `;`). `GET/PUT /cafeteria/formato`; `/cafeteria/yo` entrega `formato`.
 - **Un solo lector de números escritos por personas** (`leerNumero`/`aNumero`, con pruebas): «1.500» es 1500 y «1,5» es 1,5, también con la configuración inversa. Antes había 18 lectores distintos y un precio escrito «1.500» se guardaba como 1,5.
 
+### Corregido (concilio de revisión; informe en `docs/auditoria/CONCILIO_REVISION_2026-12-29.md`)
+- **Corte Z que no cuadraba consigo mismo** tras un retiro al cierre (esperado 3.000, contado 18.000, diferencia 0): un turno cerrado conserva el esperado contra el que se contó.
+- **Una cuenta de crédito ya no se cobra en caja** (antes se podía cobrar y además facturar al cliente: doble cobro).
+- **Dos pagos iguales sin referencia ya se registran ambos** (antes el segundo se descartaba en silencio como «repetición»).
+- Seguridad: un `.xlsx` pequeño con un millón de filas bloqueaba el servidor 15–43 s (tope de filas y parseo en un hilo); el log de acceso de uvicorn imprimía celulares, RUN y códigos de OAuth (`access_log=False`); inyección de fórmulas en CSV en 3 exportaciones (ahora **todas** usan un único `escritor_csv`, y una prueba falla si alguien escribe CSV a mano).
+- Un número fuera de rango o un texto con byte NUL responde 422, no 500.
+
 ### Cambiado
 - Los CSV escriben los decimales con la coma elegida (antes, siempre punto: Excel en Chile los leía como texto o fecha), sin notación científica y sin separador de miles; los PDF usan la moneda configurada. El exportador de *Inteligencia interna* tenía una copia propia: ahora comparte el formato.
 

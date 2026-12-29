@@ -811,14 +811,21 @@ class Nucleo:
         """
         if medio not in MEDIOS or estado not in ("pendiente", "confirmado", "rechazado") or monto_clp <= 0:
             raise TransicionInvalida("pago inválido")
+        referencia_externa = (referencia_externa or "").strip()
         with self.c.transaction():
             cuenta = self._cuenta(actor, empresa_id, cuenta_id, "registrar_pago")
+            if cuenta["modalidad"] == "credito":
+                # Una cuenta a crédito se factura al cliente (guía y factura mensual), no se cobra en caja: cobrarla además era un doble cobro.
+                raise TransicionInvalida("una cuenta de crédito no se cobra en caja: se factura al cliente")
 
             def operacion():
+                # Sin referencia (un pago en efectivo no la trae) el pago NO se puede confundir con otro: antes dos pagos iguales sin
+                # referencia se tomaban por repetición y el segundo se descartaba en silencio. La repetición de una petición la cubre la
+                # Idempotency-Key; aquí solo hay repetición cuando la pasarela o el POS entrega una referencia propia.
                 previo = self.c.execute(
                     "SELECT id, cuenta_id, estado, monto_clp FROM pagos WHERE empresa_id = %s AND medio = %s AND referencia_externa = %s",
                     (empresa_id, medio, referencia_externa),
-                ).fetchone()
+                ).fetchone() if referencia_externa else None
                 if previo is not None:
                     if previo[1] != cuenta_id or previo[3] != monto_clp:
                         raise TransicionInvalida("la referencia externa ya pertenece a otro pago")
@@ -826,10 +833,11 @@ class Nucleo:
                         return self._estado_pago(empresa_id, previo[0], repetido=True)
                     return self._resolver_pago(actor, empresa_id, cuenta, previo[0], estado)
                 pago_id = _id("PAG")
+                ref = referencia_externa or f"sin-ref-{pago_id}"   # única por pago: la base exige referencia única por medio
                 self.c.execute(
                     "INSERT INTO pagos (empresa_id, id, sucursal_id, cuenta_id, medio, monto_clp, estado, referencia_externa, registrado_por) "
                     "VALUES (%s, %s, %s, %s, %s, %s, 'pendiente', %s, %s)",
-                    (empresa_id, pago_id, cuenta["sucursal_id"], cuenta_id, medio, monto_clp, referencia_externa, actor.usuario_id),
+                    (empresa_id, pago_id, cuenta["sucursal_id"], cuenta_id, medio, monto_clp, ref, actor.usuario_id),
                 )
                 if estado == "pendiente":
                     self._auditar(actor, empresa_id, cuenta["sucursal_id"], "pago_pendiente", "pago", pago_id)

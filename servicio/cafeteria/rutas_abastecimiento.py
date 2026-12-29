@@ -24,6 +24,7 @@ from . import lectura_documentos as lectura
 from .abastecimiento import Abastecimiento
 from .lista_compras import ListaCompras
 from .rutas import _nucleo
+from .exportaciones import escritor_csv
 
 router = APIRouter(prefix="/cafeteria/abastecimiento")
 
@@ -147,7 +148,7 @@ def historial_temperaturas_csv(sucursal_id: str, desde: str = Query(...), hasta:
     with _abast(sesion, conexion) as (a, actor, empresa):
         filas = a.historial_temperaturas(actor, empresa, sucursal_id, _dia(desde), _dia(hasta))
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow([f"Registro de temperaturas · sucursal {sucursal_id} · {desde} a {hasta}"])
     w.writerow([t for _, t in COLUMNAS_CSV])
     for f in filas:
@@ -537,7 +538,7 @@ def lista_compras_csv(sucursal_id: str, sesion=Depends(comun.requerir_sesion), c
     with _nucleo(sesion, conexion, ListaCompras) as (a, actor, empresa):
         e = a.estado(actor, empresa, sucursal_id)
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow(["Insumo", "Estado", "Queda en total", "En bodega", "En cocina", "Unidad", "Uso por semana", "En cuentas abiertas", "Mínimo", "Ideal", "Ya pedido", "Pedir", "Camino", "Proveedor"])
     for l in (e["guardada"] or e["ahora"])["lineas"]:
         numeros = {k: None if l.get(k) is None else format(Decimal(str(l[k])).normalize(), "f").replace(".", ",")

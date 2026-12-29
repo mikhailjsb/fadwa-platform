@@ -14,6 +14,7 @@ from ..rutas import comun
 from .caja import DatoInvalido
 from .cierre_estructurado import CierreEstructurado, MAXIMO_EVIDENCIA
 from .rutas import _nucleo
+from .exportaciones import escritor_csv
 
 router = APIRouter(prefix="/cafeteria/cierre")
 
@@ -107,7 +108,7 @@ def liquidacion(sucursal_id: str, titular_id: str = Query(min_length=2, max_leng
     if formato == "json":
         return datos
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";")
+    w = escritor_csv(salida)
     w.writerow([f"Liquidación {datos['titular']['nombre']}", mes])
     w.writerow(["Producto", "Unidades", "Monto recaudado (CLP)"])
     for p in datos["productos"]:
@@ -187,7 +188,7 @@ def propinas(sucursal_id: str, mes: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])
     if formato == "json":
         return datos
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";")
+    w = escritor_csv(salida)
     w.writerow(["Persona", "Turnos", "Propinas del mes (CLP)"])
     for p in datos["personas"]:
         w.writerow([p["nombre"], p["turnos"], p["total_clp"]])

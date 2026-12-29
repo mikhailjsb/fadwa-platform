@@ -197,3 +197,27 @@ def test_un_extra_sin_receta_solo_cobra(inv, c, sucursal):  # noqa: F811
     inv.definir_modificador(actor(c, "u-ger"), EMP, f"llevar-{producto}", "Para llevar", 200, productos=[producto])
     _, total = _cobrar(inv, c, sucursal, [{"producto_id": producto, "variante_id": "chico", "modificadores": [f"llevar-{producto}"], "cantidad": 1}])
     assert total == 3000 and saldo(c, sucursal, ids["cafe"]) == 2000 - 18
+
+
+def test_dos_pagos_iguales_sin_referencia_se_registran_ambos(inv, c, sucursal):  # noqa: F811
+    """Hallazgo del QA: dos pagos de $1.000 en efectivo sin referencia se tomaban por repetición y el segundo se descartaba en silencio."""
+    ids, producto, _, _ = _montar(inv, c, sucursal)
+    caja = actor(c, "u-caja")
+    cuenta = inv.abrir_cuenta(caja, EMP, sucursal, "ordinaria", responsable="test")["cuenta_id"]
+    inv.agregar_lineas(caja, EMP, cuenta, [{"producto_id": producto, "variante_id": "chico", "cantidad": 1}])
+    inv.enviar_comanda(caja, EMP, cuenta)
+    total = inv.ver_cuenta(caja, EMP, cuenta)["total_clp"]
+    mitad = total // 2
+    a = inv.registrar_pago(caja, EMP, cuenta, "efectivo", mitad, "", clave=f"k-{k()}")
+    b = inv.registrar_pago(caja, EMP, cuenta, "efectivo", mitad, "", clave=f"k-{k()}")
+    assert a["pago_id"] != b["pago_id"] and not b.get("repetido")
+    assert inv.ver_cuenta(caja, EMP, cuenta)["pagado_clp"] == 2 * mitad
+    # la misma petición reenviada (misma Idempotency-Key) sí devuelve el mismo pago, sin duplicar
+    clave = f"k-{k()}"
+    cuenta2 = inv.abrir_cuenta(caja, EMP, sucursal, "ordinaria", responsable="test")["cuenta_id"]
+    inv.agregar_lineas(caja, EMP, cuenta2, [{"producto_id": producto, "variante_id": "chico", "cantidad": 1}])
+    inv.enviar_comanda(caja, EMP, cuenta2)
+    p1 = inv.registrar_pago(caja, EMP, cuenta2, "efectivo", mitad, "", clave=clave)
+    p2 = inv.registrar_pago(caja, EMP, cuenta2, "efectivo", mitad, "", clave=clave)
+    assert p1["pago_id"] == p2["pago_id"]
+    assert inv.ver_cuenta(caja, EMP, cuenta2)["pagado_clp"] == mitad

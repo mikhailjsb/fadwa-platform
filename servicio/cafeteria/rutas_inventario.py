@@ -17,7 +17,7 @@ from ..rutas import comun
 from . import lectura_documentos as lectura
 from . import lotes
 from .documentos_pdf import cargar_identidad, formato_pesos
-from .exportaciones import respuesta_tabla
+from .exportaciones import respuesta_tabla, escritor_csv
 from .rutas import _nucleo
 from .rutas_abastecimiento import BOM, FIN_LINEA, _celda, _dia, _ve_costos
 from .ubicaciones import MOTIVOS_MERMA, Inventario
@@ -308,7 +308,7 @@ def _num(v) -> str | None:
 
 def _planilla(nombre: str, encabezado: list[str], filas: list[list]) -> Response:
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=";", lineterminator=FIN_LINEA)
+    w = escritor_csv(salida, FIN_LINEA)
     w.writerow(encabezado)
     for f in filas:
         w.writerow([_celda(x) if isinstance(x, str) and not x.lstrip("-").replace(",", "").isdigit() else x for x in f])

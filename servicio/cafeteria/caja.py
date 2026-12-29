@@ -612,7 +612,11 @@ class Caja(Nucleo):
             "total_ventas_clp": ventas,
             "ticket_promedio_clp": ticket,
             "anulaciones_devoluciones_clp": anuladas_clp,
-            "efectivo_esperado_clp": int(totales.get("efectivo_esperado_clp") or 0),
+            # Un turno cerrado conserva el esperado contra el que se contó: recalcularlo después del retiro al cierre daba un Z que no cuadraba
+            # consigo mismo (esperado 3.000, contado 18.000 y diferencia 0). El turno abierto (corte X) se calcula en vivo.
+            "efectivo_esperado_clp": (int(detalle["efectivo_esperado_clp"])
+                                      if detalle["estado"] == "cerrado" and detalle.get("efectivo_esperado_clp") is not None
+                                      else int(totales.get("efectivo_esperado_clp") or 0)),
             "efectivo_contado_clp": detalle.get("efectivo_contado_clp"),
             "diferencia_arqueo_clp": diferencia,
             "cuadratura": detalle.get("cuadratura"),

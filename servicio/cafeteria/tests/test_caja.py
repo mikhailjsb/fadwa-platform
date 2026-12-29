@@ -526,3 +526,22 @@ def test_migracion_0112_se_revierte_y_se_vuelve_a_aplicar():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+@pytest.mark.rf("RF-040", "RF-061")
+def test_el_corte_z_conserva_el_esperado_contra_el_que_se_conto_aunque_haya_retiro_al_cierre(n, c, sucursal):
+    """Hallazgo del concilio: con un retiro al cierre, el Z recalculaba el esperado ya descontado el retiro y mostraba
+    «esperado 3.000, contado 18.000, diferencia 0»: un Z que no cuadra consigo mismo."""
+    caja = actor(c, "u-caja")
+    tid = n.abrir_turno(caja, EMP, sucursal, 10000, clave=k())["turno_id"]
+    cuenta = cuenta_con(n, c, sucursal, [{"producto_id": "cafe", "cantidad": 2}])
+    cobrar(n, c, cuenta, "efectivo", 8000)
+    arqueo = {"10000": 1, "5000": 1, "2000": 1, "1000": 1}   # 18.000 = fondo + venta
+    n.cerrar_turno(caja, EMP, tid, arqueo, retiro_al_cierre={"monto_clp": 15000, "custodio_receptor": "Enrique", "respaldo": "sobre 1"}, clave=k())
+    z = n.corte(actor(c, "u-ger"), EMP, tid, tipo="z")
+    assert z["efectivo_esperado_clp"] == 18000 and z["efectivo_contado_clp"] == 18000
+    assert z["diferencia_arqueo_clp"] == 0
+    assert z["efectivo_contado_clp"] - z["efectivo_esperado_clp"] == z["diferencia_arqueo_clp"], "el Z debe cuadrar consigo mismo"
+    # el corte X de un turno abierto sigue calculándose en vivo
+    t2 = n.abrir_turno(caja, EMP, sucursal, 3000, clave=k())["turno_id"]   # recibe lo que entregó el turno anterior
+    assert n.corte(actor(c, "u-ger"), EMP, t2, tipo="x")["efectivo_esperado_clp"] == 3000

@@ -156,13 +156,31 @@ def _es_sumable(encabezado: str) -> bool:
     return False
 
 
+class EscritorCsv:
+    """`csv.writer` con el formato de archivos elegido (separador de campos y decimal) que, además, neutraliza las celdas de texto que una
+    planilla leería como fórmula (`=`, `+`, `-`, `@`). TODA exportación CSV debe usar este escritor: no escribir con `csv.writer` a mano."""
+
+    def __init__(self, destino, fin_linea: str = FIN_LINEA, separador: str | None = None):
+        self._w = csv.writer(destino, delimiter=separador or formato_numerico.actual().archivo_separador, lineterminator=fin_linea)
+
+    def writerow(self, fila) -> None:
+        self._w.writerow([celda(x) for x in fila])
+
+    def writerows(self, filas) -> None:
+        for fila in filas:
+            self.writerow(fila)
+
+
+def escritor_csv(destino, fin_linea: str = FIN_LINEA, separador: str | None = None) -> EscritorCsv:
+    return EscritorCsv(destino, fin_linea, separador)
+
+
 def planilla_csv(nombre: str, encabezado: list[str], filas: list[list], *, separador: str | None = None) -> Response:
-    separador = separador or formato_numerico.actual().archivo_separador
     salida = io.StringIO()
-    w = csv.writer(salida, delimiter=separador, lineterminator=FIN_LINEA)
-    w.writerow([celda(x) for x in encabezado])
+    w = escritor_csv(salida, separador=separador)
+    w.writerow(encabezado)
     for fila in filas:
-        w.writerow([celda(x) for x in fila])
+        w.writerow(fila)
     return Response(
         content=BOM + salida.getvalue(),
         media_type="text/csv; charset=utf-8",

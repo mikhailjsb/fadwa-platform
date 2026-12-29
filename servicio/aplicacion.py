@@ -441,6 +441,11 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
         errores = [{"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")} for e in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errores})
 
+    @app.exception_handler(psycopg.DataError)
+    async def manejar_dato_invalido(_request: Request, _exc: psycopg.DataError) -> Response:
+        # Un número fuera de rango, un texto con byte NUL o demasiado largo: dato mal formado del cliente, no falla del servidor.
+        return _json(422, {"detail": "dato fuera de rango o con formato inválido"})
+
     @app.exception_handler(psycopg.IntegrityError)
     async def manejar_integridad(_request: Request, _exc: psycopg.IntegrityError) -> Response:
         return _json(409, {"detail": "conflicto de integridad"})
@@ -469,4 +474,6 @@ def main(configuracion: Configuracion | None = None) -> None:
         app = crear_app(configuracion=configuracion)
     except ErrorArranque as error:
         raise SystemExit(f"el proceso no arranca: {error}")
-    uvicorn.run(app, host=configuracion.host, port=configuracion.puerto)
+    # access_log=False: la línea de acceso de uvicorn trae la query completa (celular o RUN de un socio, `code` y `state` de OAuth). El log propio
+    # (observabilidad) registra método, ruta, estado y tiempos, nunca la query.
+    uvicorn.run(app, host=configuracion.host, port=configuracion.puerto, access_log=False)

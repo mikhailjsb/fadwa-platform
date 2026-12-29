@@ -24,6 +24,7 @@ from .inteligencia_salon import HORARIOS_POR_DEFECTO, horas_apertura_periodo
 from .operacion import Nucleo, TransicionInvalida, _id
 from .radar_comercial import RadarComercial, _plano
 from .vigilancia_mercado import actor_sistema
+from .exportaciones import escritor_csv
 
 _log = logging.getLogger("servicio.ciclo_comercial")
 
@@ -1808,7 +1809,7 @@ class CicloComercial(Nucleo):
     def audiencia_csv(self, actor: Actor, empresa_id: str, decision_id: str) -> str:
         datos = self.audiencia(actor, empresa_id, decision_id)
         buf = io.StringIO()
-        w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+        w = escritor_csv(buf, "\r\n")
         w.writerow(["Nombre", "Nivel", "Días sin visita", "Saldo puntos", "Canal habilitado"])
         for s in datos["socios"]:
             w.writerow([s["nombre"], s["nivel"], s["dias_sin_visita"], s["saldo_puntos"], s["canal_habilitado"]])

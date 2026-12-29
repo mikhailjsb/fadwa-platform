@@ -259,3 +259,12 @@ def test_migracion_0140_se_revierte_y_se_vuelve_a_aplicar():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_una_cuenta_de_credito_no_se_cobra_en_caja(n, c):  # noqa: F811
+    """Hallazgo del concilio: una cuenta con guía (a facturar al cliente) se podía además cobrar en efectivo: doble cobro."""
+    cliente = cliente_nuevo(c)
+    gid, folio, cuenta, unidades = consumo(n, c, cliente)
+    caja = actor(c, "u-admin")
+    with pytest.raises(TransicionInvalida, match="no se cobra en caja"):
+        n.registrar_pago(caja, EMP, cuenta, "efectivo", 1000, "", clave=f"k-{k()}")
