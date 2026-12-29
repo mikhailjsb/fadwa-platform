@@ -234,7 +234,9 @@ export default function Bodega() {
         {existencias !== null && pestana === 'existencias' && (
           <div className="bloque">
             <Existencias sucursal={sucursal} existencias={existencias} />
-            <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
+            <Plegable titulo="Lista semanal" ayuda="lo que se prepara esta semana" id="lista-semanal">
+              <ListaSemanal sucursal={sucursal} prepara={administra} ejecutar={ejecutar} />
+            </Plegable>
           </div>
         )}
         {ambito && sucursal && pestana === 'registro' && <BodegaYTraslados sucursal={sucursal} roles={ambito.roles} ejecutar={ejecutar} />}
@@ -293,7 +295,7 @@ function Existencias({ sucursal, existencias }) {
 
   if (!existencias.length) return <p className="chico">No hay insumos registrados.</p>
   const filtradas = filtrarExistencias(existencias, { texto: busqueda, unidad: filtroUnidad })
-  const vista = paginar(filtradas, pagina)
+  const vista = paginar(filtradas, pagina, 10)
   const visibles = vista.items
   const unidad = (existencias.find((x) => x.insumo_id === elegido) || {}).unidad
   const unidades = [...new Set(existencias.map((x) => x.unidad).filter(Boolean))].sort()
