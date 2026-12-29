@@ -257,6 +257,8 @@ def test_plano_del_salon_ubicar_mover_y_guardar_distribuciones_con_limites_y_cue
     assert guardado[8]["tipo"] == "farol_arabe" and guardado[9]["tipo"] == "olivo_terracota"
     assert guardado[10]["tipo"] == "samovar_te" and guardado[11]["tipo"] == "puerta_acceso"
     assert guardado[12]["tipo"] == "muro" and guardado[13]["tipo"] == "cafe_turco"  # compatibilidad con planos previos
+    with conexion(clientes) as c:   # esta prueba cubre CREAR con forma, asientos y nombre propios: sin mesas pendientes que «agregar» sumaría
+        c.execute("UPDATE mesas SET activa = true, pos_x = 520, pos_y = 10 WHERE empresa_id = %s AND sucursal_id = 'A' AND (NOT activa OR pos_x IS NULL)", (EMP,))
     # mesas: crear, ubicar y mover; todo o nada
     m1 = gerente.post(base + "/mesas", json={"pos_x": 100, "pos_y": 100, "forma": "redonda", "asientos": 4}).json()
     m2 = gerente.post(base + "/mesas", json={"pos_x": 200, "pos_y": 100, "nombre": "Terraza 1"}).json()
@@ -312,6 +314,8 @@ def test_agregar_varias_mesas_juntar_y_separar_sin_tocar_cuentas_abiertas(client
         c.execute("UPDATE usuarios SET totp_activado = true WHERE id = %s", (clientes["ids"]["gerente"],))
     base = "/cafeteria/sucursales/A/salon"
     gerente.put(base + "/plano", json={"ancho_cm": 900, "alto_cm": 900})
+    with conexion(clientes) as c:   # esta prueba cubre CREAR con forma, asientos y nombre propios: sin mesas pendientes que «agregar» sumaría
+        c.execute("UPDATE mesas SET activa = true, pos_x = 800, pos_y = 10 WHERE empresa_id = %s AND sucursal_id = 'A' AND (NOT activa OR pos_x IS NULL)", (EMP,))
     # varias mesas de una vez, todo o nada
     lote = gerente.post(base + "/mesas/lote", json={"mesas": [{"pos_x": 0, "pos_y": 600, "asientos": 4}, {"pos_x": 100, "pos_y": 600}, {"pos_x": 200, "pos_y": 600, "nombre": "Barra 1"}]})
     assert lote.status_code == 200 and len(lote.json()["creadas"]) == 3
