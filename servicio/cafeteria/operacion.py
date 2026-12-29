@@ -814,9 +814,10 @@ class Nucleo:
         referencia_externa = (referencia_externa or "").strip()
         with self.c.transaction():
             cuenta = self._cuenta(actor, empresa_id, cuenta_id, "registrar_pago")
-            if cuenta["modalidad"] == "credito":
-                # Una cuenta a crédito se factura al cliente (guía y factura mensual), no se cobra en caja: cobrarla además era un doble cobro.
-                raise TransicionInvalida("una cuenta de crédito no se cobra en caja: se factura al cliente")
+            if cuenta["modalidad"] == "credito" and self.c.execute(
+                    "SELECT 1 FROM guias WHERE empresa_id = %s AND cuenta_id = %s LIMIT 1", (empresa_id, cuenta_id)).fetchone():
+                # Con guía emitida la cuenta se factura al cliente (factura mensual): cobrarla además en caja era un doble cobro.
+                raise TransicionInvalida("una cuenta de crédito con guía no se cobra en caja: se factura al cliente")
 
             def operacion():
                 # Sin referencia (un pago en efectivo no la trae) el pago NO se puede confundir con otro: antes dos pagos iguales sin

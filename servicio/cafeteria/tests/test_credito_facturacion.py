@@ -266,5 +266,5 @@ def test_una_cuenta_de_credito_no_se_cobra_en_caja(n, c):  # noqa: F811
     cliente = cliente_nuevo(c)
     gid, folio, cuenta, unidades = consumo(n, c, cliente)
     caja = actor(c, "u-admin")
-    with pytest.raises(TransicionInvalida, match="no se cobra en caja"):
+    with pytest.raises(TransicionInvalida, match="con guía no se cobra en caja"):
         n.registrar_pago(caja, EMP, cuenta, "efectivo", 1000, "", clave=f"k-{k()}")
