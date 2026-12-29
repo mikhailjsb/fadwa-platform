@@ -31,7 +31,7 @@ from nucleo.empresa import Empresa  # noqa: E402
 from nucleo.servicio import Nucleo  # noqa: E402
 
 from .version import VERSION
-from . import accesos, estructura, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
+from . import contrato_api, accesos, estructura, core_perimetro, google_oidc, idempotencia, observabilidad, seguridad  # noqa: E402
 from .configuracion import Configuracion, cargar_desde_entorno  # noqa: E402
 from . import db_pool  # noqa: E402
 from .migracion import aplicar_migraciones, migraciones_pendientes  # noqa: E402
@@ -452,6 +452,7 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     async def manejar_permiso(_request: Request, _exc: seguridad.ErrorPermiso) -> Response:
         return _json(403, {"detail": "acceso denegado"})
 
+    contrato_api.instalar(app)
     observabilidad.instalar(app)
     return app
 

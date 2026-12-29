@@ -141,30 +141,45 @@ function VistaCorte({ corte, empresa, sucursalInfo }) {
 
 /** Acceso a cortes desde Finanzas / efectivo: lista turnos del día y permite generar X/Z. */
 export function CortesDesdeFinanzas({ sucursal, roles }) {
-  const [turnos, setTurnos] = useState([])
+  const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+  const [fecha, setFecha] = useState(hoy)
+  const [turnos, setTurnos] = useState(null) // null: cargando
+  const [error, setError] = useState('')
   const [elegido, setElegido] = useState('')
   useEffect(() => {
-    if (!sucursal) return
-    api(`${BASE}/${sucursal}/turnos`).then((r) => {
+    if (!sucursal || !fecha) return undefined
+    let vigente = true
+    setTurnos(null); setError(''); setElegido('')
+    api(`${BASE}/${sucursal}/turnos?desde=${fecha}&hasta=${fecha}`).then((r) => {
+      if (!vigente) return
       if (r.estado === 200) setTurnos(r.datos || [])
-    }).catch(() => {})
-  }, [sucursal])
-  const turno = turnos.find((t) => t.turno_id === elegido)
+      else { setTurnos([]); setError(mensajeError(r.estado, r.datos)) }
+    }).catch(() => { if (vigente) { setTurnos([]); setError('Sin conexión: no se pudieron cargar los turnos.') } })
+    return () => { vigente = false }
+  }, [sucursal, fecha])
+  const turno = (turnos || []).find((t) => t.turno_id === elegido)
   return (
     <div className="bloque">
       <section className="panel">
         <h2>Cortes X y Z</h2>
-        <p className="chico">Elige un turno del día para generar el corte parcial o el de cierre.</p>
-        <label>Turno
-          <select value={elegido} onChange={(e) => setElegido(e.target.value)} data-testid="turno-corte-finanzas">
-            <option value="">Elegir…</option>
-            {turnos.map((t) => (
-              <option key={t.turno_id} value={t.turno_id}>
-                {t.abierto_por} · {new Date(t.abierto_en).toLocaleTimeString('es-CL')} · {t.estado}
-              </option>
-            ))}
-          </select>
-        </label>
+        <p className="chico">Elige el día y el turno para generar el corte parcial (X) o el de cierre (Z).</p>
+        <div className="fila-campos">
+          <label>Día
+            <input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value || hoy)} data-testid="fecha-corte-finanzas" />
+          </label>
+          <label>Turno
+            <select value={elegido} onChange={(e) => setElegido(e.target.value)} disabled={!turnos || turnos.length === 0} data-testid="turno-corte-finanzas">
+              <option value="">{turnos === null ? 'Cargando…' : turnos.length ? 'Elegir…' : 'Sin turnos'}</option>
+              {(turnos || []).map((t) => (
+                <option key={t.turno_id} value={t.turno_id}>
+                  Caja {t.caja || 1} · {t.abierto_por} · {new Date(t.abierto_en).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })} · {t.estado === 'cerrado' ? 'cerrado' : 'abierto'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {error && <p className="alerta chico" role="alert">{error}</p>}
+        {turnos && turnos.length === 0 && !error && <p className="chico">No hubo turnos de caja ese día.</p>}
       </section>
       {elegido && <PanelCortes sucursal={sucursal} turnoId={elegido} estadoTurno={turno?.estado} roles={roles} />}
     </div>

@@ -8,6 +8,7 @@ se anota el pago -> bodega cuenta y deja una diferencia -> administración la aj
 Al final comprueba que el stock quedó como debe. Falla con código distinto de cero si algo no se comporta como se espera."""
 from __future__ import annotations
 
+import time
 import datetime as dt
 import sys
 import uuid
@@ -27,7 +28,13 @@ def sesion(nav, usuario: str, con_totp: bool):
 
 def ultimo(select, patron: str) -> str:
     """Etiqueta de la última opción que contiene `patron` (la más reciente)."""
-    return [o for o in select.locator("option").all_inner_texts() if patron in o][-1]
+    # La lista del selector llega después de cargar la pantalla: se espera en vez de leerla en el acto.
+    fin = time.time() + 10
+    while True:
+        coinciden = [o for o in select.locator("option").all_inner_texts() if patron in o]
+        if coinciden or time.time() > fin:
+            return coinciden[-1]
+        select.page.wait_for_timeout(250)
 
 
 def main() -> int:

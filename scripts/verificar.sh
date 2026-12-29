@@ -58,10 +58,17 @@ elif tocó '^(servicio|tests|core|backend|database)/|requirements|conftest|pytes
     for t in $(ls "$d"/tests/test_"$m"*.py "$d"/tests/test_*"$m"*.py "$d"/test_"$m"*.py 2>/dev/null | sort -u); do OBJ+=("$t"); done
     [[ "$f" == */tests/test_*.py ]] && OBJ+=("$f")
   done <<<"$CAMBIOS"
-  OBJ+=(servicio/tests/test_aislamiento_roles.py)
+  OBJ+=(servicio/tests/test_aislamiento_roles.py servicio/tests/test_contrato_api.py)
   tocó '^servicio/migraciones/' && OBJ+=(servicio/cafeteria/tests/test_inteligencia_mercado.py)
   paso "Backend: ${#OBJ[@]} archivos de prueba (tocados + guardas)"
   $PY -m pytest -q -p no:cacheprovider $(printf '%s\n' "${OBJ[@]}" | sort -u) || falla "pruebas de backend"
+fi
+
+# --- Contrato de la API y variables: se generan desde el código; si cambió, hay que regenerarlos
+if [[ "$MODO" == completo ]] || tocó '^(servicio|docs/api|scripts/exportar_)'; then
+  paso "Contrato de la API y variables de entorno al día"
+  PYTHONPATH=. $PY scripts/exportar_openapi.py --revisar 2>&1 | grep -v '^{"ts"' ; [[ ${PIPESTATUS[0]} -eq 0 ]] || falla "docs/api desactualizado (python scripts/exportar_openapi.py)"
+  $PY scripts/exportar_variables.py --revisar || falla "docs/api/VARIABLES.md desactualizado (python scripts/exportar_variables.py)"
 fi
 
 # --- Migraciones: toda migración nueva trae su reversión
