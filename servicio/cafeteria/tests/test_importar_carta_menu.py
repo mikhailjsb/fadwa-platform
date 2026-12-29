@@ -139,6 +139,106 @@ def test_importador_rechaza_autopublicar(db_carta):
             importar_carta_menu(c, EMP, SUC, publicar=True)
 
 
+def _chips_por_menu(filas: list[dict]) -> dict[str, list[str]]:
+    """Misma regla que frontend/lib/carrito.categoriasCarta({menu}): un chip por categoria_id dentro del menú."""
+    por_menu: dict[str, dict[str, str]] = {}
+    for p in filas:
+        if not p.get("disponible", True):
+            continue
+        menu = p.get("menu") or "carta"
+        cid = p.get("categoria_id") or f"estacion:{p.get('estacion') or 'otros'}"
+        titulo = p.get("categoria") or "Otros"
+        por_menu.setdefault(menu, {})
+        por_menu[menu].setdefault(cid, titulo)
+    return {m: list(cats.values()) for m, cats in por_menu.items()}
+
+
+@pytest.mark.rf("RF-010")
+def test_salado_y_frios_homonimos_entre_menus_unicos_dentro_de_cada_uno(db_carta):
+    """Contrato POS: Carta e Interludio comparten títulos (Salado, Fríos) con ids distintos;
+    los chips de /caja deben filtrar por menú para no mostrar dos «Salado»."""
+    with psycopg.connect(db_carta) as c:
+        importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False)
+        c.commit()
+        homonimos = c.execute(
+            "SELECT title, array_agg(id ORDER BY menu), array_agg(menu ORDER BY menu) "
+            "FROM carta_categorias WHERE empresa_id = %s "
+            "GROUP BY title HAVING count(*) > 1 ORDER BY title",
+            (EMP,),
+        ).fetchall()
+        assert [(r[0], list(r[1]), list(r[2])) for r in homonimos] == [
+            ("Fríos", ["frios", "interludio-frios"], ["carta", "interludio"]),
+            ("Salado", ["salado", "interludio-salado"], ["carta", "interludio"]),
+        ]
+        salado_inter = c.execute(
+            "SELECT p.id, p.nombre FROM productos_venta p "
+            "WHERE p.empresa_id = %s AND p.categoria_comercial_id = 'interludio-salado' AND p.activo "
+            "ORDER BY p.orden, p.nombre",
+            (EMP,),
+        ).fetchall()
+        assert [r[1] for r in salado_inter] == [
+            "Sándwich pizza", "Selladito", "Sándwich árabe", "Sándwich Avocado",
+            "Fadwich", "Fajita Fadwa", "Fajita palestina",
+        ]
+        salado_carta = c.execute(
+            "SELECT p.nombre FROM productos_venta p "
+            "WHERE p.empresa_id = %s AND p.categoria_comercial_id = 'salado' AND p.activo "
+            "ORDER BY p.orden, p.nombre",
+            (EMP,),
+        ).fetchall()
+        assert [r[0] for r in salado_carta] == [
+            "Sopa del día", "Empanada árabe", "Hummus con galletas/ pan pita",
+            "Shakshuka", "Hojas de Parra",
+        ]
+        # Simula la carta operativa que ve la caja (ambos menús, con campo menu).
+        filas = c.execute(
+            "SELECT p.id, p.nombre, c.disponible, p.categoria_comercial_id, "
+            "COALESCE(cat.title, ''), COALESCE(cat.menu, 'carta'), COALESCE(v.estacion, 'cocina') "
+            "FROM carta_sucursal c "
+            "JOIN productos_venta p ON p.empresa_id = c.empresa_id AND p.id = c.producto_id "
+            "JOIN producto_versiones v ON v.empresa_id = c.empresa_id AND v.producto_id = c.producto_id "
+            " AND v.version = c.version "
+            "LEFT JOIN carta_categorias cat ON cat.empresa_id = p.empresa_id AND cat.id = p.categoria_comercial_id "
+            "WHERE c.empresa_id = %s AND c.sucursal_id = %s AND c.disponible",
+            (EMP, SUC),
+        ).fetchall()
+        carta = [
+            {
+                "producto_id": r[0], "nombre": r[1], "disponible": r[2],
+                "categoria_id": r[3], "categoria": r[4], "menu": r[5], "estacion": r[6],
+            }
+            for r in filas
+        ]
+        assert {p["menu"] for p in carta} == {"carta", "interludio"}
+        chips = _chips_por_menu(carta)
+        for menu, titulos in chips.items():
+            assert len(titulos) == len(set(titulos)), f"chips duplicados en {menu}: {titulos}"
+        assert chips["carta"].count("Salado") == 1
+        assert chips["interludio"].count("Salado") == 1
+        assert chips["carta"].count("Fríos") == 1
+        assert chips["interludio"].count("Fríos") == 1
+        # Sin filtro de menú (bug previo de /caja): aparecen dos Salado y dos Fríos.
+        sin_menu = _chips_por_menu([{**p, "menu": "_"} for p in carta])
+        assert sin_menu["_"].count("Salado") == 2
+        assert sin_menu["_"].count("Fríos") == 2
+
+
+def test_chips_por_menu_agrupa_sin_homonimos_dentro_del_menu():
+    filas = [
+        {"disponible": True, "menu": "carta", "categoria_id": "salado", "categoria": "Salado"},
+        {"disponible": True, "menu": "carta", "categoria_id": "sandwiches", "categoria": "Sándwiches"},
+        {"disponible": True, "menu": "interludio", "categoria_id": "interludio-salado", "categoria": "Salado"},
+        {"disponible": True, "menu": "interludio", "categoria_id": "interludio-frios", "categoria": "Fríos"},
+        {"disponible": True, "menu": "carta", "categoria_id": "frios", "categoria": "Fríos"},
+        {"disponible": False, "menu": "carta", "categoria_id": "dulces", "categoria": "Dulces"},
+    ]
+    chips = _chips_por_menu(filas)
+    assert chips["carta"] == ["Salado", "Sándwiches", "Fríos"]
+    assert chips["interludio"] == ["Salado", "Fríos"]
+    assert len(chips["carta"]) == len(set(chips["carta"]))
+    assert len(chips["interludio"]) == len(set(chips["interludio"]))
+
+
 @pytest.mark.rf("RF-010")
 def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
     from servicio.migracion import DIRECTORIO_MIGRACIONES

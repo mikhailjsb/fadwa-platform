@@ -1789,6 +1789,13 @@ body:has(.pagina-salon) > .barra { flex: 0 0 auto; }
 .catalogo-pos { display: grid; gap: .85rem; min-width: 0; }
 .catalogo-buscar { max-width: none; }
 .catalogo-seccion-titulo { margin: 0 0 .4rem; font-size: 1.05rem; }
+.chips-menu {
+  display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .35rem;
+}
+.chips-menu button {
+  flex: none; white-space: nowrap; min-height: 40px; padding: .35rem .85rem;
+  border-radius: 8px; font-size: .9rem; font-weight: 600;
+}
 .chips-categoria {
   display: flex; flex-wrap: nowrap; gap: .35rem; overflow-x: auto;
   -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: .25rem;
