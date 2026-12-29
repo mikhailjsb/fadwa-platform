@@ -887,17 +887,6 @@ class InteligenciaAbastecimiento(Nucleo):
             cant = base["cantidad_sugerida"]
             if cant <= 0 and base["estado_stock"] not in ("sin_conteo", "agotado", "bajo_minimo"):
                 continue
-            mejor_precio = ranking.get("mejor_precio_unitario_clp")
-            costo_linea = None
-            if mejor_precio is not None:
-                costo_linea = _q(cant * Decimal(str(mejor_precio)), "1")
-                costo_total_mejor += costo_linea
-            else:
-                ref = ranking.get("referencia_interna")
-                if ref and ref.get("precio_unitario_clp") is not None:
-                    costo_linea = _q(cant * Decimal(str(ref["precio_unitario_clp"])), "1")
-                    costo_total_mejor += costo_linea
-                tiene_precio_completo = False
 
             barra = []
             comps = ranking.get("comparativa") or []
@@ -944,20 +933,43 @@ class InteligenciaAbastecimiento(Nucleo):
             if base["estado_stock"] == "sin_conteo":
                 severidad = 0
 
-            item = {
+            cantidad_sugerida = float(
+                cant.to_integral_value(rounding=ROUND_CEILING)
+                if base["unidad"] in ("u", "porcion")
+                else _q(cant, "0.01")
+            )
+            # Pack comercial ANTES de costear: el $/unidad_base aplica al pack
+            # (p. ej. Palta 200 g → 1 kg = 1000 g × $5,445/g = $5.445).
+            item = enriquecer_item_compra({
                 "insumo_id": iid,
                 "nombre": base["nombre"],
                 "unidad": base["unidad"],
+                "cantidad_sugerida": cantidad_sugerida,
+                "rubro_compra": rubro,
+            })
+            cant_compra = Decimal(str(
+                item.get("cantidad_compra_base")
+                if item.get("cantidad_compra_base") is not None
+                else cant
+            ))
+            mejor_precio = ranking.get("mejor_precio_unitario_clp")
+            costo_linea = None
+            if mejor_precio is not None:
+                costo_linea = _q(cant_compra * Decimal(str(mejor_precio)), "1")
+                costo_total_mejor += costo_linea
+            else:
+                ref = ranking.get("referencia_interna")
+                if ref and ref.get("precio_unitario_clp") is not None:
+                    costo_linea = _q(cant_compra * Decimal(str(ref["precio_unitario_clp"])), "1")
+                    costo_total_mejor += costo_linea
+                tiene_precio_completo = False
+
+            item.update({
                 "stock_actual": float(base["stock_actual"]),
                 "en_transito": base.get("en_transito") or 0.0,
                 "estado_stock": base["estado_stock"],
                 "urgencia": urgencia,
                 "etiqueta_estado": etiqueta_estado_insumo(base["estado_stock"]),
-                "cantidad_sugerida": float(
-                    cant.to_integral_value(rounding=ROUND_CEILING)
-                    if base["unidad"] in ("u", "porcion")
-                    else _q(cant, "0.01")
-                ),
                 "origen_calculo": base.get("origen_calculo") or "minimo_base",
                 "dias_cobertura": base.get("dias_cobertura_stock"),
                 "consumo_diario_real": base.get("consumo_diario_real"),
@@ -966,7 +978,6 @@ class InteligenciaAbastecimiento(Nucleo):
                     if ventas_insumo.get(iid, 0) > 0 else 0.0
                 ),
                 "ventas_14d": ventas_insumo.get(iid, 0),
-                "rubro_compra": rubro,
                 "etiqueta_rubro": ETIQUETA_RUBRO.get(rubro, rubro),
                 "desbloquea": desb,
                 "productos_desbloqueados": len(desb),
@@ -986,9 +997,8 @@ class InteligenciaAbastecimiento(Nucleo):
                 "precio_parcial": mejor_precio is None,
                 "puede_preparar_orden": bool(ranking.get("mejor_proveedor")),
                 "donde_comprar": donde,
-            }
+            })
             item["parada"] = asignar_parada_item(item)
-            item = enriquecer_item_compra(item)
             items.append(item)
 
         items.sort(key=lambda x: (

@@ -52,6 +52,10 @@ export function imprimirHtmlAislado(htmlDocumento) {
   doc.open()
   doc.write(html)
   doc.close()
+  // El <title> del documento (p. ej. Lista-de-compra-Fadwa-YYYY-MM-DD) define
+  // el nombre del PDF al guardar; sincronizar también el title del iframe.
+  const docTitle = String(doc.title || '').trim()
+  if (docTitle) iframe.setAttribute('title', docTitle)
 
   const win = iframe.contentWindow
   const cleanup = () => {

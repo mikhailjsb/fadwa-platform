@@ -1,5 +1,5 @@
 // Textos y reglas de las vistas de competencia (estado de fuentes, comparativa, alertas, informe, descubrimiento).
-import { pesos, fechaHoraChile } from './formato.js'
+import { pesos, fechaChile, fechaHoraChile } from './formato.js'
 
 /** «+5,2 %» / «−16,7 %» / «sin cambios» / «—» (sin dato anterior). Nunca inventa una variación. */
 export function textoVariacion(pct) {
@@ -956,11 +956,53 @@ function subtotalItemCompra(it) {
     return Math.round(Number(it.costo_reposicion_estimado_clp))
   }
   const pu = it?.mejor_precio_unitario_clp
-  const cant = it?.cantidad_compra ?? it?.cantidad_sugerida
+    ?? it?.referencia_interna?.precio_unitario_clp
+  // Preferir pack comercial en unidad_base (p. ej. 1000 g de «1 kg»), no la cantidad de receta.
+  const cant = it?.cantidad_compra_base ?? it?.cantidad_compra ?? it?.cantidad_sugerida
   if (pu != null && cant != null && Number.isFinite(Number(pu)) && Number.isFinite(Number(cant))) {
     return Math.round(Number(pu) * Number(cant))
   }
   return null
+}
+
+/** Fecha/hora de emisión en America/Santiago para título PDF y membrete. */
+function emitidoListaCompra(fechaOverride = null) {
+  const ahora = new Date()
+  const ymd = fechaChile(ahora.toISOString()) || ahora.toLocaleDateString('sv-SE', { timeZone: 'America/Santiago' })
+  const fh = fechaHoraChile(ahora.toISOString())
+  let dmy = fh ? fh.slice(0, 10) : ''
+  let hm = fh && fh.length >= 16 ? fh.slice(11, 16) : ''
+  if (!dmy || !hm) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Santiago',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(ahora).map((x) => [x.type, x.value]))
+    dmy = `${p.day}-${p.month}-${p.year}`
+    hm = `${p.hour === '24' ? '00' : p.hour}:${p.minute}`
+  }
+  let ymdOut = ymd
+  let dmyOut = dmy
+  if (fechaOverride) {
+    const s = String(fechaOverride).trim()
+    const mDmy = s.match(/^(\d{2})-(\d{2})-(\d{4})$/)
+    const mYmd = s.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if (mDmy) {
+      dmyOut = `${mDmy[1]}-${mDmy[2]}-${mDmy[3]}`
+      ymdOut = `${mDmy[3]}-${mDmy[2]}-${mDmy[1]}`
+    } else if (mYmd) {
+      ymdOut = `${mYmd[1]}-${mYmd[2]}-${mYmd[3]}`
+      dmyOut = `${mYmd[3]}-${mYmd[2]}-${mYmd[1]}`
+    }
+  }
+  return {
+    ymd: ymdOut,
+    dmy: dmyOut,
+    hm,
+    tituloArchivo: `Lista-de-compra-Fadwa-${ymdOut}`,
+    cabecera: `Emitido: ${dmyOut} · ${hm} CLT`,
+    pie: `Emitido el ${dmyOut} ${hm} CLT`,
+  }
 }
 
 /** CSS del documento A4 ejecutivo (impresión aislada). */
@@ -1032,6 +1074,8 @@ table.lista tbody tr { break-inside: avoid; page-break-inside: avoid; }
 /**
  * Documento HTML completo (standalone) para imprimir / PDF la lista de compra.
  * Sin chrome de /gestion. Nunca incluye «Sin proveedor registrado (grupo)».
+ * El <title> lleva la fecha (America/Santiago) para que el PDF se guarde como
+ * Lista-de-compra-Fadwa-YYYY-MM-DD.pdf.
  */
 export function documentoListaCompraHtml(panel, {
   local = 'Chillán',
@@ -1042,9 +1086,7 @@ export function documentoListaCompraHtml(panel, {
   const direccion = local.includes('Arturo Prat')
     ? local
     : `Arturo Prat 430, Local 14, ${local}`
-  const fechaTxt = fecha || new Date().toLocaleDateString('es-CL', {
-    day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Santiago',
-  })
+  const emitido = emitidoListaCompra(fecha)
   const paradas = paradasRutaCompra(panel)
   const grupos = (paradas.length
     ? paradas
@@ -1063,12 +1105,27 @@ export function documentoListaCompraHtml(panel, {
   const totalTxt = total != null ? pesos(total) : '—'
   const kpi = `${nItems} ítems · ${nParadas} ${nParadas === 1 ? 'parada' : 'paradas'} · Total est. ${totalTxt}${parcial && total != null ? ' (parcial)' : ''}`
 
+  const usaReferencia = (items.length ? items : grupos.flatMap((g) => g.items || [])).some((it) => (
+    Boolean(it?.precio_parcial)
+    && it?.costo_reposicion_estimado_clp != null
+  ) || (
+    !it?.mejor_proveedor
+    && it?.referencia_interna?.precio_unitario_clp != null
+    && (it?.costo_reposicion_estimado_clp != null || subtotalItemCompra(it) != null)
+  ))
+
   const secciones = grupos.map((parada, idx) => {
     const lista = parada.items || []
     const titulo = escHtml(tituloSeccionListaCompra(parada, idx))
     const filas = lista.map((it) => {
       const sub = subtotalItemCompra(it)
-      const subTxt = sub != null ? escHtml(pesos(sub)) : '<span class="muted">—</span>'
+      const refInterna = Boolean(it?.precio_parcial) || (
+        !it?.mejor_proveedor && it?.referencia_interna?.precio_unitario_clp != null
+      )
+      const marca = (sub != null && refInterna) ? '*' : ''
+      const subTxt = sub != null
+        ? `${escHtml(pesos(sub))}${marca}`
+        : '<span class="muted">—</span>'
       return `<tr>
         <td class="col-check"><span class="check" aria-hidden="true"></span></td>
         <td>${escHtml(it.nombre || '—')}</td>
@@ -1092,16 +1149,21 @@ export function documentoListaCompraHtml(panel, {
     </section>`
   }).join('')
 
+  const notaReferencia = usaReferencia
+    ? '<p class="nota-ref">* Subtotales con costo de referencia interno cuando no hay cotización de proveedor cargada.</p>'
+    : ''
   const pieTotal = total != null
-    ? `Total estimado${parcial ? ' (parcial)' : ''}: ${escHtml(pesos(total))} · Cafetería Fadwa · Documento operativo interno`
-    : 'Cafetería Fadwa · Documento operativo interno'
+    ? `${escHtml(emitido.pie)} · Total estimado${parcial ? ' (parcial)' : ''}: ${escHtml(pesos(total))} · Cafetería Fadwa · Documento operativo interno`
+    : `${escHtml(emitido.pie)} · Cafetería Fadwa · Documento operativo interno`
 
   return `<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
-<title>Cafetería Fadwa · Lista de compra</title>
-<style>${cssDocumentoListaCompra()}</style>
+<title>${escHtml(emitido.tituloArchivo)}</title>
+<style>${cssDocumentoListaCompra()}
+.nota-ref { margin: 8px 0 0; font-size: 8pt; color: #5a6865; line-height: 1.35; }
+</style>
 </head>
 <body>
 <main class="doc" data-testid="lista-compra-pdf-doc">
@@ -1110,12 +1172,13 @@ export function documentoListaCompraHtml(panel, {
       <img src="${escHtml(logoUrl)}" alt="Cafetería Fadwa" width="48" height="54"/>
       <div>
         <p class="marca">Cafetería Fadwa · Lista de compra</p>
-        <p class="sub">${escHtml(direccion)} · RUT 76.000.009-7<br/>Fecha ${escHtml(fechaTxt)}</p>
+        <p class="sub">${escHtml(direccion)} · RUT 76.000.009-7<br/>${escHtml(emitido.cabecera)}</p>
       </div>
     </div>
     <div class="kpi"><strong>${escHtml(kpi)}</strong></div>
   </header>
   ${secciones || '<p class="sub">Sin insumos urgentes por ahora.</p>'}
+  ${notaReferencia}
   <footer class="pie">${pieTotal}</footer>
 </main>
 </body>

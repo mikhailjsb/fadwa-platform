@@ -676,17 +676,24 @@ test('UI panel qué comprar vive en Bodega › Compras (Abastecimiento)', () => 
 test('documento PDF lista de compra es ejecutivo, aislado y sin spam de proveedor', () => {
   const html = documentoListaCompraHtml({
     items: [
-      { insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', costo_reposicion_estimado_clp: 4500 },
+      { insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', costo_reposicion_estimado_clp: 4500, precio_parcial: true },
       { insumo_id: 2, nombre: 'Burma', cantidad_sugerida: 4, unidad: 'u', costo_reposicion_estimado_clp: 8000 },
       { insumo_id: 3, nombre: 'Aceite de oliva', cantidad_sugerida: 10, unidad: 'ml' },
-      { insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 500, unidad: 'g' },
+      {
+        insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 200, unidad: 'g', rubro_compra: 'frescos_vega',
+        cantidad_compra_texto: '1 kg', cantidad_compra_base: 1000,
+        mejor_precio_unitario_clp: 5.445, costo_reposicion_estimado_clp: 5445,
+      },
     ],
     ruta_compra: {
       paradas: [
         {
           parada_id: 'arabe', nombre: 'Proveedor Especialidad Árabe', rubro: 'especialidad_arabe',
           etiqueta_rubro: 'Especialidad árabe', es_proveedor_registrado: false,
-          items: [{ insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g', costo_reposicion_estimado_clp: 4500 }],
+          items: [{
+            insumo_id: 1, nombre: 'Tahini', cantidad_sugerida: 2, unidad: 'g',
+            costo_reposicion_estimado_clp: 4500, precio_parcial: true,
+          }],
         },
         {
           parada_id: 'pastel', nombre: 'Pastelería y producción propia', rubro: 'pasteleria_produccion',
@@ -701,16 +708,23 @@ test('documento PDF lista de compra es ejecutivo, aislado y sin spam de proveedo
         {
           parada_id: 'vega', nombre: 'Mercado Municipal de Chillán', rubro: 'frescos_vega',
           etiqueta_rubro: 'Frescos / Vega', es_tienda_verificada: true,
-          items: [{ insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 500, unidad: 'g', rubro_compra: 'frescos_vega' }],
+          items: [{
+            insumo_id: 4, nombre: 'Palta', cantidad_sugerida: 200, unidad: 'g', rubro_compra: 'frescos_vega',
+            cantidad_compra_texto: '1 kg', cantidad_compra_base: 1000,
+            mejor_precio_unitario_clp: 5.445, costo_reposicion_estimado_clp: 5445,
+          }],
         },
       ],
     },
-    costo_total_estimado_clp: 12500,
+    costo_total_estimado_clp: 17945,
     costo_parcial: true,
   }, { fecha: '28-12-2026' })
   assert.match(html, /<!doctype html>/i)
+  assert.match(html, /<title>Lista-de-compra-Fadwa-2026-12-28<\/title>/)
   assert.match(html, /Cafetería Fadwa · Lista de compra/)
   assert.match(html, /RUT 76\.000\.009-7/)
+  assert.match(html, /Emitido: 28-12-2026 · \d{2}:\d{2} CLT/)
+  assert.match(html, /Emitido el 28-12-2026 \d{2}:\d{2} CLT/)
   assert.match(html, /border-bottom:\s*2px solid #c5a059/)
   assert.match(html, /@page\s*\{\s*size:\s*A4 portrait;\s*margin:\s*10mm 12mm/)
   assert.match(html, /break-inside:\s*avoid/)
@@ -723,7 +737,10 @@ test('documento PDF lista de compra es ejecutivo, aislado y sin spam de proveedo
   assert.match(html, /2\. Pastelería y producción propia/)
   assert.match(html, /3\. Supermercado · Cugat/)
   assert.match(html, /4\. Frescos \/ Vega · Mercado Municipal/)
+  assert.match(html, /\$5\.445/)
+  assert.doesNotMatch(html, /\$1\.089/)
   assert.match(html, /Documento operativo interno/)
+  assert.match(html, /\* Subtotales con costo de referencia interno cuando no hay cotización de proveedor cargada\./)
   assert.doesNotMatch(html, /Sin proveedor registrado/)
   assert.doesNotMatch(html, /Inteligencia comercial: las recomendaciones/)
   assert.doesNotMatch(html, /Resumen de competencia/)
