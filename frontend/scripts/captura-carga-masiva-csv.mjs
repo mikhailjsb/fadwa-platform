@@ -89,8 +89,7 @@ const page = await ctx.newPage()
 await page.goto(`${BASE}/bodega`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1200)
 const clicked = await page.evaluate(() => {
-  const b = document.querySelector('[data-testid="abrir-carga-masiva-csv-main"]')
-    || document.querySelector('[data-testid="abrir-carga-masiva-csv"]')
+  const b = document.querySelector('[data-testid="abrir-carga-masiva-csv"]')
   if (!b) return false
   b.click()
   return true

@@ -31,7 +31,7 @@ export const MODOS = [
         id: 'bodega', nombre: 'Bodega y compras', ruta: '/bodega', icono: '▤', roles: R_BODEGA,
         hijos: [
           { id: 'bodega-stock', nombre: 'Existencias y conteo', ruta: '/bodega', query: 'grupo=stock&pestana=existencias', roles: R_BODEGA },
-          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras&pestana=pedir', roles: R_COMPRAS },
+          { id: 'bodega-compras', nombre: 'Compras y pagos', ruta: '/bodega', query: 'grupo=compras&pestana=abastecimiento', roles: R_COMPRAS },
           { id: 'bodega-produccion', nombre: 'Recetas e insumos', ruta: '/bodega', query: 'grupo=produccion&pestana=insumos', roles: R_RECETAS },
           { id: 'bodega-sanitario', nombre: 'Control sanitario', ruta: '/bodega', query: 'grupo=sanitario&pestana=temperaturas', roles: R_BODEGA },
           { id: 'bodega-alertas', nombre: 'Por revisar', ruta: '/bodega', query: 'grupo=alertas&pestana=aprobar', roles: R_REVISAR },

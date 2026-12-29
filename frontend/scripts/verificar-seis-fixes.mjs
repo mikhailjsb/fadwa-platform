@@ -67,7 +67,7 @@ async function pagina(ruta) {
   const { p } = await pagina('/bodega?grupo=compras')
   const texto = (await p.locator('.pestanas button[aria-selected=true]').textContent().catch(() => '') || '').trim()
   await p.screenshot({ path: join(OUT, 'verify-bodega-compras.png') })
-  check('bodega?grupo=compras abre Pedir', texto === 'Pedir' && /pestana=pedir/.test(p.url()), `tab="${texto}" url=${p.url()}`)
+  check('bodega?grupo=compras abre Abastecimiento', texto === 'Abastecimiento' && /pestana=abastecimiento/.test(p.url()), `tab="${texto}" url=${p.url()}`)
   await p.close()
 }
 

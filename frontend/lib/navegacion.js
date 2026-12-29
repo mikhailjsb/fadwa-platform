@@ -17,6 +17,7 @@ export const GRUPOS_BODEGA = [
     id: 'compras',
     nombre: 'Compras',
     pestanas: [
+      ['abastecimiento', 'Abastecimiento'],
       ['pedir', 'Pedir'],
       ['compras', 'Órdenes y facturas'],
       ['recibidos', 'Pedidos recibidos'],
@@ -81,6 +82,7 @@ export const AYUDA_BODEGA = {
   insumos: 'Lo que compras y guardas (café, leche, vasos). Agrégalos aquí antes de recibir una compra o armar una receta.',
   recetas: 'Cuánto de cada insumo lleva cada producto y cada tamaño, y qué descuentan los extras. Es lo que la caja descuenta al vender.',
   temperaturas: 'Registro de temperaturas de refrigeración y congelación.',
+  abastecimiento: 'Lista de compra sugerida por quiebres y cobertura: checklist por parada, WhatsApp, PDF y ingreso a bodega.',
   pedir: 'Pide a compras lo que falta. Compras lo ve y arma la orden.',
   compras: 'Órdenes de compra a proveedores y sus facturas, en el orden del trabajo: ordenar, esperar la mercadería, registrar la factura. Lo que se usa poco está plegado abajo.',
   pagar: 'Pagos a proveedores contra sus facturas.',

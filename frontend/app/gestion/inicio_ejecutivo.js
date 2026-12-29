@@ -47,7 +47,7 @@ export function InicioEjecutivo({ sucursal }) {
     <div className="bloque" data-testid="inicio-ejecutivo">
       <div className="inicio-rejilla">
         <Tarjeta testId="kpi-venta" titulo="Venta del día" valor={venta.valor} detalle={venta.detalle} href="/gestion?seccion=clientes&pestana=inteligencia" />
-        <Tarjeta testId="kpi-quiebres" titulo="Quiebres de stock" valor={quiebres.cuenta} detalle={quiebres.texto} alerta={quiebres.cuenta > 0} href="/bodega?grupo=compras&pestana=pedir" />
+        <Tarjeta testId="kpi-quiebres" titulo="Quiebres de stock" valor={quiebres.cuenta} detalle={quiebres.texto} alerta={quiebres.cuenta > 0} href="/bodega?grupo=compras&pestana=abastecimiento" />
         {veCostos && <Tarjeta testId="kpi-margen" titulo="Márgenes en riesgo" valor={margen.cuenta} detalle={margen.texto} alerta={margen.cuenta > 0} href="/gestion?seccion=clientes&pestana=inteligencia" />}
         <Tarjeta testId="kpi-mercado" titulo="Índice de precios vs mercado" valor={paridad.valor} detalle={paridad.detalle} href="/gestion?seccion=clientes&pestana=competencia" />
       </div>
