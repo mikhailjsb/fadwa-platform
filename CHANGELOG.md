@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+### Agregado
+- **Integraciones seguras + outbox transaccional** (T-88): migración `0176` (`integraciones_config`, `integraciones_outbox`, `integraciones_webhooks_log`); cliente con cifrado Fernet, anti-SSRF, circuit breaker y HMAC anti-replay; conectores Getnet / SII-DTE / Nubox / Google OAuth / eventos web; `GET /publico/eventos` con `Cache-Control` + ETag; panel en `/gestion` › Sistema › Integraciones (sin menú nuevo).
+
 ### Corregido
 - **Lista de compra (PDF / Imprimir)** (T-87): documento A4 aislado en iframe (sin chrome de `/gestion`), tablas ejecutivas por parada con checkbox, sin spam «Sin proveedor registrado (grupo)», filas que no se parten entre páginas; rubros ampliados (especialidad árabe, pastelería/producción, vega, supermercado) y WhatsApp limpio.
 

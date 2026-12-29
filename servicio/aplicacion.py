@@ -153,6 +153,7 @@ from .rutas import perimetro as rutas_perimetro  # noqa: E402
 from .rutas import productos as rutas_productos  # noqa: E402
 from .public import rutas as rutas_public  # noqa: E402
 from .public import rutas_seguridad as rutas_seguridad  # noqa: E402
+from .integraciones import rutas as rutas_integraciones  # noqa: E402
 
 
 def _json(status: int, contenido: dict) -> Response:
@@ -431,6 +432,8 @@ def crear_app(aplicacion: Aplicacion | None = None, configuracion: Configuracion
     app.include_router(rutas_perimetro.router)
     app.include_router(rutas_public.router)
     app.include_router(rutas_seguridad.router)
+    app.include_router(rutas_integraciones.router)
+    app.include_router(rutas_integraciones.router_publico)
 
     @app.exception_handler(RequestValidationError)
     async def manejar_validacion(_request: Request, exc: RequestValidationError) -> JSONResponse:
