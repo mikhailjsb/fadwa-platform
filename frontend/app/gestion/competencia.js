@@ -27,10 +27,10 @@ import {
   textoDesbloqueaProductos, resumenPanelAbastecimiento, textoListaCompraWhatsApp,
   chipsDondeComprar, etiquetaEstadoInsumo, etiquetaEstadoInsumoCorta,
   chipsResumenListaCompra, filtrarItemsListaCompra, textoDesbloqueaCorto,
-  textoCoberturaDias, textoSyncAuto, paradasRutaCompra,
+  textoCoberturaDias, textoSyncAuto, paradasRutaCompra, documentoListaCompraHtml,
   ordenarFilasMatriz, textoTipoFuente, etiquetaUrlFuente, hrefUrlFuente, resumenEficienciaCaptura,
 } from '../../lib/competencia.js'
-import { imprimirConClase } from '../../lib/voucher_imprimible.js'
+import { imprimirHtmlAislado } from '../../lib/voucher_imprimible.js'
 import {
   BarraDistribucionSemaforo, HistogramaBrechas, PrediccionPrecioMedio, Sparkline,
   RadarGeoespacial, BarrasOsintCompetidor, COLOR,
@@ -588,6 +588,17 @@ function PanelAbastecimiento({
     }
   }
 
+  function imprimirListaCompra() {
+    const logoAbs = typeof window !== 'undefined'
+      ? new URL('/logo-fadwa.png', window.location.origin).href
+      : '/logo-fadwa.png'
+    const html = documentoListaCompraHtml(panel, {
+      local: localNombre || 'Chillán',
+      logoUrl: logoAbs,
+    })
+    imprimirHtmlAislado(html)
+  }
+
   return (
     <div className="ci-abastecimiento" data-testid="panel-abastecimiento">
       <div className="ci-compra-toolbar no-imprimir">
@@ -663,7 +674,7 @@ function PanelAbastecimiento({
             <button
               type="button"
               className="ci-btn-teal"
-              onClick={() => imprimirConClase('imprime-lista-compra')}
+              onClick={imprimirListaCompra}
               data-testid="imprimir-lista-compra"
             >
               PDF / Imprimir
@@ -726,50 +737,6 @@ function PanelAbastecimiento({
       {items.length === 0 && (
         <p className="chico">No hay insumos con quiebre o cobertura corta para el horizonte de {panel.dias_cobertura} días.</p>
       )}
-
-      <div className="lista-compra-imprimible solo-imprimir" aria-hidden="true" data-testid="lista-compra-pdf">
-        <header className="lista-compra-membrete">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-fadwa.png" alt="" width={72} height={80} />
-          <div>
-            <p className="lista-compra-marca">Cafetería Fadwa</p>
-            <p className="chico">Café Cultura · Arturo Prat 430, Loc 14, Chillán</p>
-            <p className="chico">Lista de compra · {new Date().toLocaleDateString('es-CL')}</p>
-          </div>
-        </header>
-        {(paradas.length ? paradas : [{ parada_id: 'todos', nombre: 'Lista', items, etiqueta_rubro: null }]).map((parada, idx) => {
-          const lista = parada.items || []
-          if (!lista.length) return null
-          const todosSin = lista.every((it) => !it.mejor_proveedor)
-          return (
-            <section key={`print-g-${parada.parada_id}`} className="lista-compra-grupo">
-              <h3>
-                {idx + 1}. {parada.etiqueta_rubro || parada.nombre}
-                {parada.nombre && parada.etiqueta_rubro ? ` · ${parada.nombre}` : ''}
-              </h3>
-              {todosSin && !parada.es_proveedor_registrado ? (
-                <p className="chico lista-compra-sin-prov">Sin proveedor registrado (grupo)</p>
-              ) : null}
-              <ul>
-                {lista.map((it) => (
-                  <li key={`print-${it.insumo_id}`}>
-                    <strong>{it.nombre}</strong> — {textoCantidadCompra(it)}
-                    {it.mejor_proveedor?.proveedor && !todosSin
-                      ? ` · ${it.mejor_proveedor.proveedor}`
-                      : ''}
-                    {it.mejor_precio_unitario_clp != null
-                      ? ` · ${pesos(Math.round(Number(it.mejor_precio_unitario_clp)))}/u`
-                      : ''}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
-        })}
-        {panel.costo_total_estimado_clp != null && (
-          <p>Total estimado{panel.costo_parcial ? ' (parcial)' : ''}: {pesos(panel.costo_total_estimado_clp)}</p>
-        )}
-      </div>
 
       {items.length > 0 && vista === 'checklist' && (
         <div className="ci-compra-maestro no-imprimir" data-testid="maestro-checklist-paradas">

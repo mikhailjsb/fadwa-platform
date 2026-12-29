@@ -843,14 +843,16 @@ export function presentacionCompraLocal(item) {
     return '1 bandeja (30 u)'
   }
   if (u === 'g' || u === 'gr' || u === 'gramo' || u === 'gramos') {
+    const esKilo = /\b(palta|harina|az[uú]car|arroz|papa|cebolla|tomate|menta)\b/i.test(nom)
+      || item.rubro_compra === 'frescos_vega'
     if (n < 500) {
-      if (/\b(palta|harina|az[uú]car|arroz|papa|cebolla|tomate|menta)\b/i.test(nom)
-        || item.rubro_compra === 'frescos_vega') {
-        return '1 kg'
-      }
+      if (esKilo) return '1 kg'
       return '1 frasco (500 g)'
     }
-    if (n < 1000) return '1 frasco (500 g)'
+    if (n < 1000) {
+      if (esKilo) return '1 kg'
+      return '1 frasco (500 g)'
+    }
     const kg = Math.max(1, Math.ceil(n / 1000))
     return kg === 1 ? '1 kg' : `${kg} kg`
   }
@@ -901,41 +903,228 @@ export function resumenPanelAbastecimiento(panel) {
   )
 }
 
-/** Título de grupo WhatsApp: parada + rubro, sin repetir «Sin proveedor» por ítem. */
-export function tituloGrupoListaCompra(parada, idx = 0) {
-  const n = idx + 1
-  const rubro = parada?.etiqueta_rubro || parada?.rubro || ''
-  const nombre = parada?.nombre || 'Parada'
-  const sinProv = !parada?.es_proveedor_registrado
-    && /especialidad|pendiente|sin parada|proveedor especialidad/i.test(nombre)
-  const sinReg = parada?.sin_proveedor_registrado
-    || (sinProv && !parada?.es_tienda_verificada)
+/** ¿Mostrar nombre de proveedor/tienda bajo el rubro? Solo si está registrado o es tienda verificada con nombre útil. */
+export function nombreProveedorParadaImprimible(parada) {
+  if (!parada) return null
+  if (parada.es_proveedor_registrado && parada.nombre) return String(parada.nombre)
+  if (parada.es_tienda_verificada && parada.nombre) return String(parada.nombre)
+  return null
+}
 
-  if (rubro && /especialidad/i.test(String(rubro))) {
-    return `*${n}. Especialidad Árabe (${sinReg || sinProv ? 'pendiente asignar proveedor' : nombre})*`
+/** Título de sección (PDF / WhatsApp): «N. Rubro» o «N. Rubro · Proveedor». */
+export function tituloSeccionListaCompra(parada, idx = 0) {
+  const n = idx + 1
+  const rubroKey = String(parada?.rubro || '')
+  const rubroEtiqueta = parada?.etiqueta_rubro
+    || ({
+      pasteleria_produccion: 'Pastelería y producción propia',
+      especialidad_arabe: 'Especialidad árabe',
+      frescos_vega: 'Frescos / Vega',
+      supermercado: 'Supermercado',
+      empaques_aseo: 'Empaques y aseo',
+    })[rubroKey]
+    || parada?.nombre
+    || 'Parada'
+  const proveedor = nombreProveedorParadaImprimible(parada)
+  // Evitar «Especialidad árabe · Proveedor Especialidad Árabe»
+  const rubroPlano = String(rubroEtiqueta).toLocaleLowerCase('es-CL')
+  const provPlano = proveedor ? proveedor.toLocaleLowerCase('es-CL') : ''
+  const redundante = proveedor && (
+    provPlano.includes(rubroPlano)
+    || rubroPlano.includes(provPlano)
+    || /proveedor especialidad|producción propia|pastelería y producción/i.test(proveedor)
+  )
+  if (proveedor && !redundante) return `${n}. ${rubroEtiqueta} · ${proveedor}`
+  return `${n}. ${rubroEtiqueta}`
+}
+
+/** Título de grupo WhatsApp: parada + rubro, sin spam de «Sin proveedor». */
+export function tituloGrupoListaCompra(parada, idx = 0) {
+  return `*${tituloSeccionListaCompra(parada, idx)}*`
+}
+
+function escHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function subtotalItemCompra(it) {
+  if (it?.costo_reposicion_estimado_clp != null && Number.isFinite(Number(it.costo_reposicion_estimado_clp))) {
+    return Math.round(Number(it.costo_reposicion_estimado_clp))
   }
-  if (rubro && /fresco|vega/i.test(String(rubro))) {
-    return `*${n}. Vega / Frescos (${nombre})*`
+  const pu = it?.mejor_precio_unitario_clp
+  const cant = it?.cantidad_compra ?? it?.cantidad_sugerida
+  if (pu != null && cant != null && Number.isFinite(Number(pu)) && Number.isFinite(Number(cant))) {
+    return Math.round(Number(pu) * Number(cant))
   }
-  if (rubro && /super/i.test(String(rubro))) {
-    // Agrupar rótulo amable cuando hay varias tiendas curadas
-    const etiqueta = /santa|cugat|tottus|lider|jumbo|acuenta/i.test(nombre)
-      ? `${nombre}`
-      : nombre
-    return `*${n}. Supermercado (${etiqueta})*`
-  }
-  if (rubro && /empaque|aseo/i.test(String(rubro))) {
-    return `*${n}. Empaques y aseo (${nombre})*`
-  }
-  if (sinReg) {
-    return `*${n}. ${nombre} (pendiente asignar proveedor)*`
-  }
-  return `*${n}. ${nombre}*`
+  return null
+}
+
+/** CSS del documento A4 ejecutivo (impresión aislada). */
+export function cssDocumentoListaCompra() {
+  return `
+@page { size: A4 portrait; margin: 10mm 12mm; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  font-family: "Source Sans 3", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 10pt; color: #1a2422; background: #fff;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.doc { width: 100%; }
+.cab {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; padding-bottom: 8px;
+  border-bottom: 2px solid #c5a059;
+}
+.cab-izq { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.cab-izq img { width: 48px; height: 54px; object-fit: contain; flex: 0 0 auto; }
+.marca {
+  font-family: "Cormorant Garamond", "Palatino Linotype", Georgia, serif;
+  font-size: 16pt; font-weight: 700; color: #1f5f5b; margin: 0; line-height: 1.15;
+  letter-spacing: .01em;
+}
+.sub { margin: 2px 0 0; font-size: 8.5pt; color: #4a5654; line-height: 1.35; }
+.kpi {
+  text-align: right; font-size: 8.5pt; color: #1a2422; white-space: nowrap;
+  line-height: 1.45; padding-top: 4px;
+}
+.kpi strong { font-weight: 700; }
+.seccion { margin: 10px 0 0; }
+.seccion-header {
+  background: #eef5f4; color: #1f5f5b; font-weight: 700; font-size: 9.5pt;
+  padding: 5px 8px; margin: 0 0 0; border: 1px solid #d5e4e1; border-bottom: none;
+  break-inside: avoid; page-break-inside: avoid;
+}
+table.lista {
+  width: 100%; border-collapse: collapse; table-layout: fixed;
+  border: 1px solid #d5e4e1; margin: 0;
+}
+table.lista th, table.lista td {
+  padding: 4px 8px; font-size: 10pt; vertical-align: middle;
+  border-bottom: 1px solid #e4ebe9;
+}
+table.lista th {
+  background: #f7faf9; color: #3a4a48; font-weight: 600; font-size: 8pt;
+  text-transform: uppercase; letter-spacing: .04em; text-align: left;
+}
+table.lista tr, .seccion-header { break-inside: avoid; page-break-inside: avoid; }
+table.lista tbody tr { break-inside: avoid; page-break-inside: avoid; }
+.col-check { width: 22px; text-align: center; }
+.col-cant { width: 28%; }
+.col-sub { width: 18%; text-align: right; }
+.check {
+  display: inline-block; width: 12px; height: 12px;
+  border: 1.4px solid #1f5f5b; border-radius: 1px; vertical-align: middle;
+}
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: #7a8582; }
+.pie {
+  margin-top: 12px; padding-top: 6px; border-top: 1px solid #c5a059;
+  font-size: 8.5pt; color: #3a4a48;
+}
+`.trim()
+}
+
+/**
+ * Documento HTML completo (standalone) para imprimir / PDF la lista de compra.
+ * Sin chrome de /gestion. Nunca incluye «Sin proveedor registrado (grupo)».
+ */
+export function documentoListaCompraHtml(panel, {
+  local = 'Chillán',
+  fecha = null,
+  logoUrl = '/logo-fadwa.png',
+} = {}) {
+  const items = panel?.items || []
+  const direccion = local.includes('Arturo Prat')
+    ? local
+    : `Arturo Prat 430, Local 14, ${local}`
+  const fechaTxt = fecha || new Date().toLocaleDateString('es-CL', {
+    day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Santiago',
+  })
+  const paradas = paradasRutaCompra(panel)
+  const grupos = (paradas.length
+    ? paradas
+    : [{
+      parada_id: 'todos',
+      nombre: 'Lista',
+      items,
+      es_proveedor_registrado: items.some((it) => it.mejor_proveedor),
+      etiqueta_rubro: null,
+    }]).filter((p) => (p.items || []).length)
+
+  const nItems = items.length || grupos.reduce((a, g) => a + (g.items || []).length, 0)
+  const nParadas = grupos.length
+  const total = panel?.costo_total_estimado_clp ?? panel?.resumen?.total_estimado_clp
+  const parcial = panel?.costo_parcial || panel?.resumen?.total_parcial || panel?.resumen?.total_estimado_parcial
+  const totalTxt = total != null ? pesos(total) : '—'
+  const kpi = `${nItems} ítems · ${nParadas} ${nParadas === 1 ? 'parada' : 'paradas'} · Total est. ${totalTxt}${parcial && total != null ? ' (parcial)' : ''}`
+
+  const secciones = grupos.map((parada, idx) => {
+    const lista = parada.items || []
+    const titulo = escHtml(tituloSeccionListaCompra(parada, idx))
+    const filas = lista.map((it) => {
+      const sub = subtotalItemCompra(it)
+      const subTxt = sub != null ? escHtml(pesos(sub)) : '<span class="muted">—</span>'
+      return `<tr>
+        <td class="col-check"><span class="check" aria-hidden="true"></span></td>
+        <td>${escHtml(it.nombre || '—')}</td>
+        <td class="col-cant">${escHtml(textoCantidadCompra(it))}</td>
+        <td class="col-sub num">${subTxt}</td>
+      </tr>`
+    }).join('')
+    return `<section class="seccion">
+      <div class="seccion-header">${titulo}</div>
+      <table class="lista">
+        <thead>
+          <tr>
+            <th class="col-check" scope="col">☐</th>
+            <th scope="col">Insumo / Producto</th>
+            <th class="col-cant" scope="col">Cantidad a pedir</th>
+            <th class="col-sub" scope="col">Subtotal est.</th>
+          </tr>
+        </thead>
+        <tbody>${filas}</tbody>
+      </table>
+    </section>`
+  }).join('')
+
+  const pieTotal = total != null
+    ? `Total estimado${parcial ? ' (parcial)' : ''}: ${escHtml(pesos(total))} · Cafetería Fadwa · Documento operativo interno`
+    : 'Cafetería Fadwa · Documento operativo interno'
+
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>Cafetería Fadwa · Lista de compra</title>
+<style>${cssDocumentoListaCompra()}</style>
+</head>
+<body>
+<main class="doc" data-testid="lista-compra-pdf-doc">
+  <header class="cab">
+    <div class="cab-izq">
+      <img src="${escHtml(logoUrl)}" alt="Cafetería Fadwa" width="48" height="54"/>
+      <div>
+        <p class="marca">Cafetería Fadwa · Lista de compra</p>
+        <p class="sub">${escHtml(direccion)} · RUT 76.000.009-7<br/>Fecha ${escHtml(fechaTxt)}</p>
+      </div>
+    </div>
+    <div class="kpi"><strong>${escHtml(kpi)}</strong></div>
+  </header>
+  ${secciones || '<p class="sub">Sin insumos urgentes por ahora.</p>'}
+  <footer class="pie">${pieTotal}</footer>
+</main>
+</body>
+</html>`
 }
 
 /**
  * Texto limpio para pegar en WhatsApp, agrupado por parada/rubro.
- * Una sola mención de proveedor pendiente en el encabezado del grupo.
+ * Sin spam «Sin proveedor registrado» (el título ya indica el rubro/parada).
  */
 export function textoListaCompraWhatsApp(panel, { local = 'Chillán' } = {}) {
   const items = panel?.items || []
@@ -967,19 +1156,14 @@ export function textoListaCompraWhatsApp(panel, { local = 'Chillán' } = {}) {
     const lista = parada.items || []
     if (!lista.length) return
     lineas.push(tituloGrupoListaCompra(parada, idx))
-    const todosSinProv = lista.every((it) => !it.mejor_proveedor)
-    if (todosSinProv && !parada.es_proveedor_registrado) {
-      // Una sola vez por grupo — no 31 repeticiones.
-      lineas.push('_Sin proveedor registrado · asignar o comprar en tienda sugerida_')
-    }
     lista.forEach((it) => {
       const cant = textoCantidadCompra(it)
       const precio = it.mejor_precio_unitario_clp != null
         ? ` · ${pesos(Math.round(Number(it.mejor_precio_unitario_clp)))}/u`
         : ''
-      const prov = it.mejor_proveedor?.proveedor && !todosSinProv
+      const prov = it.mejor_proveedor?.proveedor
         ? ` · ${it.mejor_proveedor.proveedor}${precio}`
-        : (it.mejor_proveedor?.proveedor ? ` · ${it.mejor_proveedor.proveedor}${precio}` : '')
+        : ''
       lineas.push(`• ${it.nombre} — ${cant}${prov}`)
     })
     lineas.push('')

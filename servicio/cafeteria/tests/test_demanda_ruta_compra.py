@@ -30,7 +30,7 @@ pytestmark = [
 
 def test_clasificar_rubro_arabe_nunca_verduleria_ni_minimarket():
     assert clasificar_rubro_compra("Tahini 500 g") == "especialidad_arabe"
-    assert clasificar_rubro_compra("Burma 16 u.") == "especialidad_arabe"
+    assert clasificar_rubro_compra("Burma 16 u.") == "pasteleria_produccion"
     assert clasificar_rubro_compra("Aceitunas grilladas 600 g") == "especialidad_arabe"
     assert clasificar_rubro_compra("Halawa") == "especialidad_arabe"
     assert clasificar_rubro_compra("Menta fresca") == "frescos_vega"
@@ -104,7 +104,7 @@ def test_construir_ruta_agrupa_por_parada_arabe():
             "costo_reposicion_estimado_clp": 5000,
         },
         {
-            "insumo_id": "burma", "nombre": "Burma", "cantidad_sugerida": 4, "unidad": "u",
+            "insumo_id": "aceitunas", "nombre": "Aceitunas grilladas", "cantidad_sugerida": 4, "unidad": "u",
             "rubro_compra": "especialidad_arabe", "mejor_proveedor": None,
             "costo_reposicion_estimado_clp": 8000,
         },

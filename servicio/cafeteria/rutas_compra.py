@@ -22,6 +22,7 @@ DIRECCION_FADWA_MAPS = "Cafetería Fadwa, Arturo Prat 430, Chillán, Ñuble, Chi
 MOTIVO_SIN_DIRECCION = "Sin dirección de proveedor registrada"
 
 RUBROS = (
+    "pasteleria_produccion",
     "especialidad_arabe",
     "frescos_vega",
     "supermercado",
@@ -31,11 +32,28 @@ RUBROS = (
 # Palabras clave normalizadas → rubro (orden: más específico primero).
 _CLAVES_RUBRO: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        "pasteleria_produccion",
+        (
+            "alfajor", "alfajores", "bomba de trufa", "burma", "ceregli",
+            "cheesecake", "cheese cake", "greibe", "kuchen", "mini kuchen",
+            "panal de membrillo", "pan de semillas", "producto terminado",
+            "torta", "tortas", "media luna", "medialuna",
+            "croissant", "brownie", "muffin", "cupcake", "eclair",
+        ),
+    ),
+    (
         "especialidad_arabe",
         (
-            "tahini", "tahina", "halawa", "halva", "burma", "baklava", "baklawa",
-            "aceituna", "aceitunas", "agua de rosas", "agua rosa", "cafe turco",
-            "cafe arabe", "cardamomo", "zaatar", "za'atar", "sumac", "sumaq",
+            "tahini", "tahina", "halawa", "halva", "baklava", "baklawa",
+            "aceituna", "aceitunas", "agua de rosas", "agua rosa",
+            "esencia de agua de rosas", "esencia de rosas",
+            "cafe turco", "cafe arabe", "cardamomo",
+            "zatar", "zaatar", "za atar", "sumac", "sumaq",
+            "sameh", "sahlep", "sahlab",
+            "jabon de olivo", "jabon olivo", "jabon de oliva",
+            "mermelada de rosas", "mermelada de rosa",
+            "te dogus", "dogus", "maramie", "hierba maramie",
+            "arroz basmati", "basmati",
             "melaza", "granada", "hojas de parra", "hoja de parra", "pan pita",
             "pita", "pan arabe", "makdus", "makdous", "mlokhied", "mloukhiya",
             "maammoul", "maamoul", "mamoul", "gomitas narnia", "narnia",
@@ -48,7 +66,8 @@ _CLAVES_RUBRO: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "frescos_vega",
         (
-            "fruta", "verdura", "hierba", "menta", "limon", "limones", "tomate",
+            "fruta", "verdura", "hierbabuena", "hierba buena", "hierbas frescas",
+            "menta", "limon", "limones", "tomate",
             "tomates", "pimenton", "cebolla", "cebollas", "palta", "perejil",
             "cilantro", "lechuga", "espinaca", "zanahoria", "pepino", "apio",
             "rucula", "albahaca", "jengibre fresco", "ajo fresco", "papa",
@@ -76,7 +95,7 @@ _CLAVES_RUBRO: tuple[tuple[str, tuple[str, ...]], ...] = (
             "chocolate", "cacao", "miel", "mermelada", "galleta", "galletas",
             "cereal", "avena", "pasta", "fideos", "salsa", "mayonesa",
             "ketchup", "mostaza", "vinagre", "jugo", "agua mineral",
-            "gaseosa", "cafe molido", "te", "infusion", "napolitana",
+            "gaseosa", "cafe molido", "cafe", "te", "infusion", "napolitana",
         ),
     ),
 )
@@ -84,6 +103,21 @@ _CLAVES_RUBRO: tuple[tuple[str, tuple[str, ...]], ...] = (
 # Tiendas curadas Chillán. Solo las verificadas entran en ruta (maps_query).
 # Placeholders genéricos: en_ruta=False, sin lat/lon, fuera de waypoints.
 TIENDAS_CURADAS: dict[str, list[dict[str, Any]]] = {
+    "pasteleria_produccion": [
+        {
+            "id": "pasteleria-propia",
+            "nombre": "Pastelería y producción propia",
+            "rubro": "pasteleria_produccion",
+            "lat": None,
+            "lon": None,
+            "direccion": None,
+            "maps_query": None,
+            "en_ruta": False,
+            "motivo_sin_ruta": MOTIVO_SIN_DIRECCION,
+            "es_proveedor_registrado": False,
+            "es_tienda_verificada": False,
+        },
+    ],
     "especialidad_arabe": [
         {
             "id": "esp-arabe-centro",
@@ -222,6 +256,7 @@ TIENDAS_CURADAS: dict[str, list[dict[str, Any]]] = {
 MAX_SUPERMERCADOS = 4
 
 ETIQUETA_RUBRO = {
+    "pasteleria_produccion": "Pastelería y producción propia",
     "especialidad_arabe": "Especialidad árabe",
     "frescos_vega": "Frescos / Vega",
     "supermercado": "Supermercado",
