@@ -15,6 +15,7 @@ const PanelFinanciamiento = dynamic(() => import('./financiamiento.js').then((m)
 const PanelMercado = dynamic(() => import('./mercado.js').then((m) => m.PanelMercado), { loading: () => <p className="chico">Cargando…</p> })
 const PanelCompetencia = dynamic(() => import('./competencia.js').then((m) => m.PanelCompetencia), { loading: () => <p className="chico">Cargando…</p> })
 const PanelOperabilidad = dynamic(() => import('./operabilidad.js').then((m) => m.PanelOperabilidad), { loading: () => <p className="chico">Cargando…</p> })
+const PanelIntegraciones = dynamic(() => import('./integraciones.js').then((m) => m.PanelIntegraciones), { loading: () => <p className="chico">Cargando…</p> })
 const PanelSeguridad = dynamic(() => import('./seguridad.js').then((m) => m.PanelSeguridad), { loading: () => <p className="chico">Cargando…</p> })
 const PanelTesoreriaExterna = dynamic(() => import('./tesoreria_externa.js').then((m) => m.PanelTesoreriaExterna), { loading: () => <p className="chico">Cargando…</p> })
 const PanelPasarelas = dynamic(() => import('./pasarelas.js').then((m) => m.PanelPasarelas), { loading: () => <p className="chico">Cargando…</p> })
@@ -207,7 +208,10 @@ export default function Gestion() {
               <PanelContabilidadPersonal sucursal={sucursal} puedeOperar={puedeTesoreria} esGerencia={esGerencia} ejecutar={ejecutar} />
             )}
             {pestana === 'operabilidad' && (
-              <PanelOperabilidad sucursal={sucursal} puedeReintentar={puedeReintentar} ejecutar={ejecutar} />
+              <>
+                <PanelIntegraciones puedeOperar={puedeOperar} ejecutar={ejecutar} />
+                <PanelOperabilidad sucursal={sucursal} puedeReintentar={puedeReintentar} ejecutar={ejecutar} />
+              </>
             )}
             {pestana === 'seguridad' && veSeguridad && (
               <PanelSeguridad puedeGestionar={gestionaSeguridad} ejecutar={ejecutar} />

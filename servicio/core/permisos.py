@@ -169,6 +169,20 @@ _PLANTILLA_ATRIL = {
 for _rol, _acciones in _PLANTILLA_ATRIL.items():
     PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
 
+# Integraciones externas + outbox: configuración admin/gerencia; finanzas/auditoría leen.
+_INTEGRACIONES = {
+    "administracion": {
+        "ver_integraciones", "configurar_integraciones", "procesar_outbox_integraciones",
+    },
+    "gerencia": {
+        "ver_integraciones", "configurar_integraciones", "procesar_outbox_integraciones",
+    },
+    "finanzas": {"ver_integraciones"},
+    "auditoria": {"ver_integraciones"},
+}
+for _rol, _acciones in _INTEGRACIONES.items():
+    PERMISOS[_rol] = PERMISOS[_rol] | frozenset(_acciones)
+
 
 # RF-060: cuentas privilegiadas con autenticación reforzada (segundo factor TOTP de Herencia).
 ROLES_CON_DOBLE_FACTOR = frozenset({"administracion", "finanzas", "gerencia", "compras", "supervisor"})
