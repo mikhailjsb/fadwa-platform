@@ -1,3 +1,14 @@
 #!/usr/bin/env bash
 # Puerta local antes de empujar (el CI está apagado). Saltar solo en una emergencia: git push --no-verify
-exec "$(git rev-parse --show-toplevel)/scripts/verificar.sh" --rapido
+# Si `verificar.sh --completo` ya dio verde para EXACTAMENTE estos cambios (misma huella, menos de 6 h), no se repite.
+raiz=$(git rev-parse --show-toplevel)
+marca="$(git rev-parse --git-common-dir)/verificar-ok"
+base=$(git merge-base HEAD origin/main 2>/dev/null)
+huella=$([[ -n "$base" ]] && git diff "$base" HEAD | git patch-id --stable | cut -d' ' -f1)
+if [[ -n "$huella" && -s "$marca" ]]; then
+  read -r h t < "$marca"
+  if [[ "$h" == "$huella" ]] && (( $(date +%s) - ${t:-0} < 21600 )); then
+    echo "pre-push: estos cambios ya pasaron verificar.sh --completo; no se repite."; exit 0
+  fi
+fi
+exec "$raiz/scripts/verificar.sh" --rapido

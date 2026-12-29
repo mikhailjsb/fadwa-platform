@@ -7,6 +7,9 @@
 |---|---|
 | [manual/Manual-de-usuario-Fadwa.pdf](manual/Manual-de-usuario-Fadwa.pdf) | **Manual de usuario** completo para cliente, cocina, caja, bodega y gerencia ([fuente HTML](manual/Manual-de-usuario-Fadwa.html)) |
 | [manual/GUIA_DE_USO_v0.9.md](manual/GUIA_DE_USO_v0.9.md) | **Guía de uso actual (0.9)**: ingreso, caja, pedidos de internet, salón, inventario y errores frecuentes; reemplaza lo desactualizado del PDF |
+| [api/REFERENCIA.md](api/REFERENCIA.md) · [api/openapi.json](api/openapi.json) · [api/VARIABLES.md](api/VARIABLES.md) | **Contrato de la API** (OpenAPI 3.1), referencia de cada operación y variables de entorno; generados desde el código |
+| [manual/COMO_OPERA.md](manual/COMO_OPERA.md) | **Cómo opera la plataforma**: piezas, ciclo de una petición, acceso y roles, flujos de negocio, integraciones y superficie pública |
+| [auditoria/AUDITORIA_RENDIMIENTO_Y_MODELO_2026-12-29.md](auditoria/AUDITORIA_RENDIMIENTO_Y_MODELO_2026-12-29.md) | Auditoría de rendimiento, costo y modelo de datos, con lo medido y el plan |
 | [guia-prueba-manual.html](guia-prueba-manual.html) | Guía corta para validar un pedido completo en 10 pasos |
 | [runbooks/demo-local.md](runbooks/demo-local.md) | Cómo levantar la demo local, accesos, roles, QR y pruebas E2E |
 | [runbooks/integracion-ecosistema.md](runbooks/integracion-ecosistema.md) | Integración de `fadwa-platform`, `fadwa-landing`, `frontend/` y `sistema_puntos` |

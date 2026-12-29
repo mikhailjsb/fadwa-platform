@@ -79,3 +79,9 @@ done
 echo
 if ((${#FALLOS[@]})); then printf '\033[31mNO LISTO: %s\033[0m\n' "$(IFS='; '; echo "${FALLOS[*]}")"; exit 1; fi
 printf '\033[32mLISTO (%s)\033[0m\n' "$MODO"
+# Un verde de `--completo` sobre un árbol limpio se recuerda por la huella (patch-id) de los cambios: el gancho pre-push no vuelve a verificar lo mismo,
+# aunque entre medio se haga un rebase sobre lo que subieron otros.
+if [[ "$MODO" == completo ]] && git diff --quiet && [[ -z "$(git ls-files --others --exclude-standard)" ]]; then
+  HUELLA=$(git diff "$BASE" HEAD | git patch-id --stable | cut -d' ' -f1)
+  [[ -n "$HUELLA" ]] && echo "$HUELLA $(date +%s)" > "$(git rev-parse --git-common-dir)/verificar-ok"
+fi

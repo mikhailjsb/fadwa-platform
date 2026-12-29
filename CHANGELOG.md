@@ -4,10 +4,34 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+## [0.17.0] - 2026-12-29
+
 ### Agregado
-- **Integraciones seguras + outbox transaccional** (T-88): migración `0176` (`integraciones_config`, `integraciones_outbox`, `integraciones_webhooks_log`); cliente con cifrado Fernet, anti-SSRF, circuit breaker y HMAC anti-replay; conectores Getnet / SII-DTE / Nubox / Google OAuth / eventos web; `GET /publico/eventos` con `Cache-Control` + ETag; panel en `/gestion` › Sistema › Integraciones (sin menú nuevo).
+- **Contrato de la API documentado y versionado** (`docs/api/`): `openapi.json` (OpenAPI **3.1**, 463 operaciones, 184 esquemas) con dominios por etiqueta, esquemas de seguridad reales (cookie de sesión, Bearer del borde, firma HMAC de webhooks), errores comunes y descripción de las operaciones de dinero y acceso; `REFERENCIA.md` (cada operación con parámetros y campos del cuerpo) y `VARIABLES.md` (las 118 variables de entorno que el servicio lee, con su valor por defecto; secretas marcadas). Todo se **genera desde el código** (`scripts/exportar_openapi.py`, `scripts/exportar_variables.py`) y `verificar.sh` falla si se desincroniza. `/docs` y `/openapi.json` siguen apagados en staging y producción; la administración de plataforma lee el contrato con sesión en `GET /contrato/openapi.json`. Manual de operación completo en `docs/manual/COMO_OPERA.md`.
+- **Medición por petición**: cada petición registra cuántas consultas SQL hizo y cuánto tardó en la base (`consultas`, `db_ms` en el log JSON; cabecera `Server-Timing` con `MEDIR_RESPUESTA=1`). Herramientas: `scripts/auditoria_rendimiento.py` (cada GET, 7 usuarios), `scripts/auditoria_modelo.py` (catálogo de PostgreSQL) y `perf_mercado.py` ampliado. Informe: `docs/auditoria/AUDITORIA_RENDIMIENTO_Y_MODELO_2026-12-29.md`.
+- **Cortes X/Z por día en `/efectivo`**: selector de día (hasta 92 días atrás) y de turno, con estados «cargando», «sin turnos» y de error. Nuevo E2E `scripts/e2e_efectivo.py`.
+- **Permiso `ver_abastecimiento`** para compras, bodega y producción (lista de compra operativa), sin abrirles el resto de la inteligencia de mercado.
+- **Proceso**: el gancho `pre-push` no repite `verificar.sh --completo` cuando ya dio verde para exactamente los mismos cambios (huella `patch-id`, 6 h, sobrevive a un rebase).
+
+### Cambiado
+- **Rendimiento del radar (150 productos): el número de consultas ya no crece con la carta.** Resumen 2.569 → 39; paridad 906 → 13; alertas de costo 1.812 → 31; matriz 327 → 29; temporada 336 → 38; predicción 514 → 59; primera sincronización del catálogo 13.410 → 610 (inserciones en lote). Dentro de Railway, donde cada consulta paga una ida y vuelta de red, el resumen baja de ~3 s a ~0,2 s (estimado con 1 ms de latencia).
+- Las sesiones vencidas o revocadas hace más de 30 días se purgan al iniciar sesión (la tabla solo crecía).
+- Caja y salón no consultan con la pestaña oculta. Bodega › Existencias: 10 filas por página y lista semanal plegable (1.636 → 1.167 px).
 
 ### Corregido
+- Compras, bodega y producción veían la pestaña «Abastecimiento» pero la API les respondía `403`.
+- `/efectivo` solo permitía cortar los turnos de hoy y no avisaba de errores.
+- E2E: carrera de lectura del selector de órdenes en `e2e_bodega_ciclo`.
+
+### Seguridad (pendiente de decisión)
+- El club público (`/publico/club/mis-puntos` y `/consentimiento`) no pide autenticación: issue **#373**. Hallazgos de modelo e índices: #375, #376, #377, #379 (migraciones solo con orden del dueño).
+
+### Agregado (otros frentes de esta versión)
+- **Bodega**: carga masiva de arranque por CSV y estudio de 3 modos de carga (Excel Fadwa, grilla manual, OCR) (#349, #350); **Abastecimiento** pasa a *Bodega › Compras y pagos* con reportería «Salud de inventario» en Existencias (#365, #366); subtotales y órdenes sobre el pack comercial real (#367, #380).
+- **Cocina**: el KDS separa *Activos* del *Histórico* paginado (#351). **Caja**: el selector *Carta | Interludio* ya no repite categorías homónimas (#381).
+- **Integraciones seguras + outbox transaccional** (T-88): migración `0176` (`integraciones_config`, `integraciones_outbox`, `integraciones_webhooks_log`); cliente con cifrado Fernet, anti-SSRF, circuit breaker y HMAC anti-replay; conectores Getnet / SII-DTE / Nubox / Google OAuth / eventos web; `GET /publico/eventos` con `Cache-Control` + ETag; panel en `/gestion` › Sistema › Integraciones (sin menú nuevo).
+
+### Corregido (otros frentes de esta versión)
 - **Lista de compra (PDF / Imprimir)** (T-87): documento A4 aislado en iframe (sin chrome de `/gestion`), tablas ejecutivas por parada con checkbox, sin spam «Sin proveedor registrado (grupo)», filas que no se parten entre páginas; rubros ampliados (especialidad árabe, pastelería/producción, vega, supermercado) y WhatsApp limpio.
 
 ## [0.16.0] - 2026-12-28
