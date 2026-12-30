@@ -293,3 +293,45 @@ def test_migracion_0137_se_revierte_y_se_vuelve_a_aplicar():
     finally:
         with psycopg.connect(_url("postgres"), autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+@pytest.mark.rf("RF-010")
+def test_reimportar_no_pisa_precios_vigentes_salvo_orden_explicita(db_carta):
+    """El precio es un dato de la base: un snapshot atrasado no puede revertir lo que se cambió en caja."""
+    with psycopg.connect(db_carta) as c:
+        importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False)
+        c.commit()
+        snapshot_clp = c.execute(
+            "SELECT precio_clp FROM producto_versiones WHERE empresa_id = %s AND producto_id = 'salado-2' "
+            "ORDER BY version DESC LIMIT 1", (EMP,)).fetchone()[0]
+        nuevo = snapshot_clp + 500
+        # Un cambio de precio hecho en caja (nueva versión vigente) y otro en una variante.
+        c.execute(
+            "INSERT INTO producto_versiones (empresa_id, producto_id, version, precio_clp, estacion, creado_por) "
+            "SELECT empresa_id, producto_id, version + 1, %s, estacion, 'caja' FROM producto_versiones "
+            "WHERE empresa_id = %s AND producto_id = 'salado-2' ORDER BY version DESC LIMIT 1", (nuevo, EMP))
+        variante = c.execute(
+            "SELECT producto_id, id, precio_clp FROM producto_variantes WHERE empresa_id = %s AND activo ORDER BY producto_id, id LIMIT 1",
+            (EMP,)).fetchone()
+        c.execute("UPDATE producto_variantes SET precio_clp = precio_clp + 100 WHERE empresa_id = %s AND producto_id = %s AND id = %s",
+                  (EMP, variante[0], variante[1]))
+        c.commit()
+
+        informe = importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False)
+        c.commit()
+        vigente = c.execute(
+            "SELECT version, precio_clp FROM producto_versiones WHERE empresa_id = %s AND producto_id = 'salado-2' "
+            "ORDER BY version DESC LIMIT 1", (EMP,)).fetchone()
+        assert vigente[1] == nuevo, "el importador revirtió el precio vigente"
+        assert c.execute("SELECT precio_clp FROM producto_variantes WHERE empresa_id = %s AND producto_id = %s AND id = %s",
+                         (EMP, variante[0], variante[1])).fetchone()[0] == variante[2] + 100
+        conservados = {x["producto"]: x for x in informe.precios_conservados}
+        assert conservados["salado-2"]["vigente_clp"] == nuevo and conservados["salado-2"]["snapshot_clp"] == snapshot_clp
+        assert any(x.get("variante") for x in informe.precios_conservados)
+
+        informe2 = importar_carta_menu(c, EMP, SUC, ruta_snapshot=SNAPSHOT, publicar=False, actualizar_precios=True)
+        c.commit()
+        assert informe2.precios_conservados == []
+        assert c.execute(
+            "SELECT precio_clp FROM producto_versiones WHERE empresa_id = %s AND producto_id = 'salado-2' "
+            "ORDER BY version DESC LIMIT 1", (EMP,)).fetchone()[0] == snapshot_clp

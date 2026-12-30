@@ -581,6 +581,13 @@ export default function Salon() {
                     <div>{resumen.espera_servicio_promedio_min != null ? `${resumen.espera_servicio_promedio_min} min` : '—'}</div>
                     <span className="chico">sin pedido o en cocina</span>
                   </div>
+                  {resumen.mesas_sesion_olvidada > 0 && (
+                    <div data-testid="salon-sesiones-olvidadas">
+                      <strong>Abiertas hace días</strong>
+                      <div>{resumen.mesas_sesion_olvidada}</div>
+                      <span className="chico">más de {Math.round(resumen.umbral_sesion_olvidada_min / 60)} h: ciérralas o anúlalas; no entran al promedio</span>
+                    </div>
+                  )}
                   {resumen.mesas_por_limpiar > 0 && (
                     <div>
                       <strong>Por limpiar</strong>

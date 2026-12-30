@@ -46,6 +46,9 @@ UMBRAL_PERMANENCIA_AMBAR = 45
 UMBRAL_PERMANENCIA_ALERTA = 75
 UMBRAL_ESPERA_SIN_PEDIDO = 10
 UMBRAL_COCINA = 15
+# Una cuenta abierta más de 12 h no es una permanencia real sino una mesa que quedó abierta (cuenta olvidada o de prueba):
+# se cuenta aparte y no entra a los promedios de permanencia ni de espera.
+UMBRAL_SESION_OLVIDADA_MIN = 12 * 60
 
 HORARIOS_POR_DEFECTO = [
     {"apertura": "08:00", "cierre": "22:00", "cerrado": False},
@@ -563,6 +566,7 @@ class SalonVivo(Nucleo):
                 "estado_operativo": estado,
                 "abierta_en": abierta_en.isoformat() if abierta_en else None,
                 "minutos_abierta": minutos,
+                "sesion_olvidada": minutos is not None and minutos > UMBRAL_SESION_OLVIDADA_MIN,
                 "alerta_permanencia": _alerta_permanencia(
                     minutos, params["permanencia_ambar_min"], params["permanencia_alerta_min"],
                 ),
@@ -583,9 +587,11 @@ class SalonVivo(Nucleo):
         params = self._leer_parametros(empresa_id, sucursal_id)
         activas = [m for m in mesas if m.get("activa") is not False and m.get("pos_x") is not None]
         ocupadas = [m for m in activas if m.get("cuenta_id") or m.get("estado_operativo") == "por_limpiar"]
-        con_tiempo = [m["minutos_abierta"] for m in ocupadas if m.get("minutos_abierta") is not None]
+        olvidadas = [m for m in ocupadas if (m.get("minutos_abierta") or 0) > UMBRAL_SESION_OLVIDADA_MIN]
+        vigentes = [m for m in ocupadas if m not in olvidadas]
+        con_tiempo = [m["minutos_abierta"] for m in vigentes if m.get("minutos_abierta") is not None]
         esperas = []
-        for m in ocupadas:
+        for m in vigentes:
             t = m.get("tiempos") or {}
             if t.get("minutos_espera_pedido") is not None and t.get("pedido") is None:
                 esperas.append(t["minutos_espera_pedido"])
@@ -598,6 +604,8 @@ class SalonVivo(Nucleo):
             "ocupacion_pct": round(100.0 * len([m for m in activas if m.get("cuenta_id")]) / max(1, len(activas)), 1),
             "permanencia_promedio_min": round(sum(con_tiempo) / len(con_tiempo), 1) if con_tiempo else None,
             "espera_servicio_promedio_min": round(sum(esperas) / len(esperas), 1) if esperas else None,
+            "mesas_sesion_olvidada": len(olvidadas),
+            "umbral_sesion_olvidada_min": UMBRAL_SESION_OLVIDADA_MIN,
             "umbrales": {
                 "permanencia_ambar_min": params["permanencia_ambar_min"],
                 "permanencia_alerta_min": params["permanencia_alerta_min"],

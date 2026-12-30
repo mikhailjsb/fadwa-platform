@@ -93,7 +93,7 @@ export function PanelInteligencia({ sucursal }) {
             </p>
             {veCostos && (
               <p className="chico">
-                Cobertura de costos: {comercial.metadatos.cobertura_costo_pct}% · Denominador: {comercial.metadatos.denominador}
+                Cobertura de costos: {comercial.metadatos.cobertura_costo_pct != null ? `${comercial.metadatos.cobertura_costo_pct}%` : 'sin ventas en el período'} · Denominador: {comercial.metadatos.denominador}
                 {comercial.metadatos.datos_faltantes.length > 0 && (
                   <span className="alerta"> · Faltantes: {comercial.metadatos.datos_faltantes.join(', ')}</span>
                 )}

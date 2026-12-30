@@ -14,7 +14,7 @@ membresías, idempotencia por clave, auditoría y bandeja de salida del núcleo.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from psycopg.types.json import Json
 
@@ -33,6 +33,21 @@ CLAVE_TOLERANCIA = "caja_tolerancia_revision_clp"
 CAJA = asientos_caja.CAJA_POR_DEFECTO
 
 _id = lotes.nuevo_id
+
+# Un turno abierto más de 16 h es un turno que quedó abierto (se olvidó cerrar): se avisa en la pantalla de caja.
+TURNO_ANTIGUO_MIN = 16 * 60
+
+
+def antiguedad_turno(abierto_en_iso: str | None, ahora: "datetime | None" = None) -> dict:
+    """Minutos que lleva abierto el turno y si ya es «antiguo». Sin fecha de apertura no se afirma nada."""
+    if not abierto_en_iso:
+        return {"abierto_hace_min": None, "turno_antiguo": False}
+    abierto = datetime.fromisoformat(abierto_en_iso)
+    if abierto.tzinfo is None:
+        abierto = abierto.replace(tzinfo=timezone.utc)
+    minutos = max(0, int(((ahora or datetime.now(timezone.utc)) - abierto).total_seconds() // 60))
+    return {"abierto_hace_min": minutos, "turno_antiguo": minutos > TURNO_ANTIGUO_MIN}
+
 
 _COLUMNAS = ("id, sucursal_id, caja, estado, fecha_negocio, abierto_por, abierto_en, fondo_inicial_clp, recibido_de_turno_id, "
              "diferencia_recepcion_clp, nota_apertura, cerrado_por, cerrado_en, efectivo_esperado_clp, efectivo_contado_clp, "
@@ -410,7 +425,8 @@ class Caja(Nucleo):
         with self.c.transaction():
             turno = self._abierto(empresa_id, sucursal_id, caja)
             if turno:
-                turno = {**turno, "totales": self.totales(empresa_id, turno), "movimientos": self._movimientos(empresa_id, turno)}
+                turno = {**turno, "totales": self.totales(empresa_id, turno), "movimientos": self._movimientos(empresa_id, turno),
+                         **antiguedad_turno(turno.get("abierto_en"))}
             sin_turno = self.c.execute(
                 "SELECT COALESCE(sum(monto_clp), 0), count(*) FROM caja_movimientos m WHERE m.empresa_id = %s AND m.sucursal_id = %s "
                 "AND m.caja = %s AND m.turno_id IS NULL AND m.creado_en > COALESCE((SELECT max(cerrado_en) FROM caja_turnos p "

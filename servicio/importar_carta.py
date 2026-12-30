@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
     parser.add_argument("--informe", type=Path, default=None)
     parser.add_argument("--migrar", action="store_true", help="Aplica migraciones pendientes antes de importar")
+    parser.add_argument("--actualizar-precios", action="store_true",
+                        help="Toma los precios del snapshot también para productos que ya tienen precio (por defecto se conservan los de la base)")
     args = parser.parse_args(argv)
     if not args.database_url:
         print("DATABASE_URL / --database-url requerido", file=sys.stderr)
@@ -36,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(args.database_url) as conexion:
         informe = importar_carta_menu(
             conexion, args.empresa, args.sucursal, ruta_snapshot=args.snapshot, publicar=False,
+            actualizar_precios=args.actualizar_precios,
         )
         conexion.commit()
     payload = informe.a_dict()

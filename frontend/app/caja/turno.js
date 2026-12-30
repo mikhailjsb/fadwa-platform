@@ -261,6 +261,11 @@ function Resumen({ turno }) {
   return (
     <section className="panel">
       <h2>Turno abierto</h2>
+      {turno.turno_antiguo && (
+        <p className="aviso" role="alert" data-testid="turno-antiguo">
+          Este turno lleva abierto {Math.floor(turno.abierto_hace_min / 60)} h: parece que quedó abierto. Cuenta el efectivo y ciérralo.
+        </p>
+      )}
       <p className="chico">Abierto por {turno.abierto_por} · {new Date(turno.abierto_en).toLocaleString('es-CL')} · fecha {turno.fecha_negocio}</p>
       <div className="tabla-scroll"><table className="tabla">
         <tbody>

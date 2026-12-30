@@ -4,7 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
-Nada por ahora.
+### Corregido
+- **Un snapshot atrasado ya no revierte precios.** `importar_carta_menu` (botón *Importar* de Carta y `python -m servicio.importar_carta`) conserva el precio vigente de un producto o variante que ya existe; solo toma el del snapshot al crearlo o con `actualizar_precios=True` (`--actualizar-precios` en el CLI). Lo conservado queda en `precios_conservados` del informe. El snapshot `fadwa-menu-snapshot-2026-12-28.json` se alineó con los precios de producción (11 filas: Shakshuka, Choco Dubai, Choco Ceregli, Fatayer de manzana, Rollo de canela, Ceregli tradicional y sin azúcar, Mocaccino, y en Interludio Choco Ceregli, Ceregli de frambuesa y Burma).
+- **Métricas del salón que mentían con datos viejos.** Una mesa con la cuenta abierta más de 12 h ya no entra al promedio de permanencia ni de espera en vivo: se cuenta aparte («Abiertas hace días»). En Inteligencia de salón, las visitas con más de 12 h abiertas quedan fuera de permanencia, servicio y RevPASH (siguen en ventas y ticket) y se avisa cuántas fueron. «Conviene reforzar el turno» exige al menos 3 llegadas en la franja, y el aviso de tiempo de servicio exige 5 visitas con primer pedido medido.
+- **«Cobertura de costos: 100 %» sin ventas.** Sin unidades vendidas en el período la cobertura es `null` y la pantalla y el CSV dicen «sin ventas en el período».
+- **Turno de caja abierto por días.** `GET …/caja/estado` informa `abierto_hace_min` y `turno_antiguo` (más de 16 h); la pestaña Turno lo avisa.
+
+### Notas
+- Sin migraciones, sin variables de entorno nuevas y sin cambio de contrato público. Los campos nuevos de la API son aditivos.
 
 ## [0.18.0] - 2026-12-29
 

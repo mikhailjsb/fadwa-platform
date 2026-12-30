@@ -71,6 +71,7 @@ class InformeCotejo:
     creados: dict[str, int] = field(default_factory=dict)
     actualizados: dict[str, int] = field(default_factory=dict)
     sin_cambio: dict[str, int] = field(default_factory=dict)
+    precios_conservados: list[dict[str, Any]] = field(default_factory=list)
     publicado: bool = False
     nota_gobernanza: str = (
         "Importación en borrador operativo (carta_sucursal). "
@@ -143,8 +144,13 @@ def importar_carta_menu(
     *,
     ruta_snapshot: Path | str | None = None,
     publicar: bool = False,
+    actualizar_precios: bool = False,
 ) -> InformeCotejo:
-    """Upsert idempotente de categorías, productos y variantes. Por defecto NO publica."""
+    """Upsert idempotente de categorías, productos y variantes. Por defecto NO publica.
+
+    El precio es un dato de la base: si el producto o la variante ya tiene precio vigente, el snapshot NO lo pisa (un snapshot
+    atrasado revertía los precios que se habían subido en caja). Los precios solo se toman del snapshot al crear el producto,
+    o con `actualizar_precios=True` (decisión explícita). Lo que se conservó queda en `precios_conservados` del informe."""
     if publicar:
         raise ValueError(
             "publicar=True está bloqueado en el importador: la publicación requiere "
@@ -156,6 +162,7 @@ def importar_carta_menu(
     creados = {"categorias": 0, "productos": 0, "variantes": 0}
     actualizados = {"categorias": 0, "productos": 0, "variantes": 0}
     sin_cambio = {"categorias": 0, "productos": 0, "variantes": 0}
+    conservados: list[dict[str, Any]] = []
 
     with conexion.transaction():
         for cat in sorted(snapshot["categories"], key=lambda c: c.get("position", 0)):
@@ -224,6 +231,9 @@ def importar_carta_menu(
                     "WHERE empresa_id = %s AND producto_id = %s ORDER BY version DESC LIMIT 1",
                     (empresa_id, producto_id),
                 ).fetchone()
+                if vigente is not None and not actualizar_precios and vigente[1] != precio:
+                    conservados.append({"producto": producto_id, "nombre": nombre, "vigente_clp": int(vigente[1]), "snapshot_clp": precio})
+                    precio = int(vigente[1])
                 if vigente is None or vigente[1] != precio or vigente[2] != estacion:
                     version = (vigente[0] + 1) if vigente else 1
                     conexion.execute(
@@ -261,6 +271,9 @@ def importar_carta_menu(
                         "WHERE empresa_id = %s AND producto_id = %s AND id = %s",
                         (empresa_id, producto_id, vid),
                     ).fetchone()
+                    if prev_v is not None and not actualizar_precios and prev_v[1] != vprecio:
+                        conservados.append({"producto": producto_id, "variante": vname, "vigente_clp": int(prev_v[1]), "snapshot_clp": vprecio})
+                        vprecio = int(prev_v[1])
                     conexion.execute(
                         "INSERT INTO producto_variantes "
                         "(empresa_id, producto_id, id, name, precio_clp, orden, activo) "
@@ -309,5 +322,6 @@ def importar_carta_menu(
     informe.creados = creados
     informe.actualizados = actualizados
     informe.sin_cambio = sin_cambio
+    informe.precios_conservados = conservados
     informe.publicado = False
     return informe

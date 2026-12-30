@@ -336,7 +336,7 @@ class InteligenciaInterna(Nucleo):
 
         cobertura_costo_pct = (
             _q2(Decimal(unidades_con_costo_totales) * Decimal(100) / Decimal(unidades_filtradas_totales))
-            if unidades_filtradas_totales > 0 else "100.00"
+            if unidades_filtradas_totales > 0 else None   # sin ventas no hay cobertura que medir: antes decía 100.00
         )
         if merma_sin_costo:
             datos_faltantes.add("costo_merma_desconocido")
@@ -542,7 +542,7 @@ class InteligenciaInterna(Nucleo):
         w.writerow([_celda("# origen"), _celda(rep["metadatos"]["origen"])])
         w.writerow([_celda("# periodo"), _celda(f"{rep['periodo']['desde']}..{rep['periodo']['hasta']}")])
         w.writerow([_celda("# denominador"), _celda(rep["metadatos"]["denominador"])])
-        w.writerow([_celda("# cobertura_costo_pct"), _celda(rep["metadatos"]["cobertura_costo_pct"])])
+        w.writerow([_celda("# cobertura_costo_pct"), _celda(rep["metadatos"]["cobertura_costo_pct"] if rep["metadatos"]["cobertura_costo_pct"] is not None else "sin ventas en el período")])
         w.writerow([_celda("# datos_faltantes"), _celda(";".join(rep["metadatos"]["datos_faltantes"]) or "ninguno")])
         w.writerow([
             "Posición", "Código", "Producto", "Estación", "Unidades brutas", "Unidades devueltas",

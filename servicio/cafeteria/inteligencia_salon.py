@@ -23,6 +23,11 @@ from .salon_vivo import HORARIOS_POR_DEFECTO, zona_de_mesa
 
 ZONA_CHILE = ZoneInfo("America/Santiago")
 MUESTRA_MINIMA = 5
+# Una visita con la cuenta abierta más de 12 h no mide permanencia ni servicio: es una mesa que quedó abierta. Se cuenta como
+# «atípica», sigue en ventas y ticket, y queda fuera de permanencia, servicio y RevPASH (que usan horas-mesa).
+PERMANENCIA_MAXIMA_MIN = 12 * 60
+# Una «hora punta» necesita al menos esta cantidad de llegadas en la misma franja para recomendar algo.
+FRANJA_MIN_VISITAS = 3
 DIAS_SEMANA = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 CANALES = ("mesa", "mostrador", "llevar", "web_retiro", "web_mesa")
 
@@ -188,6 +193,11 @@ class InteligenciaSalon(Nucleo):
                 if respuesta.tzinfo is None:
                     respuesta = respuesta.replace(tzinfo=ZONA_CHILE)
                 min_resp = max(0.0, (respuesta - abierta).total_seconds() / 60.0)
+            atipica = (permanencia is not None and permanencia > PERMANENCIA_MAXIMA_MIN) or (
+                min_resp is not None and min_resp > PERMANENCIA_MAXIMA_MIN)
+            if atipica:
+                permanencia = None
+                min_resp = None
             llegada_cl = abierta.astimezone(ZONA_CHILE) if abierta else None
             canal = _canal_visita(r[11], r[1], bool(r[10]))
             con_mesa = canal in ("mesa", "web_mesa") or bool(r[1])
@@ -207,6 +217,7 @@ class InteligenciaSalon(Nucleo):
                 "zona_snapshot": r[12],
                 "asientos_snapshot": r[13],
                 "cuenta_pedida_en": r[14],
+                "atipica": bool(atipica and con_mesa),
                 "permanencia_min": permanencia if con_mesa else None,
                 "respuesta_min": min_resp if con_mesa else None,
                 "hora": llegada_cl.hour if llegada_cl else None,
@@ -300,6 +311,8 @@ class InteligenciaSalon(Nucleo):
             "ticket_promedio_clp": ticket_prom,
             "permanencia_p50_min": _percentil(permanencias, 50),
             "permanencia_p90_min": _percentil(permanencias, 90),
+            "visitas_atipicas": sum(1 for v in visitas if v.get("atipica")),
+            "servicio_n": len(respuestas),
             "servicio_p50_min": _percentil(respuestas, 50),
             "servicio_p90_min": _percentil(respuestas, 90),
             "pct_club": round(100.0 * len(club) / n, 1) if n else None,
@@ -477,6 +490,14 @@ class InteligenciaSalon(Nucleo):
 
     def _insights(self, kpis, zonas, calor, fidelizacion, n) -> list[dict]:
         out = []
+        if kpis.get("visitas_atipicas"):
+            out.append({
+                "tipo": "aviso",
+                "texto": (
+                    f"{kpis['visitas_atipicas']} visita(s) tuvieron la cuenta abierta más de {PERMANENCIA_MAXIMA_MIN // 60} h "
+                    "(mesas que quedaron abiertas): cuentan en ventas y ticket, pero no en permanencia ni en tiempo de servicio."
+                ),
+            })
         if n < MUESTRA_MINIMA:
             out.append({
                 "tipo": "aviso",
@@ -494,7 +515,7 @@ class InteligenciaSalon(Nucleo):
                 for h, v in enumerate(fila):
                     if v == maximo:
                         mejores.append((d, h, v))
-            if mejores:
+            if mejores and mejores[0][2] >= FRANJA_MIN_VISITAS:
                 d, h, v = mejores[0]
                 out.append({
                     "tipo": "hora_punta",
@@ -531,7 +552,7 @@ class InteligenciaSalon(Nucleo):
                 })
 
         p90 = kpis.get("servicio_p90_min")
-        if p90 is not None and p90 >= 15 and kpis["muestra"]["suficiente"]:
+        if p90 is not None and p90 >= 15 and kpis["muestra"]["suficiente"] and kpis.get("servicio_n", 0) >= MUESTRA_MINIMA:
             out.append({
                 "tipo": "sla",
                 "texto": (

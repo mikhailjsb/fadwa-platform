@@ -120,3 +120,14 @@ def test_ca_12_01_tres_ventas_una_devolucion_un_quiebre_y_precio_historico_inmut
     c.execute("INSERT INTO membresias (usuario_id, empresa_id, sucursal_id, rol) VALUES ('u-adm-int-otra', %s, %s, 'administracion')", (EMP, otra))
     with pytest.raises(NoEncontrado):
         intel.reporte_comercial(actor(c, "u-adm-int-otra"), EMP, sucursal)
+
+
+@pytest.mark.rf("RF-075")
+def test_cobertura_de_costos_sin_ventas_no_dice_100(intel, c, sucursal):  # noqa: F811
+    """Un período sin una sola venta no tiene cobertura que medir: antes salía «100.00» y se leía como salud."""
+    ger = actor(c, "u-ger")
+    hoy = date(2026, 1, 5)
+    rep = intel.reporte_comercial(ger, EMP, sucursal, desde=hoy, hasta=hoy)
+    assert rep["metadatos"]["cobertura_costo_pct"] is None
+    csv_txt = intel.exportar_csv(ger, EMP, sucursal, desde=hoy, hasta=hoy)
+    assert "# cobertura_costo_pct;sin ventas en el período" in csv_txt
