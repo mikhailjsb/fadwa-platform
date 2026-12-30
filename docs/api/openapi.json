@@ -7156,7 +7156,7 @@
     },
     "summary": "ERP y punto de venta de Cafetería Fadwa",
     "title": "Plataforma Fadwa — API",
-    "version": "0.18.0"
+    "version": "0.18.1"
   },
   "openapi": "3.1.0",
   "paths": {

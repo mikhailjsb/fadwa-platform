@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ## [Sin publicar]
 
+Nada por ahora.
+
+## [0.18.1] - 2026-12-30
+
+> **Resumen.** El precio es un dato de la base y las métricas dejan de mentir con datos viejos o vacíos. Sin migraciones, sin variables de entorno nuevas, sin cambio de contrato público (campos nuevos aditivos en `GET …/caja/estado`, resumen del salón e inteligencia de salón).
+>
+> **Verificación local** (`scripts/verificar.sh --completo`, Node 24): backend 1263 pasadas y 1 omitida, front 319 pasadas, `next build` y contrato al día.
+>
+> **Despliegue:** este corte está en `main` pero **no desplegado**; staging sigue en 0.18.0 hasta que el dueño lo ordene.
+
 ### Corregido
 - **Un snapshot atrasado ya no revierte precios.** `importar_carta_menu` (botón *Importar* de Carta y `python -m servicio.importar_carta`) conserva el precio vigente de un producto o variante que ya existe; solo toma el del snapshot al crearlo o con `actualizar_precios=True` (`--actualizar-precios` en el CLI). Lo conservado queda en `precios_conservados` del informe. El snapshot `fadwa-menu-snapshot-2026-12-28.json` se alineó con los precios de producción (11 filas: Shakshuka, Choco Dubai, Choco Ceregli, Fatayer de manzana, Rollo de canela, Ceregli tradicional y sin azúcar, Mocaccino, y en Interludio Choco Ceregli, Ceregli de frambuesa y Burma).
 - **Métricas del salón que mentían con datos viejos.** Una mesa con la cuenta abierta más de 12 h ya no entra al promedio de permanencia ni de espera en vivo: se cuenta aparte («Abiertas hace días»). En Inteligencia de salón, las visitas con más de 12 h abiertas quedan fuera de permanencia, servicio y RevPASH (siguen en ventas y ticket) y se avisa cuántas fueron. «Conviene reforzar el turno» exige al menos 3 llegadas en la franja, y el aviso de tiempo de servicio exige 5 visitas con primer pedido medido.

@@ -1,6 +1,6 @@
 # Referencia de la API (generada)
 
-> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.18.0 · OpenAPI 3.1.0 · **466 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
+> Generado desde el código por `scripts/exportar_openapi.py` · versión 0.18.1 · OpenAPI 3.1.0 · **466 operaciones**. No editar a mano: el contrato máquina-legible es [`openapi.json`](openapi.json). La explicación de cómo opera la plataforma está en [`../manual/COMO_OPERA.md`](../manual/COMO_OPERA.md).
 
 Convenciones: 🔒 sesión (cookie `sid`) · 🔑 token de servicio del borde (Bearer) · ✍️ firma HMAC del cuerpo · 🌐 sin autenticación. Las mutaciones llevan `Idempotency-Key`. Los permisos finos (rol y sucursal) los aplica el servidor; esta referencia no los lista porque dependen del rol de cada sesión.
 
